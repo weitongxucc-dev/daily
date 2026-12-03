@@ -12,3 +12,21 @@
 桌面客户端连接 Plane、Agent Runtime、REA、GitHub 和其他 MCP Connector，支持从目标、问题、证据到执行和交付的完整链路。
 
 当前阶段聚焦软件开发和咨询两个垂直切片，移动端暂不规划。
+
+## 运行桌面原型
+
+```bash
+cd apps/desktop
+npm install
+npm run web
+```
+
+`npm run web` 用浏览器预览渲染层。运行 Electron 桌面窗口使用 `npm run dev`。
+
+根目录提供以下校验命令：
+
+```bash
+npm test
+npm run typecheck
+npm run build:desktop
+```

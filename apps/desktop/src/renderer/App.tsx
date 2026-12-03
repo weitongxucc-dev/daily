@@ -1,0 +1,218 @@
+import { useMemo, useState } from "react";
+
+type View = "overview" | "issue" | "evidence" | "deliverable";
+
+type Issue = {
+  id: string;
+  title: string;
+  type: string;
+  status: string;
+  owner: string;
+  description: string;
+  evidenceCount: number;
+};
+
+const issues: Issue[] = [
+  {
+    id: "AI-014",
+    title: "分析客服搜索行为与现有实现",
+    type: "Reverse Engineering",
+    status: "In progress",
+    owner: "Investigator Agent",
+    description: "追踪搜索请求从界面到本地服务的路径，并记录可验证的行为证据。",
+    evidenceCount: 8,
+  },
+  {
+    id: "AI-015",
+    title: "形成客服自动化机会清单",
+    type: "Problem Diagnosis",
+    status: "In review",
+    owner: "Consulting Lead",
+    description: "基于访谈和流程资料，整理问题树、假设和需要客户确认的约束。",
+    evidenceCount: 14,
+  },
+  {
+    id: "AI-016",
+    title: "生成首版实施路线图",
+    type: "Solution Design",
+    status: "Todo",
+    owner: "Unassigned",
+    description: "将已确认的问题转化为技术、流程和组织三个层面的实施路线图。",
+    evidenceCount: 4,
+  },
+];
+
+const navItems: Array<{ id: View; label: string; icon: string }> = [
+  { id: "overview", label: "Project overview", icon: "⌂" },
+  { id: "issue", label: "Issues", icon: "◈" },
+  { id: "evidence", label: "Evidence", icon: "◇" },
+  { id: "deliverable", label: "Deliverables", icon: "▤" },
+];
+
+function App() {
+  const [activeView, setActiveView] = useState<View>("overview");
+  const [selectedIssue, setSelectedIssue] = useState(issues[0]);
+  const [runOpen, setRunOpen] = useState(true);
+
+  const activeLabel = useMemo(
+    () => navItems.find((item) => item.id === activeView)?.label ?? "Project overview",
+    [activeView],
+  );
+
+  function selectIssue(issue: Issue) {
+    setSelectedIssue(issue);
+    setActiveView("issue");
+  }
+
+  return (
+    <div className="app-shell">
+      <header className="topbar">
+        <div className="brand-lockup">
+          <div className="brand-mark">P</div>
+          <div>
+            <div className="brand-name">Problem-to-Delivery</div>
+            <div className="brand-subtitle">Workbench</div>
+          </div>
+        </div>
+        <div className="workspace-switcher">
+          <span className="workspace-dot" />
+          <span>AI Transformation / Acme</span>
+          <span className="chevron">⌄</span>
+        </div>
+        <div className="topbar-actions">
+          <button className="quiet-button" type="button">⌘ K <span>Command</span></button>
+          <button className="icon-button" type="button" aria-label="Search">⌕</button>
+          <div className="sync-status"><span className="sync-dot" /> Synced</div>
+          <div className="avatar">YX</div>
+        </div>
+      </header>
+
+      <div className="body-layout">
+        <aside className="sidebar">
+          <div className="sidebar-section-label">Workspace</div>
+          <nav className="nav-list" aria-label="Primary navigation">
+            {navItems.map((item) => (
+              <button
+                className={`nav-item ${activeView === item.id ? "active" : ""}`}
+                key={item.id}
+                type="button"
+                onClick={() => setActiveView(item.id)}
+              >
+                <span className="nav-icon">{item.icon}</span>
+                <span>{item.label}</span>
+              </button>
+            ))}
+          </nav>
+
+          <div className="sidebar-section-label project-label">Project</div>
+          <div className="project-tree">
+            <div className="tree-row tree-root"><span>⌄</span><strong>AI adoption diagnosis</strong></div>
+            <div className="tree-row"><span className="tree-line" /><span className="stage-dot discovery" /><span>Discovery</span><span className="count">3</span></div>
+            <div className="tree-row"><span className="tree-line" /><span className="stage-dot research" /><span>Research</span><span className="count">8</span></div>
+            <div className="tree-row"><span className="tree-line" /><span className="stage-dot diagnosis" /><span>Diagnosis</span><span className="count">4</span></div>
+            <div className="tree-row"><span className="tree-line" /><span className="stage-dot solution" /><span>Solution</span><span className="count">2</span></div>
+          </div>
+
+          <div className="sidebar-spacer" />
+          <div className="sidebar-footer">
+            <button className="nav-item" type="button"><span className="nav-icon">◉</span><span>Agents</span><span className="status-pill">3 online</span></button>
+            <button className="nav-item" type="button"><span className="nav-icon">⚙</span><span>Settings</span></button>
+          </div>
+        </aside>
+
+        <main className="main-content">
+          <div className="content-header">
+            <div>
+              <div className="breadcrumb">AI Transformation / Acme <span>›</span> {activeLabel}</div>
+              <h1>{activeView === "overview" ? "AI adoption diagnosis" : activeLabel}</h1>
+            </div>
+            <div className="header-actions">
+              <button className="secondary-button" type="button">Share</button>
+              <button className="primary-button" type="button">+ New issue</button>
+            </div>
+          </div>
+
+          {activeView === "overview" && <Overview onSelectIssue={selectIssue} />}
+          {activeView === "issue" && <IssueWorkspace issue={selectedIssue} />}
+          {activeView === "evidence" && <EvidenceViewer />}
+          {activeView === "deliverable" && <DeliverablePreview />}
+        </main>
+
+        <aside className="inspector">
+          <div className="inspector-header">
+            <div className="eyebrow">Active run</div>
+            <button className="icon-button small" type="button" aria-label="More actions">•••</button>
+          </div>
+          <div className="run-card">
+            <div className="run-card-top"><span className="run-status-dot" /> Running</div>
+            <h3>Investigator Agent</h3>
+            <p>Analyzing search behavior in the local application.</p>
+            <div className="run-progress"><span style={{ width: "62%" }} /></div>
+            <div className="run-meta"><span>Run #24</span><span>03:42</span></div>
+          </div>
+          <div className="inspector-section">
+            <div className="inspector-title">Issue context</div>
+            <div className="context-row"><span className="context-key">Issue</span><strong>{selectedIssue.id}</strong></div>
+            <div className="context-row"><span className="context-key">Type</span><span className="type-chip">{selectedIssue.type}</span></div>
+            <div className="context-row"><span className="context-key">Evidence</span><strong>{selectedIssue.evidenceCount} sources</strong></div>
+            <div className="context-row"><span className="context-key">Runtime</span><span>Local / macOS</span></div>
+          </div>
+          <div className="inspector-section">
+            <div className="inspector-title">Approvals</div>
+            <div className="approval-row"><span className="approval-check">✓</span><span>Read project files</span><span className="approved">Approved</span></div>
+            <div className="approval-row"><span className="approval-pending">•</span><span>Write implementation</span><span className="pending">Waiting</span></div>
+          </div>
+          <button className="run-toggle" type="button" onClick={() => setRunOpen(!runOpen)}>{runOpen ? "Hide run console" : "Show run console"}<span>{runOpen ? "⌃" : "⌄"}</span></button>
+        </aside>
+      </div>
+
+      {runOpen && <RunConsole />}
+    </div>
+  );
+}
+
+function Overview({ onSelectIssue }: { onSelectIssue: (issue: Issue) => void }) {
+  return (
+    <div className="overview-page">
+      <section className="hero-card">
+        <div>
+          <div className="eyebrow">Current objective</div>
+          <h2>Identify the highest-value AI adoption opportunities.</h2>
+          <p>Turn interviews, operating data and technical constraints into a reviewed implementation roadmap.</p>
+        </div>
+        <div className="hero-metric"><strong>68%</strong><span>diagnosis complete</span><div className="metric-track"><i style={{ width: "68%" }} /></div></div>
+      </section>
+      <div className="overview-grid">
+        <section className="panel progress-panel"><div className="panel-heading"><h3>Project progress</h3><button className="text-button" type="button">View stages</button></div><div className="stage-track"><Stage label="Discovery" value="Complete" tone="done" /><Stage label="Research" value="In progress" tone="active" /><Stage label="Diagnosis" value="Next" tone="next" /><Stage label="Solution" value="Planned" tone="next" /></div></section>
+        <section className="panel attention-panel"><div className="panel-heading"><h3>Needs attention</h3><span className="alert-count">3</span></div><div className="attention-row"><span className="attention-icon amber">!</span><div><strong>2 evidence sources need review</strong><span>Interview Analysis · 12 min ago</span></div></div><div className="attention-row"><span className="attention-icon blue">↗</span><div><strong>Solution issue is ready to start</strong><span>AI-016 · Waiting for assignment</span></div></div><div className="attention-row"><span className="attention-icon purple">⌁</span><div><strong>Context package has changed</strong><span>Diagnosis v2 · 1 affected issue</span></div></div></section>
+      </div>
+      <section className="panel issue-panel"><div className="panel-heading"><div><h3>Active issues</h3><p>Work across people and agents</p></div><button className="text-button" type="button">View all</button></div><div className="issue-table"><div className="table-header"><span>Issue</span><span>Type</span><span>Owner</span><span>Status</span></div>{issues.map((issue) => <button key={issue.id} className="issue-row" type="button" onClick={() => onSelectIssue(issue)}><span className="issue-title"><span className="issue-key">{issue.id}</span><strong>{issue.title}</strong></span><span><span className="type-chip">{issue.type}</span></span><span className="owner-cell"><span className="mini-avatar">{issue.owner === "Unassigned" ? "–" : issue.owner.slice(0, 2)}</span>{issue.owner}</span><span className={`issue-status ${issue.status.toLowerCase().replaceAll(" ", "-")}`}><i />{issue.status}</span></button>)}</div></section>
+    </div>
+  );
+}
+
+function Stage({ label, value, tone }: { label: string; value: string; tone: string }) {
+  return <div className={`stage ${tone}`}><span className="stage-marker" /><div><strong>{label}</strong><span>{value}</span></div></div>;
+}
+
+function IssueWorkspace({ issue }: { issue: Issue }) {
+  return <div className="detail-page"><section className="panel issue-detail"><div className="detail-title-row"><div><span className="issue-key large">{issue.id}</span><span className="type-chip">{issue.type}</span><h2>{issue.title}</h2></div><button className="primary-button" type="button">Run again</button></div><p className="detail-description">{issue.description}</p><div className="acceptance-box"><div className="inspector-title">Completion criteria</div><div className="criterion done"><span>✓</span>Trace the request path with source references</div><div className="criterion done"><span>✓</span>Record observed behavior and limitations</div><div className="criterion"><span>○</span>Propose implementation handoff</div></div></section><section className="panel"><div className="panel-heading"><div><h3>Evidence produced</h3><p>{issue.evidenceCount} sources connected to this issue</p></div><button className="secondary-button" type="button">Open viewer</button></div><div className="evidence-list"><EvidenceRow title="Search request enters renderer bridge" source="src/renderer/search.ts · line 42" kind="Observed" /><EvidenceRow title="IPC call reaches local process" source="main/search-handler.ts · line 88" kind="Derived" /><EvidenceRow title="Network fallback remains unverified" source="Run #24 · limitation" kind="Unknown" /></div></section></div>;
+}
+
+function EvidenceRow({ title, source, kind }: { title: string; source: string; kind: string }) {
+  return <div className="evidence-row"><span className="evidence-icon">◇</span><div><strong>{title}</strong><span>{source}</span></div><span className={`evidence-kind ${kind.toLowerCase()}`}>{kind}</span></div>;
+}
+
+function EvidenceViewer() {
+  return <div className="detail-page"><section className="panel evidence-header-card"><div><div className="eyebrow">Evidence bundle</div><h2>Search behavior investigation</h2><p>8 sources · captured locally · last updated 3 minutes ago</p></div><button className="secondary-button" type="button">Export bundle</button></section><section className="panel"><div className="panel-heading"><div><h3>Claims and sources</h3><p>Every conclusion keeps its provenance and coverage</p></div><button className="text-button" type="button">Filter</button></div><div className="evidence-list"><EvidenceRow title="Renderer sends a normalized search query" source="app.asar / renderer / search module" kind="Observed" /><EvidenceRow title="Main process resolves the local index" source="app.asar / main / index handler" kind="Derived" /><EvidenceRow title="Remote fallback behavior is not covered" source="Static analysis coverage: 72%" kind="Unknown" /><EvidenceRow title="Index refresh runs after a mutation" source="Runtime trace · session 04" kind="Observed" /></div></section></div>;
+}
+
+function DeliverablePreview() {
+  return <div className="detail-page"><section className="panel document-card"><div className="document-toolbar"><span className="document-status"><i /> Internal draft</span><div><button className="secondary-button" type="button">Compare versions</button><button className="primary-button" type="button">Request review</button></div></div><div className="document-body"><div className="eyebrow">Solution brief · v0.3</div><h2>AI adoption opportunities for Acme</h2><p className="document-lede">A prioritized roadmap derived from reviewed interview evidence, operating constraints and implementation feasibility.</p><h3>Executive decision</h3><p>Begin with agent-assisted knowledge retrieval in support operations. The opportunity has strong evidence coverage and a low integration barrier.</p><h3>Evidence basis</h3><div className="document-citation">[E-014] Customer support interviews · 6 excerpts <span>↗</span></div><div className="document-citation">[E-022] Existing search behavior analysis · REA Run #24 <span>↗</span></div></div></section></div>;
+}
+
+function RunConsole() {
+  return <div className="run-console"><div className="console-heading"><div><span className="console-dot" /> Run console <span className="console-subtitle">Investigator Agent · Run #24</span></div><div className="console-actions"><button type="button">Clear</button><button type="button">⌃</button></div></div><div className="console-body"><div className="console-line"><span className="console-time">14:32:08</span><span className="console-agent">agent</span><span>Reading approved context package v2</span></div><div className="console-line"><span className="console-time">14:32:14</span><span className="console-tool">REA</span><span>analyze-javascript-application <em>completed</em></span></div><div className="console-line"><span className="console-time">14:32:27</span><span className="console-agent">agent</span><span>Captured 3 observations, 1 limitation, 1 unknown</span></div><div className="console-line active-line"><span className="console-time">14:32:31</span><span className="console-tool">REA</span><span>trace_feature <b>running…</b></span></div></div></div>;
+}
+
+export default App;

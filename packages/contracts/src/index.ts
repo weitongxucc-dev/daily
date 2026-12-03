@@ -1,0 +1,369 @@
+/** Shared domain contracts for the desktop problem-to-delivery workbench. */
+
+export type Id = string;
+export type ISODateTime = string;
+export type JsonPrimitive = string | number | boolean | null;
+export type JsonValue = JsonPrimitive | JsonValue[] | { [key: string]: JsonValue };
+
+export type IssueStatus =
+  | 'backlog'
+  | 'todo'
+  | 'in_progress'
+  | 'in_review'
+  | 'awaiting_approval'
+  | 'awaiting_client'
+  | 'blocked'
+  | 'failed'
+  | 'done'
+  | 'cancelled'
+  | 'superseded';
+
+export type RunStatus =
+  | 'deferred'
+  | 'queued'
+  | 'dispatched'
+  | 'running'
+  | 'awaiting_approval'
+  | 'completed'
+  | 'failed'
+  | 'cancelled'
+  | 'blocked'
+  | 'superseded';
+
+export type EvidenceStatus = 'captured' | 'normalized' | 'reviewed' | 'approved' | 'superseded' | 'archived';
+export type SyncStatus = 'local' | 'queued' | 'syncing' | 'synced' | 'conflict';
+export type ObservationType = 'observed' | 'calculated' | 'derived' | 'inferred' | 'estimated' | 'hypothesis' | 'unknown' | string;
+export type ConnectorKind = 'api' | 'mcp' | 'cli' | 'file' | 'webhook' | 'database' | 'browser' | 'internal_network';
+
+export interface SourceRef {
+  id: Id;
+  type: string;
+  uri?: string;
+  name?: string;
+  digest?: string;
+  location?: SourceLocation;
+}
+
+export interface SourceLocation {
+  path?: string;
+  line?: number;
+  column?: number;
+  page?: number;
+  cell?: string;
+  timestampStartMs?: number;
+  timestampEndMs?: number;
+  anchor?: string;
+}
+
+export interface Coverage {
+  status: 'complete' | 'page' | 'partial' | 'unknown';
+  examined?: number;
+  total?: number;
+  nextCursor?: string;
+  exhausted?: boolean;
+  scope?: string;
+}
+
+export interface Approval {
+  required: boolean;
+  status: 'pending' | 'approved' | 'rejected' | 'not_required';
+  approverId?: Id;
+  decidedAt?: ISODateTime;
+  reason?: string;
+}
+
+export interface Issue {
+  id: Id;
+  externalId?: string;
+  projectId: Id;
+  stageId?: Id;
+  typeId: Id;
+  title: string;
+  description?: string;
+  status: IssueStatus;
+  priority?: 'low' | 'medium' | 'high' | 'urgent' | string;
+  assigneeId?: Id;
+  agentId?: Id;
+  squadId?: Id;
+  problemId?: Id;
+  parentIssueId?: Id;
+  inputContextPackageIds: Id[];
+  outputContextPackageIds: Id[];
+  runIds: Id[];
+  artifactIds: Id[];
+  relationIds: Id[];
+  completionCriteria: CompletionCriterion[];
+  customFields: Record<string, JsonValue>;
+  sync: SyncMetadata;
+  createdAt: ISODateTime;
+  updatedAt: ISODateTime;
+}
+
+export interface CompletionCriterion {
+  id: Id;
+  description: string;
+  kind: 'field' | 'evidence' | 'approval' | 'test' | 'external' | string;
+  required: boolean;
+}
+
+export interface Agent {
+  id: Id;
+  name: string;
+  description?: string;
+  instructions: string;
+  skillIds: Id[];
+  connectorIds: Id[];
+  knowledgeScope: KnowledgeScope;
+  model?: ModelRef;
+  runtimeId?: Id;
+  budget?: Budget;
+  approvalPolicy: ApprovalPolicy;
+  access: 'owner_only' | 'workspace' | 'selected_members';
+  version: number;
+  createdAt: ISODateTime;
+  updatedAt: ISODateTime;
+}
+
+export interface KnowledgeScope {
+  workspaceIds?: Id[];
+  engagementIds?: Id[];
+  projectIds?: Id[];
+  issueIds?: Id[];
+  sourceIds?: Id[];
+  allowDynamicReferences: boolean;
+}
+
+export interface ModelRef {
+  provider: string;
+  model: string;
+  temperature?: number;
+  extra?: Record<string, JsonValue>;
+}
+
+export interface Budget {
+  maxTokens?: number;
+  maxCostCents?: number;
+  maxDurationMs?: number;
+  maxTurns?: number;
+}
+
+export interface ApprovalPolicy {
+  default: 'none' | 'human' | 'rule';
+  highRiskActions: string[];
+  allowAgentToCreateIssues: boolean;
+}
+
+export interface Runtime {
+  id: Id;
+  name: string;
+  kind: 'local' | 'container' | 'virtual_machine' | 'customer_vpc' | 'remote';
+  status: 'offline' | 'available' | 'busy' | 'degraded' | 'disabled';
+  capabilities: string[];
+  projectPathAllowlist: string[];
+  connectorAllowlist: Id[];
+  networkPolicy?: NetworkPolicy;
+  credentialPrincipal?: string;
+  version?: string;
+  lastHeartbeatAt?: ISODateTime;
+}
+
+export interface NetworkPolicy {
+  mode: 'deny_all' | 'allowlist' | 'unrestricted';
+  allowedHosts?: string[];
+}
+
+export interface Run {
+  id: Id;
+  issueId: Id;
+  agentId?: Id;
+  runtimeId?: Id;
+  parentRunId?: Id;
+  status: RunStatus;
+  trigger: RunTrigger;
+  inputContextDigest?: string;
+  connectorCallIds: Id[];
+  outputEvidenceIds: Id[];
+  approval: Approval;
+  idempotencyKey: string;
+  error?: RunError;
+  startedAt?: ISODateTime;
+  finishedAt?: ISODateTime;
+  createdAt: ISODateTime;
+  updatedAt: ISODateTime;
+}
+
+export interface RunTrigger {
+  kind: 'manual' | 'assignment' | 'mention' | 'workflow' | 'autopilot' | 'wakeup' | 'retry' | 'system';
+  actorId?: Id;
+  sourceId?: Id;
+}
+
+export interface RunError {
+  code: string;
+  message: string;
+  retryable: boolean;
+  details?: JsonValue;
+}
+
+export interface ConnectorCall {
+  id: Id;
+  runId: Id;
+  connectorId: Id;
+  capability: string;
+  status: 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
+  input: JsonValue;
+  output?: JsonValue;
+  evidenceIds: Id[];
+  approval: Approval;
+  startedAt?: ISODateTime;
+  finishedAt?: ISODateTime;
+  error?: RunError;
+}
+
+export interface Evidence {
+  id: Id;
+  sourceRef: SourceRef;
+  capturedAt?: ISODateTime;
+  producedAt: ISODateTime;
+  content?: string;
+  normalizedResult?: JsonValue;
+  rawResultRef?: string;
+  observationType: ObservationType;
+  authority?: string;
+  coverage: Coverage;
+  limitations: string[];
+  unknowns: string[];
+  confidence?: number;
+  digest: string;
+  parentEvidenceIds: Id[];
+  status: EvidenceStatus;
+  createdBy?: Id;
+  reviewedBy?: Id;
+  sync: SyncMetadata;
+}
+
+export interface EvidenceBundle {
+  id: Id;
+  name: string;
+  evidenceIds: Id[];
+  sourceDigest?: string;
+  provider?: string;
+  providerVersion?: string;
+  analysisProfile?: JsonValue;
+  createdAt: ISODateTime;
+  exportedAt?: ISODateTime;
+  storageRef?: string;
+}
+
+export interface ContextPackage {
+  id: Id;
+  version: number;
+  sourceIssueIds: Id[];
+  objective?: string;
+  problemDefinition?: string;
+  observations: Id[];
+  evidenceRefs: Id[];
+  hypotheses: Id[];
+  findings: Finding[];
+  contradictions: Contradiction[];
+  constraints: string[];
+  unresolvedQuestions: string[];
+  recommendations: string[];
+  confidence?: number;
+  freshness: 'current' | 'review_recommended' | 'potentially_stale' | 'invalidated';
+  status: 'draft' | 'in_review' | 'approved' | 'superseded' | 'archived';
+  digest: string;
+  createdBy: Id;
+  reviewedBy?: Id;
+  createdAt: ISODateTime;
+}
+
+export interface Finding {
+  id: Id;
+  statement: string;
+  evidenceIds: Id[];
+  observationType: ObservationType;
+  confidence?: number;
+}
+
+export interface Contradiction {
+  id: Id;
+  statement: string;
+  evidenceIds: Id[];
+  resolution?: string;
+  status: 'open' | 'resolved' | 'accepted_uncertainty';
+}
+
+export interface Artifact {
+  id: Id;
+  kind: 'file' | 'document' | 'code' | 'branch' | 'commit' | 'pull_request' | 'report' | 'dataset' | 'external_change' | string;
+  name: string;
+  uri?: string;
+  digest?: string;
+  version?: string;
+  sourceRunId?: Id;
+  sourceIssueId?: Id;
+  metadata?: Record<string, JsonValue>;
+  createdAt: ISODateTime;
+}
+
+export interface Verification {
+  id: Id;
+  artifactId?: Id;
+  issueId?: Id;
+  kind: 'test' | 'review' | 'client_confirmation' | 'comparison' | 'rule' | string;
+  status: 'pending' | 'passed' | 'failed' | 'inconclusive';
+  summary: string;
+  evidenceIds: Id[];
+  createdAt: ISODateTime;
+  completedAt?: ISODateTime;
+}
+
+export interface SyncMetadata {
+  status: SyncStatus;
+  version: number;
+  lastSyncedAt?: ISODateTime;
+  lastEventId?: string;
+  conflictReason?: string;
+}
+
+export interface ConnectorDescriptor {
+  id: Id;
+  name: string;
+  kind: ConnectorKind;
+  capabilities: ConnectorCapability[];
+  credentialPrincipal?: string;
+  dataLocality: 'local' | 'remote' | 'customer_network' | 'mixed';
+  runtimeRequirements: string[];
+}
+
+export interface ConnectorCapability {
+  name: string;
+  inputSchema: JsonValue;
+  outputSchema: JsonValue;
+  readWrite: 'read' | 'write' | 'read_write';
+  producesEvidence: boolean;
+  supportsPagination: boolean;
+  supportsCancellation: boolean;
+  requiresApproval: boolean;
+}
+
+export type DomainEvent =
+  | { type: 'plane.issue.created'; eventId: string; entityId: Id; payload: Issue }
+  | { type: 'plane.issue.updated'; eventId: string; entityId: Id; payload: Partial<Issue> }
+  | { type: 'plane.issue.status.changed'; eventId: string; entityId: Id; payload: { status: IssueStatus; previousStatus?: IssueStatus } }
+  | { type: 'run.queued' | 'run.dispatched' | 'run.started' | 'run.awaiting_approval' | 'run.completed' | 'run.failed' | 'run.cancelled'; eventId: string; entityId: Id; payload: { runId: Id } }
+  | { type: 'evidence.created' | 'evidence.approved' | 'evidence.superseded'; eventId: string; entityId: Id; payload: { evidenceId: Id } }
+  | { type: 'github.branch.created' | 'github.pr.created' | 'github.ci.completed' | 'github.pr.merged'; eventId: string; entityId: Id; payload: { artifactId: Id } };
+
+export function isIssueStatus(value: unknown): value is IssueStatus {
+  return typeof value === 'string' && ['backlog', 'todo', 'in_progress', 'in_review', 'awaiting_approval', 'awaiting_client', 'blocked', 'failed', 'done', 'cancelled', 'superseded'].includes(value);
+}
+
+export function isRunStatus(value: unknown): value is RunStatus {
+  return typeof value === 'string' && ['deferred', 'queued', 'dispatched', 'running', 'awaiting_approval', 'completed', 'failed', 'cancelled', 'blocked', 'superseded'].includes(value);
+}
+
+export function isEvidenceStatus(value: unknown): value is EvidenceStatus {
+  return typeof value === 'string' && ['captured', 'normalized', 'reviewed', 'approved', 'superseded', 'archived'].includes(value);
+}

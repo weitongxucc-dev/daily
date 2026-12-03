@@ -1,0 +1,17 @@
+{
+  "name": "problem-to-delivery-workbench",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "build:desktop": "npm --prefix apps/desktop run build",
+    "test:contracts": "node --experimental-strip-types packages/contracts/src/index.test.ts",
+    "test:runtime": "node --experimental-strip-types packages/runtime/src/index.test.ts",
+    "test": "npm run test:contracts && npm run test:runtime",
+    "typecheck": "apps/desktop/node_modules/.bin/tsc --noEmit -p tsconfig.workspace.json"
+  }
+}

@@ -1,0 +1,147 @@
+import type { DomainEvent, Id, ISODateTime, Run, RunStatus } from '../../contracts/src/index.ts';
+
+export interface Clock {
+  now(): ISODateTime;
+}
+
+export const systemClock: Clock = {
+  now: () => new Date().toISOString(),
+};
+
+const allowedRunTransitions: Record<RunStatus, readonly RunStatus[]> = {
+  deferred: ['queued', 'cancelled'],
+  queued: ['dispatched', 'cancelled', 'failed'],
+  dispatched: ['running', 'cancelled', 'failed'],
+  running: ['awaiting_approval', 'completed', 'failed', 'cancelled', 'blocked', 'superseded'],
+  awaiting_approval: ['running', 'completed', 'failed', 'cancelled', 'blocked'],
+  completed: ['superseded'],
+  failed: ['queued', 'cancelled', 'superseded'],
+  cancelled: ['queued', 'superseded'],
+  blocked: ['queued', 'cancelled', 'superseded'],
+  superseded: [],
+};
+
+export function canTransitionRun(from: RunStatus, to: RunStatus): boolean {
+  return allowedRunTransitions[from].includes(to);
+}
+
+export class InvalidRunTransitionError extends Error {
+  public readonly from: RunStatus;
+  public readonly to: RunStatus;
+
+  constructor(from: RunStatus, to: RunStatus) {
+    super(`Invalid Run transition from ${from} to ${to}`);
+    this.from = from;
+    this.to = to;
+    this.name = 'InvalidRunTransitionError';
+  }
+}
+
+export interface RunStore {
+  create(run: Run): Run;
+  get(id: Id): Run | undefined;
+  getByIdempotencyKey(key: string): Run | undefined;
+  transition(id: Id, status: RunStatus): Run;
+  appendEvent(event: DomainEvent): boolean;
+  events(): readonly DomainEvent[];
+}
+
+/**
+ * A dependency-free in-memory store for the first desktop prototype.
+ * A durable SQLite-backed implementation can satisfy the same interface later.
+ */
+export class InMemoryRunStore implements RunStore {
+  private readonly runs = new Map<Id, Run>();
+  private readonly idempotencyKeys = new Map<string, Id>();
+  private readonly eventLog: DomainEvent[] = [];
+  private readonly seenEventIds = new Set<string>();
+  private readonly clock: Clock;
+
+  constructor(clock: Clock = systemClock) {
+    this.clock = clock;
+  }
+
+  create(run: Run): Run {
+    const existingId = this.idempotencyKeys.get(run.idempotencyKey);
+    if (existingId) {
+      const existing = this.runs.get(existingId);
+      if (existing) return existing;
+    }
+
+    if (this.runs.has(run.id)) throw new Error(`Run already exists: ${run.id}`);
+    const stored = { ...run, createdAt: run.createdAt || this.clock.now(), updatedAt: this.clock.now() };
+    this.runs.set(stored.id, stored);
+    this.idempotencyKeys.set(stored.idempotencyKey, stored.id);
+    return stored;
+  }
+
+  get(id: Id): Run | undefined {
+    const run = this.runs.get(id);
+    return run ? { ...run, connectorCallIds: [...run.connectorCallIds], outputEvidenceIds: [...run.outputEvidenceIds] } : undefined;
+  }
+
+  getByIdempotencyKey(key: string): Run | undefined {
+    const id = this.idempotencyKeys.get(key);
+    return id ? this.get(id) : undefined;
+  }
+
+  transition(id: Id, status: RunStatus): Run {
+    const current = this.runs.get(id);
+    if (!current) throw new Error(`Run not found: ${id}`);
+    if (current.status === status) return this.get(id)!;
+    if (!canTransitionRun(current.status, status)) throw new InvalidRunTransitionError(current.status, status);
+
+    const now = this.clock.now();
+    const updated: Run = {
+      ...current,
+      status,
+      startedAt: current.startedAt ?? (status === 'running' ? now : undefined),
+      finishedAt: ['completed', 'failed', 'cancelled', 'superseded'].includes(status) ? now : current.finishedAt,
+      updatedAt: now,
+    };
+    this.runs.set(id, updated);
+    return this.get(id)!;
+  }
+
+  appendEvent(event: DomainEvent): boolean {
+    if (this.seenEventIds.has(event.eventId)) return false;
+    this.seenEventIds.add(event.eventId);
+    this.eventLog.push(event);
+    return true;
+  }
+
+  events(): readonly DomainEvent[] {
+    return this.eventLog.map((event) => ({ ...event }));
+  }
+}
+
+export interface RunFactoryInput {
+  id: Id;
+  issueId: Id;
+  idempotencyKey: string;
+  agentId?: Id;
+  runtimeId?: Id;
+  parentRunId?: Id;
+  trigger?: Run['trigger'];
+  inputContextDigest?: string;
+}
+
+export function createQueuedRun(input: RunFactoryInput, clock: Clock = systemClock): Run {
+  const timestamp = clock.now();
+  return {
+    id: input.id,
+    issueId: input.issueId,
+    agentId: input.agentId,
+    runtimeId: input.runtimeId,
+    parentRunId: input.parentRunId,
+    status: 'queued',
+    trigger: input.trigger ?? { kind: 'manual' },
+    inputContextDigest: input.inputContextDigest,
+    connectorCallIds: [],
+    outputEvidenceIds: [],
+    approval: { required: false, status: 'not_required' },
+    idempotencyKey: input.idempotencyKey,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  };
+}
