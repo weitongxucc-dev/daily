@@ -74,11 +74,28 @@ function App() {
   const [connection, setConnection] = useState<PlaneConnectionStatus>({ configured: false });
   const [showConnect, setShowConnect] = useState(false);
   const [runState, setRunState] = useState<RunState | undefined>();
+  const [workspaceIssues, setWorkspaceIssues] = useState<Issue[]>(issues);
 
   useEffect(() => {
     const desktop = window.dailyDesktop;
     if (desktop) void desktop.getPlaneConnection().then(setConnection);
   }, []);
+
+  useEffect(() => {
+    const desktop = window.dailyDesktop;
+    if (!desktop || !connection.configured || !connection.projectId) return;
+    void desktop.listPlaneIssues(connection.projectId).then((planeIssues) => {
+      setWorkspaceIssues(planeIssues.map((issue) => ({
+        id: issue.identifier,
+        title: issue.name,
+        type: "Plane Work Item",
+        status: displayIssueStatus(issue.status),
+        owner: "Plane project",
+        description: issue.description ?? "No description provided.",
+        evidenceCount: 0,
+      })));
+    }).catch(() => undefined);
+  }, [connection.configured, connection.projectId]);
 
   const activeLabel = useMemo(
     () => navItems.find((item) => item.id === activeView)?.label ?? "Project overview",
@@ -208,7 +225,7 @@ function App() {
             </div>
           </div>
 
-          {activeView === "overview" && <Overview onSelectIssue={selectIssue} />}
+          {activeView === "overview" && <Overview items={workspaceIssues} onSelectIssue={selectIssue} />}
           {activeView === "issue" && <IssueWorkspace issue={selectedIssue} onRun={runIssue} onHandoff={createSolutionIssue} canHandoff={Boolean(runState?.contextPackageId && connection.configured)} />}
           {activeView === "evidence" && <EvidenceViewer />}
           {activeView === "deliverable" && <DeliverablePreview />}
@@ -249,7 +266,7 @@ function App() {
   );
 }
 
-function Overview({ onSelectIssue }: { onSelectIssue: (issue: Issue) => void }) {
+function Overview({ items, onSelectIssue }: { items: Issue[]; onSelectIssue: (issue: Issue) => void }) {
   return (
     <div className="overview-page">
       <section className="hero-card">
@@ -264,13 +281,26 @@ function Overview({ onSelectIssue }: { onSelectIssue: (issue: Issue) => void }) 
         <section className="panel progress-panel"><div className="panel-heading"><h3>Project progress</h3><button className="text-button" type="button">View stages</button></div><div className="stage-track"><Stage label="Discovery" value="Complete" tone="done" /><Stage label="Research" value="In progress" tone="active" /><Stage label="Diagnosis" value="Next" tone="next" /><Stage label="Solution" value="Planned" tone="next" /></div></section>
         <section className="panel attention-panel"><div className="panel-heading"><h3>Needs attention</h3><span className="alert-count">3</span></div><div className="attention-row"><span className="attention-icon amber">!</span><div><strong>2 evidence sources need review</strong><span>Interview Analysis · 12 min ago</span></div></div><div className="attention-row"><span className="attention-icon blue">↗</span><div><strong>Solution issue is ready to start</strong><span>AI-016 · Waiting for assignment</span></div></div><div className="attention-row"><span className="attention-icon purple">⌁</span><div><strong>Context package has changed</strong><span>Diagnosis v2 · 1 affected issue</span></div></div></section>
       </div>
-      <section className="panel issue-panel"><div className="panel-heading"><div><h3>Active issues</h3><p>Work across people and agents</p></div><button className="text-button" type="button">View all</button></div><div className="issue-table"><div className="table-header"><span>Issue</span><span>Type</span><span>Owner</span><span>Status</span></div>{issues.map((issue) => <button key={issue.id} className="issue-row" type="button" onClick={() => onSelectIssue(issue)}><span className="issue-title"><span className="issue-key">{issue.id}</span><strong>{issue.title}</strong></span><span><span className="type-chip">{issue.type}</span></span><span className="owner-cell"><span className="mini-avatar">{issue.owner === "Unassigned" ? "–" : issue.owner.slice(0, 2)}</span>{issue.owner}</span><span className={`issue-status ${issue.status.toLowerCase().replaceAll(" ", "-")}`}><i />{issue.status}</span></button>)}</div></section>
+      <section className="panel issue-panel"><div className="panel-heading"><div><h3>Active issues</h3><p>Work across people and agents</p></div><button className="text-button" type="button">View all</button></div><div className="issue-table"><div className="table-header"><span>Issue</span><span>Type</span><span>Owner</span><span>Status</span></div>{items.map((issue) => <button key={issue.id} className="issue-row" type="button" onClick={() => onSelectIssue(issue)}><span className="issue-title"><span className="issue-key">{issue.id}</span><strong>{issue.title}</strong></span><span><span className="type-chip">{issue.type}</span></span><span className="owner-cell"><span className="mini-avatar">{issue.owner === "Unassigned" ? "–" : issue.owner.slice(0, 2)}</span>{issue.owner}</span><span className={`issue-status ${issue.status.toLowerCase().replaceAll(" ", "-")}`}><i />{issue.status}</span></button>)}</div></section>
     </div>
   );
 }
 
 function Stage({ label, value, tone }: { label: string; value: string; tone: string }) {
   return <div className={`stage ${tone}`}><span className="stage-marker" /><div><strong>{label}</strong><span>{value}</span></div></div>;
+}
+
+function displayIssueStatus(status: string): string {
+  const labels: Record<string, string> = {
+    backlog: "Backlog",
+    todo: "Todo",
+    in_progress: "In progress",
+    in_review: "In review",
+    blocked: "Blocked",
+    done: "Done",
+    cancelled: "Cancelled",
+  };
+  return labels[status] ?? status;
 }
 
 function IssueWorkspace({ issue, onRun, onHandoff, canHandoff }: { issue: Issue; onRun: (issue: Issue) => void; onHandoff: (issue: Issue) => void; canHandoff: boolean }) {

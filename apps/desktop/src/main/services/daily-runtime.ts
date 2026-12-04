@@ -92,11 +92,11 @@ export class DailyRuntimeService {
       configured: true,
       baseUrl: input.baseUrl.replace(/\/$/, ""),
       workspaceSlug: input.workspaceSlug,
-      projectId: input.projectId,
+      projectId: input.projectId ?? resources.projects[0]?.id,
       user,
       projects: resources.projects,
     };
-    this.persistPlaneConfig(input);
+    this.persistPlaneConfig({ ...input, projectId: this.status.projectId });
     return this.getConnectionStatus();
   }
 
@@ -138,6 +138,13 @@ export class DailyRuntimeService {
 
   getContextPackage(contextPackageId: string) {
     return this.contextPackages.get(contextPackageId);
+  }
+
+  async listPlaneIssues(projectId?: string) {
+    if (!this.plane) throw new Error("Connect Plane before listing Work Items");
+    const resolvedProjectId = projectId ?? this.status.projectId;
+    if (!resolvedProjectId) throw new Error("A Plane project ID is required to list Work Items");
+    return new PlaneResourceStore(this.plane).listWorkItems(resolvedProjectId);
   }
 
   async createSolutionIssue(input: SolutionIssueInput) {

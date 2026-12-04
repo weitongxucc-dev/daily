@@ -3,10 +3,22 @@ import type { IWorkspaceLite } from "../../../upstream/plane/packages/types/src/
 
 export type PlaneProjectSummary = Pick<IProjectLite, "id" | "identifier" | "name"> & { description?: string };
 export type PlaneWorkspaceSummary = IWorkspaceLite;
+export interface PlaneWorkItemResource {
+  id: string;
+  projectId: string;
+  identifier: string;
+  name: string;
+  description?: string;
+  status: string;
+  priority?: string;
+  updatedAt: string;
+}
+export type PlaneWorkItemSummary = PlaneWorkItemResource;
 
 export interface PlaneResourceClient {
   getWorkspace(): Promise<Record<string, unknown>>;
   listProjects(): Promise<Array<{ id: string; identifier: string; name: string; description?: string }>>;
+  listIssues(projectId: string): Promise<PlaneWorkItemResource[]>;
 }
 
 export class PlaneResourceStore {
@@ -31,5 +43,19 @@ export class PlaneResourceStore {
         description: project.description,
       })),
     };
+  }
+
+  async listWorkItems(projectId: string): Promise<PlaneWorkItemSummary[]> {
+    const issues = await this.client.listIssues(projectId);
+    return issues.map((issue) => ({
+      id: issue.id,
+      identifier: issue.identifier,
+      name: issue.name,
+      description: issue.description,
+      status: issue.status,
+      projectId: issue.projectId,
+      priority: issue.priority,
+      updatedAt: issue.updatedAt,
+    }));
   }
 }
