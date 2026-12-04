@@ -1,11 +1,13 @@
 import {
+  ConnectorError,
+} from "./contracts.ts";
+import type {
   ConnectorClient,
   ConnectorContext,
   ConnectorDefinition,
-  ConnectorError,
   ConnectorCallRequest,
   ConnectorCallResponse,
-} from "./contracts";
+} from "./contracts.ts";
 
 export interface GitHubBranch {
   name: string;
@@ -78,7 +80,11 @@ const definition: ConnectorDefinition = {
 };
 
 export class GitHubConnector implements ConnectorClient {
-  constructor(private readonly transport: GitHubTransport) {}
+  private readonly transport: GitHubTransport;
+
+  constructor(transport: GitHubTransport) {
+    this.transport = transport;
+  }
 
   describe(): ConnectorDefinition {
     return definition;

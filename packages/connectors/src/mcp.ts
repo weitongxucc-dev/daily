@@ -1,11 +1,13 @@
 import {
+  ConnectorError,
+} from "./contracts.ts";
+import type {
   ConnectorClient,
   ConnectorContext,
   ConnectorDefinition,
-  ConnectorError,
   ConnectorCallRequest,
   ConnectorCallResponse,
-} from "./contracts";
+} from "./contracts.ts";
 
 export interface McpTransport {
   request<TOutput>(
@@ -17,10 +19,13 @@ export interface McpTransport {
 }
 
 export class McpConnector implements ConnectorClient {
-  constructor(
-    private readonly definition: ConnectorDefinition,
-    private readonly transport: McpTransport,
-  ) {}
+  private readonly definition: ConnectorDefinition;
+  private readonly transport: McpTransport;
+
+  constructor(definition: ConnectorDefinition, transport: McpTransport) {
+    this.definition = definition;
+    this.transport = transport;
+  }
 
   describe(): ConnectorDefinition {
     return this.definition;
@@ -72,7 +77,11 @@ export class McpConnector implements ConnectorClient {
 }
 
 export class MockMcpTransport implements McpTransport {
-  constructor(private readonly responses: Record<string, unknown> = {}) {}
+  private readonly responses: Record<string, unknown>;
+
+  constructor(responses: Record<string, unknown> = {}) {
+    this.responses = responses;
+  }
 
   async request<TOutput>(method: string): Promise<TOutput> {
     if (!(method in this.responses)) {

@@ -1,5 +1,7 @@
 export type PlaneIssueStatus = "backlog" | "todo" | "in_progress" | "in_review" | "blocked" | "done" | "cancelled";
 
+export type PlaneStateGroup = "backlog" | "unstarted" | "started" | "completed" | "cancelled" | "triage";
+
 export interface PlaneIssue {
   id: string;
   projectId: string;
@@ -7,6 +9,17 @@ export interface PlaneIssue {
   name: string;
   description?: string;
   status: PlaneIssueStatus;
+  stateId?: string;
+  stateGroup?: PlaneStateGroup;
+  priority?: "urgent" | "high" | "medium" | "low" | "none" | string;
+  assigneeIds?: string[];
+  labelIds?: string[];
+  typeId?: string;
+  parentId?: string;
+  externalId?: string;
+  externalSource?: string;
+  descriptionHtml?: string;
+  customFields?: Record<string, unknown>;
   updatedAt: string;
   customProperties?: Record<string, unknown>;
 }
@@ -16,13 +29,34 @@ export interface PlaneIssueCreateInput {
   name: string;
   description?: string;
   status?: PlaneIssueStatus;
+  stateId?: string;
+  state?: string;
+  priority?: "urgent" | "high" | "medium" | "low" | "none" | string;
+  assigneeIds?: string[];
+  labelIds?: string[];
+  typeId?: string;
+  parentId?: string;
+  externalId?: string;
+  externalSource?: string;
+  customFields?: Record<string, unknown>;
   customProperties?: Record<string, unknown>;
 }
 
 export interface PlaneIssueUpdateInput {
+  projectId?: string;
   name?: string;
   description?: string;
   status?: PlaneIssueStatus;
+  stateId?: string;
+  state?: string;
+  priority?: "urgent" | "high" | "medium" | "low" | "none" | string;
+  assigneeIds?: string[];
+  labelIds?: string[];
+  typeId?: string;
+  parentId?: string;
+  externalId?: string;
+  externalSource?: string;
+  customFields?: Record<string, unknown>;
   customProperties?: Record<string, unknown>;
 }
 

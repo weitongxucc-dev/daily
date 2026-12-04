@@ -1,12 +1,14 @@
 import {
+  ConnectorError,
+} from "./contracts.ts";
+import type {
   ConnectorClient,
   ConnectorContext,
   ConnectorDefinition,
-  ConnectorError,
   ConnectorCallRequest,
   ConnectorCallResponse,
   EvidenceDraft,
-} from "./contracts";
+} from "./contracts.ts";
 
 export interface ReaAnalyzeInput {
   targetPath: string;
@@ -54,7 +56,11 @@ const definition: ConnectorDefinition = {
 };
 
 export class ReaConnector implements ConnectorClient {
-  constructor(private readonly transport: ReaTransport) {}
+  private readonly transport: ReaTransport;
+
+  constructor(transport: ReaTransport) {
+    this.transport = transport;
+  }
 
   describe(): ConnectorDefinition {
     return definition;

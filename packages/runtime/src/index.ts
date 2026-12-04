@@ -69,7 +69,7 @@ export class InMemoryRunStore implements RunStore {
     }
 
     if (this.runs.has(run.id)) throw new Error(`Run already exists: ${run.id}`);
-    const stored = { ...run, createdAt: run.createdAt || this.clock.now(), updatedAt: this.clock.now() };
+    const stored = { ...run, createdAt: run.createdAt || this.clock.now(), updatedAt: run.updatedAt || this.clock.now() };
     this.runs.set(stored.id, stored);
     this.idempotencyKeys.set(stored.idempotencyKey, stored.id);
     return stored;

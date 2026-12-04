@@ -1,11 +1,11 @@
-import { IdempotencyLedger } from "./idempotency";
-import {
+import { IdempotencyLedger } from "./idempotency.ts";
+import type {
   PlaneApiClient,
   PlaneIssue,
   PlaneIssueCreateInput,
   PlaneIssueUpdateInput,
   PlaneWebhookEvent,
-} from "./types";
+} from "./types.ts";
 
 export class MockPlaneClient implements PlaneApiClient {
   private readonly issues = new Map<string, PlaneIssue>();
@@ -35,14 +35,19 @@ export class MockPlaneClient implements PlaneApiClient {
   async updateIssue(issueId: string, input: PlaneIssueUpdateInput): Promise<PlaneIssue> {
     const current = this.issues.get(issueId);
     if (!current) throw new Error(`Plane issue not found: ${issueId}`);
-    const issue: PlaneIssue = { ...current, ...input, updatedAt: new Date().toISOString() };
+    const { projectId: _projectId, ...changes } = input;
+    const issue: PlaneIssue = { ...current, ...changes, updatedAt: new Date().toISOString() };
     this.issues.set(issueId, issue);
     return issue;
   }
 }
 
 export class PlaneWebhookProcessor {
-  constructor(private readonly ledger = new IdempotencyLedger()) {}
+  private readonly ledger: IdempotencyLedger;
+
+  constructor(ledger = new IdempotencyLedger()) {
+    this.ledger = ledger;
+  }
 
   process(event: PlaneWebhookEvent): { accepted: boolean; reason: "new" | "duplicate" } {
     if (this.ledger.has(event.eventId)) {

@@ -6,11 +6,12 @@ Plane Adapter 将 Plane API v2 和 v2 Webhook 事件映射到桌面客户端的�
 
 - Plane Issue 类型。
 - 创建、查询和更新 Issue 的接口。
+- Plane API v2 的真实 HTTP 客户端，使用 `X-Api-Key` 鉴权。
 - v2 Webhook 事件结构。
 - 基于 `eventId` 的幂等账本。
 - Mock Plane Client 和 Webhook Processor。
 
-真实 API 调用将在后续接入。Adapter 不保存 Agent Run 或 Evidence，它只负责 Plane 工作项同步。
+`PlaneHttpClient` 使用 `/api/v2/` 接口和可配置的 `baseUrl`，适用于 Plane Cloud 和自托管实例。Adapter 不保存 Agent Run 或 Evidence，它只负责 Plane 工作项同步。
 
 ## 幂等规则
 
