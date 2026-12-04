@@ -1,9 +1,16 @@
 import { app, BrowserWindow, ipcMain, shell } from "electron";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { DailyRuntimeService, type DesktopRunInput, type PlaneConnectionInput } from "./main/services/daily-runtime.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const isDevelopment = Boolean(process.env.VITE_DEV_SERVER_URL);
+let mainWindow: BrowserWindow | undefined;
+let runtimeService: DailyRuntimeService;
+
+function assertTrustedSender(event: Electron.IpcMainInvokeEvent): void {
+  if (!mainWindow || event.sender !== mainWindow.webContents) throw new Error("Untrusted IPC sender");
+}
 
 function createWindow() {
   const window = new BrowserWindow({
@@ -23,7 +30,7 @@ function createWindow() {
   if (isDevelopment) {
     void window.loadURL(process.env.VITE_DEV_SERVER_URL!);
   } else {
-    void window.loadFile(path.join(__dirname, "../dist/index.html"));
+    void window.loadFile(path.join(__dirname, "../../../../apps/desktop/dist/index.html"));
   }
 
   window.webContents.setWindowOpenHandler(({ url }) => {
@@ -32,14 +39,33 @@ function createWindow() {
     }
     return { action: "deny" };
   });
+  mainWindow = window;
+  return window;
 }
 
 app.whenReady().then(() => {
+  runtimeService = new DailyRuntimeService(path.join(app.getPath("userData"), "daily"));
   ipcMain.handle("app:get-runtime", () => ({
     platform: process.platform,
     version: app.getVersion(),
     mode: isDevelopment ? "development" : "production",
   }));
+  ipcMain.handle("plane:get-connection", (event) => {
+    assertTrustedSender(event);
+    return runtimeService.getConnectionStatus();
+  });
+  ipcMain.handle("plane:connect", async (event, input: PlaneConnectionInput) => {
+    assertTrustedSender(event);
+    return runtimeService.connectPlane(input);
+  });
+  ipcMain.handle("run:start", async (event, input: DesktopRunInput) => {
+    assertTrustedSender(event);
+    return runtimeService.startRun(input);
+  });
+  ipcMain.handle("run:get", (event, runId: string) => {
+    assertTrustedSender(event);
+    return runtimeService.getRun(runId);
+  });
 
   createWindow();
 

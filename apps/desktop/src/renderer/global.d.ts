@@ -6,6 +6,16 @@ declare module "*.css" {
 }
 
 declare global {
+  interface PlaneConnectionStatus {
+    configured: boolean;
+    baseUrl?: string;
+    workspaceSlug?: string;
+    projectId?: string;
+    user?: { id: string; email?: string; displayName?: string };
+    projects?: Array<{ id: string; identifier: string; name: string; description?: string }>;
+    error?: string;
+  }
+
   interface Window {
     dailyDesktop?: {
       getRuntime: () => Promise<{
@@ -13,6 +23,14 @@ declare global {
         version: string;
         mode: string;
       }>;
+      getPlaneConnection: () => Promise<PlaneConnectionStatus>;
+      connectPlane: (input: { baseUrl: string; workspaceSlug: string; apiKey: string; projectId?: string }) => Promise<PlaneConnectionStatus>;
+      startRun: (input: { issueId: string; question: string; targetPath: string }) => Promise<{
+        run: { id: string; status: string };
+        connectorCall: { status: string };
+        evidence: Array<{ id: string; status: string }>;
+      }>;
+      getRun: (runId: string) => Promise<{ id: string; status: string } | undefined>;
     };
   }
 }

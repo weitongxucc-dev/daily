@@ -3,10 +3,11 @@
   "compilerOptions": {
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
-    "outDir": "dist-electron",
-    "rootDir": "src",
+    "outDir": "../../dist-electron",
+    "rootDir": "../..",
     "noEmit": false,
-    "allowImportingTsExtensions": false
+    "allowImportingTsExtensions": true,
+    "rewriteRelativeImportExtensions": true
   },
   "include": ["src/main.ts", "src/preload.ts"]
 }

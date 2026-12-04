@@ -4,7 +4,7 @@
   "private": true,
   "description": "Desktop client shell for Daily",
   "type": "module",
-  "main": "dist-electron/main.js",
+  "main": "../../dist-electron/apps/desktop/src/main.js",
   "scripts": {
     "dev": "concurrently -k \"vite --host 127.0.0.1\" \"wait-on http://127.0.0.1:5173 && cross-env VITE_DEV_SERVER_URL=http://127.0.0.1:5173 tsx src/main.ts\"",
     "web": "vite --host 127.0.0.1",

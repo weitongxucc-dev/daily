@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 type View = "overview" | "issue" | "evidence" | "deliverable";
 
@@ -10,6 +10,23 @@ type Issue = {
   owner: string;
   description: string;
   evidenceCount: number;
+};
+
+type PlaneConnectionStatus = {
+  configured: boolean;
+  baseUrl?: string;
+  workspaceSlug?: string;
+  projectId?: string;
+  user?: { id: string; email?: string; displayName?: string };
+  projects?: Array<{ id: string; identifier: string; name: string; description?: string }>;
+  error?: string;
+};
+
+type RunState = {
+  id: string;
+  status: string;
+  evidenceCount: number;
+  message: string;
 };
 
 const issues: Issue[] = [
@@ -53,6 +70,14 @@ function App() {
   const [activeView, setActiveView] = useState<View>("overview");
   const [selectedIssue, setSelectedIssue] = useState(issues[0]);
   const [runOpen, setRunOpen] = useState(true);
+  const [connection, setConnection] = useState<PlaneConnectionStatus>({ configured: false });
+  const [showConnect, setShowConnect] = useState(false);
+  const [runState, setRunState] = useState<RunState | undefined>();
+
+  useEffect(() => {
+    const desktop = window.dailyDesktop;
+    if (desktop) void desktop.getPlaneConnection().then(setConnection);
+  }, []);
 
   const activeLabel = useMemo(
     () => navItems.find((item) => item.id === activeView)?.label ?? "Project overview",
@@ -62,6 +87,40 @@ function App() {
   function selectIssue(issue: Issue) {
     setSelectedIssue(issue);
     setActiveView("issue");
+  }
+
+  async function connectPlane(input: { baseUrl: string; workspaceSlug: string; apiKey: string; projectId?: string }) {
+    if (!window.dailyDesktop) return;
+    try {
+      const next = await window.dailyDesktop.connectPlane(input);
+      setConnection(next);
+      setShowConnect(false);
+    } catch (error) {
+      setConnection({ configured: false, error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
+  async function runIssue(issue: Issue) {
+    setSelectedIssue(issue);
+    setActiveView("issue");
+    setRunOpen(true);
+    if (!window.dailyDesktop) return;
+    setRunState({ id: "pending", status: "running", evidenceCount: 0, message: "Starting Investigator Agent…" });
+    try {
+      const result = await window.dailyDesktop.startRun({
+        issueId: issue.id,
+        question: issue.description,
+        targetPath: "workspace://current-project",
+      });
+      setRunState({
+        id: result.run.id,
+        status: result.run.status,
+        evidenceCount: result.evidence.length,
+        message: "Evidence captured and saved locally.",
+      });
+    } catch (error) {
+      setRunState({ id: "failed", status: "failed", evidenceCount: 0, message: error instanceof Error ? error.message : String(error) });
+    }
   }
 
   return (
@@ -76,13 +135,14 @@ function App() {
         </div>
         <div className="workspace-switcher">
           <span className="workspace-dot" />
-          <span>AI Transformation / Acme</span>
+          <span>{connection.configured ? `${connection.workspaceSlug ?? "Plane"} / connected` : "AI Transformation / Acme"}</span>
           <span className="chevron">⌄</span>
         </div>
         <div className="topbar-actions">
           <button className="quiet-button" type="button">⌘ K <span>Command</span></button>
           <button className="icon-button" type="button" aria-label="Search">⌕</button>
           <div className="sync-status"><span className="sync-dot" /> Synced</div>
+          <button className="secondary-button" type="button" onClick={() => setShowConnect(true)}>{connection.configured ? "Plane connected" : "Connect Plane"}</button>
           <div className="avatar">YX</div>
         </div>
       </header>
@@ -133,7 +193,7 @@ function App() {
           </div>
 
           {activeView === "overview" && <Overview onSelectIssue={selectIssue} />}
-          {activeView === "issue" && <IssueWorkspace issue={selectedIssue} />}
+          {activeView === "issue" && <IssueWorkspace issue={selectedIssue} onRun={runIssue} />}
           {activeView === "evidence" && <EvidenceViewer />}
           {activeView === "deliverable" && <DeliverablePreview />}
         </main>
@@ -144,11 +204,11 @@ function App() {
             <button className="icon-button small" type="button" aria-label="More actions">•••</button>
           </div>
           <div className="run-card">
-            <div className="run-card-top"><span className="run-status-dot" /> Running</div>
+            <div className="run-card-top"><span className="run-status-dot" /> {runState?.status ?? "Ready"}</div>
             <h3>Investigator Agent</h3>
-            <p>Analyzing search behavior in the local application.</p>
-            <div className="run-progress"><span style={{ width: "62%" }} /></div>
-            <div className="run-meta"><span>Run #24</span><span>03:42</span></div>
+            <p>{runState?.message ?? "Run a research Issue to capture evidence."}</p>
+            <div className="run-progress"><span style={{ width: runState?.status === "completed" ? "100%" : runState ? "62%" : "0%" }} /></div>
+            <div className="run-meta"><span>{runState ? `Run ${runState.id.slice(0, 8)}` : "No active run"}</span><span>{runState ? `${runState.evidenceCount} evidence` : "—"}</span></div>
           </div>
           <div className="inspector-section">
             <div className="inspector-title">Issue context</div>
@@ -167,6 +227,7 @@ function App() {
       </div>
 
       {runOpen && <RunConsole />}
+      {showConnect && <PlaneConnectModal connection={connection} onClose={() => setShowConnect(false)} onSubmit={connectPlane} />}
     </div>
   );
 }
@@ -195,8 +256,16 @@ function Stage({ label, value, tone }: { label: string; value: string; tone: str
   return <div className={`stage ${tone}`}><span className="stage-marker" /><div><strong>{label}</strong><span>{value}</span></div></div>;
 }
 
-function IssueWorkspace({ issue }: { issue: Issue }) {
-  return <div className="detail-page"><section className="panel issue-detail"><div className="detail-title-row"><div><span className="issue-key large">{issue.id}</span><span className="type-chip">{issue.type}</span><h2>{issue.title}</h2></div><button className="primary-button" type="button">Run again</button></div><p className="detail-description">{issue.description}</p><div className="acceptance-box"><div className="inspector-title">Completion criteria</div><div className="criterion done"><span>✓</span>Trace the request path with source references</div><div className="criterion done"><span>✓</span>Record observed behavior and limitations</div><div className="criterion"><span>○</span>Propose implementation handoff</div></div></section><section className="panel"><div className="panel-heading"><div><h3>Evidence produced</h3><p>{issue.evidenceCount} sources connected to this issue</p></div><button className="secondary-button" type="button">Open viewer</button></div><div className="evidence-list"><EvidenceRow title="Search request enters renderer bridge" source="src/renderer/search.ts · line 42" kind="Observed" /><EvidenceRow title="IPC call reaches local process" source="main/search-handler.ts · line 88" kind="Derived" /><EvidenceRow title="Network fallback remains unverified" source="Run #24 · limitation" kind="Unknown" /></div></section></div>;
+function IssueWorkspace({ issue, onRun }: { issue: Issue; onRun: (issue: Issue) => void }) {
+  return <div className="detail-page"><section className="panel issue-detail"><div className="detail-title-row"><div><span className="issue-key large">{issue.id}</span><span className="type-chip">{issue.type}</span><h2>{issue.title}</h2></div><button className="primary-button" type="button" onClick={() => onRun(issue)}>Run analysis</button></div><p className="detail-description">{issue.description}</p><div className="acceptance-box"><div className="inspector-title">Completion criteria</div><div className="criterion done"><span>✓</span>Trace the request path with source references</div><div className="criterion done"><span>✓</span>Record observed behavior and limitations</div><div className="criterion"><span>○</span>Propose implementation handoff</div></div></section><section className="panel"><div className="panel-heading"><div><h3>Evidence produced</h3><p>{issue.evidenceCount} sources connected to this issue</p></div><button className="secondary-button" type="button">Open viewer</button></div><div className="evidence-list"><EvidenceRow title="Search request enters renderer bridge" source="src/renderer/search.ts · line 42" kind="Observed" /><EvidenceRow title="IPC call reaches local process" source="main/search-handler.ts · line 88" kind="Derived" /><EvidenceRow title="Network fallback remains unverified" source="Run #24 · limitation" kind="Unknown" /></div></section></div>;
+}
+
+function PlaneConnectModal({ connection, onClose, onSubmit }: { connection: PlaneConnectionStatus; onClose: () => void; onSubmit: (input: { baseUrl: string; workspaceSlug: string; apiKey: string; projectId?: string }) => void }) {
+  const [baseUrl, setBaseUrl] = useState(connection.baseUrl ?? "https://api.plane.so");
+  const [workspaceSlug, setWorkspaceSlug] = useState(connection.workspaceSlug ?? "");
+  const [projectId, setProjectId] = useState(connection.projectId ?? "");
+  const [apiKey, setApiKey] = useState("");
+  return <div className="modal-backdrop"><form className="connect-modal" onSubmit={(event) => { event.preventDefault(); onSubmit({ baseUrl, workspaceSlug, projectId: projectId || undefined, apiKey }); }}><div className="modal-header"><div><div className="eyebrow">Workspace connection</div><h2>Connect Plane</h2></div><button className="icon-button small" type="button" onClick={onClose} aria-label="Close">×</button></div><p className="modal-copy">Daily keeps the Plane API key in the Electron main process and stores it with the operating system secure storage when available.</p><label>Plane URL<input value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} placeholder="https://api.plane.so" required /></label><label>Workspace slug<input value={workspaceSlug} onChange={(event) => setWorkspaceSlug(event.target.value)} placeholder="my-team" required /></label><label>Project ID <span className="label-hint">optional</span><input value={projectId} onChange={(event) => setProjectId(event.target.value)} placeholder="project UUID" /></label><label>API key<input type="password" value={apiKey} onChange={(event) => setApiKey(event.target.value)} placeholder="Plane personal access token" required /></label>{connection.error && <div className="modal-error">{connection.error}</div>}<div className="modal-actions"><button className="secondary-button" type="button" onClick={onClose}>Cancel</button><button className="primary-button" type="submit">Connect and test</button></div></form></div>;
 }
 
 function EvidenceRow({ title, source, kind }: { title: string; source: string; kind: string }) {
