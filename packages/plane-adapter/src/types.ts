@@ -1,3 +1,10 @@
+export type {
+  PlaneBaseIssue,
+  PlaneIssue as PlaneSourceIssue,
+  PlaneProject as PlaneSourceProject,
+  PlaneWorkspace as PlaneSourceWorkspace,
+} from "../../plane-reuse/src/index.ts";
+
 export type PlaneIssueStatus = "backlog" | "todo" | "in_progress" | "in_review" | "blocked" | "done" | "cancelled";
 
 export type PlaneStateGroup = "backlog" | "unstarted" | "started" | "completed" | "cancelled" | "triage";

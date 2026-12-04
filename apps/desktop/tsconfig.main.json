@@ -1,13 +1,15 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
-    "module": "NodeNext",
-    "moduleResolution": "NodeNext",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
     "outDir": "../../dist-electron",
     "rootDir": "../..",
     "noEmit": false,
     "allowImportingTsExtensions": true,
-    "rewriteRelativeImportExtensions": true
+    "rewriteRelativeImportExtensions": true,
+    "types": ["node", "react"],
+    "typeRoots": ["./node_modules/@types"]
   },
   "include": ["src/main.ts", "src/preload.ts"]
 }
