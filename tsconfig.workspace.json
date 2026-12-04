@@ -10,7 +10,8 @@
     "noEmit": true,
     "jsx": "react-jsx",
     "esModuleInterop": true,
-    "types": ["node"]
+    "types": ["node", "react"],
+    "typeRoots": ["./apps/desktop/node_modules/@types"]
   },
   "include": [
     "packages/**/*.ts",

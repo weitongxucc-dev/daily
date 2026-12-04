@@ -49,6 +49,8 @@ Daily 自有代码负责：
 - 问题诊断和交付工作流
 - Electron Main Process 和本地项目运行环境
 
+当前 `packages/plane-reuse` 已建立类型复用边界，直接引用 `upstream/plane/packages/types` 的 `TIssue`、`IProject` 和 `IWorkspace`。Plane 的完整服务包和 UI 包会在 Daily 的 pnpm 工作区接线阶段接入。
+
 ## 许可证
 
 Plane 源码采用 AGPL-3.0。Daily 复用或修改 Plane 源码时保留版权、许可证和对应的源代码提供义务。
