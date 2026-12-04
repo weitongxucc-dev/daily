@@ -5,6 +5,7 @@ import { safeStorage } from "electron";
 import { MockReaTransport, ReaConnector } from "../../../../../packages/connectors/src/rea.ts";
 import { PlaneHttpClient, type PlaneProject } from "../../../../../packages/plane-adapter/src/http.ts";
 import type { PlaneCurrentUser } from "../../../../../packages/plane-adapter/src/http.ts";
+import { PlaneResourceStore } from "../../../../../packages/plane-reuse/src/resources.ts";
 import { JsonFileRunStore } from "../../../../../packages/runtime/src/file-store.ts";
 import { SingleAgentRunCoordinator } from "../../../../../packages/runtime/src/coordinator.ts";
 import { ContextPackageBuilder } from "../../../../../packages/runtime/src/context.ts";
@@ -85,7 +86,7 @@ export class DailyRuntimeService {
       apiKey: input.apiKey,
     });
     const user = await client.getCurrentUser();
-    const projects = await client.listProjects();
+    const resources = await new PlaneResourceStore(client).load();
     this.plane = client;
     this.status = {
       configured: true,
@@ -93,7 +94,7 @@ export class DailyRuntimeService {
       workspaceSlug: input.workspaceSlug,
       projectId: input.projectId,
       user,
-      projects,
+      projects: resources.projects,
     };
     this.persistPlaneConfig(input);
     return this.getConnectionStatus();
