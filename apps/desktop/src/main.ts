@@ -11,7 +11,7 @@ function createWindow() {
     height: 940,
     minWidth: 1120,
     minHeight: 720,
-    title: "Problem-to-Delivery Workbench",
+    title: "Daily",
     backgroundColor: "#f6f7f9",
     webPreferences: {
       contextIsolation: true,

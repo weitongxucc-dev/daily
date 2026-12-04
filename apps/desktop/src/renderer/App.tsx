@@ -70,8 +70,8 @@ function App() {
         <div className="brand-lockup">
           <div className="brand-mark">P</div>
           <div>
-            <div className="brand-name">Problem-to-Delivery</div>
-            <div className="brand-subtitle">Workbench</div>
+            <div className="brand-name">Daily</div>
+            <div className="brand-subtitle">Problem-to-Delivery Workbench</div>
           </div>
         </div>
         <div className="workspace-switcher">

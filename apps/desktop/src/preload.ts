@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from "electron";
 
-contextBridge.exposeInMainWorld("workbenchDesktop", {
+contextBridge.exposeInMainWorld("dailyDesktop", {
   getRuntime: () => ipcRenderer.invoke("app:get-runtime"),
 });

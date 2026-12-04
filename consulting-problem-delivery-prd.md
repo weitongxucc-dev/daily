@@ -5,8 +5,9 @@
 - 文档状态：Draft
 - 版本：0.2
 - 日期：2026-12-03
+- 产品名称：Daily
 - 工作名称：通用问题解决与交付工作台
-- 英文工作名称：Problem-to-Delivery Workbench
+- 英文定位描述：Problem-to-Delivery Workbench
 - 产品形态：Desktop-first，移动端暂不规划
 - 基础平台：Plane-first，可兼容其他工作管理系统
 - Agent 执行层：自建 Orchestrator，兼容 OpenBot、Multica、REA 和其他 MCP Runtime

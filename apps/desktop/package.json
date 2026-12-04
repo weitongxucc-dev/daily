@@ -1,8 +1,8 @@
 {
-  "name": "problem-to-delivery-desktop",
+  "name": "daily-desktop",
   "version": "0.1.0",
   "private": true,
-  "description": "Desktop client shell for the Problem-to-Delivery Workbench",
+  "description": "Desktop client shell for Daily",
   "type": "module",
   "main": "dist-electron/main.js",
   "scripts": {

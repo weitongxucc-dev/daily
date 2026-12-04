@@ -7,7 +7,7 @@ declare module "*.css" {
 
 declare global {
   interface Window {
-    workbenchDesktop?: {
+    dailyDesktop?: {
       getRuntime: () => Promise<{
         platform: string;
         version: string;

@@ -1,6 +1,8 @@
-# Problem-to-Delivery Workbench
+# Daily
 
-通用问题解决与交付桌面客户端的产品设计与实施计划。
+Daily 是一个面向软件开发、咨询、研究和服务产品开发的通用问题解决与交付桌面客户端。
+
+Problem-to-Delivery Workbench 是 Daily 的工作台定位描述。
 
 ## 当前文档
 
