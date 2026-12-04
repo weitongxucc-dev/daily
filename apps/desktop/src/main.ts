@@ -1,7 +1,7 @@
 import { app, BrowserWindow, ipcMain, shell } from "electron";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { DailyRuntimeService, type DesktopRunInput, type PlaneConnectionInput } from "./main/services/daily-runtime.ts";
+import { DailyRuntimeService, type DesktopRunInput, type PlaneConnectionInput, type SolutionIssueInput } from "./main/services/daily-runtime.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const isDevelopment = Boolean(process.env.VITE_DEV_SERVER_URL);
@@ -65,6 +65,14 @@ app.whenReady().then(() => {
   ipcMain.handle("run:get", (event, runId: string) => {
     assertTrustedSender(event);
     return runtimeService.getRun(runId);
+  });
+  ipcMain.handle("context:get", (event, contextPackageId: string) => {
+    assertTrustedSender(event);
+    return runtimeService.getContextPackage(contextPackageId);
+  });
+  ipcMain.handle("issue:create-solution", async (event, input: SolutionIssueInput) => {
+    assertTrustedSender(event);
+    return runtimeService.createSolutionIssue(input);
   });
 
   createWindow();

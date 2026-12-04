@@ -29,8 +29,11 @@ declare global {
         run: { id: string; status: string };
         connectorCall: { status: string };
         evidence: Array<{ id: string; status: string }>;
+        contextPackage: { id: string; digest: string; evidenceRefs: string[]; status: string };
       }>;
       getRun: (runId: string) => Promise<{ id: string; status: string } | undefined>;
+      getContextPackage: (contextPackageId: string) => Promise<{ id: string; digest: string; evidenceRefs: string[]; status: string } | undefined>;
+      createSolutionIssue: (input: { sourceIssueId: string; contextPackageId: string; title: string; projectId?: string }) => Promise<{ id: string; identifier: string; name: string }>;
     };
   }
 }

@@ -6,4 +6,6 @@ contextBridge.exposeInMainWorld("dailyDesktop", {
   connectPlane: (input: { baseUrl: string; workspaceSlug: string; apiKey: string; projectId?: string }) => ipcRenderer.invoke("plane:connect", input),
   startRun: (input: { issueId: string; question: string; targetPath: string }) => ipcRenderer.invoke("run:start", input),
   getRun: (runId: string) => ipcRenderer.invoke("run:get", runId),
+  getContextPackage: (contextPackageId: string) => ipcRenderer.invoke("context:get", contextPackageId),
+  createSolutionIssue: (input: { sourceIssueId: string; contextPackageId: string; title: string; projectId?: string }) => ipcRenderer.invoke("issue:create-solution", input),
 });

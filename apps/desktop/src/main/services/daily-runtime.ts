@@ -6,7 +6,9 @@ import { MockReaTransport, ReaConnector } from "../../../../../packages/connecto
 import { PlaneHttpClient, type PlaneProject } from "../../../../../packages/plane-adapter/src/http.ts";
 import type { PlaneCurrentUser } from "../../../../../packages/plane-adapter/src/http.ts";
 import { JsonFileRunStore } from "../../../../../packages/runtime/src/file-store.ts";
-import { InMemoryEvidenceStore, SingleAgentRunCoordinator } from "../../../../../packages/runtime/src/coordinator.ts";
+import { SingleAgentRunCoordinator } from "../../../../../packages/runtime/src/coordinator.ts";
+import { ContextPackageBuilder } from "../../../../../packages/runtime/src/context.ts";
+import { JsonFileContextPackageStore, JsonFileEvidenceStore } from "../../../../../packages/runtime/src/domain-store.ts";
 import { createQueuedRun } from "../../../../../packages/runtime/src/index.ts";
 
 export interface PlaneConnectionInput {
@@ -32,6 +34,13 @@ export interface DesktopRunInput {
   targetPath: string;
 }
 
+export interface SolutionIssueInput {
+  sourceIssueId: string;
+  contextPackageId: string;
+  title: string;
+  projectId?: string;
+}
+
 interface StoredConfig {
   baseUrl: string;
   workspaceSlug: string;
@@ -42,7 +51,9 @@ interface StoredConfig {
 export class DailyRuntimeService {
   private readonly configPath: string;
   private readonly runs: JsonFileRunStore;
-  private readonly evidence = new InMemoryEvidenceStore();
+  private readonly evidence: JsonFileEvidenceStore;
+  private readonly contextPackages: JsonFileContextPackageStore;
+  private readonly contextBuilder: ContextPackageBuilder;
   private readonly rea = new ReaConnector(new MockReaTransport());
   private readonly connectors = new Map([["rea", this.rea]]);
   private readonly coordinator: SingleAgentRunCoordinator;
@@ -53,6 +64,9 @@ export class DailyRuntimeService {
     mkdirSync(dataDirectory, { recursive: true });
     this.configPath = path.join(dataDirectory, "plane-config.json");
     this.runs = new JsonFileRunStore(path.join(dataDirectory, "runs.json"));
+    this.evidence = new JsonFileEvidenceStore(path.join(dataDirectory, "evidence.json"));
+    this.contextPackages = new JsonFileContextPackageStore(path.join(dataDirectory, "context-packages.json"));
+    this.contextBuilder = new ContextPackageBuilder(this.contextPackages);
     this.coordinator = new SingleAgentRunCoordinator(this.runs, this.evidence, this.connectors);
     this.restorePlaneConfig();
   }
@@ -93,7 +107,7 @@ export class DailyRuntimeService {
       idempotencyKey: `${input.issueId}:rea:${Date.now()}`,
       trigger: { kind: "manual", actorId: "desktop-user" },
     });
-    return this.coordinator.execute({
+    const result = await this.coordinator.execute({
       run,
       connectorId: "rea",
       capability: "analyze",
@@ -106,10 +120,42 @@ export class DailyRuntimeService {
       },
       agentId: "agent-investigator",
     });
+    const contextPackage = this.contextBuilder.build({
+      id: `context-${result.run.id}`,
+      issueId: input.issueId,
+      objective: input.question,
+      evidence: result.evidence,
+      createdBy: "agent-investigator",
+      createdAt: new Date().toISOString(),
+    });
+    return { ...result, contextPackage };
   }
 
   getRun(runId: string) {
     return this.runs.get(runId);
+  }
+
+  getContextPackage(contextPackageId: string) {
+    return this.contextPackages.get(contextPackageId);
+  }
+
+  async createSolutionIssue(input: SolutionIssueInput) {
+    if (!this.plane) throw new Error("Connect Plane before creating a solution Issue");
+    const projectId = input.projectId ?? this.status.projectId;
+    if (!projectId) throw new Error("A Plane project ID is required for the solution Issue");
+    const contextPackage = this.contextPackages.get(input.contextPackageId);
+    if (!contextPackage) throw new Error(`Context Package not found: ${input.contextPackageId}`);
+    return this.plane.createIssue({
+      projectId,
+      name: input.title,
+      description: `Generated from Daily research Issue ${input.sourceIssueId}.\n\nContext Package: ${contextPackage.id}\nDigest: ${contextPackage.digest}`,
+      externalId: contextPackage.id,
+      externalSource: "daily",
+      customFields: {
+        daily_context_package_id: contextPackage.id,
+        daily_source_issue_id: input.sourceIssueId,
+      },
+    });
   }
 
   private restorePlaneConfig(): void {

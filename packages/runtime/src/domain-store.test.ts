@@ -1,0 +1,44 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Evidence } from "../../contracts/src/index.ts";
+import { ContextPackageBuilder } from "./context.ts";
+import { JsonFileContextPackageStore, JsonFileEvidenceStore } from "./domain-store.ts";
+
+const directory = mkdtempSync(join(tmpdir(), "daily-domain-"));
+const evidencePath = join(directory, "evidence.json");
+const contextPath = join(directory, "context.json");
+const evidence: Evidence = {
+  id: "evidence-1",
+  sourceRef: { id: "source-1", type: "interview" },
+  producedAt: "2026-12-04T00:00:00.000Z",
+  content: "The support team searches across three systems.",
+  observationType: "observed",
+  coverage: { status: "complete" },
+  limitations: [],
+  unknowns: ["Search success rate is not measured."],
+  digest: "digest-1",
+  parentEvidenceIds: [],
+  status: "normalized",
+  sync: { status: "local", version: 1 },
+};
+
+try {
+  const evidenceStore = new JsonFileEvidenceStore(evidencePath);
+  evidenceStore.save(evidence);
+  const contextStore = new JsonFileContextPackageStore(contextPath);
+  const context = new ContextPackageBuilder(contextStore).build({
+    id: "context-1",
+    issueId: "issue-1",
+    objective: "Diagnose support search friction",
+    evidence: evidenceStore.list(),
+    createdBy: "agent-1",
+    createdAt: "2026-12-04T00:00:00.000Z",
+  });
+  if (context.evidenceRefs[0] !== "evidence-1") throw new Error("context evidence reference missing");
+  if (context.status !== "draft") throw new Error("context status incorrect");
+  if (new JsonFileEvidenceStore(evidencePath).list().length !== 1) throw new Error("evidence restore failed");
+  if (new JsonFileContextPackageStore(contextPath).get("context-1")?.digest !== context.digest) throw new Error("context restore failed");
+} finally {
+  rmSync(directory, { recursive: true, force: true });
+}

@@ -27,6 +27,7 @@ type RunState = {
   status: string;
   evidenceCount: number;
   message: string;
+  contextPackageId?: string;
 };
 
 const issues: Issue[] = [
@@ -117,9 +118,24 @@ function App() {
         status: result.run.status,
         evidenceCount: result.evidence.length,
         message: "Evidence captured and saved locally.",
+        contextPackageId: result.contextPackage?.id,
       });
     } catch (error) {
       setRunState({ id: "failed", status: "failed", evidenceCount: 0, message: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
+  async function createSolutionIssue(issue: Issue) {
+    if (!runState?.contextPackageId || !window.dailyDesktop) return;
+    try {
+      const created = await window.dailyDesktop.createSolutionIssue({
+        sourceIssueId: issue.id,
+        contextPackageId: runState.contextPackageId,
+        title: `Solution handoff: ${issue.title}`,
+      });
+      setRunState({ ...runState, message: `Created ${created.identifier} in Plane.` });
+    } catch (error) {
+      setRunState({ ...runState, message: error instanceof Error ? error.message : String(error) });
     }
   }
 
@@ -193,7 +209,7 @@ function App() {
           </div>
 
           {activeView === "overview" && <Overview onSelectIssue={selectIssue} />}
-          {activeView === "issue" && <IssueWorkspace issue={selectedIssue} onRun={runIssue} />}
+          {activeView === "issue" && <IssueWorkspace issue={selectedIssue} onRun={runIssue} onHandoff={createSolutionIssue} canHandoff={Boolean(runState?.contextPackageId && connection.configured)} />}
           {activeView === "evidence" && <EvidenceViewer />}
           {activeView === "deliverable" && <DeliverablePreview />}
         </main>
@@ -215,6 +231,7 @@ function App() {
             <div className="context-row"><span className="context-key">Issue</span><strong>{selectedIssue.id}</strong></div>
             <div className="context-row"><span className="context-key">Type</span><span className="type-chip">{selectedIssue.type}</span></div>
             <div className="context-row"><span className="context-key">Evidence</span><strong>{selectedIssue.evidenceCount} sources</strong></div>
+            {runState?.contextPackageId && <div className="context-row"><span className="context-key">Context</span><strong>{runState.contextPackageId.slice(0, 16)}</strong></div>}
             <div className="context-row"><span className="context-key">Runtime</span><span>Local / macOS</span></div>
           </div>
           <div className="inspector-section">
@@ -256,8 +273,8 @@ function Stage({ label, value, tone }: { label: string; value: string; tone: str
   return <div className={`stage ${tone}`}><span className="stage-marker" /><div><strong>{label}</strong><span>{value}</span></div></div>;
 }
 
-function IssueWorkspace({ issue, onRun }: { issue: Issue; onRun: (issue: Issue) => void }) {
-  return <div className="detail-page"><section className="panel issue-detail"><div className="detail-title-row"><div><span className="issue-key large">{issue.id}</span><span className="type-chip">{issue.type}</span><h2>{issue.title}</h2></div><button className="primary-button" type="button" onClick={() => onRun(issue)}>Run analysis</button></div><p className="detail-description">{issue.description}</p><div className="acceptance-box"><div className="inspector-title">Completion criteria</div><div className="criterion done"><span>✓</span>Trace the request path with source references</div><div className="criterion done"><span>✓</span>Record observed behavior and limitations</div><div className="criterion"><span>○</span>Propose implementation handoff</div></div></section><section className="panel"><div className="panel-heading"><div><h3>Evidence produced</h3><p>{issue.evidenceCount} sources connected to this issue</p></div><button className="secondary-button" type="button">Open viewer</button></div><div className="evidence-list"><EvidenceRow title="Search request enters renderer bridge" source="src/renderer/search.ts · line 42" kind="Observed" /><EvidenceRow title="IPC call reaches local process" source="main/search-handler.ts · line 88" kind="Derived" /><EvidenceRow title="Network fallback remains unverified" source="Run #24 · limitation" kind="Unknown" /></div></section></div>;
+function IssueWorkspace({ issue, onRun, onHandoff, canHandoff }: { issue: Issue; onRun: (issue: Issue) => void; onHandoff: (issue: Issue) => void; canHandoff: boolean }) {
+  return <div className="detail-page"><section className="panel issue-detail"><div className="detail-title-row"><div><span className="issue-key large">{issue.id}</span><span className="type-chip">{issue.type}</span><h2>{issue.title}</h2></div><div className="detail-actions"><button className="secondary-button" type="button" disabled={!canHandoff} onClick={() => onHandoff(issue)}>Create solution Issue</button><button className="primary-button" type="button" onClick={() => onRun(issue)}>Run analysis</button></div></div><p className="detail-description">{issue.description}</p><div className="acceptance-box"><div className="inspector-title">Completion criteria</div><div className="criterion done"><span>✓</span>Trace the request path with source references</div><div className="criterion done"><span>✓</span>Record observed behavior and limitations</div><div className="criterion"><span>○</span>Propose implementation handoff</div></div></section><section className="panel"><div className="panel-heading"><div><h3>Evidence produced</h3><p>{issue.evidenceCount} sources connected to this issue</p></div><button className="secondary-button" type="button">Open viewer</button></div><div className="evidence-list"><EvidenceRow title="Search request enters renderer bridge" source="src/renderer/search.ts · line 42" kind="Observed" /><EvidenceRow title="IPC call reaches local process" source="main/search-handler.ts · line 88" kind="Derived" /><EvidenceRow title="Network fallback remains unverified" source="Run #24 · limitation" kind="Unknown" /></div></section></div>;
 }
 
 function PlaneConnectModal({ connection, onClose, onSubmit }: { connection: PlaneConnectionStatus; onClose: () => void; onSubmit: (input: { baseUrl: string; workspaceSlug: string; apiKey: string; projectId?: string }) => void }) {
