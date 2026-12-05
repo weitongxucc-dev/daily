@@ -13,6 +13,21 @@ Connector Gateway 是桌面客户端调用外部系统和本地工具的统一�
 
 每个连接器需要声明能力、读写权限、数据位置、Runtime 要求、分页、取消、Evidence 产出和审批要求。
 
+## GitHub 只读 Connector
+
+`GitHubReadOnlyConnector` 只调用 GitHub REST API 的 `GET` 端点，支持仓库文件、Issue、Pull Request 和提交记录读取。HTTP 客户端和 token provider 由 Runtime 注入，token 只在单次请求的 Authorization header 中使用，不会进入输出、错误或 Evidence。列表请求会按 GitHub `Link` 响应头读取后续页面，并在达到 `maxPages` 时将 Evidence 的 coverage 标记为 `partial`。
+
+```ts
+import { GitHubReadOnlyConnector } from "./src";
+
+const connector = new GitHubReadOnlyConnector({
+  httpClient: { fetch: (url, init) => fetch(url, init) },
+  tokenProvider: { getToken: async () => process.env.GITHUB_TOKEN },
+});
+```
+
+只读请求会把 401、403 权限拒绝、404、429 或 GitHub rate limit 映射为不包含凭据的 `ConnectorError`，成功结果会生成包含 `sourceRef`、`sourceLocation`、`coverage` 和 SHA-256 `digest`/`targetDigest` 的 `EvidenceDraft`。空结果仍会生成 Evidence，并记录未知项。
+
 ## 示例
 
 ```ts

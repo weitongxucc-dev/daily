@@ -61,6 +61,8 @@ export interface EvidenceDraft {
   unknowns?: string[];
   provider?: string;
   providerVersion?: string;
+  /** Digest of the normalized source result, when supplied by a connector. */
+  digest?: string;
   targetDigest?: string;
 }
 
