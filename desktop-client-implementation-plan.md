@@ -7,14 +7,14 @@
 ## 2. 第一条可运行链路
 
 ~~~text
-Plane Issue
+Daily Issue
 → Agent Run
 → MCP / REA Evidence
 → Context Package
 → Implementation Issue
 → GitHub branch / PR
 → CI / Test Verification
-→ Plane 回写
+→ 可选外部系统回写
 ~~~
 
 ## 3. 客户端 V0
@@ -51,17 +51,17 @@ Plane Issue
 
 ### 4.4 Plane Adapter
 
-负责 Plane API、OAuth、Webhook、Issue、评论、状态和关系同步。Webhook 使用 event_id 去重，delivery_id 用于投递诊断。
+负责可选的 Plane API、OAuth、Webhook、Issue、评论、状态和关系同步。Webhook 使用 event_id 去重，delivery_id 用于投递诊断。Daily 不依赖 Plane 运行。
 
 ### 4.5 Domain Service
 
-负责 Evidence、Context Package、Problem、Hypothesis、Decision、Agent Run、审计和交付血缘。
+负责本地 Evidence、Context Package、Problem、Hypothesis、Decision、Agent Run、审计和交付血缘。
 
 ## 5. 核心对象
 
 ~~~text
-PlaneProject
-PlaneIssue
+DailyWorkspace
+DailyIssue
 Agent
 Runtime
 Run
@@ -167,9 +167,9 @@ github.pr.merged
 
 ### Sprint 2
 
-- 完成 Plane Adapter。
+- 完成 Daily 本地 Issue Store。
+- 完成 Plane Adapter 的可选连接和映射。
 - 接收 Plane Webhook。
-- 创建和更新 Issue。
 - 显示同步状态。
 
 ### Sprint 3

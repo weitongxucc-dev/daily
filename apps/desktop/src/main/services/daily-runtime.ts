@@ -6,7 +6,9 @@ import { MockReaTransport, ReaConnector } from "../../../../../packages/connecto
 import { PlaneHttpClient, type PlaneProject } from "../../../../../packages/plane-adapter/src/http.ts";
 import type { PlaneComment } from "../../../../../packages/plane-adapter/src/types.ts";
 import type { PlaneCurrentUser } from "../../../../../packages/plane-adapter/src/http.ts";
+import type { Issue } from "../../../../../packages/contracts/src/index.ts";
 import { PlaneResourceStore } from "../../../../../packages/plane-reuse/src/resources.ts";
+import { JsonFileIssueStore } from "../../../../../packages/runtime/src/issue-store.ts";
 import { JsonFileRunStore } from "../../../../../packages/runtime/src/file-store.ts";
 import { SingleAgentRunCoordinator } from "../../../../../packages/runtime/src/coordinator.ts";
 import { ContextPackageBuilder } from "../../../../../packages/runtime/src/context.ts";
@@ -34,6 +36,7 @@ export interface DesktopRunInput {
   issueId: string;
   question: string;
   targetPath: string;
+  planeIssueId?: string;
 }
 
 export interface SolutionIssueInput {
@@ -53,6 +56,7 @@ interface StoredConfig {
 export class DailyRuntimeService {
   private readonly configPath: string;
   private readonly runs: JsonFileRunStore;
+  private readonly issues: JsonFileIssueStore;
   private readonly evidence: JsonFileEvidenceStore;
   private readonly contextPackages: JsonFileContextPackageStore;
   private readonly contextBuilder: ContextPackageBuilder;
@@ -66,6 +70,7 @@ export class DailyRuntimeService {
     mkdirSync(dataDirectory, { recursive: true });
     this.configPath = path.join(dataDirectory, "plane-config.json");
     this.runs = new JsonFileRunStore(path.join(dataDirectory, "runs.json"));
+    this.issues = new JsonFileIssueStore(path.join(dataDirectory, "issues.json"), defaultIssues());
     this.evidence = new JsonFileEvidenceStore(path.join(dataDirectory, "evidence.json"));
     this.contextPackages = new JsonFileContextPackageStore(path.join(dataDirectory, "context-packages.json"));
     this.contextBuilder = new ContextPackageBuilder(this.contextPackages);
@@ -130,8 +135,15 @@ export class DailyRuntimeService {
       createdBy: "agent-investigator",
       createdAt: new Date().toISOString(),
     });
-    if (this.plane && this.status.projectId) {
-      const workItem = await this.plane.getIssue(this.status.projectId, input.issueId);
+    const localIssue = this.issues.get(input.issueId);
+    if (localIssue) {
+      this.issues.update(input.issueId, {
+        runIds: [...localIssue.runIds, result.run.id],
+        outputContextPackageIds: [...localIssue.outputContextPackageIds, contextPackage.id],
+      });
+    }
+    if (this.plane && this.status.projectId && input.planeIssueId) {
+      const workItem = await this.plane.getIssue(this.status.projectId, input.planeIssueId);
       await this.plane.upsertComment({
         projectId: this.status.projectId,
         workItemId: workItem.id,
@@ -150,6 +162,10 @@ export class DailyRuntimeService {
 
   getContextPackage(contextPackageId: string) {
     return this.contextPackages.get(contextPackageId);
+  }
+
+  listLocalIssues(): readonly Issue[] {
+    return this.issues.list();
   }
 
   async listPlaneIssues(projectId?: string) {
@@ -192,22 +208,16 @@ export class DailyRuntimeService {
   }
 
   async createSolutionIssue(input: SolutionIssueInput) {
-    if (!this.plane) throw new Error("Connect Plane before creating a solution Issue");
-    const projectId = input.projectId ?? this.status.projectId;
-    if (!projectId) throw new Error("A Plane project ID is required for the solution Issue");
     const contextPackage = this.contextPackages.get(input.contextPackageId);
     if (!contextPackage) throw new Error(`Context Package not found: ${input.contextPackageId}`);
-    return this.plane.createIssue({
-      projectId,
-      name: input.title,
-      description: `Generated from Daily research Issue ${input.sourceIssueId}.\n\nContext Package: ${contextPackage.id}\nDigest: ${contextPackage.digest}`,
-      externalId: contextPackage.id,
-      externalSource: "daily",
-      customFields: {
-        daily_context_package_id: contextPackage.id,
-        daily_source_issue_id: input.sourceIssueId,
-      },
+    const now = new Date().toISOString();
+    const issue = createDefaultIssue(`AI-${randomUUID().slice(0, 8).toUpperCase()}`, "solution", input.title, "todo", `Generated from Daily research Issue ${input.sourceIssueId}.\n\nContext Package: ${contextPackage.id}\nDigest: ${contextPackage.digest}`, undefined, now);
+    this.issues.save({
+      ...issue,
+      inputContextPackageIds: [contextPackage.id],
+      parentIssueId: input.sourceIssueId,
     });
+    return { id: issue.id, identifier: issue.id, name: issue.title };
   }
 
   private restorePlaneConfig(): void {
@@ -255,4 +265,35 @@ function validatePlaneUrl(value: string): void {
 
 function escapeHtml(value: string): string {
   return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+}
+
+function defaultIssues(): Issue[] {
+  const createdAt = new Date().toISOString();
+  return [
+    createDefaultIssue("AI-014", "research", "分析客服搜索行为与现有实现", "in_progress", "追踪搜索请求从界面到本地服务的路径，并记录可验证的行为证据。", "agent-investigator", createdAt),
+    createDefaultIssue("AI-015", "diagnosis", "形成客服自动化机会清单", "in_review", "基于访谈和流程资料，整理问题树、假设和需要客户确认的约束。", undefined, createdAt),
+    createDefaultIssue("AI-016", "solution", "生成首版实施路线图", "todo", "将已确认的问题转化为技术、流程和组织三个层面的实施路线图。", undefined, createdAt),
+  ];
+}
+
+function createDefaultIssue(id: string, typeId: string, title: string, status: Issue["status"], description: string, agentId: string | undefined, createdAt: string): Issue {
+  return {
+    id,
+    projectId: "local-workspace",
+    typeId,
+    title,
+    description,
+    status,
+    agentId,
+    inputContextPackageIds: [],
+    outputContextPackageIds: [],
+    runIds: [],
+    artifactIds: [],
+    relationIds: [],
+    completionCriteria: [],
+    customFields: {},
+    sync: { status: "local", version: 1 },
+    createdAt,
+    updatedAt: createdAt,
+  };
 }

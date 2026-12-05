@@ -11,5 +11,6 @@ contextBridge.exposeInMainWorld("dailyDesktop", {
   startRun: (input: { issueId: string; question: string; targetPath: string }) => ipcRenderer.invoke("run:start", input),
   getRun: (runId: string) => ipcRenderer.invoke("run:get", runId),
   getContextPackage: (contextPackageId: string) => ipcRenderer.invoke("context:get", contextPackageId),
+  listLocalIssues: () => ipcRenderer.invoke("issue:list-local"),
   createSolutionIssue: (input: { sourceIssueId: string; contextPackageId: string; title: string; projectId?: string }) => ipcRenderer.invoke("issue:create-solution", input),
 });

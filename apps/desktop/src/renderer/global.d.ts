@@ -29,7 +29,7 @@ declare global {
       listPlaneComments: (input: { issueId: string; projectId?: string }) => Promise<Array<{ id: string; workItemId: string; commentHtml: string; commentText?: string; actorId?: string; createdAt: string; externalId?: string; externalSource?: string }>>;
       addPlaneComment: (input: { issueId: string; text: string; projectId?: string }) => Promise<{ id: string; workItemId: string; commentHtml: string; commentText?: string; createdAt: string; externalId?: string; externalSource?: string }>;
       connectPlane: (input: { baseUrl: string; workspaceSlug: string; apiKey: string; projectId?: string }) => Promise<PlaneConnectionStatus>;
-      startRun: (input: { issueId: string; question: string; targetPath: string }) => Promise<{
+      startRun: (input: { issueId: string; question: string; targetPath: string; planeIssueId?: string }) => Promise<{
         run: { id: string; status: string };
         connectorCall: { status: string };
         evidence: Array<{ id: string; status: string }>;
@@ -37,6 +37,7 @@ declare global {
       }>;
       getRun: (runId: string) => Promise<{ id: string; status: string } | undefined>;
       getContextPackage: (contextPackageId: string) => Promise<{ id: string; digest: string; evidenceRefs: string[]; status: string } | undefined>;
+      listLocalIssues: () => Promise<Array<{ id: string; projectId: string; typeId: string; title: string; description?: string; status: string; agentId?: string; outputContextPackageIds: string[]; runIds: string[]; updatedAt: string }>>;
       createSolutionIssue: (input: { sourceIssueId: string; contextPackageId: string; title: string; projectId?: string }) => Promise<{ id: string; identifier: string; name: string }>;
     };
   }

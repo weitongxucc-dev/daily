@@ -4,7 +4,7 @@ Daily 是一个面向软件开发、咨询、研究和服务产品开发的通�
 
 Problem-to-Delivery Workbench 是 Daily 的工作台定位描述。
 
-Daily 基于 Plane 开源代码发展，Plane 作为项目、Workspace 和 Work Item 的基础能力来源。Daily 保持独立产品形态，并在其上增加 Agent、Evidence、Context Package 和交付编排能力。
+Daily 借鉴 Plane 的 Work Item、状态流和协作交互，也借鉴 Multica 的 Issue-Agent 运行方式。Daily 保持独立产品形态，自己的本地领域模型和 Agent Runtime 不依赖 Plane 服务。
 
 ## 当前文档
 
@@ -14,7 +14,7 @@ Daily 基于 Plane 开源代码发展，Plane 作为项目、Workspace 和 Work 
 
 ## 产品方向
 
-桌面客户端连接 Plane、Agent Runtime、REA、GitHub 和其他 MCP Connector，支持从目标、问题、证据到执行和交付的完整链路。
+Daily 以本地工作区、Agent Runtime、REA、GitHub 和 MCP Connector 为核心，支持从目标、问题、证据到执行和交付的完整链路。Plane 属于可选外部连接器，用于导入、同步或回写已有 Work Item。
 
 当前阶段聚焦软件开发和咨询两个垂直切片，移动端暂不规划。
 

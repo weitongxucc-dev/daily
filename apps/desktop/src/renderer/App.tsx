@@ -80,31 +80,19 @@ function App() {
 
   useEffect(() => {
     const desktop = window.dailyDesktop;
-    if (desktop) void desktop.getPlaneConnection().then(setConnection);
+    if (!desktop) return;
+    void desktop.getPlaneConnection().then(setConnection);
+    void desktop.listLocalIssues().then((localIssues) => {
+      const mappedIssues = localIssues.map(mapLocalIssue);
+      if (mappedIssues.length === 0) return;
+      setWorkspaceIssues(mappedIssues);
+      setSelectedIssue((current) => current.id.startsWith("AI-") ? mappedIssues[0] : current);
+    }).catch(() => undefined);
   }, []);
 
   useEffect(() => {
     const desktop = window.dailyDesktop;
-    if (!desktop || !connection.configured || !connection.projectId) return;
-    void desktop.listPlaneIssues(connection.projectId).then((planeIssues) => {
-      const mappedIssues = planeIssues.map((issue) => ({
-        id: issue.identifier,
-        planeId: issue.id,
-        title: issue.name,
-        type: "Plane Work Item",
-        status: displayIssueStatus(issue.status),
-        owner: "Plane project",
-        description: issue.description ?? "No description provided.",
-        evidenceCount: 0,
-      }));
-      setWorkspaceIssues(mappedIssues);
-      if (mappedIssues.length > 0) setSelectedIssue((current) => current.id.startsWith("AI-") ? mappedIssues[0] : current);
-    }).catch(() => undefined);
-  }, [connection.configured, connection.projectId]);
-
-  useEffect(() => {
-    const desktop = window.dailyDesktop;
-    if (!desktop || !connection.configured || !connection.projectId || selectedIssue.id.startsWith("AI-")) return;
+    if (!desktop || !connection.configured || !connection.projectId || !selectedIssue.planeId) return;
     void desktop.getPlaneIssue({ issueId: selectedIssue.planeId ?? selectedIssue.id, projectId: connection.projectId }).then((issue) => {
       setSelectedIssue((current) => ({
         ...current,
@@ -152,9 +140,10 @@ function App() {
     setRunState({ id: "pending", status: "running", evidenceCount: 0, message: "Starting Investigator Agent…" });
     try {
       const result = await window.dailyDesktop.startRun({
-        issueId: issue.planeId ?? issue.id,
+        issueId: issue.id,
         question: issue.description,
         targetPath: "workspace://current-project",
+        planeIssueId: issue.planeId,
       });
       setRunState({
         id: result.run.id,
@@ -163,8 +152,8 @@ function App() {
         message: "Evidence captured and saved locally.",
         contextPackageId: result.contextPackage?.id,
       });
-      if (connection.configured && connection.projectId) {
-        const comments = await window.dailyDesktop.listPlaneComments({ issueId: issue.planeId ?? issue.id, projectId: connection.projectId });
+      if (connection.configured && connection.projectId && issue.planeId) {
+        const comments = await window.dailyDesktop.listPlaneComments({ issueId: issue.planeId, projectId: connection.projectId });
         setSelectedIssue((current) => ({
           ...current,
           comments: comments.map((comment) => ({ id: comment.id, text: comment.commentText ?? stripHtml(comment.commentHtml), createdAt: comment.createdAt })),
@@ -183,14 +172,14 @@ function App() {
         contextPackageId: runState.contextPackageId,
         title: `Solution handoff: ${issue.title}`,
       });
-      setRunState({ ...runState, message: `Created ${created.identifier} in Plane.` });
+      setRunState({ ...runState, message: `Created ${created.identifier} in Daily.` });
     } catch (error) {
       setRunState({ ...runState, message: error instanceof Error ? error.message : String(error) });
     }
   }
 
   async function addComment(issue: Issue, text: string) {
-    if (!window.dailyDesktop || !connection.configured || !connection.projectId) return;
+    if (!window.dailyDesktop || !connection.configured || !connection.projectId || !issue.planeId) return;
     try {
       const comment = await window.dailyDesktop.addPlaneComment({ issueId: issue.planeId ?? issue.id, text, projectId: connection.projectId });
       setSelectedIssue((current) => ({
@@ -212,7 +201,7 @@ function App() {
     <div className="app-shell">
       <header className="topbar">
         <div className="brand-lockup">
-          <div className="brand-mark">P</div>
+          <div className="brand-mark">D</div>
           <div>
             <div className="brand-name">Daily</div>
             <div className="brand-subtitle">Problem-to-Delivery Workbench</div>
@@ -278,7 +267,7 @@ function App() {
           </div>
 
           {activeView === "overview" && <Overview items={workspaceIssues} onSelectIssue={selectIssue} />}
-          {activeView === "issue" && <IssueWorkspace issue={selectedIssue} onRun={runIssue} onHandoff={createSolutionIssue} onComment={addComment} canHandoff={Boolean(runState?.contextPackageId && connection.configured)} canComment={Boolean(connection.configured && connection.projectId && !selectedIssue.id.startsWith("AI-"))} />}
+          {activeView === "issue" && <IssueWorkspace issue={selectedIssue} onRun={runIssue} onHandoff={createSolutionIssue} onComment={addComment} canHandoff={Boolean(runState?.contextPackageId)} canComment={Boolean(connection.configured && connection.projectId && selectedIssue.planeId)} />}
           {activeView === "evidence" && <EvidenceViewer />}
           {activeView === "deliverable" && <DeliverablePreview />}
         </main>
@@ -353,6 +342,27 @@ function displayIssueStatus(status: string): string {
     cancelled: "Cancelled",
   };
   return labels[status] ?? status;
+}
+
+function mapLocalIssue(issue: { id: string; typeId: string; title: string; description?: string; status: string; agentId?: string; outputContextPackageIds: string[] }): Issue {
+  return {
+    id: issue.id,
+    title: issue.title,
+    type: formatIssueType(issue.typeId),
+    status: displayIssueStatus(issue.status),
+    owner: issue.agentId === "agent-investigator" ? "Investigator Agent" : "Unassigned",
+    description: issue.description ?? "No description provided.",
+    evidenceCount: issue.outputContextPackageIds.length,
+  };
+}
+
+function formatIssueType(typeId: string): string {
+  const labels: Record<string, string> = {
+    research: "Research",
+    diagnosis: "Problem Diagnosis",
+    solution: "Solution Design",
+  };
+  return labels[typeId] ?? typeId;
 }
 
 function stripHtml(value: string): string {

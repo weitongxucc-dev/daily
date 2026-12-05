@@ -1,6 +1,6 @@
 # Runtime
 
-The desktop runtime provides `InMemoryRunStore` for isolated tests and `JsonFileRunStore` for the first durable local implementation. Both expose the same `RunStore` interface.
+The desktop runtime provides `InMemoryRunStore` for isolated tests and `JsonFileRunStore` for the first durable local implementation. Both expose the same `RunStore` interface. `JsonFileIssueStore` keeps Daily Issues locally so the product can run without Plane or another remote service.
 
 The interface is intentionally small so a SQLite-backed store can replace it later:
 

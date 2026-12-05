@@ -2,7 +2,7 @@
 
 ## Product boundary
 
-The desktop application is the primary user interface. Plane remains the project and work-item backend. The local runtime owns local files, Git, REA, MCP processes and test commands. A domain service stores Evidence, Context Packages, Decisions, Run history and delivery lineage.
+The desktop application is the primary product. Daily owns the local workspace, Issues, Agent Runs, Evidence, Context Packages, Decisions and delivery lineage. Plane is an optional connector for teams that want to import, synchronize or write back existing Work Items.
 
 ## Process boundary
 
@@ -16,7 +16,7 @@ Main process
 Local runtime
   REA, MCP, Git, tests and local Agent execution
 
-Remote services
+Optional integrations
   Plane API and Webhooks, GitHub, domain service and customer Runtime
 ```
 
@@ -25,14 +25,14 @@ The renderer does not access credentials, arbitrary paths or child processes. Th
 ## First vertical slice
 
 ```text
-Plane Issue
+Daily Issue
 → Agent Run
 → MCP / REA Evidence
 → Context Package
 → Implementation Issue
 → GitHub branch and PR
 → CI / Test Verification
-→ Plane writeback
+→ Optional external writeback
 ```
 
 ## V0 user interface
@@ -51,6 +51,6 @@ The main window uses a three-column layout. The left column contains workspace n
 - Define object and event schemas before real integrations.
 - Use idempotency keys for Run creation and webhook handling.
 - Store Evidence with source references, digests, coverage, limitations and unknowns.
-- Persist local events while Plane or a Runtime is unavailable.
+- Persist local events while optional integrations or a Runtime are unavailable.
 - Keep third-party provider adapters outside the domain model.
 - Add real credentials only after mock flows and state transitions are tested.

@@ -70,6 +70,10 @@ app.whenReady().then(() => {
     assertTrustedSender(event);
     return runtimeService.getContextPackage(contextPackageId);
   });
+  ipcMain.handle("issue:list-local", (event) => {
+    assertTrustedSender(event);
+    return runtimeService.listLocalIssues();
+  });
   ipcMain.handle("plane:list-issues", async (event, projectId?: string) => {
     assertTrustedSender(event);
     return runtimeService.listPlaneIssues(projectId);

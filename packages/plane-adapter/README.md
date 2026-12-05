@@ -1,6 +1,6 @@
 # Plane Adapter
 
-Plane Adapter 将 Plane API v2 和 v2 Webhook 事件映射到桌面客户端的领域对象。
+Plane Adapter 是 Daily 的可选外部连接器，将 Plane API v2 和 v2 Webhook 事件映射到桌面客户端的领域对象。Daily 的本地 Issue、Run、Evidence 和 Context Package 不依赖这个 Adapter。
 
 当前提供：
 
