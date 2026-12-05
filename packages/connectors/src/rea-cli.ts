@@ -104,6 +104,14 @@ export class ReaCliTransport implements ReaTransport {
 
       const terminate = (signal: NodeJS.Signals = "SIGTERM"): void => {
         if (child.exitCode !== null || child.signalCode !== null) return;
+        if (process.platform !== "win32" && child.pid) {
+          try {
+            process.kill(-child.pid, signal);
+            return;
+          } catch {
+            // Fall back to the child handle if the process group has exited.
+          }
+        }
         try {
           child.kill(signal);
         } catch {
@@ -202,6 +210,7 @@ export class ReaCliTransport implements ReaTransport {
     const spawnOptions: SpawnOptions = {
       cwd: this.options.cwd,
       env: this.options.env ? { ...process.env, ...this.options.env } : process.env,
+      detached: process.platform !== "win32",
       shell: false,
       windowsHide: true,
       stdio: ["pipe", "pipe", "pipe"],

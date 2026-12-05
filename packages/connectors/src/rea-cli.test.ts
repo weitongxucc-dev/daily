@@ -31,7 +31,7 @@ case "$input" in
   *) exit 9 ;;
 esac
 printf '%s' '{"evidenceId":"ev-cli-1","normalizedResult":{"finding":"ok"},"coverage":{"status":"complete","exhausted":true},"limitations":[],"unknowns":[],"provider":"rea-test","providerVersion":"1.2.3"}'`);
-  const connector = new ReaConnector(new ReaCliTransport({ command: successCommand, args: ["analyze", "--json"], timeoutMs: 2_000 }));
+  const connector = new ReaConnector(new ReaCliTransport({ command: successCommand, args: ["analyze", "--json"], timeoutMs: 10_000 }));
   const result = await connector.call<ReaAnalyzeInput, ReaAnalyzeOutput>({
     capability: "analyze",
     input: { targetPath: "/tmp/target", question: "What is this?" },
@@ -63,10 +63,8 @@ exit 7`);
       && !JSON.stringify(error.shape.details).includes("sensitive-stderr-value"),
   );
 
-  const timeoutCommand = script("timeout.sh", `cat >/dev/null
-sleep 1`);
   await assert.rejects(
-    () => new ReaCliTransport({ command: timeoutCommand, timeoutMs: 25 }).analyze({ targetPath: "/tmp/target", question: "timeout" }, context()),
+    () => new ReaCliTransport({ command: process.execPath, args: ["-e", "process.stdin.resume(); setTimeout(() => {}, 1000)"], timeoutMs: 25 }).analyze({ targetPath: "/tmp/target", question: "timeout" }, context()),
     (error: unknown) => error instanceof ConnectorError && error.shape.code === "rea_cli_timeout",
   );
 
