@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 
 type View = "overview" | "issue" | "evidence" | "deliverable";
 
@@ -48,6 +48,15 @@ type DeliverableRecord = {
   updatedAt: string;
 };
 
+type AgentFormInput = {
+  name: string;
+  description?: string;
+  instructions: string;
+  connectorIds: string[];
+  access: DailyAgent["access"];
+  approvalPolicy: DailyAgent["approvalPolicy"];
+};
+
 const issues: Issue[] = [
   {
     id: "AI-014",
@@ -95,9 +104,10 @@ function App() {
   const [workspaceIssues, setWorkspaceIssues] = useState<Issue[]>(issues);
   const [workspaceRoot, setWorkspaceRoot] = useState<string | undefined>();
   const [issueTypes, setIssueTypes] = useState<Array<{ id: string; name: string }>>([]);
-  const [agents, setAgents] = useState<Array<{ id: string; name: string }>>([]);
+  const [agents, setAgents] = useState<DailyAgent[]>([]);
   const [deliverables, setDeliverables] = useState<DeliverableRecord[]>([]);
   const [showNewIssue, setShowNewIssue] = useState(false);
+  const [showAgents, setShowAgents] = useState(false);
 
   useEffect(() => {
     const desktop = window.dailyDesktop;
@@ -108,12 +118,18 @@ function App() {
     void desktop.listAgents().then((items) => setAgents(items)).catch(() => undefined);
     void desktop.listDeliverables().then((items) => setDeliverables(items)).catch(() => undefined);
     void desktop.listLocalIssues().then((localIssues) => {
-      const mappedIssues = localIssues.map(mapLocalIssue);
+      const mappedIssues = localIssues.map((issue) => mapLocalIssue(issue));
       if (mappedIssues.length === 0) return;
       setWorkspaceIssues(mappedIssues);
       setSelectedIssue((current) => current.id.startsWith("AI-") ? mappedIssues[0] : current);
     }).catch(() => undefined);
   }, []);
+
+  useEffect(() => {
+    const desktop = window.dailyDesktop;
+    if (!desktop || agents.length === 0) return;
+    void desktop.listLocalIssues().then((localIssues) => setWorkspaceIssues(localIssues.map((issue) => mapLocalIssue(issue, agents)))).catch(() => undefined);
+  }, [agents]);
 
   useEffect(() => {
     const desktop = window.dailyDesktop;
@@ -215,7 +231,7 @@ function App() {
   async function createIssue(input: { title: string; description: string; typeId: string; agentId?: string }) {
     if (!window.dailyDesktop) return;
     const created = await window.dailyDesktop.createLocalIssue(input);
-    const mapped = mapLocalIssue({ ...created, outputContextPackageIds: [] });
+    const mapped = mapLocalIssue({ ...created, outputContextPackageIds: [] }, agents);
     setWorkspaceIssues((current) => [...current, mapped]);
     setSelectedIssue(mapped);
     setShowNewIssue(false);
@@ -227,6 +243,14 @@ function App() {
     const created = await window.dailyDesktop.createIssueType(name);
     setIssueTypes((current) => [...current, created]);
     return created;
+  }
+
+  async function saveAgent(input: AgentFormInput, agentId?: string) {
+    if (!window.dailyDesktop) return;
+    const agent = agentId
+      ? await window.dailyDesktop.updateAgent({ id: agentId, patch: input })
+      : await window.dailyDesktop.createAgent(input);
+    setAgents((current) => agentId ? current.map((item) => item.id === agent.id ? agent : item) : [...current, agent]);
   }
 
   async function reviewContext(status: "in_review" | "approved" | "superseded") {
@@ -328,7 +352,7 @@ function App() {
 
           <div className="sidebar-spacer" />
           <div className="sidebar-footer">
-            <button className="nav-item" type="button"><span className="nav-icon">◉</span><span>Agents</span><span className="status-pill">3 online</span></button>
+            <button className="nav-item" type="button" onClick={() => setShowAgents(true)}><span className="nav-icon">◉</span><span>Agents</span><span className="status-pill">{agents.length}</span></button>
             <button className="nav-item" type="button"><span className="nav-icon">⚙</span><span>Settings</span></button>
           </div>
         </aside>
@@ -383,6 +407,7 @@ function App() {
       {runOpen && <RunConsole runState={runState} />}
       {showConnect && <PlaneConnectModal connection={connection} onClose={() => setShowConnect(false)} onSubmit={connectPlane} />}
       {showNewIssue && <NewIssueModal issueTypes={issueTypes} agents={agents} onClose={() => setShowNewIssue(false)} onSubmit={createIssue} onCreateType={createIssueType} />}
+      {showAgents && <AgentManagerModal agents={agents} onClose={() => setShowAgents(false)} onSubmit={saveAgent} />}
     </div>
   );
 }
@@ -424,13 +449,14 @@ function displayIssueStatus(status: string): string {
   return labels[status] ?? status;
 }
 
-function mapLocalIssue(issue: { id: string; typeId: string; title: string; description?: string; status: string; agentId?: string; outputContextPackageIds: string[] }): Issue {
+function mapLocalIssue(issue: { id: string; typeId: string; title: string; description?: string; status: string; agentId?: string; outputContextPackageIds: string[] }, agents: Array<{ id: string; name: string }> = []): Issue {
+  const assignedAgent = issue.agentId ? agents.find((agent) => agent.id === issue.agentId) : undefined;
   return {
     id: issue.id,
     title: issue.title,
     type: formatIssueType(issue.typeId),
     status: displayIssueStatus(issue.status),
-    owner: issue.agentId === "agent-investigator" ? "Investigator Agent" : "Unassigned",
+    owner: assignedAgent?.name ?? (issue.agentId === "agent-investigator" ? "Investigator Agent" : "Unassigned"),
     description: issue.description ?? "No description provided.",
     evidenceCount: issue.outputContextPackageIds.length,
   };
@@ -463,6 +489,70 @@ function PlaneConnectModal({ connection, onClose, onSubmit }: { connection: Plan
   const [projectId, setProjectId] = useState(connection.projectId ?? "");
   const [apiKey, setApiKey] = useState("");
   return <div className="modal-backdrop"><form className="connect-modal" onSubmit={(event) => { event.preventDefault(); onSubmit({ baseUrl, workspaceSlug, projectId: projectId || undefined, apiKey }); }}><div className="modal-header"><div><div className="eyebrow">Workspace connection</div><h2>Connect Plane</h2></div><button className="icon-button small" type="button" onClick={onClose} aria-label="Close">×</button></div><p className="modal-copy">Daily keeps the Plane API key in the Electron main process and stores it with the operating system secure storage when available.</p><label>Plane URL<input value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} placeholder="https://api.plane.so" required /></label><label>Workspace slug<input value={workspaceSlug} onChange={(event) => setWorkspaceSlug(event.target.value)} placeholder="my-team" required /></label><label>Project ID <span className="label-hint">optional</span><input value={projectId} onChange={(event) => setProjectId(event.target.value)} placeholder="project UUID" /></label><label>API key<input type="password" value={apiKey} onChange={(event) => setApiKey(event.target.value)} placeholder="Plane personal access token" required /></label>{connection.error && <div className="modal-error">{connection.error}</div>}<div className="modal-actions"><button className="secondary-button" type="button" onClick={onClose}>Cancel</button><button className="primary-button" type="submit">Connect and test</button></div></form></div>;
+}
+
+const availableConnectors = [
+  { id: "local-files", label: "Local Files" },
+  { id: "rea", label: "REA analysis" },
+];
+
+function AgentManagerModal({ agents, onClose, onSubmit }: { agents: DailyAgent[]; onClose: () => void; onSubmit: (input: AgentFormInput, agentId?: string) => Promise<void> }) {
+  const [editing, setEditing] = useState<DailyAgent | undefined>();
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+  const [instructions, setInstructions] = useState("");
+  const [connectorIds, setConnectorIds] = useState<string[]>(["local-files"]);
+  const [access, setAccess] = useState<DailyAgent["access"]>("workspace");
+  const [approvalDefault, setApprovalDefault] = useState<DailyAgent["approvalPolicy"]["default"]>("none");
+  const [highRiskActions, setHighRiskActions] = useState("");
+  const [allowAgentToCreateIssues, setAllowAgentToCreateIssues] = useState(false);
+  const [error, setError] = useState<string>();
+
+  function resetForm(agent?: DailyAgent) {
+    setEditing(agent);
+    setName(agent?.name ?? "");
+    setDescription(agent?.description ?? "");
+    setInstructions(agent?.instructions ?? "");
+    setConnectorIds(agent?.connectorIds.length ? [...agent.connectorIds] : ["local-files"]);
+    setAccess(agent?.access ?? "workspace");
+    setApprovalDefault(agent?.approvalPolicy.default ?? "none");
+    setHighRiskActions(agent?.approvalPolicy.highRiskActions.join(", ") ?? "");
+    setAllowAgentToCreateIssues(agent?.approvalPolicy.allowAgentToCreateIssues ?? false);
+    setError(undefined);
+  }
+
+  useEffect(() => resetForm(), []);
+
+  function toggleConnector(id: string) {
+    setConnectorIds((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (connectorIds.length === 0) {
+      setError("Select at least one connector.");
+      return;
+    }
+    try {
+      await onSubmit({
+        name,
+        description: description.trim() || undefined,
+        instructions,
+        connectorIds,
+        access,
+        approvalPolicy: {
+          default: approvalDefault,
+          highRiskActions: highRiskActions.split(",").map((item) => item.trim()).filter(Boolean),
+          allowAgentToCreateIssues,
+        },
+      }, editing?.id);
+      resetForm();
+    } catch (submissionError) {
+      setError(submissionError instanceof Error ? submissionError.message : String(submissionError));
+    }
+  }
+
+  return <div className="modal-backdrop"><div className="connect-modal agent-modal"><div className="modal-header"><div><div className="eyebrow">Daily workspace</div><h2>Agents</h2></div><button className="icon-button small" type="button" onClick={onClose} aria-label="Close">×</button></div><div className="agent-list">{agents.length > 0 ? agents.map((agent) => <div className="agent-list-row" key={agent.id}><div><strong>{agent.name}</strong><span>{agent.connectorIds.join(", ")} · {agent.access}</span></div><button className="text-button" type="button" onClick={() => resetForm(agent)}>Edit</button></div>) : <div className="empty-state">No custom agents yet.</div>}</div><form onSubmit={(event) => void submit(event)}><div className="agent-form-heading"><div className="eyebrow">{editing ? "Edit agent" : "New agent"}</div>{editing && <button className="text-button" type="button" onClick={() => resetForm()}>Create new</button>}</div><label>Name<input value={name} onChange={(event) => setName(event.target.value)} placeholder="Research Agent" required /></label><label>Description <span className="label-hint">optional</span><input value={description} onChange={(event) => setDescription(event.target.value)} placeholder="What this agent is for" /></label><label>Instructions<textarea value={instructions} onChange={(event) => setInstructions(event.target.value)} placeholder="Describe the agent's objective and operating instructions." rows={4} required /></label><label>Connectors</label><div className="checkbox-grid">{availableConnectors.map((connector) => <label className="checkbox-label" key={connector.id}><input type="checkbox" checked={connectorIds.includes(connector.id)} onChange={() => toggleConnector(connector.id)} />{connector.label}</label>)}</div><label>Access scope<select value={access} onChange={(event) => setAccess(event.target.value as DailyAgent["access"])}><option value="owner_only">Owner only</option><option value="workspace">Workspace</option><option value="selected_members">Selected members</option></select></label><label>Approval policy<select value={approvalDefault} onChange={(event) => setApprovalDefault(event.target.value as DailyAgent["approvalPolicy"]["default"])}><option value="none">No approval by default</option><option value="human">Human approval</option><option value="rule">Rule based</option></select></label><label>High-risk actions <span className="label-hint">comma separated</span><input value={highRiskActions} onChange={(event) => setHighRiskActions(event.target.value)} placeholder="write_files, send_external" /></label><label className="checkbox-label"><input type="checkbox" checked={allowAgentToCreateIssues} onChange={(event) => setAllowAgentToCreateIssues(event.target.checked)} />Allow this agent to create Issues</label>{error && <div className="modal-error">{error}</div>}<div className="modal-actions"><button className="secondary-button" type="button" onClick={onClose}>Close</button><button className="primary-button" type="submit">{editing ? "Save changes" : "Create agent"}</button></div></form></div></div>;
 }
 
 function NewIssueModal({ issueTypes, agents, onClose, onSubmit, onCreateType }: { issueTypes: Array<{ id: string; name: string }>; agents: Array<{ id: string; name: string }>; onClose: () => void; onSubmit: (input: { title: string; description: string; typeId: string; agentId?: string }) => Promise<void>; onCreateType: (name: string) => Promise<{ id: string; name: string } | undefined> }) {

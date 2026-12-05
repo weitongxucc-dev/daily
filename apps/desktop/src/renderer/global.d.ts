@@ -6,6 +6,21 @@ declare module "*.css" {
 }
 
 declare global {
+  interface DailyAgent {
+    id: string;
+    name: string;
+    description?: string;
+    instructions: string;
+    skillIds: string[];
+    connectorIds: string[];
+    knowledgeScope: { workspaceIds?: string[]; engagementIds?: string[]; projectIds?: string[]; issueIds?: string[]; sourceIds?: string[]; allowDynamicReferences: boolean };
+    approvalPolicy: { default: "none" | "human" | "rule"; highRiskActions: string[]; allowAgentToCreateIssues: boolean };
+    access: "owner_only" | "workspace" | "selected_members";
+    version: number;
+    createdAt: string;
+    updatedAt: string;
+  }
+
   interface PlaneConnectionStatus {
     configured: boolean;
     baseUrl?: string;
@@ -42,7 +57,9 @@ declare global {
       chooseWorkspace: () => Promise<{ workspaceRoot?: string }>;
       listIssueTypes: (projectId?: string) => Promise<Array<{ id: string; projectId: string; name: string; description?: string; fieldDefinitions: Array<{ id: string; name: string; label: string; type: string; required: boolean }> }>>;
       createIssueType: (name: string) => Promise<{ id: string; projectId: string; name: string; fieldDefinitions: Array<{ id: string; name: string; label: string; type: string; required: boolean }> }>;
-      listAgents: () => Promise<Array<{ id: string; name: string; description?: string; connectorIds: string[] }>>;
+      listAgents: () => Promise<DailyAgent[]>;
+      createAgent: (input: { name: string; description?: string; instructions: string; skillIds?: string[]; connectorIds: string[]; knowledgeScope?: DailyAgent["knowledgeScope"]; approvalPolicy: DailyAgent["approvalPolicy"]; access: DailyAgent["access"] }) => Promise<DailyAgent>;
+      updateAgent: (input: { id: string; patch: { name?: string; description?: string; instructions?: string; skillIds?: string[]; connectorIds?: string[]; knowledgeScope?: DailyAgent["knowledgeScope"]; approvalPolicy?: DailyAgent["approvalPolicy"]; access?: DailyAgent["access"] } }) => Promise<DailyAgent>;
       reviewContextPackage: (input: { contextPackageId: string; status: "in_review" | "approved" | "superseded" }) => Promise<{ id: string; status: string; freshness: string }>;
       createMarkdownDeliverable: (input: { issueId: string; contextPackageId: string; title: string }) => Promise<{ id: string; issueId: string; title: string; format: string; content: string; sourceContextPackageIds: string[]; status: string; createdAt: string; updatedAt: string }>;
       listDeliverables: (issueId?: string) => Promise<Array<{ id: string; issueId: string; title: string; format: string; content: string; sourceContextPackageIds: string[]; status: string; createdAt: string; updatedAt: string }>>;

@@ -11,7 +11,7 @@ import type { Agent, Deliverable, Issue } from "../../../../../packages/contract
 import { PlaneResourceStore } from "../../../../../packages/plane-reuse/src/resources.ts";
 import { JsonFileIssueStore } from "../../../../../packages/runtime/src/issue-store.ts";
 import { JsonFileWorkspaceStore, type WorkspaceSnapshot } from "../../../../../packages/runtime/src/workspace-store.ts";
-import { JsonFileAgentStore } from "../../../../../packages/runtime/src/agent-store.ts";
+import { JsonFileAgentStore, type AgentCreateInput, type AgentUpdateInput } from "../../../../../packages/runtime/src/agent-store.ts";
 import { JsonFileDeliverableStore } from "../../../../../packages/runtime/src/deliverable-store.ts";
 import { JsonFileRunStore } from "../../../../../packages/runtime/src/file-store.ts";
 import { SingleAgentRunCoordinator } from "../../../../../packages/runtime/src/coordinator.ts";
@@ -128,6 +128,14 @@ export class DailyRuntimeService {
     return this.agents.list();
   }
 
+  createAgent(input: AgentCreateInput): Agent {
+    return this.agents.create(input);
+  }
+
+  updateAgent(id: string, patch: AgentUpdateInput): Agent {
+    return this.agents.update(id, patch);
+  }
+
   createIssueType(name: string) {
     const project = this.workspace.get().projects[0];
     const trimmedName = name.trim();
@@ -170,17 +178,23 @@ export class DailyRuntimeService {
 
   async startRun(input: DesktopRunInput) {
     const targetPath = resolveAuthorizedTargetPath(input.targetPath, this.workspaceRoot);
+    const issue = this.issues.get(input.issueId);
+    const agentId = issue?.agentId ?? "agent-investigator";
+    const agent = this.agents.get(agentId);
+    if (!agent) throw new Error(`Agent not found: ${agentId}`);
+    const connectorId = agent.connectorIds.find((id) => this.connectors.has(id)) ?? "local-files";
+    const capability = connectorId === "rea" ? "analyze" : "inspect";
     const run = createQueuedRun({
       id: randomUUID(),
       issueId: input.issueId,
-      agentId: "agent-investigator",
+      agentId,
       idempotencyKey: `${input.issueId}:rea:${Date.now()}`,
       trigger: { kind: "manual", actorId: "desktop-user" },
     });
     const result = await this.coordinator.execute({
       run,
-      connectorId: "local-files",
-      capability: "inspect",
+      connectorId,
+      capability,
       input: { targetPath, question: input.question },
       context: {
         workspaceId: this.workspace.get().workspace.id,
@@ -188,14 +202,14 @@ export class DailyRuntimeService {
         actorId: "desktop-user",
         idempotencyKey: run.idempotencyKey,
       },
-      agentId: "agent-investigator",
+      agentId,
     });
     const contextPackage = this.contextBuilder.build({
       id: `context-${result.run.id}`,
       issueId: input.issueId,
       objective: input.question,
       evidence: result.evidence,
-      createdBy: "agent-investigator",
+      createdBy: agentId,
       createdAt: new Date().toISOString(),
     });
     const localIssue = this.issues.get(input.issueId);
@@ -276,6 +290,7 @@ export class DailyRuntimeService {
     const issueType = workspace.issueTypes.find((item) => item.id === input.typeId);
     if (!project) throw new Error("A Daily project is required before creating an Issue");
     if (!issueType) throw new Error(`Issue Type not found: ${input.typeId}`);
+    if (input.agentId && !this.agents.get(input.agentId)) throw new Error(`Agent not found: ${input.agentId}`);
     const now = new Date().toISOString();
     const issue = createDefaultIssue(`AI-${randomUUID().slice(0, 8).toUpperCase()}`, issueType.id, input.title, "todo", input.description, input.agentId, now);
     return this.issues.save({ ...issue, projectId: project.id, stageId: input.stageId ?? project.stageIds[0] });

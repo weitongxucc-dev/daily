@@ -2,6 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { DailyRuntimeService, type DesktopRunInput, type PlaneConnectionInput, type SolutionIssueInput } from "./main/services/daily-runtime.ts";
+import type { AgentCreateInput, AgentUpdateInput } from "../../../packages/runtime/src/agent-store.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const isDevelopment = Boolean(process.env.VITE_DEV_SERVER_URL);
@@ -96,6 +97,14 @@ app.whenReady().then(() => {
   ipcMain.handle("agents:list", (event) => {
     assertTrustedSender(event);
     return runtimeService.listAgents();
+  });
+  ipcMain.handle("agents:create", (event, input: AgentCreateInput) => {
+    assertTrustedSender(event);
+    return runtimeService.createAgent(input);
+  });
+  ipcMain.handle("agents:update", (event, input: { id: string; patch: AgentUpdateInput }) => {
+    assertTrustedSender(event);
+    return runtimeService.updateAgent(input.id, input.patch);
   });
   ipcMain.handle("context:review", (event, input: { contextPackageId: string; status: "in_review" | "approved" | "superseded" }) => {
     assertTrustedSender(event);
