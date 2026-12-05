@@ -14,3 +14,8 @@ try {
 } catch (error) {
   if (!(error instanceof InvalidRunTransitionError)) throw error;
 }
+
+// The P0.3 acceptance path is kept as a separate test module so that the
+// focused state-machine assertions above remain easy to read. It is imported
+// here because this file is part of the root `npm test` runtime suite.
+await import('./p0.3-acceptance.test.ts');
