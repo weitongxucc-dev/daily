@@ -7,7 +7,7 @@ import type { ReaCliTransportOptions, ReaTransport } from "../../../../../packag
 import { PlaneHttpClient, type PlaneProject } from "../../../../../packages/plane-adapter/src/http.ts";
 import type { PlaneComment } from "../../../../../packages/plane-adapter/src/types.ts";
 import type { PlaneCurrentUser } from "../../../../../packages/plane-adapter/src/http.ts";
-import type { Agent, Deliverable, Evidence, EvidenceStatus, Issue } from "../../../../../packages/contracts/src/index.ts";
+import type { Agent, Deliverable, Evidence, EvidenceStatus, Issue, SquadExecutionStrategy, SquadRun } from "../../../../../packages/contracts/src/index.ts";
 import { JsonFileAuditStore, type AuditRecord } from "../../../../../packages/runtime/src/audit.ts";
 import { PlaneResourceStore } from "../../../../../packages/plane-reuse/src/resources.ts";
 import { JsonFileIssueStore } from "../../../../../packages/runtime/src/issue-store.ts";
@@ -18,7 +18,9 @@ import { JsonFileRunStore } from "../../../../../packages/runtime/src/file-store
 import { SingleAgentRunCoordinator } from "../../../../../packages/runtime/src/coordinator.ts";
 import { ContextPackageBuilder } from "../../../../../packages/runtime/src/context.ts";
 import { JsonFileContextPackageStore, JsonFileEvidenceStore } from "../../../../../packages/runtime/src/domain-store.ts";
-import { createQueuedRun } from "../../../../../packages/runtime/src/index.ts";
+import { createQueuedRun, createQueuedSquadRun } from "../../../../../packages/runtime/src/index.ts";
+import { JsonFileSquadRunStore, JsonFileSquadStore } from "../../../../../packages/runtime/src/squad-store.ts";
+import { SquadRunCoordinator, type SquadAgentTask } from "../../../../../packages/runtime/src/squad-coordinator.ts";
 
 export interface PlaneConnectionInput {
   baseUrl: string;
@@ -50,6 +52,25 @@ export interface LocalIssueCreateInput {
   typeId: string;
   stageId?: string;
   agentId?: string;
+  agentIds?: string[];
+  squadId?: string;
+  squadStrategy?: SquadExecutionStrategy;
+}
+
+export interface SquadRunCreateInput {
+  issueId: string;
+  strategy?: SquadExecutionStrategy;
+  squadRunId?: string;
+  parentRunId?: string;
+  idempotencyKey?: string;
+}
+
+export interface SquadAgentRunInput {
+  squadRunId: string;
+  agentId: string;
+  question: string;
+  targetPath: string;
+  actorId?: string;
 }
 
 export interface SolutionIssueInput {
@@ -117,6 +138,8 @@ export class DailyRuntimeService {
   private readonly reaConfigPath: string;
   private readonly workspaceConfigPath: string;
   private readonly runs: JsonFileRunStore;
+  private readonly squadRuns: JsonFileSquadRunStore;
+  private readonly squads: JsonFileSquadStore;
   private readonly issues: JsonFileIssueStore;
   private readonly workspace: JsonFileWorkspaceStore;
   private readonly agents: JsonFileAgentStore;
@@ -129,6 +152,7 @@ export class DailyRuntimeService {
   private readonly localFiles = new LocalFilesConnector();
   private readonly connectors: Map<string, ReaConnector | LocalFilesConnector>;
   private readonly coordinator: SingleAgentRunCoordinator;
+  private readonly squadCoordinator: SquadRunCoordinator;
   private plane?: PlaneHttpClient;
   private status: PlaneConnectionStatus = { configured: false };
   private workspaceRoot?: string;
@@ -140,6 +164,8 @@ export class DailyRuntimeService {
     this.reaConfigPath = path.join(dataDirectory, "rea-config.json");
     this.workspaceConfigPath = path.join(dataDirectory, "workspace-config.json");
     this.runs = new JsonFileRunStore(path.join(dataDirectory, "runs.json"));
+    this.squadRuns = new JsonFileSquadRunStore(path.join(dataDirectory, "squad-runs.json"));
+    this.squads = new JsonFileSquadStore(path.join(dataDirectory, "squads.json"));
     this.workspace = new JsonFileWorkspaceStore(path.join(dataDirectory, "workspace.json"), defaultWorkspace());
     this.issues = new JsonFileIssueStore(path.join(dataDirectory, "issues.json"), defaultIssues());
     this.agents = new JsonFileAgentStore(path.join(dataDirectory, "agents.json"), defaultAgents());
@@ -154,6 +180,7 @@ export class DailyRuntimeService {
     this.rea = new ReaConnector(reaTransport);
     this.connectors = new Map([["local-files", this.localFiles], ["rea", this.rea]]);
     this.coordinator = new SingleAgentRunCoordinator(this.runs, this.evidence, this.connectors);
+    this.squadCoordinator = new SquadRunCoordinator(this.runs, this.squadRuns, this.coordinator);
     this.restorePlaneConfig();
     this.restoreWorkspaceConfig();
   }
@@ -313,6 +340,117 @@ export class DailyRuntimeService {
     return { ...result, contextPackage };
   }
 
+  /** Create a local Squad Run from the Issue's multi-agent assignment. */
+  createSquadRun(input: SquadRunCreateInput): SquadRun {
+    const issue = this.issues.get(input.issueId);
+    if (!issue) throw new Error(`Issue not found: ${input.issueId}`);
+    const configuredSquad = issue.squadId ? this.squads.get(issue.squadId) : undefined;
+    const agentIds = configuredSquad?.members.map((member) => member.agentId)
+      ?? (issue.agentIds?.length ? [...issue.agentIds] : issue.agentId ? [issue.agentId] : []);
+    if (agentIds.length === 0) throw new Error(`Issue has no Agent assignments: ${input.issueId}`);
+    for (const agentId of agentIds) {
+      if (!this.agents.get(agentId)) throw new Error(`Agent not found: ${agentId}`);
+    }
+    const configuredStrategy = issue.customFields.squadStrategy;
+    const strategy = input.strategy ?? configuredSquad?.strategy
+      ?? (configuredStrategy === "sequential" || configuredStrategy === "parallel" ? configuredStrategy : "parallel");
+    const id = input.squadRunId?.trim() || `squad-run-${randomUUID()}`;
+    const squadRun = createQueuedSquadRun({
+      id,
+      issueId: issue.id,
+      squadId: issue.squadId,
+      parentRunId: input.parentRunId,
+      strategy,
+      idempotencyKey: input.idempotencyKey?.trim() || id,
+    });
+    return this.squadRuns.create(squadRun);
+  }
+
+  /** Execute one child Agent Run from an existing local Squad Run. */
+  async executeSquadAgent(input: SquadAgentRunInput) {
+    const squadRun = this.squadRuns.get(input.squadRunId);
+    if (!squadRun) throw new Error(`Squad Run not found: ${input.squadRunId}`);
+    const issue = this.issues.get(squadRun.issueId);
+    if (!issue) throw new Error(`Issue not found: ${squadRun.issueId}`);
+    const configuredSquad = squadRun.squadId ? this.squads.get(squadRun.squadId) : undefined;
+    const agentIds = configuredSquad?.members.map((member) => member.agentId)
+      ?? (issue.agentIds?.length ? issue.agentIds : issue.agentId ? [issue.agentId] : []);
+    const configuredOrder = configuredSquad?.members.find((member) => member.agentId === input.agentId)?.order;
+    const order = configuredOrder ?? agentIds.indexOf(input.agentId);
+    if (order < 0) throw new Error(`Agent ${input.agentId} is not assigned to Issue ${issue.id}`);
+    const agent = this.agents.get(input.agentId);
+    if (!agent) throw new Error(`Agent not found: ${input.agentId}`);
+    const role = configuredSquad?.members.find((member) => member.agentId === input.agentId)?.role ?? agent.name;
+    const targetPath = resolveAuthorizedTargetPath(input.targetPath || "workspace://current-project", this.workspaceRoot);
+    const connectorId = agent.connectorIds.find((id) => this.connectors.has(id)) ?? "local-files";
+    const capability = connectorId === "rea" ? "analyze" : "inspect";
+    const inputContextDigest = issue.inputContextPackageIds
+      .map((id) => this.contextPackages.get(id)?.digest)
+      .find((digest): digest is string => Boolean(digest));
+    const assignment: SquadAgentTask = {
+      agentId: input.agentId,
+      role,
+      order,
+      connectorId,
+      capability,
+      input: { targetPath, question: input.question },
+      context: {
+        workspaceId: this.workspace.get().workspace.id,
+        issueId: issue.id,
+        actorId: input.actorId ?? "desktop-user",
+        idempotencyKey: `${squadRun.id}:${input.agentId}:${order}`,
+      },
+      inputContextDigest,
+    };
+    const result = await this.squadCoordinator.executeAgent({ squadRun, assignment });
+    const localIssue = this.issues.get(issue.id);
+    if (localIssue && !localIssue.runIds.includes(result.run.id)) {
+      this.issues.update(issue.id, { runIds: [...localIssue.runIds, result.run.id] });
+    }
+    return { ...result, squadRun: this.squadRuns.get(squadRun.id)! };
+  }
+
+  /** Gather child evidence, close the Squad Run when all assigned Agents finish, and create a Context Package. */
+  summarizeSquadRun(squadRunId: string) {
+    const squadRun = this.squadRuns.get(squadRunId);
+    if (!squadRun) throw new Error(`Squad Run not found: ${squadRunId}`);
+    const issue = this.issues.get(squadRun.issueId);
+    if (!issue) throw new Error(`Issue not found: ${squadRun.issueId}`);
+    const configuredSquad = squadRun.squadId ? this.squads.get(squadRun.squadId) : undefined;
+    const expectedCount = configuredSquad?.members.length ?? issue.agentIds?.length ?? (issue.agentId ? 1 : 0);
+    const result = this.squadCoordinator.summarize(squadRunId, expectedCount);
+    const evidence = result.summaryOutputEvidenceIds
+      .map((id) => this.evidence.get(id))
+      .filter((item): item is Evidence => Boolean(item));
+    const contextPackage = this.contextBuilder.build({
+      id: `context-${squadRunId}`,
+      issueId: issue.id,
+      objective: issue.description ?? issue.title,
+      evidence,
+      createdBy: issue.agentIds?.[0] ?? issue.agentId ?? "daily-runtime",
+      createdAt: new Date().toISOString(),
+    });
+    const currentIssue = this.issues.get(issue.id);
+    if (currentIssue && !currentIssue.outputContextPackageIds.includes(contextPackage.id)) {
+      this.issues.update(issue.id, { outputContextPackageIds: [...currentIssue.outputContextPackageIds, contextPackage.id] });
+    }
+    return { ...result, contextPackage };
+  }
+
+  getSquadRun(squadRunId: string) {
+    return this.squadRuns.get(squadRunId);
+  }
+
+  getSquadStatus(squadRunId: string) {
+    const squadRun = this.squadRuns.get(squadRunId);
+    if (!squadRun) return undefined;
+    return {
+      squadRun,
+      childRuns: squadRun.childRunIds.map((id) => this.runs.get(id)).filter((run): run is NonNullable<typeof run> => Boolean(run)),
+      summaryOutputEvidenceIds: [...squadRun.summaryOutputEvidenceIds],
+    };
+  }
+
   getRun(runId: string) {
     return this.runs.get(runId);
   }
@@ -435,10 +573,21 @@ export class DailyRuntimeService {
     const issueType = workspace.issueTypes.find((item) => item.id === input.typeId);
     if (!project) throw new Error("A Daily project is required before creating an Issue");
     if (!issueType) throw new Error(`Issue Type not found: ${input.typeId}`);
-    if (input.agentId && !this.agents.get(input.agentId)) throw new Error(`Agent not found: ${input.agentId}`);
+    const agentIds = [...new Set([...(input.agentIds ?? []), ...(input.agentId ? [input.agentId] : [])])];
+    for (const agentId of agentIds) {
+      if (!this.agents.get(agentId)) throw new Error(`Agent not found: ${agentId}`);
+    }
     const now = new Date().toISOString();
     const issue = createDefaultIssue(`AI-${randomUUID().slice(0, 8).toUpperCase()}`, issueType.id, input.title, "todo", input.description, input.agentId, now);
-    return this.issues.save({ ...issue, projectId: project.id, stageId: input.stageId ?? project.stageIds[0] });
+    return this.issues.save({
+      ...issue,
+      projectId: project.id,
+      stageId: input.stageId ?? project.stageIds[0],
+      agentId: input.agentId ?? agentIds[0],
+      agentIds: agentIds.length > 0 ? agentIds : undefined,
+      squadId: input.squadId,
+      customFields: input.squadStrategy ? { squadStrategy: input.squadStrategy } : issue.customFields,
+    });
   }
 
   async listPlaneIssues(projectId?: string) {

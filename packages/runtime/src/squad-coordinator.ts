@@ -1,5 +1,5 @@
 import type { ConnectorCallRequest } from '../../connectors/src/contracts.ts';
-import type { Id, Run, RunError, SquadRun } from '../../contracts/src/index.ts';
+import type { Evidence, Id, Run, RunError, SquadRun } from '../../contracts/src/index.ts';
 import { createQueuedRun, type RunStore, type Clock, systemClock } from './index.ts';
 import { SingleAgentRunCoordinator } from './coordinator.ts';
 import { type SquadRunStore } from './squad-store.ts';
@@ -13,6 +13,7 @@ export interface SquadAgentTask<TInput = unknown> {
   capability: string;
   input: TInput;
   context: Omit<ConnectorCallRequest<TInput>['context'], 'runId'>;
+  inputContextDigest?: string;
 }
 
 export interface SquadRunInput {
@@ -31,6 +32,11 @@ export interface SquadRunResult {
   childRuns: readonly Run[];
   summaryOutputEvidenceIds: readonly Id[];
   errors: readonly SquadRunError[];
+}
+
+export interface SquadAgentRunResult {
+  run: Run;
+  evidence: readonly Evidence[];
 }
 
 /** Coordinates child Agent Runs while delegating each actual call to the single-agent coordinator. */
@@ -101,6 +107,63 @@ export class SquadRunCoordinator {
     };
   }
 
+  /** Execute one child Agent Run while keeping the Squad Run open for more assignments. */
+  async executeAgent(input: { squadRun: SquadRun; assignment: SquadAgentTask }): Promise<SquadAgentRunResult> {
+    validateSquadRunInput({ squadRun: input.squadRun, assignments: [input.assignment] });
+    const existing = this.squadRuns.get(input.squadRun.id);
+    if (!existing) this.squadRuns.create(input.squadRun);
+    const current = this.squadRuns.get(input.squadRun.id)!;
+    if (!['queued', 'running'].includes(current.status)) {
+      throw new Error(`Squad Run is not executable from status: ${current.status}`);
+    }
+    const child = this.ensureChildRun(current, input.assignment);
+    this.squadRuns.attachChildRuns(current.id, [child.id]);
+    if (current.status === 'queued') {
+      this.appendSquadEvent('squad.run.queued', current.id);
+      this.squadRuns.transition(current.id, 'running');
+      this.appendSquadEvent('squad.run.started', current.id);
+    }
+    if (child.status === 'completed') return { run: child, evidence: [] };
+    const result = await this.singleAgent.execute({
+      run: child,
+      connectorId: input.assignment.connectorId,
+      capability: input.assignment.capability,
+      input: input.assignment.input,
+      context: input.assignment.context,
+      agentId: input.assignment.agentId,
+    });
+    return { run: result.run, evidence: result.evidence };
+  }
+
+  /** Collect child output evidence and optionally close a Squad Run. */
+  summarize(squadRunId: Id, expectedChildRunCount?: number): SquadRunResult {
+    const squadRun = this.squadRuns.get(squadRunId);
+    if (!squadRun) throw new Error(`Squad Run not found: ${squadRunId}`);
+    const childRuns = squadRun.childRunIds
+      .map((id) => this.runs.get(id))
+      .filter((run): run is Run => Boolean(run));
+    const summaryOutputEvidenceIds = [...new Set(childRuns.flatMap((run) => run.outputEvidenceIds))];
+    this.squadRuns.attachSummaryOutputEvidence(squadRunId, summaryOutputEvidenceIds);
+    if (squadRun.parentRunId && this.runs.get(squadRun.parentRunId)) {
+      this.runs.attachOutputEvidence(squadRun.parentRunId, summaryOutputEvidenceIds);
+    }
+    const hasFailure = childRuns.some((run) => run.status === 'failed');
+    const expected = expectedChildRunCount ?? childRuns.length;
+    if (hasFailure) {
+      this.squadRuns.transition(squadRunId, 'failed');
+      this.appendSquadEvent('squad.run.failed', squadRunId);
+    } else if (childRuns.length >= expected && childRuns.length > 0 && childRuns.every((run) => run.status === 'completed')) {
+      this.squadRuns.transition(squadRunId, 'completed');
+      this.appendSquadEvent('squad.run.completed', squadRunId);
+    }
+    return {
+      squadRun: this.squadRuns.get(squadRunId)!,
+      childRuns,
+      summaryOutputEvidenceIds,
+      errors: [],
+    };
+  }
+
   private ensureChildRun(squadRun: SquadRun, assignment: SquadAgentTask): Run {
     const id = assignment.runId ?? `${squadRun.id}:agent:${assignment.agentId}:${assignment.order}`;
     const existing = this.runs.get(id);
@@ -121,6 +184,7 @@ export class SquadRunCoordinator {
       executionStrategy: squadRun.strategy,
       trigger: { kind: 'workflow', sourceId: squadRun.id },
       idempotencyKey: `${squadRun.id}:${assignment.agentId}:${assignment.order}`,
+      inputContextDigest: assignment.inputContextDigest,
     }, this.clock));
   }
 

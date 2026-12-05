@@ -98,6 +98,22 @@ if (result.summaryOutputEvidenceIds.length !== 2) throw new Error('summary outpu
 if (runs.get(parent.id)?.outputEvidenceIds.length !== 2) throw new Error('parent evidence summary was not linked');
 if (calls.length !== 2) throw new Error('unexpected number of agent calls');
 
+const incremental = createQueuedSquadRun({
+  id: 'squad-run-incremental', issueId: 'issue-squad', strategy: 'sequential', idempotencyKey: 'squad-run-incremental',
+}, clock);
+const incrementalAssignment = (agentId: string, order: number) => ({
+  agentId, role: 'researcher', order, connectorId: 'fake', capability: 'run',
+  input: { agentId }, context: { workspaceId: 'workspace-1', actorId: 'user-1', idempotencyKey: `incremental-${agentId}` },
+});
+const firstChild = await coordinator.executeAgent({ squadRun: incremental, assignment: incrementalAssignment('agent-a', 0) });
+if (firstChild.run.status !== 'completed') throw new Error('single Squad Agent Run did not complete');
+if (coordinator.summarize(incremental.id, 2).squadRun.status !== 'running') throw new Error('partial Squad summary closed too early');
+await coordinator.executeAgent({ squadRun: incremental, assignment: incrementalAssignment('agent-b', 1) });
+const incrementalSummary = coordinator.summarize(incremental.id, 2);
+if (incrementalSummary.squadRun.status !== 'completed' || incrementalSummary.summaryOutputEvidenceIds.length !== 2) {
+  throw new Error('incremental Squad summary did not close with all evidence');
+}
+
 const invalid = new InMemorySquadRunStore(clock);
 invalid.create(createQueuedSquadRun({ id: 'invalid', issueId: 'issue-squad', strategy: 'sequential', idempotencyKey: 'invalid' }, clock));
 invalid.transition('invalid', 'running');
