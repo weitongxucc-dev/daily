@@ -31,6 +31,7 @@ export interface ReaAnalyzeOutput {
 
 export interface ReaTransport {
   analyze(input: ReaAnalyzeInput, context: ConnectorContext): Promise<ReaAnalyzeOutput>;
+  health?(): Promise<{ ok: boolean; message?: string }>;
 }
 
 const definition: ConnectorDefinition = {
@@ -67,6 +68,7 @@ export class ReaConnector implements ConnectorClient {
   }
 
   async health(): Promise<{ ok: boolean; message?: string }> {
+    if (this.transport.health) return this.transport.health();
     return { ok: true, message: "REA transport is configured by the local Runtime." };
   }
 

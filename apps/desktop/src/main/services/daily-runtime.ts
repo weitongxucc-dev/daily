@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { safeStorage } from "electron";
-import { LocalFilesConnector, MockReaTransport, ReaConnector } from "../../../../../packages/connectors/src/index.ts";
+import { LocalFilesConnector, MockReaTransport, ReaCliTransport, ReaConnector } from "../../../../../packages/connectors/src/index.ts";
+import type { ReaCliTransportOptions, ReaTransport } from "../../../../../packages/connectors/src/index.ts";
 import { PlaneHttpClient, type PlaneProject } from "../../../../../packages/plane-adapter/src/http.ts";
 import type { PlaneComment } from "../../../../../packages/plane-adapter/src/types.ts";
 import type { PlaneCurrentUser } from "../../../../../packages/plane-adapter/src/http.ts";
@@ -57,6 +58,13 @@ export interface SolutionIssueInput {
   projectId?: string;
 }
 
+export interface DailyRuntimeOptions {
+  /** Supply a transport from the local Runtime or test harness. */
+  reaTransport?: ReaTransport;
+  /** Configure the controlled local REA CLI without changing the renderer. */
+  reaCli?: ReaCliTransportOptions;
+}
+
 interface StoredConfig {
   baseUrl: string;
   workspaceSlug: string;
@@ -76,15 +84,15 @@ export class DailyRuntimeService {
   private readonly evidence: JsonFileEvidenceStore;
   private readonly contextPackages: JsonFileContextPackageStore;
   private readonly contextBuilder: ContextPackageBuilder;
-  private readonly rea = new ReaConnector(new MockReaTransport());
+  private readonly rea: ReaConnector;
   private readonly localFiles = new LocalFilesConnector();
-  private readonly connectors = new Map([["local-files", this.localFiles], ["rea", this.rea]]);
+  private readonly connectors: Map<string, ReaConnector | LocalFilesConnector>;
   private readonly coordinator: SingleAgentRunCoordinator;
   private plane?: PlaneHttpClient;
   private status: PlaneConnectionStatus = { configured: false };
   private workspaceRoot?: string;
 
-  constructor(dataDirectory: string) {
+  constructor(dataDirectory: string, options: DailyRuntimeOptions = {}) {
     mkdirSync(dataDirectory, { recursive: true });
     this.configPath = path.join(dataDirectory, "plane-config.json");
     this.workspaceConfigPath = path.join(dataDirectory, "workspace-config.json");
@@ -96,6 +104,9 @@ export class DailyRuntimeService {
     this.evidence = new JsonFileEvidenceStore(path.join(dataDirectory, "evidence.json"));
     this.contextPackages = new JsonFileContextPackageStore(path.join(dataDirectory, "context-packages.json"));
     this.contextBuilder = new ContextPackageBuilder(this.contextPackages);
+    const reaTransport = options.reaTransport ?? (options.reaCli ? new ReaCliTransport(options.reaCli) : new MockReaTransport());
+    this.rea = new ReaConnector(reaTransport);
+    this.connectors = new Map([["local-files", this.localFiles], ["rea", this.rea]]);
     this.coordinator = new SingleAgentRunCoordinator(this.runs, this.evidence, this.connectors);
     this.restorePlaneConfig();
     this.restoreWorkspaceConfig();
