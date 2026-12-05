@@ -87,6 +87,7 @@ export interface PlaneAdapterConfig {
 
 export interface PlaneApiClient {
   listIssues(projectId: string): Promise<PlaneIssue[]>;
+  getIssue(projectId: string, issueId: string): Promise<PlaneIssue>;
   createIssue(input: PlaneIssueCreateInput): Promise<PlaneIssue>;
   updateIssue(issueId: string, input: PlaneIssueUpdateInput): Promise<PlaneIssue>;
 }

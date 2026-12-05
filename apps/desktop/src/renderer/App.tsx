@@ -85,7 +85,7 @@ function App() {
     const desktop = window.dailyDesktop;
     if (!desktop || !connection.configured || !connection.projectId) return;
     void desktop.listPlaneIssues(connection.projectId).then((planeIssues) => {
-      setWorkspaceIssues(planeIssues.map((issue) => ({
+      const mappedIssues = planeIssues.map((issue) => ({
         id: issue.identifier,
         title: issue.name,
         type: "Plane Work Item",
@@ -93,9 +93,25 @@ function App() {
         owner: "Plane project",
         description: issue.description ?? "No description provided.",
         evidenceCount: 0,
-      })));
+      }));
+      setWorkspaceIssues(mappedIssues);
+      if (mappedIssues.length > 0) setSelectedIssue((current) => current.id.startsWith("AI-") ? mappedIssues[0] : current);
     }).catch(() => undefined);
   }, [connection.configured, connection.projectId]);
+
+  useEffect(() => {
+    const desktop = window.dailyDesktop;
+    if (!desktop || !connection.configured || !connection.projectId || selectedIssue.id.startsWith("AI-")) return;
+    void desktop.getPlaneIssue({ issueId: selectedIssue.id, projectId: connection.projectId }).then((issue) => {
+      setSelectedIssue((current) => ({
+        ...current,
+        id: issue.identifier,
+        title: issue.name,
+        description: issue.description ?? current.description,
+        status: displayIssueStatus(issue.status),
+      }));
+    }).catch(() => undefined);
+  }, [connection.configured, connection.projectId, selectedIssue.id]);
 
   const activeLabel = useMemo(
     () => navItems.find((item) => item.id === activeView)?.label ?? "Project overview",

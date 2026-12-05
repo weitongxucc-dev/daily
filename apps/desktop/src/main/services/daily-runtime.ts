@@ -147,6 +147,13 @@ export class DailyRuntimeService {
     return new PlaneResourceStore(this.plane).listWorkItems(resolvedProjectId);
   }
 
+  async getPlaneIssue(issueId: string, projectId?: string) {
+    if (!this.plane) throw new Error("Connect Plane before opening a Work Item");
+    const resolvedProjectId = projectId ?? this.status.projectId;
+    if (!resolvedProjectId) throw new Error("A Plane project ID is required to open a Work Item");
+    return new PlaneResourceStore(this.plane).getWorkItem(resolvedProjectId, issueId);
+  }
+
   async createSolutionIssue(input: SolutionIssueInput) {
     if (!this.plane) throw new Error("Connect Plane before creating a solution Issue");
     const projectId = input.projectId ?? this.status.projectId;

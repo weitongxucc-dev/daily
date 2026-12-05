@@ -19,6 +19,7 @@ export interface PlaneResourceClient {
   getWorkspace(): Promise<Record<string, unknown>>;
   listProjects(): Promise<Array<{ id: string; identifier: string; name: string; description?: string }>>;
   listIssues(projectId: string): Promise<PlaneWorkItemResource[]>;
+  getIssue(projectId: string, issueId: string): Promise<PlaneWorkItemResource>;
 }
 
 export class PlaneResourceStore {
@@ -57,5 +58,9 @@ export class PlaneResourceStore {
       priority: issue.priority,
       updatedAt: issue.updatedAt,
     }));
+  }
+
+  async getWorkItem(projectId: string, issueId: string): Promise<PlaneWorkItemSummary> {
+    return this.client.getIssue(projectId, issueId);
   }
 }

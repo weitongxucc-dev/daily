@@ -170,6 +170,13 @@ export class PlaneHttpClient implements PlaneApiClient {
     return (page.results ?? []).map(toPlaneIssue);
   }
 
+  async getIssue(projectId: string, issueId: string): Promise<PlaneIssue> {
+    const item = await this.request<PlaneWorkItemResponse>(
+      `/api/v2/workspaces/${encodePath(this.workspaceSlug)}/projects/${encodePath(projectId)}/work-items/${encodePath(issueId)}/?fields=all`,
+    );
+    return toPlaneIssue(item);
+  }
+
   async createIssue(input: PlaneIssueCreateInput): Promise<PlaneIssue> {
     const body: Record<string, unknown> = {
       name: input.name,

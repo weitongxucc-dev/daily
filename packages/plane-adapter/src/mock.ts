@@ -15,6 +15,12 @@ export class MockPlaneClient implements PlaneApiClient {
     return [...this.issues.values()].filter((issue) => issue.projectId === projectId);
   }
 
+  async getIssue(projectId: string, issueId: string): Promise<PlaneIssue> {
+    const issue = this.issues.get(issueId) ?? [...this.issues.values()].find((item) => item.projectId === projectId && item.identifier === issueId);
+    if (!issue) throw new Error(`Plane issue not found: ${issueId}`);
+    return issue;
+  }
+
   async createIssue(input: PlaneIssueCreateInput): Promise<PlaneIssue> {
     const id = `issue-${this.sequence}`;
     const issue: PlaneIssue = {
