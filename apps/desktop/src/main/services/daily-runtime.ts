@@ -66,6 +66,34 @@ export interface DailyRuntimeOptions {
   reaCli?: ReaCliTransportOptions;
 }
 
+/** Settings accepted by the desktop REA CLI configuration screen. */
+export interface ReaCliSettingsInput {
+  command: string;
+  args?: readonly string[];
+  cwd?: string;
+  timeoutMs?: number;
+  maxOutputBytes?: number;
+  env?: NodeJS.ProcessEnv;
+}
+
+/** Safe-to-render REA settings. Environment values are deliberately omitted. */
+export interface ReaCliSettings {
+  configured: boolean;
+  command?: string;
+  args: string[];
+  cwd?: string;
+  timeoutMs?: number;
+  maxOutputBytes?: number;
+  envKeys: string[];
+}
+
+export interface ReaHealthStatus {
+  configured: boolean;
+  ok: boolean;
+  message?: string;
+  checkedAt: string;
+}
+
 interface StoredConfig {
   baseUrl: string;
   workspaceSlug: string;
@@ -74,8 +102,19 @@ interface StoredConfig {
   workspaceRoot?: string;
 }
 
+interface StoredReaConfig {
+  version: 1;
+  command: string;
+  args: string[];
+  cwd?: string;
+  timeoutMs?: number;
+  maxOutputBytes?: number;
+  encryptedEnv?: string;
+}
+
 export class DailyRuntimeService {
   private readonly configPath: string;
+  private readonly reaConfigPath: string;
   private readonly workspaceConfigPath: string;
   private readonly runs: JsonFileRunStore;
   private readonly issues: JsonFileIssueStore;
@@ -86,17 +125,19 @@ export class DailyRuntimeService {
   private readonly contextPackages: JsonFileContextPackageStore;
   private readonly audit: JsonFileAuditStore;
   private readonly contextBuilder: ContextPackageBuilder;
-  private readonly rea: ReaConnector;
+  private rea: ReaConnector;
   private readonly localFiles = new LocalFilesConnector();
   private readonly connectors: Map<string, ReaConnector | LocalFilesConnector>;
   private readonly coordinator: SingleAgentRunCoordinator;
   private plane?: PlaneHttpClient;
   private status: PlaneConnectionStatus = { configured: false };
   private workspaceRoot?: string;
+  private reaCliConfig?: ReaCliTransportOptions;
 
   constructor(dataDirectory: string, options: DailyRuntimeOptions = {}) {
     mkdirSync(dataDirectory, { recursive: true });
     this.configPath = path.join(dataDirectory, "plane-config.json");
+    this.reaConfigPath = path.join(dataDirectory, "rea-config.json");
     this.workspaceConfigPath = path.join(dataDirectory, "workspace-config.json");
     this.runs = new JsonFileRunStore(path.join(dataDirectory, "runs.json"));
     this.workspace = new JsonFileWorkspaceStore(path.join(dataDirectory, "workspace.json"), defaultWorkspace());
@@ -107,12 +148,48 @@ export class DailyRuntimeService {
     this.contextPackages = new JsonFileContextPackageStore(path.join(dataDirectory, "context-packages.json"));
     this.audit = new JsonFileAuditStore(path.join(dataDirectory, "audit.json"));
     this.contextBuilder = new ContextPackageBuilder(this.contextPackages);
-    const reaTransport = options.reaTransport ?? (options.reaCli ? new ReaCliTransport(options.reaCli) : new MockReaTransport());
+    const storedReaCli = options.reaTransport ? undefined : options.reaCli ?? this.restoreReaCliConfig();
+    this.reaCliConfig = storedReaCli;
+    const reaTransport = options.reaTransport ?? (storedReaCli ? new ReaCliTransport(storedReaCli) : new MockReaTransport());
     this.rea = new ReaConnector(reaTransport);
     this.connectors = new Map([["local-files", this.localFiles], ["rea", this.rea]]);
     this.coordinator = new SingleAgentRunCoordinator(this.runs, this.evidence, this.connectors);
     this.restorePlaneConfig();
     this.restoreWorkspaceConfig();
+  }
+
+  getReaCliSettings(): ReaCliSettings {
+    const config = this.reaCliConfig;
+    return {
+      configured: Boolean(config),
+      command: config?.command,
+      args: [...(config?.args ?? [])],
+      cwd: config?.cwd,
+      timeoutMs: config?.timeoutMs,
+      maxOutputBytes: config?.maxOutputBytes,
+      envKeys: Object.keys(config?.env ?? {}).sort(),
+    };
+  }
+
+  async configureReaCli(input: ReaCliSettingsInput): Promise<ReaCliSettings> {
+    const normalized = normalizeReaCliSettings({ ...input, env: input.env ?? this.reaCliConfig?.env });
+    // Construct before mutating the service so invalid transport options leave
+    // the active connector and persisted configuration untouched.
+    const transport = new ReaCliTransport(normalized);
+    this.rea = new ReaConnector(transport);
+    this.connectors.set("rea", this.rea);
+    this.reaCliConfig = normalized;
+    this.persistReaCliConfig(normalized);
+    return this.getReaCliSettings();
+  }
+
+  async checkReaHealth(): Promise<ReaHealthStatus> {
+    try {
+      const result = await this.rea.health();
+      return { configured: Boolean(this.reaCliConfig), ok: result.ok, message: result.message, checkedAt: new Date().toISOString() };
+    } catch (error) {
+      return { configured: Boolean(this.reaCliConfig), ok: false, message: sanitizeHealthError(error), checkedAt: new Date().toISOString() };
+    }
   }
 
   getConnectionStatus(): PlaneConnectionStatus {
@@ -417,6 +494,40 @@ export class DailyRuntimeService {
     return { id: issue.id, identifier: issue.id, name: issue.title };
   }
 
+  private restoreReaCliConfig(): ReaCliTransportOptions | undefined {
+    if (!existsSync(this.reaConfigPath)) return undefined;
+    try {
+      const stored = JSON.parse(readFileSync(this.reaConfigPath, "utf8")) as StoredReaConfig;
+      if (stored.version !== 1 || typeof stored.command !== "string") return undefined;
+      const env = stored.encryptedEnv ? JSON.parse(decryptReaSecret(stored.encryptedEnv)) as NodeJS.ProcessEnv : undefined;
+      return normalizeReaCliSettings({
+        command: stored.command,
+        args: stored.args,
+        cwd: stored.cwd,
+        timeoutMs: stored.timeoutMs,
+        maxOutputBytes: stored.maxOutputBytes,
+        env,
+      });
+    } catch {
+      // A malformed optional configuration must not prevent the local-files
+      // connector and existing workspace from starting.
+      return undefined;
+    }
+  }
+
+  private persistReaCliConfig(config: ReaCliTransportOptions): void {
+    const stored: StoredReaConfig = {
+      version: 1,
+      command: config.command,
+      args: [...(config.args ?? [])],
+      cwd: config.cwd,
+      timeoutMs: config.timeoutMs,
+      maxOutputBytes: config.maxOutputBytes,
+      encryptedEnv: config.env ? encryptReaSecret(JSON.stringify(config.env)) : undefined,
+    };
+    writeFileSync(this.reaConfigPath, JSON.stringify(stored, null, 2), "utf8");
+  }
+
   private restorePlaneConfig(): void {
     if (!existsSync(this.configPath)) return;
     const stored = JSON.parse(readFileSync(this.configPath, "utf8")) as StoredConfig;
@@ -465,6 +576,60 @@ function validatePlaneUrl(value: string): void {
   if (url.protocol !== "https:" && !(url.protocol === "http:" && localDevelopmentHost)) {
     throw new Error("Plane URL must use HTTPS, except for local development");
   }
+}
+
+const MAX_REA_TIMEOUT_MS = 24 * 60 * 60 * 1000;
+const MAX_REA_OUTPUT_BYTES = 64 * 1024 * 1024;
+
+function normalizeReaCliSettings(input: ReaCliSettingsInput): ReaCliTransportOptions {
+  const command = input.command.trim();
+  if (!command) throw new Error("REA CLI command is required");
+  if (command.includes("\0") || command.includes("\n") || command.includes("\r")) throw new Error("REA CLI command contains invalid characters");
+  const args = [...(input.args ?? [])];
+  if (args.some((arg) => typeof arg !== "string" || arg.includes("\0") || arg.includes("\n") || arg.includes("\r"))) {
+    throw new Error("REA CLI arguments must be single-line strings");
+  }
+  const cwd = input.cwd?.trim() || undefined;
+  if (cwd) {
+    if (!path.isAbsolute(cwd)) throw new Error("REA CLI working directory must be an absolute path");
+    if (!existsSync(cwd) || !lstatSync(cwd).isDirectory()) throw new Error("REA CLI working directory must be an existing folder");
+  }
+  const timeoutMs = input.timeoutMs ?? 120_000;
+  if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > MAX_REA_TIMEOUT_MS) {
+    throw new Error(`REA CLI timeout must be an integer between 1 and ${MAX_REA_TIMEOUT_MS} ms`);
+  }
+  const maxOutputBytes = input.maxOutputBytes ?? 8 * 1024 * 1024;
+  if (!Number.isInteger(maxOutputBytes) || maxOutputBytes < 1 || maxOutputBytes > MAX_REA_OUTPUT_BYTES) {
+    throw new Error(`REA CLI output limit must be an integer between 1 and ${MAX_REA_OUTPUT_BYTES} bytes`);
+  }
+  const env = input.env ? { ...input.env } : undefined;
+  if (env) {
+    for (const [key, value] of Object.entries(env)) {
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) throw new Error(`Invalid REA CLI environment variable name: ${key}`);
+      if (typeof value !== "string" || value.includes("\0") || value.includes("\n") || value.includes("\r")) {
+        throw new Error(`Invalid value for REA CLI environment variable: ${key}`);
+      }
+    }
+  }
+  return { command, args, cwd, timeoutMs, maxOutputBytes, env };
+}
+
+function sanitizeHealthError(error: unknown): string {
+  // Do not surface child-process diagnostics because they may echo command
+  // arguments or environment values supplied by the user.
+  void error;
+  return "REA health check failed";
+}
+
+function encryptReaSecret(value: string): string {
+  if (safeStorage.isEncryptionAvailable()) return `safe:${safeStorage.encryptString(value).toString("base64")}`;
+  return `base64:${Buffer.from(value, "utf8").toString("base64")}`;
+}
+
+function decryptReaSecret(value: string): string {
+  if (value.startsWith("safe:") && safeStorage.isEncryptionAvailable()) return safeStorage.decryptString(Buffer.from(value.slice(5), "base64"));
+  if (value.startsWith("base64:")) return Buffer.from(value.slice(7), "base64").toString("utf8");
+  return value;
 }
 
 function escapeHtml(value: string): string {

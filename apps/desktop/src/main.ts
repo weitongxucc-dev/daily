@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { DailyRuntimeService, type DesktopRunInput, type PlaneConnectionInput, type SolutionIssueInput } from "./main/services/daily-runtime.ts";
+import { DailyRuntimeService, type DesktopRunInput, type PlaneConnectionInput, type ReaCliSettingsInput, type SolutionIssueInput } from "./main/services/daily-runtime.ts";
 import type { AgentCreateInput, AgentUpdateInput } from "../../../packages/runtime/src/agent-store.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -58,6 +58,18 @@ app.whenReady().then(() => {
   ipcMain.handle("plane:connect", async (event, input: PlaneConnectionInput) => {
     assertTrustedSender(event);
     return runtimeService.connectPlane(input);
+  });
+  ipcMain.handle("rea:get-config", (event) => {
+    assertTrustedSender(event);
+    return runtimeService.getReaCliSettings();
+  });
+  ipcMain.handle("rea:configure", async (event, input: ReaCliSettingsInput) => {
+    assertTrustedSender(event);
+    return runtimeService.configureReaCli(input);
+  });
+  ipcMain.handle("rea:health-check", async (event) => {
+    assertTrustedSender(event);
+    return runtimeService.checkReaHealth();
   });
   ipcMain.handle("run:start", async (event, input: DesktopRunInput) => {
     assertTrustedSender(event);

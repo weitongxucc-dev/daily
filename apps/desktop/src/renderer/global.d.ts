@@ -31,6 +31,23 @@ declare global {
     error?: string;
   }
 
+  interface ReaCliSettings {
+    configured: boolean;
+    command?: string;
+    args: string[];
+    cwd?: string;
+    timeoutMs?: number;
+    maxOutputBytes?: number;
+    envKeys: string[];
+  }
+
+  interface ReaHealthStatus {
+    configured: boolean;
+    ok: boolean;
+    message?: string;
+    checkedAt: string;
+  }
+
   interface Window {
     dailyDesktop?: {
       getRuntime: () => Promise<{
@@ -44,6 +61,9 @@ declare global {
       listPlaneComments: (input: { issueId: string; projectId?: string }) => Promise<Array<{ id: string; workItemId: string; commentHtml: string; commentText?: string; actorId?: string; createdAt: string; externalId?: string; externalSource?: string }>>;
       addPlaneComment: (input: { issueId: string; text: string; projectId?: string }) => Promise<{ id: string; workItemId: string; commentHtml: string; commentText?: string; createdAt: string; externalId?: string; externalSource?: string }>;
       connectPlane: (input: { baseUrl: string; workspaceSlug: string; apiKey: string; projectId?: string }) => Promise<PlaneConnectionStatus>;
+      getReaCliConfig: () => Promise<ReaCliSettings>;
+      configureReaCli: (input: { command: string; args?: string[]; cwd?: string; timeoutMs?: number; maxOutputBytes?: number; env?: Record<string, string> }) => Promise<ReaCliSettings>;
+      checkReaHealth: () => Promise<ReaHealthStatus>;
       startRun: (input: { issueId: string; question: string; targetPath: string; planeIssueId?: string }) => Promise<{
         run: { id: string; status: string };
         connectorCall: { status: string };

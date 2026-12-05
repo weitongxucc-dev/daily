@@ -108,6 +108,9 @@ function App() {
   const [deliverables, setDeliverables] = useState<DeliverableRecord[]>([]);
   const [showNewIssue, setShowNewIssue] = useState(false);
   const [showAgents, setShowAgents] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const [reaSettings, setReaSettings] = useState<ReaCliSettings>({ configured: false, args: [], envKeys: [] });
+  const [reaHealth, setReaHealth] = useState<ReaHealthStatus | undefined>();
 
   useEffect(() => {
     const desktop = window.dailyDesktop;
@@ -117,6 +120,7 @@ function App() {
     void desktop.listIssueTypes().then((types) => setIssueTypes(types)).catch(() => undefined);
     void desktop.listAgents().then((items) => setAgents(items)).catch(() => undefined);
     void desktop.listDeliverables().then((items) => setDeliverables(items)).catch(() => undefined);
+    void desktop.getReaCliConfig().then(setReaSettings).catch(() => undefined);
     void desktop.listLocalIssues().then((localIssues) => {
       const mappedIssues = localIssues.map((issue) => mapLocalIssue(issue));
       if (mappedIssues.length === 0) return;
@@ -321,6 +325,23 @@ function App() {
     }
   }
 
+  async function saveReaSettings(input: { command: string; args: string[]; cwd?: string; timeoutMs?: number; maxOutputBytes?: number; env?: Record<string, string> }) {
+    if (!window.dailyDesktop) return;
+    try {
+      const saved = await window.dailyDesktop.configureReaCli(input);
+      setReaSettings(saved);
+      setReaHealth(await window.dailyDesktop.checkReaHealth());
+    } catch (error) {
+      setReaHealth({ configured: false, ok: false, message: error instanceof Error ? error.message : String(error), checkedAt: new Date().toISOString() });
+      throw error;
+    }
+  }
+
+  async function checkReaHealth() {
+    if (!window.dailyDesktop) return;
+    setReaHealth(await window.dailyDesktop.checkReaHealth());
+  }
+
   return (
     <div className="app-shell">
       <header className="topbar">
@@ -374,7 +395,7 @@ function App() {
           <div className="sidebar-spacer" />
           <div className="sidebar-footer">
             <button className="nav-item" type="button" onClick={() => setShowAgents(true)}><span className="nav-icon">◉</span><span>Agents</span><span className="status-pill">{agents.length}</span></button>
-            <button className="nav-item" type="button"><span className="nav-icon">⚙</span><span>Settings</span></button>
+            <button className="nav-item" type="button" onClick={() => setShowSettings(true)}><span className="nav-icon">⚙</span><span>Settings</span></button>
           </div>
         </aside>
 
@@ -429,6 +450,7 @@ function App() {
       {showConnect && <PlaneConnectModal connection={connection} onClose={() => setShowConnect(false)} onSubmit={connectPlane} />}
       {showNewIssue && <NewIssueModal issueTypes={issueTypes} agents={agents} onClose={() => setShowNewIssue(false)} onSubmit={createIssue} onCreateType={createIssueType} />}
       {showAgents && <AgentManagerModal agents={agents} onClose={() => setShowAgents(false)} onSubmit={saveAgent} />}
+      {showSettings && <SettingsModal settings={reaSettings} health={reaHealth} onClose={() => setShowSettings(false)} onSave={saveReaSettings} onHealthCheck={checkReaHealth} />}
     </div>
   );
 }
@@ -510,6 +532,37 @@ function PlaneConnectModal({ connection, onClose, onSubmit }: { connection: Plan
   const [projectId, setProjectId] = useState(connection.projectId ?? "");
   const [apiKey, setApiKey] = useState("");
   return <div className="modal-backdrop"><form className="connect-modal" onSubmit={(event) => { event.preventDefault(); onSubmit({ baseUrl, workspaceSlug, projectId: projectId || undefined, apiKey }); }}><div className="modal-header"><div><div className="eyebrow">Workspace connection</div><h2>Connect Plane</h2></div><button className="icon-button small" type="button" onClick={onClose} aria-label="Close">×</button></div><p className="modal-copy">Daily keeps the Plane API key in the Electron main process and stores it with the operating system secure storage when available.</p><label>Plane URL<input value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} placeholder="https://api.plane.so" required /></label><label>Workspace slug<input value={workspaceSlug} onChange={(event) => setWorkspaceSlug(event.target.value)} placeholder="my-team" required /></label><label>Project ID <span className="label-hint">optional</span><input value={projectId} onChange={(event) => setProjectId(event.target.value)} placeholder="project UUID" /></label><label>API key<input type="password" value={apiKey} onChange={(event) => setApiKey(event.target.value)} placeholder="Plane personal access token" required /></label>{connection.error && <div className="modal-error">{connection.error}</div>}<div className="modal-actions"><button className="secondary-button" type="button" onClick={onClose}>Cancel</button><button className="primary-button" type="submit">Connect and test</button></div></form></div>;
+}
+
+function SettingsModal({ settings, health, onClose, onSave, onHealthCheck }: { settings: ReaCliSettings; health?: ReaHealthStatus; onClose: () => void; onSave: (input: { command: string; args: string[]; cwd?: string; timeoutMs?: number; maxOutputBytes?: number; env?: Record<string, string> }) => Promise<void>; onHealthCheck: () => Promise<void> }) {
+  const [command, setCommand] = useState(settings.command ?? "");
+  const [args, setArgs] = useState(settings.args.join("\n"));
+  const [cwd, setCwd] = useState(settings.cwd ?? "");
+  const [timeoutMs, setTimeoutMs] = useState(String(settings.timeoutMs ?? 120_000));
+  const [maxOutputBytes, setMaxOutputBytes] = useState(String(settings.maxOutputBytes ?? 8 * 1024 * 1024));
+  const [envText, setEnvText] = useState("");
+  const [error, setError] = useState<string | undefined>();
+  function parseEnv(): Record<string, string> | undefined {
+    const entries = envText.split("\n").map((line) => line.trim()).filter(Boolean);
+    if (entries.length === 0) return undefined;
+    const env: Record<string, string> = {};
+    for (const entry of entries) {
+      const separator = entry.indexOf("=");
+      if (separator <= 0) throw new Error("Environment variables must use KEY=VALUE format");
+      env[entry.slice(0, separator).trim()] = entry.slice(separator + 1);
+    }
+    return env;
+  }
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setError(undefined);
+    try {
+      await onSave({ command, args: args.split("\n").map((item) => item.trim()).filter(Boolean), cwd: cwd.trim() || undefined, timeoutMs: Number(timeoutMs), maxOutputBytes: Number(maxOutputBytes), env: parseEnv() });
+    } catch (submissionError) {
+      setError(submissionError instanceof Error ? submissionError.message : String(submissionError));
+    }
+  }
+  return <div className="modal-backdrop"><form className="connect-modal agent-modal" onSubmit={(event) => void submit(event)}><div className="modal-header"><div><div className="eyebrow">Local runtime</div><h2>REA CLI settings</h2></div><button className="icon-button small" type="button" onClick={onClose} aria-label="Close">×</button></div><p className="modal-copy">Configure the local REA executable. Daily keeps the default local-files path when REA is not configured. Environment values are sent only to the local process and are never shown in health feedback.</p><label>Command<input value={command} onChange={(event) => setCommand(event.target.value)} placeholder="/opt/rea/bin/rea" required /></label><label>Arguments <span className="label-hint">one per line</span><textarea value={args} onChange={(event) => setArgs(event.target.value)} rows={3} placeholder="analyze\n--json" /></label><label>Working directory <span className="label-hint">absolute path, optional</span><input value={cwd} onChange={(event) => setCwd(event.target.value)} placeholder="/path/to/rea-workspace" /></label><div className="checkbox-grid"><label>Timeout (ms)<input type="number" min="1" value={timeoutMs} onChange={(event) => setTimeoutMs(event.target.value)} /></label><label>Output limit (bytes)<input type="number" min="1" value={maxOutputBytes} onChange={(event) => setMaxOutputBytes(event.target.value)} /></label></div><label>Environment variables <span className="label-hint">KEY=VALUE, one per line{settings.envKeys.length > 0 ? ` · saved keys: ${settings.envKeys.join(", ")}` : ""}</span><textarea value={envText} onChange={(event) => setEnvText(event.target.value)} rows={3} placeholder="REA_API_KEY=…" /></label>{health && <div className={`modal-health ${health.ok ? "ok" : "error"}`}>{health.ok ? "Healthy" : "Unavailable"} · {health.message ?? "No details"}</div>}{error && <div className="modal-error">{error}</div>}<div className="modal-actions"><button className="secondary-button" type="button" onClick={() => void onHealthCheck()}>Check health</button><button className="secondary-button" type="button" onClick={onClose}>Close</button><button className="primary-button" type="submit">Save settings</button></div></form></div>;
 }
 
 const availableConnectors = [
