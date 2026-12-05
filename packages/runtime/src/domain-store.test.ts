@@ -37,6 +37,7 @@ try {
   });
   if (context.evidenceRefs[0] !== "evidence-1") throw new Error("context evidence reference missing");
   if (context.status !== "draft") throw new Error("context status incorrect");
+  if (contextStore.update("context-1", { status: "approved", freshness: "current" }).status !== "approved") throw new Error("context review update failed");
   if (new JsonFileEvidenceStore(evidencePath).list().length !== 1) throw new Error("evidence restore failed");
   if (new JsonFileContextPackageStore(contextPath).get("context-1")?.digest !== context.digest) throw new Error("context restore failed");
 } finally {

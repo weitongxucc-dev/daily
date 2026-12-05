@@ -93,7 +93,23 @@ app.whenReady().then(() => {
     assertTrustedSender(event);
     return runtimeService.createIssueType(name);
   });
-  ipcMain.handle("issue:create-local", (event, input: { title: string; description: string; typeId: string; stageId?: string }) => {
+  ipcMain.handle("agents:list", (event) => {
+    assertTrustedSender(event);
+    return runtimeService.listAgents();
+  });
+  ipcMain.handle("context:review", (event, input: { contextPackageId: string; status: "in_review" | "approved" | "superseded" }) => {
+    assertTrustedSender(event);
+    return runtimeService.reviewContextPackage(input.contextPackageId, input.status);
+  });
+  ipcMain.handle("deliverable:create-markdown", (event, input: { issueId: string; contextPackageId: string; title: string }) => {
+    assertTrustedSender(event);
+    return runtimeService.createMarkdownDeliverable(input.issueId, input.contextPackageId, input.title);
+  });
+  ipcMain.handle("deliverables:list", (event, issueId?: string) => {
+    assertTrustedSender(event);
+    return runtimeService.listDeliverables(issueId);
+  });
+  ipcMain.handle("issue:create-local", (event, input: { title: string; description: string; typeId: string; stageId?: string; agentId?: string }) => {
     assertTrustedSender(event);
     return runtimeService.createLocalIssue(input);
   });

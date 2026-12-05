@@ -328,6 +328,18 @@ export interface ContextPackage {
   createdAt: ISODateTime;
 }
 
+export interface Deliverable {
+  id: Id;
+  issueId: Id;
+  title: string;
+  format: 'markdown';
+  content: string;
+  sourceContextPackageIds: Id[];
+  status: 'draft' | 'in_review' | 'published' | 'archived';
+  createdAt: ISODateTime;
+  updatedAt: ISODateTime;
+}
+
 export interface Finding {
   id: Id;
   statement: string;

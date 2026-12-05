@@ -6,10 +6,12 @@ import { LocalFilesConnector, MockReaTransport, ReaConnector } from "../../../..
 import { PlaneHttpClient, type PlaneProject } from "../../../../../packages/plane-adapter/src/http.ts";
 import type { PlaneComment } from "../../../../../packages/plane-adapter/src/types.ts";
 import type { PlaneCurrentUser } from "../../../../../packages/plane-adapter/src/http.ts";
-import type { Issue } from "../../../../../packages/contracts/src/index.ts";
+import type { Agent, Deliverable, Issue } from "../../../../../packages/contracts/src/index.ts";
 import { PlaneResourceStore } from "../../../../../packages/plane-reuse/src/resources.ts";
 import { JsonFileIssueStore } from "../../../../../packages/runtime/src/issue-store.ts";
 import { JsonFileWorkspaceStore, type WorkspaceSnapshot } from "../../../../../packages/runtime/src/workspace-store.ts";
+import { JsonFileAgentStore } from "../../../../../packages/runtime/src/agent-store.ts";
+import { JsonFileDeliverableStore } from "../../../../../packages/runtime/src/deliverable-store.ts";
 import { JsonFileRunStore } from "../../../../../packages/runtime/src/file-store.ts";
 import { SingleAgentRunCoordinator } from "../../../../../packages/runtime/src/coordinator.ts";
 import { ContextPackageBuilder } from "../../../../../packages/runtime/src/context.ts";
@@ -45,6 +47,7 @@ export interface LocalIssueCreateInput {
   description: string;
   typeId: string;
   stageId?: string;
+  agentId?: string;
 }
 
 export interface SolutionIssueInput {
@@ -68,6 +71,8 @@ export class DailyRuntimeService {
   private readonly runs: JsonFileRunStore;
   private readonly issues: JsonFileIssueStore;
   private readonly workspace: JsonFileWorkspaceStore;
+  private readonly agents: JsonFileAgentStore;
+  private readonly deliverables: JsonFileDeliverableStore;
   private readonly evidence: JsonFileEvidenceStore;
   private readonly contextPackages: JsonFileContextPackageStore;
   private readonly contextBuilder: ContextPackageBuilder;
@@ -86,6 +91,8 @@ export class DailyRuntimeService {
     this.runs = new JsonFileRunStore(path.join(dataDirectory, "runs.json"));
     this.workspace = new JsonFileWorkspaceStore(path.join(dataDirectory, "workspace.json"), defaultWorkspace());
     this.issues = new JsonFileIssueStore(path.join(dataDirectory, "issues.json"), defaultIssues());
+    this.agents = new JsonFileAgentStore(path.join(dataDirectory, "agents.json"), defaultAgents());
+    this.deliverables = new JsonFileDeliverableStore(path.join(dataDirectory, "deliverables.json"));
     this.evidence = new JsonFileEvidenceStore(path.join(dataDirectory, "evidence.json"));
     this.contextPackages = new JsonFileContextPackageStore(path.join(dataDirectory, "context-packages.json"));
     this.contextBuilder = new ContextPackageBuilder(this.contextPackages);
@@ -104,6 +111,10 @@ export class DailyRuntimeService {
 
   listIssueTypes(projectId?: string) {
     return this.workspace.listIssueTypes(projectId ?? this.workspace.get().projects[0]?.id);
+  }
+
+  listAgents(): readonly Agent[] {
+    return this.agents.list();
   }
 
   createIssueType(name: string) {
@@ -205,6 +216,36 @@ export class DailyRuntimeService {
     return this.contextPackages.get(contextPackageId);
   }
 
+  reviewContextPackage(contextPackageId: string, status: "in_review" | "approved" | "superseded") {
+    const contextPackage = this.contextPackages.get(contextPackageId);
+    if (!contextPackage) throw new Error(`Context Package not found: ${contextPackageId}`);
+    return this.contextPackages.update(contextPackageId, { status, freshness: status === "approved" ? "current" : contextPackage.freshness });
+  }
+
+  createMarkdownDeliverable(issueId: string, contextPackageId: string, title: string): Deliverable {
+    const contextPackage = this.contextPackages.get(contextPackageId);
+    if (!contextPackage) throw new Error(`Context Package not found: ${contextPackageId}`);
+    if (contextPackage.status !== "approved") throw new Error("Approve the Context Package before generating a Deliverable");
+    const content = renderMarkdownDeliverable(title, contextPackage);
+    const now = new Date().toISOString();
+    return this.deliverables.save({
+      id: `deliverable-${randomUUID()}`,
+      issueId,
+      title,
+      format: "markdown",
+      content,
+      sourceContextPackageIds: [contextPackage.id],
+      status: "draft",
+      createdAt: now,
+      updatedAt: now,
+    });
+  }
+
+  listDeliverables(issueId?: string): readonly Deliverable[] {
+    const deliverables = this.deliverables.list();
+    return issueId ? deliverables.filter((deliverable) => deliverable.issueId === issueId) : deliverables;
+  }
+
   listLocalIssues(): readonly Issue[] {
     return this.issues.list();
   }
@@ -225,7 +266,7 @@ export class DailyRuntimeService {
     if (!project) throw new Error("A Daily project is required before creating an Issue");
     if (!issueType) throw new Error(`Issue Type not found: ${input.typeId}`);
     const now = new Date().toISOString();
-    const issue = createDefaultIssue(`AI-${randomUUID().slice(0, 8).toUpperCase()}`, issueType.id, input.title, "todo", input.description, undefined, now);
+    const issue = createDefaultIssue(`AI-${randomUUID().slice(0, 8).toUpperCase()}`, issueType.id, input.title, "todo", input.description, input.agentId, now);
     return this.issues.save({ ...issue, projectId: project.id, stageId: input.stageId ?? project.stageIds[0] });
   }
 
@@ -271,6 +312,7 @@ export class DailyRuntimeService {
   async createSolutionIssue(input: SolutionIssueInput) {
     const contextPackage = this.contextPackages.get(input.contextPackageId);
     if (!contextPackage) throw new Error(`Context Package not found: ${input.contextPackageId}`);
+    if (contextPackage.status !== "approved") throw new Error("Approve the Context Package before creating a solution Issue");
     const now = new Date().toISOString();
     const issue = createDefaultIssue(`AI-${randomUUID().slice(0, 8).toUpperCase()}`, "solution", input.title, "todo", `Generated from Daily research Issue ${input.sourceIssueId}.\n\nContext Package: ${contextPackage.id}\nDigest: ${contextPackage.digest}`, undefined, now);
     this.issues.save({
@@ -367,6 +409,24 @@ function defaultWorkspace(): WorkspaceSnapshot {
   };
 }
 
+function defaultAgents(): Agent[] {
+  const createdAt = new Date().toISOString();
+  return [{
+    id: "agent-investigator",
+    name: "Investigator Agent",
+    description: "Inspects approved local workspace context and produces traceable Evidence.",
+    instructions: "Read the selected workspace, answer the Issue objective, and report limitations and unknowns.",
+    skillIds: [],
+    connectorIds: ["local-files"],
+    knowledgeScope: { allowDynamicReferences: false },
+    approvalPolicy: { default: "none", highRiskActions: [], allowAgentToCreateIssues: false },
+    access: "workspace",
+    version: 1,
+    createdAt,
+    updatedAt: createdAt,
+  }];
+}
+
 function createDefaultIssue(id: string, typeId: string, title: string, status: Issue["status"], description: string, agentId: string | undefined, createdAt: string): Issue {
   return {
     id,
@@ -387,4 +447,13 @@ function createDefaultIssue(id: string, typeId: string, title: string, status: I
     createdAt,
     updatedAt: createdAt,
   };
+}
+
+function renderMarkdownDeliverable(title: string, contextPackage: { objective?: string; digest: string; findings: Array<{ statement: string; evidenceIds: string[]; observationType: string; confidence?: number }>; unresolvedQuestions: string[]; recommendations: string[] }): string {
+  const findings = contextPackage.findings.length > 0
+    ? contextPackage.findings.map((finding) => `- ${finding.statement} _(Evidence: ${finding.evidenceIds.join(", ")}; ${finding.observationType}${finding.confidence === undefined ? "" : `; confidence ${Math.round(finding.confidence * 100)}%`})`).join("\n")
+    : "- No reviewed findings yet.";
+  const questions = contextPackage.unresolvedQuestions.length > 0 ? contextPackage.unresolvedQuestions.map((question) => `- ${question}`).join("\n") : "- None recorded.";
+  const recommendations = contextPackage.recommendations.length > 0 ? contextPackage.recommendations.map((recommendation) => `- ${recommendation}`).join("\n") : "- No recommendations recorded.";
+  return `# ${title}\n\n## Objective\n\n${contextPackage.objective ?? "No objective recorded."}\n\n## Findings\n\n${findings}\n\n## Unresolved questions\n\n${questions}\n\n## Recommendations\n\n${recommendations}\n\n## Source\n\nContext Package: ${contextPackage.digest}\n`;
 }

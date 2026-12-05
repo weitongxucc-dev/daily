@@ -70,6 +70,15 @@ export class JsonFileContextPackageStore {
     return this.packages.get(id);
   }
 
+  update(id: Id, patch: Partial<ContextPackage>): ContextPackage {
+    const current = this.packages.get(id);
+    if (!current) throw new Error(`Context Package not found: ${id}`);
+    const updated = { ...current, ...patch, id };
+    this.packages.set(id, updated);
+    this.persist();
+    return updated;
+  }
+
   list(): readonly ContextPackage[] {
     return [...this.packages.values()];
   }

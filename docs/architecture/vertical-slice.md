@@ -22,15 +22,16 @@ Daily Issue
 - `JsonFileRunStore` 将 Run 和事件写入版本化 JSON 快照，支持客户端重启后恢复。
 - `SingleAgentRunCoordinator` 负责 Run、ConnectorCall 和 Evidence 的最小血缘链路。
 - `LocalFilesConnector` 可以读取授权本地工作区中的文本文件，并生成带来源、覆盖范围、限制和未知项的 Evidence。
+- `JsonFileAgentStore` 保存 Agent Registry，Issue 创建时可以选择已注册 Agent。
+- Context Package 支持审核状态更新，审核后的上下文可以生成并持久化 Markdown Deliverable，桌面端可直接预览最近交付物。
 - REA Connector 的 Mock transport 已可验证单 Agent 运行结果，真实 REA Transport 尚未接入。
 
 ## 下一步接线
 
 1. 接入真实 REA MCP / CLI Transport。
-2. 增加 Agent Registry、Issue 分配和 Run 历史操作。
-3. 完成 Evidence 审核、Context Package 审核和 Markdown Deliverable。
-4. 将 Plane 连接器放入可选集成设置，补齐映射、Webhook 和冲突补偿。
-5. 启用 Plane 同步时，创建下游外部 Work Item，并写入来源 Issue、Evidence 和 Context Package 摘要。
+2. 增加多 Agent 协作编排、Run 历史详情和 Evidence 审核。
+3. 将 Plane 连接器放入可选集成设置，补齐映射、Webhook 和冲突补偿。
+4. 启用 Plane 同步时，创建下游外部 Work Item，并写入来源 Issue、Evidence 和 Context Package 摘要。
 
 ## 验收
 
