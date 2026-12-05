@@ -67,6 +67,29 @@ export interface PlaneIssueUpdateInput {
   customProperties?: Record<string, unknown>;
 }
 
+export interface PlaneComment {
+  id: string;
+  workItemId: string;
+  commentHtml: string;
+  commentText?: string;
+  actorId?: string;
+  createdAt: string;
+  updatedAt?: string;
+  parentId?: string;
+  externalId?: string;
+  externalSource?: string;
+}
+
+export interface PlaneCommentCreateInput {
+  projectId: string;
+  workItemId: string;
+  commentHtml: string;
+  access?: "INTERNAL" | "EXTERNAL";
+  parentId?: string;
+  externalId: string;
+  externalSource: string;
+}
+
 export interface PlaneWebhookEvent {
   version: "v2";
   deliveryId: string;
@@ -88,6 +111,8 @@ export interface PlaneAdapterConfig {
 export interface PlaneApiClient {
   listIssues(projectId: string): Promise<PlaneIssue[]>;
   getIssue(projectId: string, issueId: string): Promise<PlaneIssue>;
+  listComments(projectId: string, issueId: string): Promise<PlaneComment[]>;
+  upsertComment(input: PlaneCommentCreateInput): Promise<PlaneComment>;
   createIssue(input: PlaneIssueCreateInput): Promise<PlaneIssue>;
   updateIssue(issueId: string, input: PlaneIssueUpdateInput): Promise<PlaneIssue>;
 }

@@ -4,6 +4,7 @@ import path from "node:path";
 import { safeStorage } from "electron";
 import { MockReaTransport, ReaConnector } from "../../../../../packages/connectors/src/rea.ts";
 import { PlaneHttpClient, type PlaneProject } from "../../../../../packages/plane-adapter/src/http.ts";
+import type { PlaneComment } from "../../../../../packages/plane-adapter/src/types.ts";
 import type { PlaneCurrentUser } from "../../../../../packages/plane-adapter/src/http.ts";
 import { PlaneResourceStore } from "../../../../../packages/plane-reuse/src/resources.ts";
 import { JsonFileRunStore } from "../../../../../packages/runtime/src/file-store.ts";
@@ -129,6 +130,16 @@ export class DailyRuntimeService {
       createdBy: "agent-investigator",
       createdAt: new Date().toISOString(),
     });
+    if (this.plane && this.status.projectId) {
+      await this.plane.upsertComment({
+        projectId: this.status.projectId,
+        workItemId: input.issueId,
+        commentHtml: `<p><strong>Daily Agent completed</strong></p><p>Captured ${result.evidence.length} evidence item(s).</p><p>Context Package: ${contextPackage.id}</p>`,
+        access: "INTERNAL",
+        externalId: result.run.id,
+        externalSource: "daily",
+      });
+    }
     return { ...result, contextPackage };
   }
 
@@ -152,6 +163,13 @@ export class DailyRuntimeService {
     const resolvedProjectId = projectId ?? this.status.projectId;
     if (!resolvedProjectId) throw new Error("A Plane project ID is required to open a Work Item");
     return new PlaneResourceStore(this.plane).getWorkItem(resolvedProjectId, issueId);
+  }
+
+  async listPlaneComments(issueId: string, projectId?: string): Promise<PlaneComment[]> {
+    if (!this.plane) throw new Error("Connect Plane before reading Work Item comments");
+    const resolvedProjectId = projectId ?? this.status.projectId;
+    if (!resolvedProjectId) throw new Error("A Plane project ID is required to read comments");
+    return this.plane.listComments(resolvedProjectId, issueId);
   }
 
   async createSolutionIssue(input: SolutionIssueInput) {

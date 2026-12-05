@@ -26,6 +26,7 @@ declare global {
       getPlaneConnection: () => Promise<PlaneConnectionStatus>;
       listPlaneIssues: (projectId?: string) => Promise<Array<{ id: string; projectId: string; identifier: string; name: string; description?: string; status: string; priority?: string; updatedAt: string }>>;
       getPlaneIssue: (input: { issueId: string; projectId?: string }) => Promise<{ id: string; projectId: string; identifier: string; name: string; description?: string; status: string; priority?: string; updatedAt: string }>;
+      listPlaneComments: (input: { issueId: string; projectId?: string }) => Promise<Array<{ id: string; workItemId: string; commentHtml: string; commentText?: string; actorId?: string; createdAt: string; externalId?: string; externalSource?: string }>>;
       connectPlane: (input: { baseUrl: string; workspaceSlug: string; apiKey: string; projectId?: string }) => Promise<PlaneConnectionStatus>;
       startRun: (input: { issueId: string; question: string; targetPath: string }) => Promise<{
         run: { id: string; status: string };

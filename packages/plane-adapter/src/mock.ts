@@ -5,10 +5,13 @@ import type {
   PlaneIssueCreateInput,
   PlaneIssueUpdateInput,
   PlaneWebhookEvent,
+  PlaneComment,
+  PlaneCommentCreateInput,
 } from "./types.ts";
 
 export class MockPlaneClient implements PlaneApiClient {
   private readonly issues = new Map<string, PlaneIssue>();
+  private readonly comments = new Map<string, PlaneComment>();
   private sequence = 1;
 
   async listIssues(projectId: string): Promise<PlaneIssue[]> {
@@ -19,6 +22,27 @@ export class MockPlaneClient implements PlaneApiClient {
     const issue = this.issues.get(issueId) ?? [...this.issues.values()].find((item) => item.projectId === projectId && item.identifier === issueId);
     if (!issue) throw new Error(`Plane issue not found: ${issueId}`);
     return issue;
+  }
+
+  async listComments(projectId: string, issueId: string): Promise<PlaneComment[]> {
+    return [...this.comments.values()].filter((comment) => comment.workItemId === issueId && this.issues.get(issueId)?.projectId === projectId);
+  }
+
+  async upsertComment(input: PlaneCommentCreateInput): Promise<PlaneComment> {
+    const existing = [...this.comments.values()].find((comment) => comment.externalId === input.externalId && comment.externalSource === input.externalSource);
+    const comment: PlaneComment = {
+      id: existing?.id ?? `comment-${this.comments.size + 1}`,
+      workItemId: input.workItemId,
+      commentHtml: input.commentHtml,
+      actorId: "mock-user",
+      createdAt: existing?.createdAt ?? new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      parentId: input.parentId,
+      externalId: input.externalId,
+      externalSource: input.externalSource,
+    };
+    this.comments.set(comment.id, comment);
+    return comment;
   }
 
   async createIssue(input: PlaneIssueCreateInput): Promise<PlaneIssue> {

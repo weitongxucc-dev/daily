@@ -5,6 +5,8 @@ import type {
   PlaneIssueCreateInput,
   PlaneIssueUpdateInput,
   PlaneStateGroup,
+  PlaneComment,
+  PlaneCommentCreateInput,
 } from "./types.ts";
 
 export interface PlaneProject {
@@ -50,6 +52,19 @@ interface PlaneProjectResponse {
   identifier: string;
   name: string;
   description?: string;
+}
+
+interface PlaneCommentResponse {
+  id: string;
+  work_item_id: string;
+  comment_html: string;
+  comment_stripped?: string;
+  actor_id?: string;
+  created_at: string;
+  updated_at?: string;
+  parent_id?: string;
+  external_id?: string;
+  external_source?: string;
 }
 
 interface PlaneUserResponse {
@@ -177,6 +192,30 @@ export class PlaneHttpClient implements PlaneApiClient {
     return toPlaneIssue(item);
   }
 
+  async listComments(projectId: string, issueId: string): Promise<PlaneComment[]> {
+    const page = await this.request<PlanePage<PlaneCommentResponse>>(
+      `/api/v2/workspaces/${encodePath(this.workspaceSlug)}/projects/${encodePath(projectId)}/work-items/${encodePath(issueId)}/comments/?fields=all`,
+    );
+    return (page.results ?? []).map(toPlaneComment);
+  }
+
+  async upsertComment(input: PlaneCommentCreateInput): Promise<PlaneComment> {
+    const comment = await this.request<PlaneCommentResponse>(
+      `/api/v2/workspaces/${encodePath(this.workspaceSlug)}/projects/${encodePath(input.projectId)}/work-items/${encodePath(input.workItemId)}/comments/upsert/`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          comment_html: input.commentHtml,
+          access: input.access,
+          parent_id: input.parentId,
+          external_id: input.externalId,
+          external_source: input.externalSource,
+        }),
+      },
+    );
+    return toPlaneComment(comment);
+  }
+
   async createIssue(input: PlaneIssueCreateInput): Promise<PlaneIssue> {
     const body: Record<string, unknown> = {
       name: input.name,
@@ -259,4 +298,19 @@ export class PlaneHttpClient implements PlaneApiClient {
 
 function removeUndefined(input: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined));
+}
+
+function toPlaneComment(comment: PlaneCommentResponse): PlaneComment {
+  return {
+    id: comment.id,
+    workItemId: comment.work_item_id,
+    commentHtml: comment.comment_html,
+    commentText: comment.comment_stripped,
+    actorId: comment.actor_id,
+    createdAt: comment.created_at,
+    updatedAt: comment.updated_at,
+    parentId: comment.parent_id,
+    externalId: comment.external_id,
+    externalSource: comment.external_source,
+  };
 }

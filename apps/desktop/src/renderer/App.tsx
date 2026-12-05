@@ -10,6 +10,7 @@ type Issue = {
   owner: string;
   description: string;
   evidenceCount: number;
+  comments?: Array<{ id: string; text: string; createdAt: string }>;
 };
 
 type PlaneConnectionStatus = {
@@ -110,6 +111,12 @@ function App() {
         description: issue.description ?? current.description,
         status: displayIssueStatus(issue.status),
       }));
+      void desktop.listPlaneComments({ issueId: issue.identifier, projectId: connection.projectId }).then((comments) => {
+        setSelectedIssue((current) => ({
+          ...current,
+          comments: comments.map((comment) => ({ id: comment.id, text: comment.commentText ?? stripHtml(comment.commentHtml), createdAt: comment.createdAt })),
+        }));
+      }).catch(() => undefined);
     }).catch(() => undefined);
   }, [connection.configured, connection.projectId, selectedIssue.id]);
 
@@ -153,6 +160,13 @@ function App() {
         message: "Evidence captured and saved locally.",
         contextPackageId: result.contextPackage?.id,
       });
+      if (connection.configured && connection.projectId) {
+        const comments = await window.dailyDesktop.listPlaneComments({ issueId: issue.id, projectId: connection.projectId });
+        setSelectedIssue((current) => ({
+          ...current,
+          comments: comments.map((comment) => ({ id: comment.id, text: comment.commentText ?? stripHtml(comment.commentHtml), createdAt: comment.createdAt })),
+        }));
+      }
     } catch (error) {
       setRunState({ id: "failed", status: "failed", evidenceCount: 0, message: error instanceof Error ? error.message : String(error) });
     }
@@ -319,8 +333,12 @@ function displayIssueStatus(status: string): string {
   return labels[status] ?? status;
 }
 
+function stripHtml(value: string): string {
+  return value.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+}
+
 function IssueWorkspace({ issue, onRun, onHandoff, canHandoff }: { issue: Issue; onRun: (issue: Issue) => void; onHandoff: (issue: Issue) => void; canHandoff: boolean }) {
-  return <div className="detail-page"><section className="panel issue-detail"><div className="detail-title-row"><div><span className="issue-key large">{issue.id}</span><span className="type-chip">{issue.type}</span><h2>{issue.title}</h2></div><div className="detail-actions"><button className="secondary-button" type="button" disabled={!canHandoff} onClick={() => onHandoff(issue)}>Create solution Issue</button><button className="primary-button" type="button" onClick={() => onRun(issue)}>Run analysis</button></div></div><p className="detail-description">{issue.description}</p><div className="acceptance-box"><div className="inspector-title">Completion criteria</div><div className="criterion done"><span>✓</span>Trace the request path with source references</div><div className="criterion done"><span>✓</span>Record observed behavior and limitations</div><div className="criterion"><span>○</span>Propose implementation handoff</div></div></section><section className="panel"><div className="panel-heading"><div><h3>Evidence produced</h3><p>{issue.evidenceCount} sources connected to this issue</p></div><button className="secondary-button" type="button">Open viewer</button></div><div className="evidence-list"><EvidenceRow title="Search request enters renderer bridge" source="src/renderer/search.ts · line 42" kind="Observed" /><EvidenceRow title="IPC call reaches local process" source="main/search-handler.ts · line 88" kind="Derived" /><EvidenceRow title="Network fallback remains unverified" source="Run #24 · limitation" kind="Unknown" /></div></section></div>;
+  return <div className="detail-page"><section className="panel issue-detail"><div className="detail-title-row"><div><span className="issue-key large">{issue.id}</span><span className="type-chip">{issue.type}</span><h2>{issue.title}</h2></div><div className="detail-actions"><button className="secondary-button" type="button" disabled={!canHandoff} onClick={() => onHandoff(issue)}>Create solution Issue</button><button className="primary-button" type="button" onClick={() => onRun(issue)}>Run analysis</button></div></div><p className="detail-description">{issue.description}</p><div className="acceptance-box"><div className="inspector-title">Completion criteria</div><div className="criterion done"><span>✓</span>Trace the request path with source references</div><div className="criterion done"><span>✓</span>Record observed behavior and limitations</div><div className="criterion"><span>○</span>Propose implementation handoff</div></div></section><section className="panel"><div className="panel-heading"><div><h3>Evidence produced</h3><p>{issue.evidenceCount} sources connected to this issue</p></div><button className="secondary-button" type="button">Open viewer</button></div><div className="evidence-list"><EvidenceRow title="Search request enters renderer bridge" source="src/renderer/search.ts · line 42" kind="Observed" /><EvidenceRow title="IPC call reaches local process" source="main/search-handler.ts · line 88" kind="Derived" /><EvidenceRow title="Network fallback remains unverified" source="Run #24 · limitation" kind="Unknown" /></div></section>{issue.comments && issue.comments.length > 0 && <section className="panel"><div className="panel-heading"><div><h3>Plane activity</h3><p>{issue.comments.length} comments from the connected Work Item</p></div></div><div className="comment-list">{issue.comments.map((comment) => <div className="comment-row" key={comment.id}><span className="comment-dot" /><div><strong>{comment.text}</strong><span>{new Date(comment.createdAt).toLocaleString()}</span></div></div>)}</div></section>}</div>;
 }
 
 function PlaneConnectModal({ connection, onClose, onSubmit }: { connection: PlaneConnectionStatus; onClose: () => void; onSubmit: (input: { baseUrl: string; workspaceSlug: string; apiKey: string; projectId?: string }) => void }) {
