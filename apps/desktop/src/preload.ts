@@ -11,6 +11,18 @@ contextBridge.exposeInMainWorld("dailyDesktop", {
   getReaCliConfig: () => ipcRenderer.invoke("rea:get-config"),
   configureReaCli: (input: { command: string; args?: string[]; cwd?: string; timeoutMs?: number; maxOutputBytes?: number; env?: Record<string, string> }) => ipcRenderer.invoke("rea:configure", input),
   checkReaHealth: () => ipcRenderer.invoke("rea:health-check"),
+  getGitHubConnection: () => ipcRenderer.invoke("github:get-connection"),
+  getGitHubConfig: () => ipcRenderer.invoke("github:get-config"),
+  configureGitHub: (input: { repository: string; branch?: string; baseUrl?: string; token?: string; tokenProvider?: { type?: "safe-storage" | "injected" | "none"; kind?: "safe-storage" | "injected" | "none"; id?: string } | "safe-storage" | "injected" | "none" }) => ipcRenderer.invoke("github:configure", input),
+  connectGitHub: (input: { repository: string; branch?: string; baseUrl?: string; token?: string; tokenProvider?: { type?: "safe-storage" | "injected" | "none"; kind?: "safe-storage" | "injected" | "none"; id?: string } | "safe-storage" | "injected" | "none" }) => ipcRenderer.invoke("github:connect", input),
+  readGitHub: (input: { capability: string; repository?: string; path?: string; filePath?: string; ref?: string; state?: "open" | "closed" | "all"; page?: number; perPage?: number; maxPages?: number; issueId?: string; idempotencyKey?: string; persistEvidence?: boolean }) => {
+    const { capability, ...request } = input;
+    return ipcRenderer.invoke("github:read", { capability, request });
+  },
+  readGitHubFile: (input: { repository?: string; path?: string; filePath?: string; ref?: string; issueId?: string; idempotencyKey?: string; persistEvidence?: boolean }) => ipcRenderer.invoke("github:read-file", input),
+  listGitHubIssues: (input?: { repository?: string; state?: "open" | "closed" | "all"; page?: number; perPage?: number; maxPages?: number; issueId?: string; idempotencyKey?: string; persistEvidence?: boolean }) => ipcRenderer.invoke("github:list-issues", input ?? {}),
+  listGitHubPullRequests: (input?: { repository?: string; state?: "open" | "closed" | "all"; page?: number; perPage?: number; maxPages?: number; issueId?: string; idempotencyKey?: string; persistEvidence?: boolean }) => ipcRenderer.invoke("github:list-pull-requests", input ?? {}),
+  listGitHubCommits: (input?: { repository?: string; ref?: string; page?: number; perPage?: number; maxPages?: number; issueId?: string; idempotencyKey?: string; persistEvidence?: boolean }) => ipcRenderer.invoke("github:list-commits", input ?? {}),
   startRun: (input: { issueId: string; question: string; targetPath: string; planeIssueId?: string }) => ipcRenderer.invoke("run:start", input),
   getRun: (runId: string) => ipcRenderer.invoke("run:get", runId),
   createSquadRun: (input: { issueId: string; strategy?: "sequential" | "parallel"; squadRunId?: string; parentRunId?: string; idempotencyKey?: string }) => ipcRenderer.invoke("squad:create-run", input),

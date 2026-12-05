@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { DailyRuntimeService, type DesktopRunInput, type PlaneConnectionInput, type ReaCliSettingsInput, type SolutionIssueInput } from "./main/services/daily-runtime.ts";
+import { DailyRuntimeService, type DesktopRunInput, type GitHubConnectionInput, type GitHubReadRequest, type PlaneConnectionInput, type ReaCliSettingsInput, type SolutionIssueInput } from "./main/services/daily-runtime.ts";
 import type { AgentCreateInput, AgentUpdateInput } from "../../../packages/runtime/src/agent-store.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -70,6 +70,43 @@ app.whenReady().then(() => {
   ipcMain.handle("rea:health-check", async (event) => {
     assertTrustedSender(event);
     return runtimeService.checkReaHealth();
+  });
+  ipcMain.handle("github:get-connection", (event) => {
+    assertTrustedSender(event);
+    return runtimeService.getGitHubConnection();
+  });
+  ipcMain.handle("github:get-config", (event) => {
+    assertTrustedSender(event);
+    return runtimeService.getGitHubConnection();
+  });
+  ipcMain.handle("github:configure", (event, input: GitHubConnectionInput) => {
+    assertTrustedSender(event);
+    return runtimeService.configureGitHub(input);
+  });
+  ipcMain.handle("github:connect", (event, input: GitHubConnectionInput) => {
+    assertTrustedSender(event);
+    return runtimeService.connectGitHub(input);
+  });
+  ipcMain.handle("github:read", async (event, input: { capability: string; request?: GitHubReadRequest } & GitHubReadRequest) => {
+    assertTrustedSender(event);
+    const { capability, request, ...inlineRequest } = input;
+    return runtimeService.readGitHub(capability, request ?? inlineRequest);
+  });
+  ipcMain.handle("github:read-file", async (event, input: GitHubReadRequest) => {
+    assertTrustedSender(event);
+    return runtimeService.readGitHubFile(input);
+  });
+  ipcMain.handle("github:list-issues", async (event, input: GitHubReadRequest = {}) => {
+    assertTrustedSender(event);
+    return runtimeService.listGitHubIssues(input);
+  });
+  ipcMain.handle("github:list-pull-requests", async (event, input: GitHubReadRequest = {}) => {
+    assertTrustedSender(event);
+    return runtimeService.listGitHubPullRequests(input);
+  });
+  ipcMain.handle("github:list-commits", async (event, input: GitHubReadRequest = {}) => {
+    assertTrustedSender(event);
+    return runtimeService.listGitHubCommits(input);
   });
   ipcMain.handle("run:start", async (event, input: DesktopRunInput) => {
     assertTrustedSender(event);

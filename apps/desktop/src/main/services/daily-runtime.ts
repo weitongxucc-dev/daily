@@ -2,8 +2,9 @@ import { randomUUID } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { safeStorage } from "electron";
-import { LocalFilesConnector, MockReaTransport, ReaCliTransport, ReaConnector } from "../../../../../packages/connectors/src/index.ts";
-import type { ReaCliTransportOptions, ReaTransport } from "../../../../../packages/connectors/src/index.ts";
+import { GitHubReadOnlyConnector, LocalFilesConnector, MockReaTransport, ReaCliTransport, ReaConnector } from "../../../../../packages/connectors/src/index.ts";
+import type { ConnectorContext, GitHubFetch, GitHubHttpClient, GitHubReadInput, GitHubTokenProvider, GitHubTokenResolver, ReaCliTransportOptions, ReaTransport } from "../../../../../packages/connectors/src/index.ts";
+import type { ConnectorCallResponse, ConnectorClient, EvidenceDraft } from "../../../../../packages/connectors/src/contracts.ts";
 import { PlaneHttpClient, type PlaneProject } from "../../../../../packages/plane-adapter/src/http.ts";
 import type { PlaneComment } from "../../../../../packages/plane-adapter/src/types.ts";
 import type { PlaneCurrentUser } from "../../../../../packages/plane-adapter/src/http.ts";
@@ -15,7 +16,8 @@ import { JsonFileWorkspaceStore, type WorkspaceSnapshot } from "../../../../../p
 import { JsonFileAgentStore, type AgentCreateInput, type AgentUpdateInput } from "../../../../../packages/runtime/src/agent-store.ts";
 import { JsonFileDeliverableStore } from "../../../../../packages/runtime/src/deliverable-store.ts";
 import { JsonFileRunStore } from "../../../../../packages/runtime/src/file-store.ts";
-import { SingleAgentRunCoordinator } from "../../../../../packages/runtime/src/coordinator.ts";
+import { SingleAgentRunCoordinator, evidenceFromDraft } from "../../../../../packages/runtime/src/coordinator.ts";
+import { systemClock } from "../../../../../packages/runtime/src/index.ts";
 import { ContextPackageBuilder } from "../../../../../packages/runtime/src/context.ts";
 import { JsonFileContextPackageStore, JsonFileEvidenceStore } from "../../../../../packages/runtime/src/domain-store.ts";
 import { createQueuedRun, createQueuedSquadRun } from "../../../../../packages/runtime/src/index.ts";
@@ -85,6 +87,56 @@ export interface DailyRuntimeOptions {
   reaTransport?: ReaTransport;
   /** Configure the controlled local REA CLI without changing the renderer. */
   reaCli?: ReaCliTransportOptions;
+  /** Supply a fetch-compatible client for GitHub reads. */
+  githubHttpClient?: GitHubHttpClient | GitHubFetch;
+  /** Resolve a GitHub token at request time without persisting it. */
+  githubTokenProvider?: GitHubTokenProvider | GitHubTokenResolver;
+  githubBaseUrl?: string;
+  githubMaxPages?: number;
+}
+
+export type GitHubTokenProviderKind = "safe-storage" | "injected" | "none";
+
+export interface GitHubTokenProviderConfig {
+  type?: GitHubTokenProviderKind;
+  kind?: GitHubTokenProviderKind;
+  id?: string;
+}
+
+export interface GitHubConnectionInput {
+  repository: string;
+  branch?: string;
+  baseUrl?: string;
+  /** A token is accepted by the main process and immediately encrypted. */
+  token?: string;
+  /** Use an injected provider when the caller already owns credential resolution. */
+  tokenProvider?: GitHubTokenProviderConfig | GitHubTokenProvider | GitHubTokenResolver | GitHubTokenProviderKind;
+}
+
+export interface GitHubConnectionStatus {
+  configured: boolean;
+  repository?: string;
+  branch?: string;
+  baseUrl?: string;
+  tokenProvider: {
+    kind: GitHubTokenProviderKind;
+    configured: boolean;
+    id?: string;
+  };
+}
+
+export interface GitHubReadRequest extends GitHubReadInput {
+  repository?: string;
+  issueId?: string;
+  idempotencyKey?: string;
+  actorId?: string;
+  persistEvidence?: boolean;
+}
+
+export interface GitHubReadResult<TOutput = unknown> extends ConnectorCallResponse<TOutput> {
+  evidenceDrafts: EvidenceDraft[];
+  /** Evidence saved in the local Runtime when persistEvidence is enabled. */
+  savedEvidence: Evidence[];
 }
 
 /** Settings accepted by the desktop REA CLI configuration screen. */
@@ -123,6 +175,16 @@ interface StoredConfig {
   workspaceRoot?: string;
 }
 
+interface StoredGitHubConfig {
+  version: 1;
+  repository: string;
+  branch?: string;
+  baseUrl: string;
+  tokenProvider: GitHubTokenProviderKind;
+  providerId?: string;
+  encryptedToken?: string;
+}
+
 interface StoredReaConfig {
   version: 1;
   command: string;
@@ -135,6 +197,7 @@ interface StoredReaConfig {
 
 export class DailyRuntimeService {
   private readonly configPath: string;
+  private readonly githubConfigPath: string;
   private readonly reaConfigPath: string;
   private readonly workspaceConfigPath: string;
   private readonly runs: JsonFileRunStore;
@@ -149,18 +212,23 @@ export class DailyRuntimeService {
   private readonly audit: JsonFileAuditStore;
   private readonly contextBuilder: ContextPackageBuilder;
   private rea: ReaConnector;
+  private github: GitHubReadOnlyConnector;
   private readonly localFiles = new LocalFilesConnector();
-  private readonly connectors: Map<string, ReaConnector | LocalFilesConnector>;
+  private readonly connectors: Map<string, ConnectorClient>;
   private readonly coordinator: SingleAgentRunCoordinator;
   private readonly squadCoordinator: SquadRunCoordinator;
   private plane?: PlaneHttpClient;
   private status: PlaneConnectionStatus = { configured: false };
   private workspaceRoot?: string;
   private reaCliConfig?: ReaCliTransportOptions;
+  private readonly githubHttpClient: GitHubHttpClient | GitHubFetch;
+  private githubInjectedTokenProvider?: GitHubTokenProvider | GitHubTokenResolver;
+  private githubConfig?: StoredGitHubConfig;
 
   constructor(dataDirectory: string, options: DailyRuntimeOptions = {}) {
     mkdirSync(dataDirectory, { recursive: true });
     this.configPath = path.join(dataDirectory, "plane-config.json");
+    this.githubConfigPath = path.join(dataDirectory, "github-config.json");
     this.reaConfigPath = path.join(dataDirectory, "rea-config.json");
     this.workspaceConfigPath = path.join(dataDirectory, "workspace-config.json");
     this.runs = new JsonFileRunStore(path.join(dataDirectory, "runs.json"));
@@ -174,14 +242,18 @@ export class DailyRuntimeService {
     this.contextPackages = new JsonFileContextPackageStore(path.join(dataDirectory, "context-packages.json"));
     this.audit = new JsonFileAuditStore(path.join(dataDirectory, "audit.json"));
     this.contextBuilder = new ContextPackageBuilder(this.contextPackages);
+    this.githubHttpClient = options.githubHttpClient ?? ((input, init) => fetch(input, init));
+    this.githubInjectedTokenProvider = options.githubTokenProvider;
     const storedReaCli = options.reaTransport ? undefined : options.reaCli ?? this.restoreReaCliConfig();
     this.reaCliConfig = storedReaCli;
     const reaTransport = options.reaTransport ?? (storedReaCli ? new ReaCliTransport(storedReaCli) : new MockReaTransport());
     this.rea = new ReaConnector(reaTransport);
-    this.connectors = new Map([["local-files", this.localFiles], ["rea", this.rea]]);
+    this.github = this.createGitHubConnector(options.githubBaseUrl, options.githubMaxPages);
+    this.connectors = new Map([["local-files", this.localFiles], ["rea", this.rea], ["github-readonly", this.github], ["github", this.github]]);
     this.coordinator = new SingleAgentRunCoordinator(this.runs, this.evidence, this.connectors);
     this.squadCoordinator = new SquadRunCoordinator(this.runs, this.squadRuns, this.coordinator);
     this.restorePlaneConfig();
+    this.restoreGitHubConfig();
     this.restoreWorkspaceConfig();
   }
 
@@ -221,6 +293,118 @@ export class DailyRuntimeService {
 
   getConnectionStatus(): PlaneConnectionStatus {
     return { ...this.status, projects: this.status.projects ? [...this.status.projects] : undefined };
+  }
+
+  getGitHubConnection(): GitHubConnectionStatus {
+    const config = this.githubConfig;
+    const provider = config?.tokenProvider ?? "none";
+    return {
+      configured: Boolean(config?.repository),
+      repository: config?.repository,
+      branch: config?.branch,
+      baseUrl: config?.baseUrl,
+      tokenProvider: {
+        kind: provider,
+        configured: provider === "none"
+          ? true
+          : provider === "safe-storage"
+            ? Boolean(config?.encryptedToken && isGitHubSafeStorageAvailable())
+            : Boolean(this.githubInjectedTokenProvider),
+        id: config?.providerId,
+      },
+    };
+  }
+
+  getGitHubConnectionStatus(): GitHubConnectionStatus {
+    return this.getGitHubConnection();
+  }
+
+  /** Save non-secret GitHub research settings and configure the read-only connector. */
+  configureGitHub(input: GitHubConnectionInput): GitHubConnectionStatus {
+    const repository = normalizeGitHubRepository(input.repository);
+    const branch = normalizeGitHubBranch(input.branch);
+    const baseUrl = normalizeGitHubBaseUrl(input.baseUrl ?? this.githubConfig?.baseUrl ?? "https://api.github.com");
+    const provider = input.token !== undefined
+      ? { kind: "safe-storage" as const }
+      : normalizeGitHubProvider(input.tokenProvider, this.githubInjectedTokenProvider);
+    const encryptedToken = input.token === undefined
+      ? this.githubConfig?.encryptedToken
+      : encryptGitHubToken(input.token);
+    if (provider.kind === "safe-storage" && !isGitHubSafeStorageAvailable()) {
+      throw new Error("GitHub token requires Electron safe storage or an injected token provider");
+    }
+    if (provider.kind === "safe-storage" && !encryptedToken) {
+      throw new Error("GitHub safe-storage token is required");
+    }
+    if (provider.kind === "injected" && !this.githubInjectedTokenProvider && !isInjectedTokenProvider(input.tokenProvider)) {
+      throw new Error("GitHub injected token provider is not configured");
+    }
+    if (isInjectedTokenProvider(input.tokenProvider)) this.githubInjectedTokenProvider = input.tokenProvider;
+    const stored: StoredGitHubConfig = {
+      version: 1,
+      repository,
+      branch,
+      baseUrl,
+      tokenProvider: provider.kind,
+      providerId: provider.id,
+      encryptedToken: provider.kind === "safe-storage" ? encryptedToken : undefined,
+    };
+    this.githubConfig = stored;
+    this.github = this.createGitHubConnector(baseUrl);
+    this.connectors.set("github-readonly", this.github);
+    this.connectors.set("github", this.github);
+    this.persistGitHubConfig(stored);
+    return this.getGitHubConnection();
+  }
+
+  /** Alias retained for callers that use the connector terminology. */
+  configureGitHubConnection(input: GitHubConnectionInput): GitHubConnectionStatus {
+    return this.configureGitHub(input);
+  }
+
+  connectGitHub(input: GitHubConnectionInput): GitHubConnectionStatus {
+    return this.configureGitHub(input);
+  }
+
+  async readGitHub<TOutput = unknown>(capability: string, input: GitHubReadRequest): Promise<GitHubReadResult<TOutput>>;
+  async readGitHub<TOutput = unknown>(input: GitHubReadRequest & { capability: string }): Promise<GitHubReadResult<TOutput>>;
+  async readGitHub<TOutput = unknown>(capabilityOrInput: string | (GitHubReadRequest & { capability: string }), requestInput?: GitHubReadRequest): Promise<GitHubReadResult<TOutput>> {
+    const capability = typeof capabilityOrInput === "string" ? capabilityOrInput : capabilityOrInput.capability;
+    const input = typeof capabilityOrInput === "string" ? requestInput ?? {} : capabilityOrInput;
+    const config = this.githubConfig;
+    const repository = input.repository ?? config?.repository;
+    if (!repository) throw new Error("Configure a GitHub repository before reading research data");
+    const normalizedRepository = normalizeGitHubRepository(repository);
+    const ref = input.ref ?? config?.branch;
+    const connectorInput: GitHubReadInput = { ...input, repository: normalizedRepository, ...(ref ? { ref } : {}) };
+    const context = {
+      workspaceId: this.workspace.get().workspace.id,
+      issueId: input.issueId,
+      actorId: input.actorId ?? "desktop-user",
+      idempotencyKey: input.idempotencyKey ?? `github:${capability}:${randomUUID()}`,
+    };
+    const response = await this.github.call<GitHubReadInput, TOutput>({ capability, input: connectorInput, context });
+    const evidenceDrafts = [...(response.evidence ?? [])];
+    const evidence = input.persistEvidence === false
+      ? []
+      : evidenceDrafts.map((draft) => this.evidence.save(evidenceFromDraft(draft, context.idempotencyKey, context.actorId, systemClock)));
+    return { ...response, evidenceDrafts, savedEvidence: evidence };
+  }
+
+  readGitHubFile(input: GitHubReadRequest): Promise<GitHubReadResult<Record<string, unknown>>> {
+    return this.readGitHub<Record<string, unknown>>("read_file", input);
+  }
+
+  listGitHubIssues(input: GitHubReadRequest = {}): Promise<GitHubReadResult<{ repository: string; items: unknown[]; pages: number; truncated: boolean }>> {
+    return this.readGitHub("list_issues", input);
+  }
+
+  listGitHubPullRequests(input: GitHubReadRequest = {}): Promise<GitHubReadResult<{ repository: string; items: unknown[]; pages: number; truncated: boolean }>> {
+    return this.readGitHub("list_pull_requests", input);
+  }
+
+  listGitHubCommits(input: GitHubReadRequest = {}): Promise<GitHubReadResult<{ repository: string; items: unknown[]; pages: number; truncated: boolean }>> {
+    return this.readGitHub("list_commits", input);
   }
 
   getWorkspace() {
@@ -682,6 +866,67 @@ export class DailyRuntimeService {
     }
   }
 
+  private createGitHubConnector(baseUrl?: string, maxPages?: number): GitHubReadOnlyConnector {
+    return new GitHubReadOnlyConnector({
+      httpClient: this.githubHttpClient,
+      baseUrl: baseUrl ?? this.githubConfig?.baseUrl,
+      maxPages,
+      tokenProvider: this.resolveGitHubToken,
+    });
+  }
+
+  private readonly resolveGitHubToken: GitHubTokenResolver = async (context: ConnectorContext) => {
+    const config = this.githubConfig;
+    if (config?.tokenProvider === "safe-storage" && config.encryptedToken) {
+      return decryptGitHubToken(config.encryptedToken);
+    }
+    if (this.githubInjectedTokenProvider) {
+      return typeof this.githubInjectedTokenProvider === "function"
+        ? this.githubInjectedTokenProvider(context)
+        : this.githubInjectedTokenProvider.getToken(context);
+    }
+    return undefined;
+  };
+
+  private restoreGitHubConfig(): void {
+    if (!existsSync(this.githubConfigPath)) return;
+    try {
+      const stored = JSON.parse(readFileSync(this.githubConfigPath, "utf8")) as StoredGitHubConfig;
+      if (stored.version !== 1 || typeof stored.repository !== "string" || typeof stored.baseUrl !== "string") return;
+      const provider = stored.tokenProvider === "safe-storage" || stored.tokenProvider === "injected" || stored.tokenProvider === "none"
+        ? stored.tokenProvider
+        : "none";
+      this.githubConfig = {
+        version: 1,
+        repository: normalizeGitHubRepository(stored.repository),
+        branch: normalizeGitHubBranch(stored.branch),
+        baseUrl: normalizeGitHubBaseUrl(stored.baseUrl),
+        tokenProvider: provider,
+        providerId: typeof stored.providerId === "string" ? stored.providerId : undefined,
+        encryptedToken: typeof stored.encryptedToken === "string" ? stored.encryptedToken : undefined,
+      };
+      this.github = this.createGitHubConnector(this.githubConfig.baseUrl);
+      this.connectors.set("github-readonly", this.github);
+      this.connectors.set("github", this.github);
+    } catch {
+      // A malformed optional configuration must not prevent Daily from starting.
+      this.githubConfig = undefined;
+    }
+  }
+
+  private persistGitHubConfig(config: StoredGitHubConfig): void {
+    const stored: StoredGitHubConfig = {
+      version: 1,
+      repository: config.repository,
+      branch: config.branch,
+      baseUrl: config.baseUrl,
+      tokenProvider: config.tokenProvider,
+      providerId: config.providerId,
+      encryptedToken: config.encryptedToken,
+    };
+    writeFileSync(this.githubConfigPath, JSON.stringify(stored, null, 2), "utf8");
+  }
+
   private persistReaCliConfig(config: ReaCliTransportOptions): void {
     const stored: StoredReaConfig = {
       version: 1,
@@ -742,6 +987,81 @@ function validatePlaneUrl(value: string): void {
   const localDevelopmentHost = ["localhost", "127.0.0.1", "::1"].includes(url.hostname);
   if (url.protocol !== "https:" && !(url.protocol === "http:" && localDevelopmentHost)) {
     throw new Error("Plane URL must use HTTPS, except for local development");
+  }
+}
+
+function normalizeGitHubRepository(value: string): string {
+  const repository = value.trim();
+  if (!/^[^/\s]+\/[^/\s]+$/.test(repository)) throw new Error("GitHub repository must use the owner/name format");
+  return repository;
+}
+
+function normalizeGitHubBranch(value: string | undefined): string | undefined {
+  const branch = value?.trim();
+  if (!branch) return undefined;
+  if (branch.includes("\0") || branch.includes("\n") || branch.includes("\r")) throw new Error("GitHub branch contains invalid characters");
+  return branch;
+}
+
+function normalizeGitHubBaseUrl(value: string): string {
+  let url: URL;
+  try {
+    url = new URL(value.trim());
+  } catch {
+    throw new Error("GitHub API URL is invalid");
+  }
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && ["localhost", "127.0.0.1", "::1"].includes(url.hostname))) {
+    throw new Error("GitHub API URL must use HTTPS, except for local development");
+  }
+  return value.trim().replace(/\/$/, "");
+}
+
+function isInjectedTokenProvider(value: GitHubConnectionInput["tokenProvider"]): value is GitHubTokenProvider | GitHubTokenResolver {
+  return typeof value === "function" || (typeof value === "object" && value !== null && "getToken" in value);
+}
+
+function normalizeGitHubProvider(
+  value: GitHubConnectionInput["tokenProvider"],
+  injectedProvider: GitHubTokenProvider | GitHubTokenResolver | undefined,
+): { kind: GitHubTokenProviderKind; id?: string } {
+  if (isInjectedTokenProvider(value)) return { kind: "injected" };
+  if (typeof value === "string") return { kind: normalizeGitHubProviderKind(value) };
+  if (value) return { kind: normalizeGitHubProviderKind(value.type ?? value.kind), id: value.id };
+  if (injectedProvider) return { kind: "injected" };
+  return { kind: "none" };
+}
+
+function normalizeGitHubProviderKind(value: string | undefined): GitHubTokenProviderKind {
+  if (value === "safe-storage" || value === "injected" || value === "none") return value;
+  throw new Error("GitHub token provider is invalid");
+}
+
+function encryptGitHubToken(token: string): string | undefined {
+  if (!token) return undefined;
+  if (!isGitHubSafeStorageAvailable()) return undefined;
+  try {
+    return `safe:${safeStorage.encryptString(token).toString("base64")}`;
+  } catch {
+    throw new Error("GitHub token could not be stored securely");
+  }
+}
+
+function decryptGitHubToken(value: string): string | undefined {
+  try {
+    if (value.startsWith("safe:") && safeStorage.isEncryptionAvailable()) {
+      return safeStorage.decryptString(Buffer.from(value.slice(5), "base64"));
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
+function isGitHubSafeStorageAvailable(): boolean {
+  try {
+    return safeStorage.isEncryptionAvailable();
+  } catch {
+    return false;
   }
 }
 
