@@ -136,6 +136,18 @@ app.whenReady().then(() => {
     assertTrustedSender(event);
     return runtimeService.getContextPackage(contextPackageId);
   });
+  ipcMain.handle("context:conflicts", (event, issueId: string) => {
+    assertTrustedSender(event);
+    return runtimeService.listIssueConflicts(issueId);
+  });
+  ipcMain.handle("context:conflict-sources", (event, input: { contextPackageId: string; conflictId: string }) => {
+    assertTrustedSender(event);
+    return runtimeService.getContextConflictSources(input.contextPackageId, input.conflictId);
+  });
+  ipcMain.handle("context:conflict-review", (event, input: Parameters<DailyRuntimeService["reviewContextConflict"]>[0]) => {
+    assertTrustedSender(event);
+    return runtimeService.reviewContextConflict(input);
+  });
   ipcMain.handle("issue:list-local", (event) => {
     assertTrustedSender(event);
     return runtimeService.listLocalIssues();

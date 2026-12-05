@@ -299,6 +299,8 @@ export function reviewContextConflict(
       previousConfidence: previousConfidence ?? null,
       confidence: nextConfidence ?? null,
       resolution: input.resolution ?? null,
+      selectedViewId: input.selectedViewId ?? null,
+      reason: input.reason ?? null,
     },
   };
   audit.append(record);

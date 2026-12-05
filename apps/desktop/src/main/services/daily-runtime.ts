@@ -8,7 +8,7 @@ import type { ConnectorCallResponse, ConnectorClient, EvidenceDraft } from "../.
 import { PlaneHttpClient, type PlaneProject } from "../../../../../packages/plane-adapter/src/http.ts";
 import type { PlaneComment } from "../../../../../packages/plane-adapter/src/types.ts";
 import type { PlaneCurrentUser } from "../../../../../packages/plane-adapter/src/http.ts";
-import type { Agent, Deliverable, Evidence, EvidenceStatus, Issue, SquadExecutionStrategy, SquadRun } from "../../../../../packages/contracts/src/index.ts";
+import type { Agent, ConflictReviewStatus, ConflictView, ContextPackage, Contradiction, Deliverable, Evidence, EvidenceStatus, Issue, SquadExecutionStrategy, SquadRun } from "../../../../../packages/contracts/src/index.ts";
 import { JsonFileAuditStore, type AuditRecord } from "../../../../../packages/runtime/src/audit.ts";
 import { PlaneResourceStore } from "../../../../../packages/plane-reuse/src/resources.ts";
 import { JsonFileIssueStore } from "../../../../../packages/runtime/src/issue-store.ts";
@@ -80,6 +80,41 @@ export interface SolutionIssueInput {
   contextPackageId: string;
   title: string;
   projectId?: string;
+}
+
+/** A conflict exposed to the desktop boundary with its traceability intact. */
+export interface IssueContextConflict {
+  contextPackageId: string;
+  issueId: string;
+  contextPackageVersion: number;
+  conflict: Contradiction;
+  views: ConflictView[];
+  reviews: NonNullable<ContextPackage["conflictReviews"]>;
+  sourceContextPackageIds: string[];
+  sourceIssueIds: string[];
+  evidenceIds: string[];
+}
+
+/** Sources that can be opened from a conflict review entry. */
+export interface ContextConflictSources {
+  contextPackageId: string;
+  conflictId: string;
+  evidence: Evidence[];
+  views: ConflictView[];
+  sourceContextPackages: ContextPackage[];
+}
+
+export interface ContextConflictReviewInput {
+  contextPackageId: string;
+  conflictId: string;
+  status: ConflictReviewStatus;
+  reviewerId?: string;
+  reviewedAt?: string;
+  resolution?: string;
+  selectedViewId?: string;
+  confidenceAfter?: number;
+  reason?: string;
+  reviewId?: string;
 }
 
 export interface DailyRuntimeOptions {
@@ -659,6 +694,117 @@ export class DailyRuntimeService {
 
   getContextPackage(contextPackageId: string) {
     return this.contextPackages.get(contextPackageId);
+  }
+
+  /** Lists every open or previously reviewed conflict linked to an Issue. */
+  listIssueConflicts(issueId: string): readonly IssueContextConflict[] {
+    const issue = this.issues.get(issueId);
+    const linkedPackageIds = new Set<string>([
+      ...(issue?.inputContextPackageIds ?? []),
+      ...(issue?.outputContextPackageIds ?? []),
+    ]);
+    return this.contextPackages.list()
+      .filter((contextPackage) => linkedPackageIds.has(contextPackage.id) || contextPackage.sourceIssueIds?.includes(issueId))
+      .flatMap((contextPackage) => {
+        const contradictions = contextPackage.contradictions ?? [];
+        const allViews = contextPackage.conflictingViews ?? [];
+        const conflictIds = [...new Set([
+          ...contradictions.map((conflict) => conflict.id),
+          ...allViews.map((view) => view.conflictId),
+        ])];
+        return conflictIds.map((conflictId) => {
+          const contradiction = contradictions.find((item) => item.id === conflictId);
+          const views = allViews
+          .filter((view) => view.conflictId === conflictId)
+          .map((view) => ({ ...view, evidenceIds: [...view.evidenceIds] }));
+        const evidenceIds = [...new Set([
+          ...(contradiction?.evidenceIds ?? []),
+          ...views.flatMap((view) => view.evidenceIds),
+        ])];
+        const conflict: Contradiction = contradiction
+          ? {
+            ...contradiction,
+            evidenceIds: [...contradiction.evidenceIds],
+            viewIds: contradiction.viewIds ? [...contradiction.viewIds] : undefined,
+          }
+          : {
+            id: conflictId,
+            statement: views[0]?.statement ?? "",
+            evidenceIds,
+            status: "open",
+            viewIds: views.map((view) => view.id),
+          };
+        return {
+          contextPackageId: contextPackage.id,
+          issueId,
+          contextPackageVersion: contextPackage.version,
+          conflict,
+          views,
+          reviews: (contextPackage.conflictReviews ?? [])
+            .filter((review) => review.conflictId === conflict.id)
+            .map((review) => ({ ...review })),
+          sourceContextPackageIds: [...(contextPackage.sourceContextPackageIds ?? [])],
+          sourceIssueIds: [...(contextPackage.sourceIssueIds ?? [])],
+          evidenceIds,
+        };
+        });
+      });
+  }
+
+  /** Returns the evidence and source packages behind one conflict. */
+  getContextConflictSources(contextPackageId: string, conflictId: string): ContextConflictSources {
+    const contextPackage = this.contextPackages.get(contextPackageId);
+    if (!contextPackage) throw new Error(`Context Package not found: ${contextPackageId}`);
+    const conflict = (contextPackage.contradictions ?? []).find((item) => item.id === conflictId);
+    const views = (contextPackage.conflictingViews ?? []).filter((view) => view.conflictId === conflictId);
+    if (!conflict && views.length === 0) throw new Error(`Context conflict not found: ${conflictId}`);
+    const evidenceIds = new Set([
+      ...(conflict?.evidenceIds ?? []),
+      ...views.flatMap((view) => view.evidenceIds),
+    ]);
+    const sourceContextPackageIds = new Set(contextPackage.sourceContextPackageIds ?? []);
+    return {
+      contextPackageId,
+      conflictId,
+      evidence: this.evidence.list().filter((item) => evidenceIds.has(item.id)),
+      views: views.map((view) => ({ ...view, evidenceIds: [...view.evidenceIds] })),
+      sourceContextPackages: this.contextPackages.list()
+        .filter((item) => sourceContextPackageIds.has(item.id))
+        .map((item) => ({ ...item, sourceIssueIds: [...(item.sourceIssueIds ?? [])] })),
+    };
+  }
+
+  /** Applies a human conflict decision through the durable runtime review path. */
+  reviewContextConflict(input: ContextConflictReviewInput) {
+    return this.contextPackages.reviewConflict({
+      contextPackageId: input.contextPackageId,
+      conflictId: input.conflictId,
+      status: input.status,
+      reviewerId: input.reviewerId ?? "desktop-user",
+      reviewedAt: input.reviewedAt ?? new Date().toISOString(),
+      resolution: input.resolution,
+      selectedViewId: input.selectedViewId,
+      confidenceAfter: input.confidenceAfter,
+      reason: input.reason,
+      reviewId: input.reviewId,
+    }, this.audit);
+  }
+
+  // Keep concise aliases for integrations that expose conflicts as a first-class resource.
+  listContextConflicts(issueId: string): readonly IssueContextConflict[] {
+    return this.listIssueConflicts(issueId);
+  }
+
+  listIssueContextConflicts(issueId: string): readonly IssueContextConflict[] {
+    return this.listIssueConflicts(issueId);
+  }
+
+  getConflictSources(contextPackageId: string, conflictId: string): ContextConflictSources {
+    return this.getContextConflictSources(contextPackageId, conflictId);
+  }
+
+  reviewConflict(input: ContextConflictReviewInput) {
+    return this.reviewContextConflict(input);
   }
 
   listAuditRecords(entityId?: string): readonly AuditRecord[] {
