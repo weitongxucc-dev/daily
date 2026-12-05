@@ -38,6 +38,13 @@ declare global {
       getRun: (runId: string) => Promise<{ id: string; status: string } | undefined>;
       getContextPackage: (contextPackageId: string) => Promise<{ id: string; digest: string; evidenceRefs: string[]; status: string } | undefined>;
       listLocalIssues: () => Promise<Array<{ id: string; projectId: string; typeId: string; title: string; description?: string; status: string; agentId?: string; outputContextPackageIds: string[]; runIds: string[]; updatedAt: string }>>;
+      getWorkspace: () => Promise<{ workspace: { id: string; name: string }; projects: Array<{ id: string; name: string; stageIds: string[]; issueTypeIds: string[] }>; stages: Array<{ id: string; name: string; position: number }>; issueTypes: Array<{ id: string; name: string; fieldDefinitions: Array<{ id: string; name: string; label: string; type: string; required: boolean }> }>; workspaceRoot?: string }>;
+      chooseWorkspace: () => Promise<{ workspaceRoot?: string }>;
+      listIssueTypes: (projectId?: string) => Promise<Array<{ id: string; projectId: string; name: string; description?: string; fieldDefinitions: Array<{ id: string; name: string; label: string; type: string; required: boolean }> }>>;
+      createIssueType: (name: string) => Promise<{ id: string; projectId: string; name: string; fieldDefinitions: Array<{ id: string; name: string; label: string; type: string; required: boolean }> }>;
+      createLocalIssue: (input: { title: string; description: string; typeId: string; stageId?: string }) => Promise<{ id: string; title: string; description?: string; typeId: string; status: string; projectId: string; agentId?: string; outputContextPackageIds: string[]; runIds: string[] }>;
+      listIssueRuns: (issueId: string) => Promise<Array<{ id: string; issueId: string; agentId?: string; status: string; createdAt: string; updatedAt: string; outputEvidenceIds: string[] }>>;
+      listIssueEvidence: (issueId: string) => Promise<Array<{ id: string; sourceRef: { id: string; type: string; uri?: string; location?: { path?: string } }; content?: string; normalizedResult?: unknown; observationType: string; coverage: { status: string; examined?: number; scope?: string }; limitations: string[]; unknowns: string[]; producedAt: string; digest: string }>>;
       createSolutionIssue: (input: { sourceIssueId: string; contextPackageId: string; title: string; projectId?: string }) => Promise<{ id: string; identifier: string; name: string }>;
     };
   }

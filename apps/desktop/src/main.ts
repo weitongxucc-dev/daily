@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { DailyRuntimeService, type DesktopRunInput, type PlaneConnectionInput, type SolutionIssueInput } from "./main/services/daily-runtime.ts";
@@ -73,6 +73,37 @@ app.whenReady().then(() => {
   ipcMain.handle("issue:list-local", (event) => {
     assertTrustedSender(event);
     return runtimeService.listLocalIssues();
+  });
+  ipcMain.handle("workspace:get", (event) => {
+    assertTrustedSender(event);
+    return runtimeService.getWorkspace();
+  });
+  ipcMain.handle("workspace:choose", async (event) => {
+    assertTrustedSender(event);
+    const result = await dialog.showOpenDialog(mainWindow!, { properties: ["openDirectory", "createDirectory"] });
+    if (result.canceled || !result.filePaths[0]) return runtimeService.getWorkspace();
+    runtimeService.setWorkspaceRoot(result.filePaths[0]);
+    return runtimeService.getWorkspace();
+  });
+  ipcMain.handle("issue-types:list", (event, projectId?: string) => {
+    assertTrustedSender(event);
+    return runtimeService.listIssueTypes(projectId);
+  });
+  ipcMain.handle("issue-types:create", (event, name: string) => {
+    assertTrustedSender(event);
+    return runtimeService.createIssueType(name);
+  });
+  ipcMain.handle("issue:create-local", (event, input: { title: string; description: string; typeId: string; stageId?: string }) => {
+    assertTrustedSender(event);
+    return runtimeService.createLocalIssue(input);
+  });
+  ipcMain.handle("issue:list-runs", (event, issueId: string) => {
+    assertTrustedSender(event);
+    return runtimeService.listIssueRuns(issueId);
+  });
+  ipcMain.handle("issue:list-evidence", (event, issueId: string) => {
+    assertTrustedSender(event);
+    return runtimeService.listIssueEvidence(issueId);
   });
   ipcMain.handle("plane:list-issues", async (event, projectId?: string) => {
     assertTrustedSender(event);

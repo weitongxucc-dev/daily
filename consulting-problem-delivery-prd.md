@@ -1330,6 +1330,13 @@ Interview Analysis Issue
 
 ## 24. 版本路线图
 
+### 当前代码状态
+
+- 已完成 Electron 桌面外壳、本地 Workspace、Project、Stage、Issue Type、Issue Store、Run Store、Evidence Store 和 Context Package Store。
+- 已完成单 Agent Coordinator、Local Files Connector、动态 Evidence Viewer 和基础 Run Console。
+- Plane Adapter 已作为可选连接器提供 API 和评论适配，映射、Webhook 和冲突补偿尚未完成。
+- REA、MCP、GitHub、审批、Deliverable、Agent Registry 和多智能体协作仍属于后续实现。
+
 ### V0.2 研究与验证版
 
 - 完成通用对象模型。

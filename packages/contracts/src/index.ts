@@ -72,6 +72,56 @@ export interface Approval {
   reason?: string;
 }
 
+export interface Workspace {
+  id: Id;
+  name: string;
+  description?: string;
+  createdAt: ISODateTime;
+  updatedAt: ISODateTime;
+}
+
+export interface Project {
+  id: Id;
+  workspaceId: Id;
+  name: string;
+  description?: string;
+  stageIds: Id[];
+  issueTypeIds: Id[];
+  createdAt: ISODateTime;
+  updatedAt: ISODateTime;
+}
+
+export interface Stage {
+  id: Id;
+  projectId: Id;
+  name: string;
+  position: number;
+  createdAt: ISODateTime;
+  updatedAt: ISODateTime;
+}
+
+export type IssueFieldType = 'text' | 'long_text' | 'number' | 'select' | 'multi_select' | 'boolean' | 'date' | 'reference' | string;
+
+export interface IssueFieldDefinition {
+  id: Id;
+  name: string;
+  label: string;
+  type: IssueFieldType;
+  required: boolean;
+  options?: string[];
+}
+
+export interface IssueType {
+  id: Id;
+  projectId: Id;
+  name: string;
+  description?: string;
+  fieldDefinitions: IssueFieldDefinition[];
+  completionCriteria: CompletionCriterion[];
+  createdAt: ISODateTime;
+  updatedAt: ISODateTime;
+}
+
 export interface Issue {
   id: Id;
   externalId?: string;

@@ -39,6 +39,7 @@ export class InvalidRunTransitionError extends Error {
 
 export interface RunStore {
   create(run: Run): Run;
+  list(): readonly Run[];
   get(id: Id): Run | undefined;
   getByIdempotencyKey(key: string): Run | undefined;
   transition(id: Id, status: RunStatus): Run;
@@ -73,6 +74,10 @@ export class InMemoryRunStore implements RunStore {
     this.runs.set(stored.id, stored);
     this.idempotencyKeys.set(stored.idempotencyKey, stored.id);
     return stored;
+  }
+
+  list(): readonly Run[] {
+    return [...this.runs.values()].map((run) => ({ ...run, connectorCallIds: [...run.connectorCallIds], outputEvidenceIds: [...run.outputEvidenceIds] }));
   }
 
   get(id: Id): Run | undefined {

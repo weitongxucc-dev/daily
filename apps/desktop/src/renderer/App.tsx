@@ -11,6 +11,8 @@ type Issue = {
   owner: string;
   description: string;
   evidenceCount: number;
+  evidence?: Array<{ id: string; title: string; source: string; kind: string }>;
+  runCount?: number;
   comments?: Array<{ id: string; text: string; createdAt: string }>;
 };
 
@@ -77,11 +79,16 @@ function App() {
   const [showConnect, setShowConnect] = useState(false);
   const [runState, setRunState] = useState<RunState | undefined>();
   const [workspaceIssues, setWorkspaceIssues] = useState<Issue[]>(issues);
+  const [workspaceRoot, setWorkspaceRoot] = useState<string | undefined>();
+  const [issueTypes, setIssueTypes] = useState<Array<{ id: string; name: string }>>([]);
+  const [showNewIssue, setShowNewIssue] = useState(false);
 
   useEffect(() => {
     const desktop = window.dailyDesktop;
     if (!desktop) return;
     void desktop.getPlaneConnection().then(setConnection);
+    void desktop.getWorkspace().then((workspace) => setWorkspaceRoot(workspace.workspaceRoot));
+    void desktop.listIssueTypes().then((types) => setIssueTypes(types)).catch(() => undefined);
     void desktop.listLocalIssues().then((localIssues) => {
       const mappedIssues = localIssues.map(mapLocalIssue);
       if (mappedIssues.length === 0) return;
@@ -89,6 +96,20 @@ function App() {
       setSelectedIssue((current) => current.id.startsWith("AI-") ? mappedIssues[0] : current);
     }).catch(() => undefined);
   }, []);
+
+  useEffect(() => {
+    const desktop = window.dailyDesktop;
+    if (!desktop || selectedIssue.planeId) return;
+    void Promise.all([desktop.listIssueRuns(selectedIssue.id), desktop.listIssueEvidence(selectedIssue.id)]).then(([runs, evidence]) => {
+      const mappedEvidence = evidence.map((item) => ({
+        id: item.id,
+        title: item.content ?? `Evidence from ${item.sourceRef.id}`,
+        source: item.sourceRef.location?.path ?? item.sourceRef.uri ?? item.sourceRef.id,
+        kind: item.observationType,
+      }));
+      setSelectedIssue((current) => ({ ...current, evidenceCount: mappedEvidence.length, evidence: mappedEvidence, runCount: runs.length }));
+    }).catch(() => undefined);
+  }, [selectedIssue.id, selectedIssue.planeId]);
 
   useEffect(() => {
     const desktop = window.dailyDesktop;
@@ -152,6 +173,9 @@ function App() {
         message: "Evidence captured and saved locally.",
         contextPackageId: result.contextPackage?.id,
       });
+      const [runs, evidence] = await Promise.all([window.dailyDesktop.listIssueRuns(issue.id), window.dailyDesktop.listIssueEvidence(issue.id)]);
+      const mappedEvidence = evidence.map((item) => ({ id: item.id, title: item.content ?? `Evidence from ${item.sourceRef.id}`, source: item.sourceRef.location?.path ?? item.sourceRef.uri ?? item.sourceRef.id, kind: item.observationType }));
+      setSelectedIssue((current) => ({ ...current, evidenceCount: mappedEvidence.length, evidence: mappedEvidence, runCount: runs.length }));
       if (connection.configured && connection.projectId && issue.planeId) {
         const comments = await window.dailyDesktop.listPlaneComments({ issueId: issue.planeId, projectId: connection.projectId });
         setSelectedIssue((current) => ({
@@ -162,6 +186,29 @@ function App() {
     } catch (error) {
       setRunState({ id: "failed", status: "failed", evidenceCount: 0, message: error instanceof Error ? error.message : String(error) });
     }
+  }
+
+  async function chooseWorkspace() {
+    if (!window.dailyDesktop) return;
+    const workspace = await window.dailyDesktop.chooseWorkspace();
+    setWorkspaceRoot(workspace.workspaceRoot);
+  }
+
+  async function createIssue(input: { title: string; description: string; typeId: string }) {
+    if (!window.dailyDesktop) return;
+    const created = await window.dailyDesktop.createLocalIssue(input);
+    const mapped = mapLocalIssue({ ...created, outputContextPackageIds: [] });
+    setWorkspaceIssues((current) => [...current, mapped]);
+    setSelectedIssue(mapped);
+    setShowNewIssue(false);
+    setActiveView("issue");
+  }
+
+  async function createIssueType(name: string) {
+    if (!window.dailyDesktop) return;
+    const created = await window.dailyDesktop.createIssueType(name);
+    setIssueTypes((current) => [...current, created]);
+    return created;
   }
 
   async function createSolutionIssue(issue: Issue) {
@@ -209,14 +256,14 @@ function App() {
         </div>
         <div className="workspace-switcher">
           <span className="workspace-dot" />
-          <span>{connection.configured ? `${connection.workspaceSlug ?? "Plane"} / connected` : "AI Transformation / Acme"}</span>
+          <span>{workspaceRoot ? workspaceRoot.split("/").pop() : "Select a local workspace"}</span>
           <span className="chevron">⌄</span>
         </div>
         <div className="topbar-actions">
           <button className="quiet-button" type="button">⌘ K <span>Command</span></button>
           <button className="icon-button" type="button" aria-label="Search">⌕</button>
           <div className="sync-status"><span className="sync-dot" /> Synced</div>
-          <button className="secondary-button" type="button" onClick={() => setShowConnect(true)}>{connection.configured ? "Plane connected" : "Connect Plane"}</button>
+          <button className="secondary-button" type="button" onClick={() => void chooseWorkspace()}>{workspaceRoot ? "Change workspace" : "Select workspace"}</button>
           <div className="avatar">YX</div>
         </div>
       </header>
@@ -262,13 +309,13 @@ function App() {
             </div>
             <div className="header-actions">
               <button className="secondary-button" type="button">Share</button>
-              <button className="primary-button" type="button">+ New issue</button>
+              <button className="primary-button" type="button" onClick={() => setShowNewIssue(true)}>+ New issue</button>
             </div>
           </div>
 
           {activeView === "overview" && <Overview items={workspaceIssues} onSelectIssue={selectIssue} />}
           {activeView === "issue" && <IssueWorkspace issue={selectedIssue} onRun={runIssue} onHandoff={createSolutionIssue} onComment={addComment} canHandoff={Boolean(runState?.contextPackageId)} canComment={Boolean(connection.configured && connection.projectId && selectedIssue.planeId)} />}
-          {activeView === "evidence" && <EvidenceViewer />}
+          {activeView === "evidence" && <EvidenceViewer issue={selectedIssue} />}
           {activeView === "deliverable" && <DeliverablePreview />}
         </main>
 
@@ -301,8 +348,9 @@ function App() {
         </aside>
       </div>
 
-      {runOpen && <RunConsole />}
+      {runOpen && <RunConsole runState={runState} />}
       {showConnect && <PlaneConnectModal connection={connection} onClose={() => setShowConnect(false)} onSubmit={connectPlane} />}
+      {showNewIssue && <NewIssueModal issueTypes={issueTypes} onClose={() => setShowNewIssue(false)} onSubmit={createIssue} onCreateType={createIssueType} />}
     </div>
   );
 }
@@ -372,7 +420,8 @@ function stripHtml(value: string): string {
 function IssueWorkspace({ issue, onRun, onHandoff, onComment, canHandoff, canComment }: { issue: Issue; onRun: (issue: Issue) => void; onHandoff: (issue: Issue) => void; onComment: (issue: Issue, text: string) => Promise<void>; canHandoff: boolean; canComment: boolean }) {
   const [commentText, setCommentText] = useState("");
   const comments = issue.comments ?? [];
-  return <div className="detail-page"><section className="panel issue-detail"><div className="detail-title-row"><div><span className="issue-key large">{issue.id}</span><span className="type-chip">{issue.type}</span><h2>{issue.title}</h2></div><div className="detail-actions"><button className="secondary-button" type="button" disabled={!canHandoff} onClick={() => onHandoff(issue)}>Create solution Issue</button><button className="primary-button" type="button" onClick={() => onRun(issue)}>Run analysis</button></div></div><p className="detail-description">{issue.description}</p><div className="acceptance-box"><div className="inspector-title">Completion criteria</div><div className="criterion done"><span>✓</span>Trace the request path with source references</div><div className="criterion done"><span>✓</span>Record observed behavior and limitations</div><div className="criterion"><span>○</span>Propose implementation handoff</div></div></section><section className="panel"><div className="panel-heading"><div><h3>Evidence produced</h3><p>{issue.evidenceCount} sources connected to this issue</p></div><button className="secondary-button" type="button">Open viewer</button></div><div className="evidence-list"><EvidenceRow title="Search request enters renderer bridge" source="src/renderer/search.ts · line 42" kind="Observed" /><EvidenceRow title="IPC call reaches local process" source="main/search-handler.ts · line 88" kind="Derived" /><EvidenceRow title="Network fallback remains unverified" source="Run #24 · limitation" kind="Unknown" /></div></section>{(canComment || comments.length > 0) && <section className="panel"><div className="panel-heading"><div><h3>Plane activity</h3><p>{comments.length} comments from the connected Work Item</p></div></div><div className="comment-list">{comments.map((comment) => <div className="comment-row" key={comment.id}><span className="comment-dot" /><div><strong>{comment.text}</strong><span>{new Date(comment.createdAt).toLocaleString()}</span></div></div>)}</div>{canComment && <form className="comment-form" onSubmit={(event) => { event.preventDefault(); const value = commentText.trim(); if (!value) return; void onComment(issue, value).then(() => setCommentText("")); }}><textarea value={commentText} onChange={(event) => setCommentText(event.target.value)} placeholder="Add context or a decision for this Work Item…" rows={3} /><button className="secondary-button" type="submit" disabled={!commentText.trim()}>Add comment</button></form>}</section>}</div>;
+  const evidence = issue.evidence ?? [];
+  return <div className="detail-page"><section className="panel issue-detail"><div className="detail-title-row"><div><span className="issue-key large">{issue.id}</span><span className="type-chip">{issue.type}</span><h2>{issue.title}</h2></div><div className="detail-actions"><button className="secondary-button" type="button" disabled={!canHandoff} onClick={() => onHandoff(issue)}>Create solution Issue</button><button className="primary-button" type="button" onClick={() => onRun(issue)}>Run analysis</button></div></div><p className="detail-description">{issue.description}</p><div className="acceptance-box"><div className="inspector-title">Completion criteria</div><div className="criterion"><span>○</span>Defined by the selected Issue Type</div><div className="criterion"><span>○</span>Review the generated Evidence</div><div className="criterion"><span>○</span>Approve the Context Package before handoff</div></div></section><section className="panel"><div className="panel-heading"><div><h3>Evidence produced</h3><p>{issue.evidenceCount} sources connected to this Issue · {issue.runCount ?? 0} Run(s)</p></div></div><div className="evidence-list">{evidence.length > 0 ? evidence.map((item) => <EvidenceRow key={item.id} title={item.title} source={item.source} kind={item.kind} />) : <div className="empty-state">No Evidence has been produced for this Issue.</div>}</div></section>{(canComment || comments.length > 0) && <section className="panel"><div className="panel-heading"><div><h3>Plane activity</h3><p>{comments.length} comments from the connected Work Item</p></div></div><div className="comment-list">{comments.map((comment) => <div className="comment-row" key={comment.id}><span className="comment-dot" /><div><strong>{comment.text}</strong><span>{new Date(comment.createdAt).toLocaleString()}</span></div></div>)}</div>{canComment && <form className="comment-form" onSubmit={(event) => { event.preventDefault(); const value = commentText.trim(); if (!value) return; void onComment(issue, value).then(() => setCommentText("")); }}><textarea value={commentText} onChange={(event) => setCommentText(event.target.value)} placeholder="Add context or a decision for this Work Item…" rows={3} /><button className="secondary-button" type="submit" disabled={!commentText.trim()}>Add comment</button></form>}</section>}</div>;
 }
 
 function PlaneConnectModal({ connection, onClose, onSubmit }: { connection: PlaneConnectionStatus; onClose: () => void; onSubmit: (input: { baseUrl: string; workspaceSlug: string; apiKey: string; projectId?: string }) => void }) {
@@ -383,20 +432,29 @@ function PlaneConnectModal({ connection, onClose, onSubmit }: { connection: Plan
   return <div className="modal-backdrop"><form className="connect-modal" onSubmit={(event) => { event.preventDefault(); onSubmit({ baseUrl, workspaceSlug, projectId: projectId || undefined, apiKey }); }}><div className="modal-header"><div><div className="eyebrow">Workspace connection</div><h2>Connect Plane</h2></div><button className="icon-button small" type="button" onClick={onClose} aria-label="Close">×</button></div><p className="modal-copy">Daily keeps the Plane API key in the Electron main process and stores it with the operating system secure storage when available.</p><label>Plane URL<input value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} placeholder="https://api.plane.so" required /></label><label>Workspace slug<input value={workspaceSlug} onChange={(event) => setWorkspaceSlug(event.target.value)} placeholder="my-team" required /></label><label>Project ID <span className="label-hint">optional</span><input value={projectId} onChange={(event) => setProjectId(event.target.value)} placeholder="project UUID" /></label><label>API key<input type="password" value={apiKey} onChange={(event) => setApiKey(event.target.value)} placeholder="Plane personal access token" required /></label>{connection.error && <div className="modal-error">{connection.error}</div>}<div className="modal-actions"><button className="secondary-button" type="button" onClick={onClose}>Cancel</button><button className="primary-button" type="submit">Connect and test</button></div></form></div>;
 }
 
+function NewIssueModal({ issueTypes, onClose, onSubmit, onCreateType }: { issueTypes: Array<{ id: string; name: string }>; onClose: () => void; onSubmit: (input: { title: string; description: string; typeId: string }) => Promise<void>; onCreateType: (name: string) => Promise<{ id: string; name: string } | undefined> }) {
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [typeId, setTypeId] = useState(issueTypes[0]?.id ?? "research");
+  const [newType, setNewType] = useState("");
+  return <div className="modal-backdrop"><form className="connect-modal" onSubmit={(event) => { event.preventDefault(); void onSubmit({ title, description, typeId }); }}><div className="modal-header"><div><div className="eyebrow">Daily workspace</div><h2>New Issue</h2></div><button className="icon-button small" type="button" onClick={onClose} aria-label="Close">×</button></div><label>Issue Type<select value={typeId} onChange={(event) => setTypeId(event.target.value)}>{issueTypes.map((type) => <option value={type.id} key={type.id}>{type.name}</option>)}</select></label><div className="inline-create"><input value={newType} onChange={(event) => setNewType(event.target.value)} placeholder="Create custom Issue Type" /><button className="text-button" type="button" disabled={!newType.trim()} onClick={() => { void onCreateType(newType.trim()).then((created) => { if (created) { setTypeId(created.id); setNewType(""); } }); }}>Add type</button></div><label>Title<input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="What needs to be solved?" required /></label><label>Description<textarea value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Describe the objective, question or expected output." rows={5} required /></label><div className="modal-actions"><button className="secondary-button" type="button" onClick={onClose}>Cancel</button><button className="primary-button" type="submit">Create Issue</button></div></form></div>;
+}
+
 function EvidenceRow({ title, source, kind }: { title: string; source: string; kind: string }) {
   return <div className="evidence-row"><span className="evidence-icon">◇</span><div><strong>{title}</strong><span>{source}</span></div><span className={`evidence-kind ${kind.toLowerCase()}`}>{kind}</span></div>;
 }
 
-function EvidenceViewer() {
-  return <div className="detail-page"><section className="panel evidence-header-card"><div><div className="eyebrow">Evidence bundle</div><h2>Search behavior investigation</h2><p>8 sources · captured locally · last updated 3 minutes ago</p></div><button className="secondary-button" type="button">Export bundle</button></section><section className="panel"><div className="panel-heading"><div><h3>Claims and sources</h3><p>Every conclusion keeps its provenance and coverage</p></div><button className="text-button" type="button">Filter</button></div><div className="evidence-list"><EvidenceRow title="Renderer sends a normalized search query" source="app.asar / renderer / search module" kind="Observed" /><EvidenceRow title="Main process resolves the local index" source="app.asar / main / index handler" kind="Derived" /><EvidenceRow title="Remote fallback behavior is not covered" source="Static analysis coverage: 72%" kind="Unknown" /><EvidenceRow title="Index refresh runs after a mutation" source="Runtime trace · session 04" kind="Observed" /></div></section></div>;
+function EvidenceViewer({ issue }: { issue: Issue }) {
+  const evidence = issue.evidence ?? [];
+  return <div className="detail-page"><section className="panel evidence-header-card"><div><div className="eyebrow">Evidence bundle</div><h2>{issue.title}</h2><p>{evidence.length} sources · captured locally</p></div><button className="secondary-button" type="button" disabled={evidence.length === 0}>Export bundle</button></section><section className="panel"><div className="panel-heading"><div><h3>Claims and sources</h3><p>Every conclusion keeps its provenance and coverage</p></div></div><div className="evidence-list">{evidence.length > 0 ? evidence.map((item) => <EvidenceRow key={item.id} title={item.title} source={item.source} kind={item.kind} />) : <div className="empty-state">Run an Agent on this Issue to produce Evidence.</div>}</div></section></div>;
 }
 
 function DeliverablePreview() {
   return <div className="detail-page"><section className="panel document-card"><div className="document-toolbar"><span className="document-status"><i /> Internal draft</span><div><button className="secondary-button" type="button">Compare versions</button><button className="primary-button" type="button">Request review</button></div></div><div className="document-body"><div className="eyebrow">Solution brief · v0.3</div><h2>AI adoption opportunities for Acme</h2><p className="document-lede">A prioritized roadmap derived from reviewed interview evidence, operating constraints and implementation feasibility.</p><h3>Executive decision</h3><p>Begin with agent-assisted knowledge retrieval in support operations. The opportunity has strong evidence coverage and a low integration barrier.</p><h3>Evidence basis</h3><div className="document-citation">[E-014] Customer support interviews · 6 excerpts <span>↗</span></div><div className="document-citation">[E-022] Existing search behavior analysis · REA Run #24 <span>↗</span></div></div></section></div>;
 }
 
-function RunConsole() {
-  return <div className="run-console"><div className="console-heading"><div><span className="console-dot" /> Run console <span className="console-subtitle">Investigator Agent · Run #24</span></div><div className="console-actions"><button type="button">Clear</button><button type="button">⌃</button></div></div><div className="console-body"><div className="console-line"><span className="console-time">14:32:08</span><span className="console-agent">agent</span><span>Reading approved context package v2</span></div><div className="console-line"><span className="console-time">14:32:14</span><span className="console-tool">REA</span><span>analyze-javascript-application <em>completed</em></span></div><div className="console-line"><span className="console-time">14:32:27</span><span className="console-agent">agent</span><span>Captured 3 observations, 1 limitation, 1 unknown</span></div><div className="console-line active-line"><span className="console-time">14:32:31</span><span className="console-tool">REA</span><span>trace_feature <b>running…</b></span></div></div></div>;
+function RunConsole({ runState }: { runState?: RunState }) {
+  return <div className="run-console"><div className="console-heading"><div><span className="console-dot" /> Run console <span className="console-subtitle">{runState ? `Investigator Agent · ${runState.id.slice(0, 8)}` : "No active Run"}</span></div><div className="console-actions"><button type="button">Clear</button><button type="button">⌃</button></div></div><div className="console-body">{runState ? <div className="console-line active-line"><span className="console-time">now</span><span className="console-agent">agent</span><span>{runState.message} <em>{runState.status}</em></span></div> : <div className="console-line"><span className="console-time">—</span><span className="console-agent">system</span><span>Select an Issue and start an Agent Run.</span></div>}</div></div>;
 }
 
 export default App;

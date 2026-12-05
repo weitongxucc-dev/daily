@@ -31,6 +31,10 @@ export class JsonFileRunStore implements RunStore {
     return stored;
   }
 
+  list(): readonly Run[] {
+    return this.memory.list();
+  }
+
   get(id: Id): Run | undefined {
     return this.memory.get(id);
   }

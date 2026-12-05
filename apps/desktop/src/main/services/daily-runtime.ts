@@ -1,14 +1,15 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { safeStorage } from "electron";
-import { MockReaTransport, ReaConnector } from "../../../../../packages/connectors/src/rea.ts";
+import { LocalFilesConnector, MockReaTransport, ReaConnector } from "../../../../../packages/connectors/src/index.ts";
 import { PlaneHttpClient, type PlaneProject } from "../../../../../packages/plane-adapter/src/http.ts";
 import type { PlaneComment } from "../../../../../packages/plane-adapter/src/types.ts";
 import type { PlaneCurrentUser } from "../../../../../packages/plane-adapter/src/http.ts";
 import type { Issue } from "../../../../../packages/contracts/src/index.ts";
 import { PlaneResourceStore } from "../../../../../packages/plane-reuse/src/resources.ts";
 import { JsonFileIssueStore } from "../../../../../packages/runtime/src/issue-store.ts";
+import { JsonFileWorkspaceStore, type WorkspaceSnapshot } from "../../../../../packages/runtime/src/workspace-store.ts";
 import { JsonFileRunStore } from "../../../../../packages/runtime/src/file-store.ts";
 import { SingleAgentRunCoordinator } from "../../../../../packages/runtime/src/coordinator.ts";
 import { ContextPackageBuilder } from "../../../../../packages/runtime/src/context.ts";
@@ -39,6 +40,13 @@ export interface DesktopRunInput {
   planeIssueId?: string;
 }
 
+export interface LocalIssueCreateInput {
+  title: string;
+  description: string;
+  typeId: string;
+  stageId?: string;
+}
+
 export interface SolutionIssueInput {
   sourceIssueId: string;
   contextPackageId: string;
@@ -51,35 +59,67 @@ interface StoredConfig {
   workspaceSlug: string;
   projectId?: string;
   encryptedApiKey?: string;
+  workspaceRoot?: string;
 }
 
 export class DailyRuntimeService {
   private readonly configPath: string;
+  private readonly workspaceConfigPath: string;
   private readonly runs: JsonFileRunStore;
   private readonly issues: JsonFileIssueStore;
+  private readonly workspace: JsonFileWorkspaceStore;
   private readonly evidence: JsonFileEvidenceStore;
   private readonly contextPackages: JsonFileContextPackageStore;
   private readonly contextBuilder: ContextPackageBuilder;
   private readonly rea = new ReaConnector(new MockReaTransport());
-  private readonly connectors = new Map([["rea", this.rea]]);
+  private readonly localFiles = new LocalFilesConnector();
+  private readonly connectors = new Map([["local-files", this.localFiles], ["rea", this.rea]]);
   private readonly coordinator: SingleAgentRunCoordinator;
   private plane?: PlaneHttpClient;
   private status: PlaneConnectionStatus = { configured: false };
+  private workspaceRoot?: string;
 
   constructor(dataDirectory: string) {
     mkdirSync(dataDirectory, { recursive: true });
     this.configPath = path.join(dataDirectory, "plane-config.json");
+    this.workspaceConfigPath = path.join(dataDirectory, "workspace-config.json");
     this.runs = new JsonFileRunStore(path.join(dataDirectory, "runs.json"));
+    this.workspace = new JsonFileWorkspaceStore(path.join(dataDirectory, "workspace.json"), defaultWorkspace());
     this.issues = new JsonFileIssueStore(path.join(dataDirectory, "issues.json"), defaultIssues());
     this.evidence = new JsonFileEvidenceStore(path.join(dataDirectory, "evidence.json"));
     this.contextPackages = new JsonFileContextPackageStore(path.join(dataDirectory, "context-packages.json"));
     this.contextBuilder = new ContextPackageBuilder(this.contextPackages);
     this.coordinator = new SingleAgentRunCoordinator(this.runs, this.evidence, this.connectors);
     this.restorePlaneConfig();
+    this.restoreWorkspaceConfig();
   }
 
   getConnectionStatus(): PlaneConnectionStatus {
     return { ...this.status, projects: this.status.projects ? [...this.status.projects] : undefined };
+  }
+
+  getWorkspace() {
+    return { ...this.workspace.get(), workspaceRoot: this.workspaceRoot };
+  }
+
+  listIssueTypes(projectId?: string) {
+    return this.workspace.listIssueTypes(projectId ?? this.workspace.get().projects[0]?.id);
+  }
+
+  createIssueType(name: string) {
+    const project = this.workspace.get().projects[0];
+    const trimmedName = name.trim();
+    if (!project) throw new Error("A Daily project is required before creating an Issue Type");
+    if (!trimmedName) throw new Error("Issue Type name is required");
+    return this.workspace.createIssueType({ projectId: project.id, name: trimmedName });
+  }
+
+  setWorkspaceRoot(root: string): string {
+    const resolved = path.resolve(root);
+    if (!existsSync(resolved) || !lstatSync(resolved).isDirectory()) throw new Error("Workspace path must be a folder");
+    this.workspaceRoot = resolved;
+    writeFileSync(this.workspaceConfigPath, JSON.stringify({ version: 1, workspaceRoot: resolved }, null, 2), "utf8");
+    return resolved;
   }
 
   async connectPlane(input: PlaneConnectionInput): Promise<PlaneConnectionStatus> {
@@ -107,6 +147,7 @@ export class DailyRuntimeService {
   }
 
   async startRun(input: DesktopRunInput) {
+    const targetPath = resolveAuthorizedTargetPath(input.targetPath, this.workspaceRoot);
     const run = createQueuedRun({
       id: randomUUID(),
       issueId: input.issueId,
@@ -116,11 +157,11 @@ export class DailyRuntimeService {
     });
     const result = await this.coordinator.execute({
       run,
-      connectorId: "rea",
-      capability: "analyze",
-      input: { targetPath: input.targetPath, question: input.question },
+      connectorId: "local-files",
+      capability: "inspect",
+      input: { targetPath, question: input.question },
       context: {
-        workspaceId: this.status.workspaceSlug ?? "local-workspace",
+        workspaceId: this.workspace.get().workspace.id,
         issueId: input.issueId,
         actorId: "desktop-user",
         idempotencyKey: run.idempotencyKey,
@@ -166,6 +207,26 @@ export class DailyRuntimeService {
 
   listLocalIssues(): readonly Issue[] {
     return this.issues.list();
+  }
+
+  listIssueRuns(issueId: string) {
+    return this.runs.list().filter((run) => run.issueId === issueId);
+  }
+
+  listIssueEvidence(issueId: string) {
+    const evidenceIds = new Set(this.listIssueRuns(issueId).flatMap((run) => run.outputEvidenceIds));
+    return this.evidence.list().filter((item) => evidenceIds.has(item.id));
+  }
+
+  createLocalIssue(input: LocalIssueCreateInput) {
+    const workspace = this.workspace.get();
+    const project = workspace.projects[0];
+    const issueType = workspace.issueTypes.find((item) => item.id === input.typeId);
+    if (!project) throw new Error("A Daily project is required before creating an Issue");
+    if (!issueType) throw new Error(`Issue Type not found: ${input.typeId}`);
+    const now = new Date().toISOString();
+    const issue = createDefaultIssue(`AI-${randomUUID().slice(0, 8).toUpperCase()}`, issueType.id, input.title, "todo", input.description, undefined, now);
+    return this.issues.save({ ...issue, projectId: project.id, stageId: input.stageId ?? project.stageIds[0] });
   }
 
   async listPlaneIssues(projectId?: string) {
@@ -232,21 +293,28 @@ export class DailyRuntimeService {
       workspaceSlug: stored.workspaceSlug,
       projectId: stored.projectId,
     };
+    this.workspaceRoot = stored.workspaceRoot;
     if (apiKey) {
       this.plane = new PlaneHttpClient({ baseUrl: stored.baseUrl, workspaceSlug: stored.workspaceSlug, apiKey });
     }
   }
 
-  private persistPlaneConfig(input: PlaneConnectionInput): void {
+  private persistPlaneConfig(input: PlaneConnectionInput & { workspaceRoot?: string }): void {
     const stored: StoredConfig = {
       baseUrl: input.baseUrl.replace(/\/$/, ""),
       workspaceSlug: input.workspaceSlug,
       projectId: input.projectId,
       encryptedApiKey: safeStorage.isEncryptionAvailable()
-        ? safeStorage.encryptString(input.apiKey).toString("base64")
+        ? input.apiKey ? safeStorage.encryptString(input.apiKey).toString("base64") : undefined
         : undefined,
     };
     writeFileSync(this.configPath, JSON.stringify(stored, null, 2), "utf8");
+  }
+
+  private restoreWorkspaceConfig(): void {
+    if (this.workspaceRoot || !existsSync(this.workspaceConfigPath)) return;
+    const stored = JSON.parse(readFileSync(this.workspaceConfigPath, "utf8")) as { version?: number; workspaceRoot?: string };
+    if (stored.version === 1) this.workspaceRoot = stored.workspaceRoot;
   }
 }
 
@@ -267,6 +335,14 @@ function escapeHtml(value: string): string {
   return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 }
 
+function resolveAuthorizedTargetPath(requestedPath: string, workspaceRoot: string | undefined): string {
+  if (!workspaceRoot) throw new Error("Select a local workspace folder before starting an Agent Run");
+  const resolved = requestedPath === "workspace://current-project" ? workspaceRoot : path.resolve(requestedPath);
+  const root = path.resolve(workspaceRoot);
+  if (resolved !== root && !resolved.startsWith(`${root}${path.sep}`)) throw new Error("Agent target must stay inside the selected workspace");
+  return resolved;
+}
+
 function defaultIssues(): Issue[] {
   const createdAt = new Date().toISOString();
   return [
@@ -276,10 +352,25 @@ function defaultIssues(): Issue[] {
   ];
 }
 
+function defaultWorkspace(): WorkspaceSnapshot {
+  const createdAt = new Date().toISOString();
+  return {
+    version: 1,
+    workspace: { id: "daily-workspace", name: "Daily workspace", description: "Local-first problem-to-delivery workspace.", createdAt, updatedAt: createdAt },
+    projects: [{ id: "daily-project", workspaceId: "daily-workspace", name: "AI adoption diagnosis", description: "Default local project", stageIds: ["stage-discovery", "stage-research", "stage-diagnosis", "stage-solution"], issueTypeIds: ["research", "diagnosis", "solution"], createdAt, updatedAt: createdAt }],
+    stages: ["Discovery", "Research", "Diagnosis", "Solution"].map((name, position) => ({ id: `stage-${name.toLowerCase()}`, projectId: "daily-project", name, position, createdAt, updatedAt: createdAt })),
+    issueTypes: [
+      ["research", "Research"],
+      ["diagnosis", "Problem Diagnosis"],
+      ["solution", "Solution Design"],
+    ].map(([id, name]) => ({ id, projectId: "daily-project", name, fieldDefinitions: [], completionCriteria: [], createdAt, updatedAt: createdAt })),
+  };
+}
+
 function createDefaultIssue(id: string, typeId: string, title: string, status: Issue["status"], description: string, agentId: string | undefined, createdAt: string): Issue {
   return {
     id,
-    projectId: "local-workspace",
+    projectId: "daily-project",
     typeId,
     title,
     description,

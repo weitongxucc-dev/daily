@@ -156,7 +156,24 @@ github.pr.merged
 4. Git 和测试命令
 5. 文件和文本解析
 
-## 8. 开发顺序
+## 8. 开发顺序与状态
+
+### 当前实现状态
+
+已完成：
+
+- Electron 外壳、IPC sender 校验和本地 Runtime Facade。
+- Daily 本地 Workspace、Project、Stage、Issue Type 和 Issue Store。
+- Run、Evidence、Context Package 的本地持久化。
+- 单 Agent Coordinator 和可验证的 Run 状态链路。
+- Local Files Connector，可读取授权工作区中的文本文件并生成带来源的 Evidence。
+- 动态 Issue 创建、Issue Type 选择、Evidence Viewer 和 Run Console。
+
+部分完成：
+
+- Plane Adapter 已有 API 适配和评论回写，映射、Webhook 和冲突补偿仍未完成。
+- REA、MCP 和 GitHub 目前有契约或 Mock，真实 Transport 仍待接入。
+- Context Package 已能生成，审核、版本比较和过期检测仍待接入。
 
 ### Sprint 1
 
@@ -175,7 +192,7 @@ github.pr.merged
 ### Sprint 3
 
 - 完成 MCP Gateway。
-- 完成 REA Connector。
+- 将 Local Files Connector 扩展为真实 MCP / REA Connector。
 - 保存 Evidence Bundle。
 - 展示 Evidence Viewer 和 Run Console。
 
@@ -195,7 +212,7 @@ github.pr.merged
 ## 9. 验收标准
 
 - 新用户 10 分钟内可以创建 Issue、启动 Run、查看 Evidence 和审核结果。
-- 软件流程可以从 Plane Issue 产出 GitHub PR 和测试结果。
+- 软件流程可以从 Daily Issue 产出 GitHub PR 和测试结果，Plane 作为可选外部同步目标。
 - 咨询流程可以从访谈资料产出带引用的 Markdown。
 - 所有关键结论都可以回到来源。
 - Run 状态、审批、失败和重试在客户端可见。
