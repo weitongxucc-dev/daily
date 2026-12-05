@@ -22,11 +22,21 @@ import type {
 export interface ReaCliTransportOptions {
   command: string;
   args?: readonly string[];
+  /**
+   * `json-stdin` is Daily's original adapter protocol. `rea-cli-json` invokes
+   * an installed REA command that accepts its target as an argv placeholder
+   * and emits a complete Evidence JSON document on stdout.
+   */
+  protocol?: ReaCliProtocol;
+  /** Arguments used by `checkReaCliCompatibility`, defaulting to `--version --json`. */
+  versionArgs?: readonly string[];
   cwd?: string;
   env?: NodeJS.ProcessEnv;
   timeoutMs?: number;
   maxOutputBytes?: number;
 }
+
+export type ReaCliProtocol = "json-stdin" | "rea-cli-json";
 
 export type ReaCliConfig = ReaCliTransportOptions;
 
@@ -38,6 +48,8 @@ const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
 interface NormalizedReaCliTransportOptions {
   command: string;
   args: readonly string[];
+  protocol: ReaCliProtocol;
+  versionArgs: readonly string[];
   cwd?: string;
   env?: NodeJS.ProcessEnv;
   timeoutMs: number;
@@ -67,10 +79,30 @@ export class ReaCliTransport implements ReaTransport {
     this.options = {
       command,
       args: [...(options.args ?? [])],
+      protocol: options.protocol ?? "json-stdin",
+      versionArgs: [...(options.versionArgs ?? ["--version", "--json"])],
       cwd: options.cwd,
       env: options.env,
       timeoutMs,
       maxOutputBytes,
+    };
+  }
+
+  async health(): Promise<{ ok: boolean; message?: string }> {
+    if (this.options.protocol === "json-stdin") {
+      return { ok: true, message: "REA JSON-over-stdin transport is configured." };
+    }
+    const report = await checkReaCliCompatibility({
+      command: this.options.command,
+      versionArgs: this.options.versionArgs,
+      cwd: this.options.cwd,
+      env: this.options.env,
+      timeoutMs: this.options.timeoutMs,
+      maxOutputBytes: this.options.maxOutputBytes,
+    });
+    return {
+      ok: report.available,
+      message: report.message,
     };
   }
 
@@ -84,7 +116,7 @@ export class ReaCliTransport implements ReaTransport {
       ...(input.provider === undefined ? {} : { provider: input.provider }),
       ...(input.detail === undefined ? {} : { detail: input.detail }),
     });
-    const child = this.startProcess();
+    const child = this.startProcess(input);
 
     return new Promise<ReaAnalyzeOutput>((resolve, reject) => {
       let stdout = "";
@@ -170,11 +202,15 @@ export class ReaCliTransport implements ReaTransport {
       child.once("close", (code, signal) => {
         if (settled) return;
         if (code !== 0) {
+          const reaError = this.options.protocol === "rea-cli-json" ? readReaCliError(stdout) : undefined;
           finish(() =>
             reject(
-              cliError("rea_cli_failed", "REA CLI exited with a non-zero status", true, {
+              cliError("rea_cli_failed", "REA CLI exited with a non-zero status", reaError?.details?.retry_class === "same_call", {
                 exitCode: code,
                 signal: signal ?? undefined,
+                ...(reaError?.code ? { reaCode: reaError.code } : {}),
+                ...(reaError?.message ? { reaMessage: reaError.message } : {}),
+                ...(reaError?.details ? { reaDetails: reaError.details } : {}),
               }),
             ),
           );
@@ -195,18 +231,22 @@ export class ReaCliTransport implements ReaTransport {
         }
       });
 
-      try {
-        child.stdin.end(payload);
-      } catch {
-        finish(() => {
-          terminate();
-          reject(cliError("rea_cli_stdin_failed", "Unable to send input to the REA CLI", false));
-        });
+      if (this.options.protocol === "rea-cli-json") {
+        child.stdin.end();
+      } else {
+        try {
+          child.stdin.end(payload);
+        } catch {
+          finish(() => {
+            terminate();
+            reject(cliError("rea_cli_stdin_failed", "Unable to send input to the REA CLI", false));
+          });
+        }
       }
     });
   }
 
-  private startProcess(): ChildProcessWithoutNullStreams {
+  private startProcess(input: ReaAnalyzeInput): ChildProcessWithoutNullStreams {
     const spawnOptions: SpawnOptions = {
       cwd: this.options.cwd,
       env: this.options.env ? { ...process.env, ...this.options.env } : process.env,
@@ -215,12 +255,188 @@ export class ReaCliTransport implements ReaTransport {
       windowsHide: true,
       stdio: ["pipe", "pipe", "pipe"],
     };
-    return spawn(this.options.command, [...this.options.args], spawnOptions) as ChildProcessWithoutNullStreams;
+    const args = this.options.protocol === "rea-cli-json"
+      ? materializeReaCliArgs(this.options.args, input)
+      : [...this.options.args];
+    return spawn(this.options.command, args, spawnOptions) as ChildProcessWithoutNullStreams;
   }
 }
 
 /** Alias that makes the transport's CLI nature explicit for dependency injection. */
 export const CliReaTransport = ReaCliTransport;
+
+export interface ReaCliCompatibilityOptions {
+  command: string;
+  versionArgs?: readonly string[];
+  cwd?: string;
+  env?: NodeJS.ProcessEnv;
+  timeoutMs?: number;
+  maxOutputBytes?: number;
+}
+
+export interface ReaCliCompatibilityReport {
+  available: boolean;
+  /** A successful version probe does not claim that an analysis target was run. */
+  analysisProtocol: "unverified";
+  command: string;
+  version?: {
+    name?: string;
+    version?: string;
+    runtime?: unknown;
+    platform?: string;
+  };
+  error?: {
+    code: string;
+    message: string;
+    details?: Record<string, unknown>;
+  };
+  message: string;
+}
+
+/**
+ * Performs a read-only version probe against an installed REA command. This
+ * intentionally does not run an analysis target, so a passing report only
+ * establishes that the executable is callable and returns its JSON metadata.
+ */
+export async function checkReaCliCompatibility(
+  options: ReaCliCompatibilityOptions,
+): Promise<ReaCliCompatibilityReport> {
+  const command = options.command.trim();
+  if (!command) {
+    return unavailableCompatibility(command, "REA CLI command is required");
+  }
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const maxOutputBytes = options.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES;
+  const args = [...(options.versionArgs ?? ["--version", "--json"])];
+  let child: ChildProcessWithoutNullStreams;
+  try {
+    child = spawn(command, args, {
+      cwd: options.cwd,
+      env: options.env ? { ...process.env, ...options.env } : process.env,
+      detached: process.platform !== "win32",
+      shell: false,
+      windowsHide: true,
+      stdio: ["pipe", "pipe", "pipe"],
+    }) as ChildProcessWithoutNullStreams;
+  } catch {
+    return unavailableCompatibility(command, "Unable to start the REA CLI");
+  }
+
+  child.stdin.end();
+
+  return new Promise<ReaCliCompatibilityReport>((resolve) => {
+    let stdout = "";
+    let stdoutBytes = 0;
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const finish = (report: ReaCliCompatibilityReport): void => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      resolve(report);
+    };
+    const terminate = (): void => {
+      try {
+        child.kill("SIGTERM");
+      } catch {
+        // The process may have exited between the probe and cleanup.
+      }
+    };
+    timer = setTimeout(() => {
+      terminate();
+      finish(unavailableCompatibility(command, "REA CLI version probe timed out"));
+    }, timeoutMs);
+    child.stdout.on("data", (chunk: Buffer | string) => {
+      stdoutBytes += Buffer.byteLength(chunk);
+      if (stdoutBytes > maxOutputBytes) {
+        terminate();
+        finish(unavailableCompatibility(command, "REA CLI version output exceeded the configured limit"));
+        return;
+      }
+      stdout += chunk.toString();
+    });
+    child.stderr.on("data", () => undefined);
+    child.once("error", (error) => {
+      const reason = "code" in error && typeof error.code === "string" ? error.code : "spawn_error";
+      finish({
+        ...unavailableCompatibility(command, "Unable to start the REA CLI"),
+        error: { code: "rea_cli_probe_spawn_failed", message: "Unable to start the REA CLI", details: { reason } },
+      });
+    });
+    child.once("close", (code, signal) => {
+      if (settled) return;
+      if (code !== 0) {
+        const error = readReaCliError(stdout);
+        finish({
+          ...unavailableCompatibility(command, "REA CLI version probe exited unsuccessfully"),
+          error: {
+            code: error?.code ?? "rea_cli_probe_failed",
+            message: error?.message ?? "REA CLI version probe exited unsuccessfully",
+            details: { exitCode: code, signal: signal ?? undefined, ...(error?.details ?? {}) },
+          },
+        });
+        return;
+      }
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(stdout);
+      } catch {
+        finish({
+          ...unavailableCompatibility(command, "REA CLI version probe returned invalid JSON"),
+          error: { code: "rea_cli_probe_invalid_json", message: "REA CLI version probe returned invalid JSON" },
+        });
+        return;
+      }
+      if (!isRecord(parsed)) {
+        finish({
+          ...unavailableCompatibility(command, "REA CLI version probe returned a non-object"),
+          error: { code: "rea_cli_probe_invalid_result", message: "REA CLI version probe returned a non-object" },
+        });
+        return;
+      }
+      if (typeof parsed.version !== "string" || !parsed.version) {
+        finish({
+          ...unavailableCompatibility(command, "REA CLI version probe omitted a version"),
+          error: { code: "rea_cli_probe_invalid_result", message: "REA CLI version probe omitted a version" },
+        });
+        return;
+      }
+      if (parsed.name !== undefined && parsed.name !== "rea-agents" && parsed.name !== "rea") {
+        finish({
+          ...unavailableCompatibility(command, "Version probe did not identify rea-agents"),
+          error: {
+            code: "rea_cli_probe_unexpected_cli",
+            message: "Version probe did not identify rea-agents",
+            details: { name: parsed.name },
+          },
+        });
+        return;
+      }
+      const version = {
+        name: typeof parsed.name === "string" ? parsed.name : undefined,
+        version: typeof parsed.version === "string" ? parsed.version : undefined,
+        runtime: parsed.runtime,
+        platform: typeof parsed.platform === "string" ? parsed.platform : undefined,
+      };
+      finish({
+        available: true,
+        analysisProtocol: "unverified",
+        command,
+        version,
+        message: version.version ? `REA CLI ${version.version} is available.` : "REA CLI is available.",
+      });
+    });
+  });
+}
+
+function unavailableCompatibility(command: string, message: string): ReaCliCompatibilityReport {
+  return {
+    available: false,
+    analysisProtocol: "unverified",
+    command,
+    message,
+  };
+}
 
 function validateAnalyzeInput(input: ReaAnalyzeInput): void {
   if (!input || typeof input !== "object") {
@@ -237,10 +453,12 @@ function validateAnalyzeInput(input: ReaAnalyzeInput): void {
 function parseReaAnalyzeOutput(value: unknown): ReaAnalyzeOutput {
   const candidate = isRecord(value) && isRecord(value.output) ? value.output : value;
   if (!isRecord(candidate)) throw cliError("rea_cli_invalid_result", "REA CLI returned an invalid result", false);
-  if (typeof candidate.evidenceId !== "string" || !candidate.evidenceId) {
+  const evidenceId = stringField(candidate, "evidenceId", "evidence_id");
+  if (!evidenceId) {
     throw cliError("rea_cli_invalid_result", "REA CLI result is missing evidenceId", false);
   }
-  if (!("normalizedResult" in candidate)) {
+  const normalizedResult = field(candidate, "normalizedResult", "normalized_result");
+  if (normalizedResult === undefined && !("normalizedResult" in candidate) && !("normalized_result" in candidate)) {
     throw cliError("rea_cli_invalid_result", "REA CLI result is missing normalizedResult", false);
   }
   if (!isRecord(candidate.coverage)) {
@@ -252,12 +470,71 @@ function parseReaAnalyzeOutput(value: unknown): ReaAnalyzeOutput {
   if (typeof candidate.provider !== "string" || !candidate.provider) {
     throw cliError("rea_cli_invalid_result", "REA CLI result is missing provider", false);
   }
-  for (const key of ["rawResultRef", "providerVersion", "targetDigest"] as const) {
-    if (candidate[key] !== undefined && typeof candidate[key] !== "string") {
-      throw cliError("rea_cli_invalid_result", `REA CLI result has invalid ${key}`, false);
-    }
+  const rawResult = field(candidate, "rawResultRef", "raw_result");
+  const providerVersion = stringField(candidate, "providerVersion", "provider_version");
+  const targetDigest = stringField(candidate, "targetDigest", "target_digest");
+  return {
+    evidenceId,
+    normalizedResult,
+    rawResult: rawResult === null ? undefined : rawResult,
+    rawResultRef: typeof rawResult === "string" ? rawResult : undefined,
+    coverage: candidate.coverage as Record<string, unknown>,
+    limitations: candidate.limitations as string[],
+    unknowns: candidate.unknowns as string[],
+    provider: candidate.provider,
+    providerVersion,
+    targetDigest,
+  };
+}
+
+function readReaCliError(value: string): { code?: string; message?: string; details?: Record<string, unknown> } | undefined {
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (!isRecord(parsed)) return undefined;
+    const candidate = isRecord(parsed.error) ? parsed.error : parsed;
+    return {
+      code: typeof candidate.code === "string" ? candidate.code : undefined,
+      message: typeof candidate.message === "string" ? candidate.message : undefined,
+      details: isRecord(candidate.details) ? candidate.details : undefined,
+    };
+  } catch {
+    return undefined;
   }
-  return candidate as unknown as ReaAnalyzeOutput;
+}
+
+function materializeReaCliArgs(args: readonly string[], input: ReaAnalyzeInput): string[] {
+  const replacements: Record<string, string | undefined> = {
+    "{targetPath}": input.targetPath,
+    "{question}": input.question,
+    "{provider}": input.provider,
+    "{detail}": input.detail,
+  };
+  if (!args.some((arg) => arg.includes("{targetPath}"))) {
+    throw cliError(
+      "rea_cli_invalid_config",
+      "REA CLI protocol requires an {targetPath} argument placeholder",
+      false,
+    );
+  }
+  return args.map((arg) => arg.replace(/\{targetPath\}|\{question\}|\{provider\}|\{detail\}/g, (token) => {
+    const value = replacements[token];
+    if (value === undefined) {
+      throw cliError("rea_cli_invalid_config", `REA CLI argument placeholder ${token} has no value`, false);
+    }
+    return value;
+  }));
+}
+
+function field(record: Record<string, unknown>, ...keys: readonly string[]): unknown {
+  for (const key of keys) {
+    if (key in record) return record[key];
+  }
+  return undefined;
+}
+
+function stringField(record: Record<string, unknown>, ...keys: readonly string[]): string | undefined {
+  const value = field(record, ...keys);
+  return typeof value === "string" && value ? value : undefined;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

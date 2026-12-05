@@ -1,12 +1,14 @@
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { ConnectorError } from "./contracts.ts";
-import { ReaCliTransport } from "./rea-cli.ts";
+import { checkReaCliCompatibility, ReaCliTransport } from "./rea-cli.ts";
 import { ReaConnector, type ReaAnalyzeInput, type ReaAnalyzeOutput } from "./rea.ts";
 
 const directory = mkdtempSync(join(tmpdir(), "daily-rea-cli-"));
+const protocolFixture = fileURLToPath(new URL("../fixtures/rea-cli/rea-fixture.mjs", import.meta.url));
 
 function script(name: string, body: string): string {
   const filePath = join(directory, name);
@@ -74,6 +76,43 @@ printf '%s' '{"evidenceId":"missing-fields"}'`);
     () => new ReaCliTransport({ command: malformedResultCommand }).analyze({ targetPath: "/tmp/target", question: "malformed" }, context()),
     (error: unknown) => error instanceof ConnectorError && error.shape.code === "rea_cli_invalid_result",
   );
+
+  const compatibility = await checkReaCliCompatibility({ command: protocolFixture });
+  assert.equal(compatibility.available, true);
+  assert.equal(compatibility.analysisProtocol, "unverified");
+  assert.equal(compatibility.version?.name, "rea-agents");
+  assert.equal(compatibility.version?.version, "7.0.0-fixture");
+
+  const realProtocol = new ReaCliTransport({
+    command: protocolFixture,
+    protocol: "rea-cli-json",
+    args: ["analyze-javascript-application", "{targetPath}", "--json"],
+  });
+  const realResult = await realProtocol.analyze(
+    { targetPath: "/tmp/fixture-target", question: "How does this work?", detail: "complete" },
+    context(),
+  );
+  assert.equal(realResult.evidenceId, "ev_fixture_rea_cli");
+  assert.equal(realResult.provider, "rea-agents");
+  assert.equal(realResult.providerVersion, "7.0.0-fixture");
+  assert.deepEqual(realResult.coverage, { status: "complete", scope: "root", exhausted: true });
+
+  const failedProtocol = new ReaCliTransport({
+    command: protocolFixture,
+    protocol: "rea-cli-json",
+    args: ["--fail", "{targetPath}"],
+  });
+  await assert.rejects(
+    () => failedProtocol.analyze({ targetPath: "/tmp/fixture-target", question: "fail" }, context()),
+    (error: unknown) => error instanceof ConnectorError
+      && error.shape.code === "rea_cli_failed"
+      && error.shape.details?.reaCode === "invalid_request"
+      && error.shape.retryable === false,
+  );
+
+  const unavailable = await checkReaCliCompatibility({ command: join(directory, "missing-rea") });
+  assert.equal(unavailable.available, false);
+  assert.equal(unavailable.analysisProtocol, "unverified");
 } finally {
   rmSync(directory, { recursive: true, force: true });
 }

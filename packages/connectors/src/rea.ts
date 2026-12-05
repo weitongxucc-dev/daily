@@ -20,6 +20,8 @@ export interface ReaAnalyzeInput {
 export interface ReaAnalyzeOutput {
   evidenceId: string;
   normalizedResult: unknown;
+  /** Complete REA `raw_result` when the producer includes one. */
+  rawResult?: unknown;
   rawResultRef?: string;
   coverage: Record<string, unknown>;
   limitations: string[];
