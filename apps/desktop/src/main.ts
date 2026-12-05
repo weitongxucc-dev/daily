@@ -82,6 +82,10 @@ app.whenReady().then(() => {
     assertTrustedSender(event);
     return runtimeService.listPlaneComments(input.issueId, input.projectId);
   });
+  ipcMain.handle("plane:add-comment", async (event, input: { issueId: string; text: string; projectId?: string }) => {
+    assertTrustedSender(event);
+    return runtimeService.addPlaneComment(input.issueId, input.text, input.projectId);
+  });
   ipcMain.handle("issue:create-solution", async (event, input: SolutionIssueInput) => {
     assertTrustedSender(event);
     return runtimeService.createSolutionIssue(input);

@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld("dailyDesktop", {
   listPlaneIssues: (projectId?: string) => ipcRenderer.invoke("plane:list-issues", projectId),
   getPlaneIssue: (input: { issueId: string; projectId?: string }) => ipcRenderer.invoke("plane:get-issue", input),
   listPlaneComments: (input: { issueId: string; projectId?: string }) => ipcRenderer.invoke("plane:list-comments", input),
+  addPlaneComment: (input: { issueId: string; text: string; projectId?: string }) => ipcRenderer.invoke("plane:add-comment", input),
   connectPlane: (input: { baseUrl: string; workspaceSlug: string; apiKey: string; projectId?: string }) => ipcRenderer.invoke("plane:connect", input),
   startRun: (input: { issueId: string; question: string; targetPath: string }) => ipcRenderer.invoke("run:start", input),
   getRun: (runId: string) => ipcRenderer.invoke("run:get", runId),

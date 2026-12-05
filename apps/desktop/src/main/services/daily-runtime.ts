@@ -172,6 +172,22 @@ export class DailyRuntimeService {
     return this.plane.listComments(resolvedProjectId, issueId);
   }
 
+  async addPlaneComment(issueId: string, text: string, projectId?: string): Promise<PlaneComment> {
+    if (!this.plane) throw new Error("Connect Plane before adding a Work Item comment");
+    const resolvedProjectId = projectId ?? this.status.projectId;
+    if (!resolvedProjectId) throw new Error("A Plane project ID is required to add a comment");
+    const trimmedText = text.trim();
+    if (!trimmedText) throw new Error("Comment text is required");
+    return this.plane.upsertComment({
+      projectId: resolvedProjectId,
+      workItemId: issueId,
+      commentHtml: `<p>${escapeHtml(trimmedText).replaceAll("\n", "<br>")}</p>`,
+      access: "INTERNAL",
+      externalId: randomUUID(),
+      externalSource: "daily-user",
+    });
+  }
+
   async createSolutionIssue(input: SolutionIssueInput) {
     if (!this.plane) throw new Error("Connect Plane before creating a solution Issue");
     const projectId = input.projectId ?? this.status.projectId;
@@ -232,4 +248,8 @@ function validatePlaneUrl(value: string): void {
   if (url.protocol !== "https:" && !(url.protocol === "http:" && localDevelopmentHost)) {
     throw new Error("Plane URL must use HTTPS, except for local development");
   }
+}
+
+function escapeHtml(value: string): string {
+  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 }
