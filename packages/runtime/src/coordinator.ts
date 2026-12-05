@@ -106,6 +106,7 @@ export class SingleAgentRunCoordinator {
       });
       const evidence = (response.evidence ?? []).map((draft) => evidenceFromDraft(draft, input.run.id, input.agentId, this.clock));
       const savedEvidence = evidence.map((item) => this.evidence.save(item));
+      this.runs.attachOutputEvidence(input.run.id, savedEvidence.map((item) => item.id));
       connectorCall.status = "completed";
       connectorCall.output = toJsonValue(response.output);
       connectorCall.evidenceIds = savedEvidence.map((item) => item.id);

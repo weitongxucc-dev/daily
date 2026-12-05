@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import type { ContextPackage, Evidence, Id } from "../../contracts/src/index.ts";
+import type { ContextPackage, Evidence, EvidenceStatus, Id } from "../../contracts/src/index.ts";
 import type { EvidenceStore } from "./coordinator.ts";
 
 interface EvidenceSnapshot {
@@ -37,6 +37,15 @@ export class JsonFileEvidenceStore implements EvidenceStore {
   get(id: Id): Evidence | undefined {
     const item = this.items.get(id);
     return item ? cloneEvidence(item) : undefined;
+  }
+
+  review(id: Id, status: EvidenceStatus, reviewedBy: Id): Evidence {
+    const current = this.items.get(id);
+    if (!current) throw new Error(`Evidence not found: ${id}`);
+    const updated: Evidence = { ...current, status, reviewedBy, sync: { ...current.sync, version: current.sync.version + 1 } };
+    this.items.set(id, updated);
+    this.persist();
+    return cloneEvidence(updated);
   }
 
   private restore(): void {

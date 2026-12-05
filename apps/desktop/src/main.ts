@@ -110,6 +110,10 @@ app.whenReady().then(() => {
     assertTrustedSender(event);
     return runtimeService.reviewContextPackage(input.contextPackageId, input.status);
   });
+  ipcMain.handle("evidence:review", (event, input: { evidenceId: string; status: "reviewed" | "approved" | "superseded" | "archived"; reason?: string }) => {
+    assertTrustedSender(event);
+    return runtimeService.reviewEvidence(input.evidenceId, input.status, "desktop-user", input.reason);
+  });
   ipcMain.handle("deliverable:create-markdown", (event, input: { issueId: string; contextPackageId: string; title: string }) => {
     assertTrustedSender(event);
     return runtimeService.createMarkdownDeliverable(input.issueId, input.contextPackageId, input.title);
@@ -117,6 +121,21 @@ app.whenReady().then(() => {
   ipcMain.handle("deliverables:list", (event, issueId?: string) => {
     assertTrustedSender(event);
     return runtimeService.listDeliverables(issueId);
+  });
+  ipcMain.handle("deliverable:export-markdown", async (event, input: { deliverableId: string; title: string }) => {
+    assertTrustedSender(event);
+    const defaultName = `${input.title.replace(/[^a-zA-Z0-9\u4e00-\u9fff._-]+/g, "-").replace(/^-+|-+$/g, "") || "deliverable"}.md`;
+    const result = await dialog.showSaveDialog(mainWindow!, {
+      title: "Export Markdown Deliverable",
+      defaultPath: path.join(app.getPath("documents"), defaultName),
+      filters: [{ name: "Markdown", extensions: ["md"] }],
+    });
+    if (result.canceled || !result.filePath) return { canceled: true as const };
+    return { canceled: false as const, ...runtimeService.exportDeliverable(input.deliverableId, result.filePath) };
+  });
+  ipcMain.handle("audit:list", (event, entityId?: string) => {
+    assertTrustedSender(event);
+    return runtimeService.listAuditRecords(entityId);
   });
   ipcMain.handle("issue:create-local", (event, input: { title: string; description: string; typeId: string; stageId?: string; agentId?: string }) => {
     assertTrustedSender(event);

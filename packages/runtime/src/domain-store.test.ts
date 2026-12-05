@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Evidence } from "../../contracts/src/index.ts";
 import { ContextPackageBuilder } from "./context.ts";
+import { JsonFileAuditStore } from "./audit.ts";
 import { JsonFileContextPackageStore, JsonFileEvidenceStore } from "./domain-store.ts";
 
 const directory = mkdtempSync(join(tmpdir(), "daily-domain-"));
@@ -40,6 +41,12 @@ try {
   if (contextStore.update("context-1", { status: "approved", freshness: "current" }).status !== "approved") throw new Error("context review update failed");
   if (new JsonFileEvidenceStore(evidencePath).list().length !== 1) throw new Error("evidence restore failed");
   if (new JsonFileContextPackageStore(contextPath).get("context-1")?.digest !== context.digest) throw new Error("context restore failed");
+  const reviewed = evidenceStore.review("evidence-1", "approved", "reviewer-1");
+  if (reviewed.status !== "approved" || reviewed.reviewedBy !== "reviewer-1") throw new Error("evidence review failed");
+  if (new JsonFileEvidenceStore(evidencePath).get("evidence-1")?.reviewedBy !== "reviewer-1") throw new Error("evidence review restore failed");
+  const auditStore = new JsonFileAuditStore(join(directory, "audit.json"));
+  auditStore.append({ id: "audit-1", action: "evidence.reviewed", entityType: "evidence", entityId: "evidence-1", actorId: "reviewer-1", occurredAt: "2026-12-04T00:00:00.000Z", details: { status: "approved" } });
+  if (new JsonFileAuditStore(join(directory, "audit.json")).list("evidence-1").length !== 1) throw new Error("audit restore failed");
 } finally {
   rmSync(directory, { recursive: true, force: true });
 }

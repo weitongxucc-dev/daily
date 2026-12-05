@@ -43,6 +43,12 @@ export class JsonFileRunStore implements RunStore {
     return this.memory.getByIdempotencyKey(key);
   }
 
+  attachOutputEvidence(id: Id, evidenceIds: readonly Id[]): Run {
+    const updated = this.memory.attachOutputEvidence(id, evidenceIds);
+    this.persist();
+    return updated;
+  }
+
   transition(id: Id, status: RunStatus): Run {
     const updated = this.memory.transition(id, status);
     this.persist();

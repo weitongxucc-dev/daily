@@ -42,6 +42,7 @@ export interface RunStore {
   list(): readonly Run[];
   get(id: Id): Run | undefined;
   getByIdempotencyKey(key: string): Run | undefined;
+  attachOutputEvidence(id: Id, evidenceIds: readonly Id[]): Run;
   transition(id: Id, status: RunStatus): Run;
   appendEvent(event: DomainEvent): boolean;
   events(): readonly DomainEvent[];
@@ -88,6 +89,15 @@ export class InMemoryRunStore implements RunStore {
   getByIdempotencyKey(key: string): Run | undefined {
     const id = this.idempotencyKeys.get(key);
     return id ? this.get(id) : undefined;
+  }
+
+  attachOutputEvidence(id: Id, evidenceIds: readonly Id[]): Run {
+    const current = this.runs.get(id);
+    if (!current) throw new Error(`Run not found: ${id}`);
+    const outputEvidenceIds = [...new Set([...current.outputEvidenceIds, ...evidenceIds])];
+    const updated = { ...current, outputEvidenceIds, updatedAt: this.clock.now() };
+    this.runs.set(id, updated);
+    return this.get(id)!;
   }
 
   transition(id: Id, status: RunStatus): Run {

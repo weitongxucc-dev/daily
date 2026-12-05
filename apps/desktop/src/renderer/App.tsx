@@ -11,7 +11,7 @@ type Issue = {
   owner: string;
   description: string;
   evidenceCount: number;
-  evidence?: Array<{ id: string; title: string; source: string; kind: string }>;
+  evidence?: Array<{ id: string; title: string; source: string; kind: string; status: string }>;
   runCount?: number;
   comments?: Array<{ id: string; text: string; createdAt: string }>;
 };
@@ -140,6 +140,7 @@ function App() {
         title: item.content ?? `Evidence from ${item.sourceRef.id}`,
         source: item.sourceRef.location?.path ?? item.sourceRef.uri ?? item.sourceRef.id,
         kind: item.observationType,
+        status: item.status,
       }));
       setSelectedIssue((current) => ({ ...current, evidenceCount: mappedEvidence.length, evidence: mappedEvidence, runCount: runs.length }));
     }).catch(() => undefined);
@@ -208,7 +209,7 @@ function App() {
         contextPackageId: result.contextPackage?.id,
       });
       const [runs, evidence] = await Promise.all([window.dailyDesktop.listIssueRuns(issue.id), window.dailyDesktop.listIssueEvidence(issue.id)]);
-      const mappedEvidence = evidence.map((item) => ({ id: item.id, title: item.content ?? `Evidence from ${item.sourceRef.id}`, source: item.sourceRef.location?.path ?? item.sourceRef.uri ?? item.sourceRef.id, kind: item.observationType }));
+      const mappedEvidence = evidence.map((item) => ({ id: item.id, title: item.content ?? `Evidence from ${item.sourceRef.id}`, source: item.sourceRef.location?.path ?? item.sourceRef.uri ?? item.sourceRef.id, kind: item.observationType, status: item.status }));
       setSelectedIssue((current) => ({ ...current, evidenceCount: mappedEvidence.length, evidence: mappedEvidence, runCount: runs.length }));
       if (connection.configured && connection.projectId && issue.planeId) {
         const comments = await window.dailyDesktop.listPlaneComments({ issueId: issue.planeId, projectId: connection.projectId });
@@ -259,6 +260,16 @@ function App() {
     setRunState((current) => current ? { ...current, contextStatus: contextPackage.status, message: `Context Package ${contextPackage.status}.` } : current);
   }
 
+  async function reviewEvidence(evidenceId: string, status: "reviewed" | "approved" | "superseded" | "archived") {
+    if (!window.dailyDesktop) return;
+    try {
+      const reviewed = await window.dailyDesktop.reviewEvidence({ evidenceId, status });
+      setSelectedIssue((current) => ({ ...current, evidence: current.evidence?.map((item) => item.id === reviewed.id ? { ...item, status: reviewed.status } : item) }));
+    } catch (error) {
+      setRunState((current) => ({ id: current?.id ?? "evidence-review", status: "failed", evidenceCount: current?.evidenceCount ?? 0, message: error instanceof Error ? error.message : String(error) }));
+    }
+  }
+
   async function createDeliverable(issue: Issue) {
     if (!runState?.contextPackageId || !window.dailyDesktop) return;
     const deliverable = await window.dailyDesktop.createMarkdownDeliverable({ issueId: issue.id, contextPackageId: runState.contextPackageId, title: `Solution brief: ${issue.title}` });
@@ -278,6 +289,16 @@ function App() {
       setRunState({ ...runState, message: `Created ${created.identifier} in Daily.` });
     } catch (error) {
       setRunState({ ...runState, message: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
+  async function exportDeliverable(deliverable: DeliverableRecord) {
+    if (!window.dailyDesktop) return;
+    try {
+      const result = await window.dailyDesktop.exportMarkdownDeliverable({ deliverableId: deliverable.id, title: deliverable.title });
+      setRunState((current) => current ? { ...current, message: result.canceled ? "Export canceled." : `Exported Markdown to ${result.path}` } : { id: "export", status: result.canceled ? "ready" : "completed", evidenceCount: 0, message: result.canceled ? "Export canceled." : `Exported Markdown to ${result.path}` });
+    } catch (error) {
+      setRunState((current) => ({ id: current?.id ?? "export", status: "failed", evidenceCount: current?.evidenceCount ?? 0, message: error instanceof Error ? error.message : String(error) }));
     }
   }
 
@@ -371,8 +392,8 @@ function App() {
 
           {activeView === "overview" && <Overview items={workspaceIssues} onSelectIssue={selectIssue} />}
           {activeView === "issue" && <IssueWorkspace issue={selectedIssue} onRun={runIssue} onHandoff={createSolutionIssue} onComment={addComment} onReviewContext={reviewContext} onCreateDeliverable={createDeliverable} contextStatus={runState?.contextStatus} canHandoff={Boolean(runState?.contextPackageId)} canComment={Boolean(connection.configured && connection.projectId && selectedIssue.planeId)} />}
-          {activeView === "evidence" && <EvidenceViewer issue={selectedIssue} />}
-          {activeView === "deliverable" && <DeliverablePreview deliverable={deliverables.at(-1)} />}
+          {activeView === "evidence" && <EvidenceViewer issue={selectedIssue} onReviewEvidence={reviewEvidence} />}
+          {activeView === "deliverable" && <DeliverablePreview deliverables={deliverables} selectedIssueId={selectedIssue.id} onExport={exportDeliverable} />}
         </main>
 
         <aside className="inspector">
@@ -564,20 +585,22 @@ function NewIssueModal({ issueTypes, agents, onClose, onSubmit, onCreateType }: 
   return <div className="modal-backdrop"><form className="connect-modal" onSubmit={(event) => { event.preventDefault(); void onSubmit({ title, description, typeId, agentId: agentId || undefined }); }}><div className="modal-header"><div><div className="eyebrow">Daily workspace</div><h2>New Issue</h2></div><button className="icon-button small" type="button" onClick={onClose} aria-label="Close">×</button></div><label>Issue Type<select value={typeId} onChange={(event) => setTypeId(event.target.value)}>{issueTypes.map((type) => <option value={type.id} key={type.id}>{type.name}</option>)}</select></label><div className="inline-create"><input value={newType} onChange={(event) => setNewType(event.target.value)} placeholder="Create custom Issue Type" /><button className="text-button" type="button" disabled={!newType.trim()} onClick={() => { void onCreateType(newType.trim()).then((created) => { if (created) { setTypeId(created.id); setNewType(""); } }); }}>Add type</button></div><label>Agent<select value={agentId} onChange={(event) => setAgentId(event.target.value)}><option value="">Unassigned</option>{agents.map((agent) => <option value={agent.id} key={agent.id}>{agent.name}</option>)}</select></label><label>Title<input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="What needs to be solved?" required /></label><label>Description<textarea value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Describe the objective, question or expected output." rows={5} required /></label><div className="modal-actions"><button className="secondary-button" type="button" onClick={onClose}>Cancel</button><button className="primary-button" type="submit">Create Issue</button></div></form></div>;
 }
 
-function EvidenceRow({ title, source, kind }: { title: string; source: string; kind: string }) {
-  return <div className="evidence-row"><span className="evidence-icon">◇</span><div><strong>{title}</strong><span>{source}</span></div><span className={`evidence-kind ${kind.toLowerCase()}`}>{kind}</span></div>;
+function EvidenceRow({ id, title, source, kind, status, onReview }: { id?: string; title: string; source: string; kind: string; status?: string; onReview?: (evidenceId: string, status: "reviewed" | "approved" | "superseded" | "archived") => void }) {
+  return <div className="evidence-row"><span className="evidence-icon">◇</span><div><strong>{title}</strong><span>{source}</span></div><span className={`evidence-kind ${kind.toLowerCase()}`}>{kind}</span>{status && <span className="label-hint">{status}</span>}{id && onReview && status !== "approved" && <button className="text-button" type="button" onClick={() => onReview(id, "approved")}>Approve</button>}</div>;
 }
 
-function EvidenceViewer({ issue }: { issue: Issue }) {
+function EvidenceViewer({ issue, onReviewEvidence }: { issue: Issue; onReviewEvidence: (evidenceId: string, status: "reviewed" | "approved" | "superseded" | "archived") => Promise<void> }) {
   const evidence = issue.evidence ?? [];
-  return <div className="detail-page"><section className="panel evidence-header-card"><div><div className="eyebrow">Evidence bundle</div><h2>{issue.title}</h2><p>{evidence.length} sources · captured locally</p></div><button className="secondary-button" type="button" disabled={evidence.length === 0}>Export bundle</button></section><section className="panel"><div className="panel-heading"><div><h3>Claims and sources</h3><p>Every conclusion keeps its provenance and coverage</p></div></div><div className="evidence-list">{evidence.length > 0 ? evidence.map((item) => <EvidenceRow key={item.id} title={item.title} source={item.source} kind={item.kind} />) : <div className="empty-state">Run an Agent on this Issue to produce Evidence.</div>}</div></section></div>;
+  return <div className="detail-page"><section className="panel evidence-header-card"><div><div className="eyebrow">Evidence bundle</div><h2>{issue.title}</h2><p>{evidence.length} sources · captured locally</p></div><button className="secondary-button" type="button" disabled={evidence.length === 0}>Export bundle</button></section><section className="panel"><div className="panel-heading"><div><h3>Claims and sources</h3><p>Every conclusion keeps its provenance and coverage</p></div></div><div className="evidence-list">{evidence.length > 0 ? evidence.map((item) => <EvidenceRow key={item.id} id={item.id} title={item.title} source={item.source} kind={item.kind} status={item.status} onReview={(id, status) => void onReviewEvidence(id, status)} />) : <div className="empty-state">Run an Agent on this Issue to produce Evidence.</div>}</div></section></div>;
 }
 
-function DeliverablePreview({ deliverable }: { deliverable?: DeliverableRecord }) {
+function DeliverablePreview({ deliverables, selectedIssueId, onExport }: { deliverables: DeliverableRecord[]; selectedIssueId: string; onExport: (deliverable: DeliverableRecord) => Promise<void> }) {
+  const issueDeliverables = deliverables.filter((item) => item.issueId === selectedIssueId);
+  const deliverable = issueDeliverables.at(-1);
   if (deliverable) {
-    return <div className="detail-page"><section className="panel document-card"><div className="document-toolbar"><span className="document-status"><i /> {deliverable.status}</span><span className="label-hint">Updated {new Date(deliverable.updatedAt).toLocaleString()}</span></div><div className="document-body"><div className="eyebrow">Markdown deliverable</div><h2>{deliverable.title}</h2><pre className="document-markdown">{deliverable.content}</pre></div></section></div>;
+    return <div className="detail-page"><section className="panel"><div className="panel-heading"><div><h3>Deliverables for {selectedIssueId}</h3><p>{issueDeliverables.length} Markdown deliverable(s) linked to this Issue.</p></div></div><div className="evidence-list">{issueDeliverables.map((item) => <div className="issue-row" key={item.id}><span className="issue-title"><span className="issue-key">{item.id.slice(0, 12)}</span><strong>{item.title}</strong></span><span className="label-hint">{item.status}</span></div>)}</div></section><section className="panel document-card"><div className="document-toolbar"><span className="document-status"><i /> {deliverable.status}</span><span className="label-hint">Updated {new Date(deliverable.updatedAt).toLocaleString()}</span><button className="secondary-button" type="button" onClick={() => void onExport(deliverable)}>Export .md</button></div><div className="document-body"><div className="eyebrow">Markdown deliverable</div><h2>{deliverable.title}</h2><pre className="document-markdown">{deliverable.content}</pre></div></section></div>;
   }
-  return <div className="detail-page"><section className="panel document-card"><div className="document-toolbar"><span className="document-status"><i /> No deliverable yet</span></div><div className="document-body"><div className="eyebrow">Deliverables</div><h2>Generate a reviewed Markdown brief from an Issue.</h2><p className="document-lede">Run an Agent, review its Context Package, then use Generate Markdown from the Issue page.</p></div></section></div>;
+  return <div className="detail-page"><section className="panel document-card"><div className="document-toolbar"><span className="document-status"><i /> No deliverable for {selectedIssueId}</span></div><div className="document-body"><div className="eyebrow">Deliverables</div><h2>Generate a reviewed Markdown brief from an Issue.</h2><p className="document-lede">Run an Agent, review its Context Package, then use Generate Markdown from the Issue page.</p></div></section></div>;
 }
 
 function RunConsole({ runState }: { runState?: RunState }) {

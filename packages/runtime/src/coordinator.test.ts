@@ -18,4 +18,5 @@ const result = await coordinator.execute({
 if (result.run.status !== "completed") throw new Error("single agent run did not complete");
 if (result.connectorCall.status !== "completed") throw new Error("connector call did not complete");
 if (result.evidence.length !== 1 || evidence.list().length !== 1) throw new Error("evidence was not persisted");
+if (result.run.outputEvidenceIds.length !== 1 || result.run.outputEvidenceIds[0] !== result.evidence[0].id) throw new Error("run evidence lineage was not persisted");
 if (runs.events().length !== 4) throw new Error("run lineage events are incomplete");

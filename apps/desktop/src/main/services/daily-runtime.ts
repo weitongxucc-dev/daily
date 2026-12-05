@@ -7,7 +7,8 @@ import type { ReaCliTransportOptions, ReaTransport } from "../../../../../packag
 import { PlaneHttpClient, type PlaneProject } from "../../../../../packages/plane-adapter/src/http.ts";
 import type { PlaneComment } from "../../../../../packages/plane-adapter/src/types.ts";
 import type { PlaneCurrentUser } from "../../../../../packages/plane-adapter/src/http.ts";
-import type { Agent, Deliverable, Issue } from "../../../../../packages/contracts/src/index.ts";
+import type { Agent, Deliverable, Evidence, EvidenceStatus, Issue } from "../../../../../packages/contracts/src/index.ts";
+import { JsonFileAuditStore, type AuditRecord } from "../../../../../packages/runtime/src/audit.ts";
 import { PlaneResourceStore } from "../../../../../packages/plane-reuse/src/resources.ts";
 import { JsonFileIssueStore } from "../../../../../packages/runtime/src/issue-store.ts";
 import { JsonFileWorkspaceStore, type WorkspaceSnapshot } from "../../../../../packages/runtime/src/workspace-store.ts";
@@ -83,6 +84,7 @@ export class DailyRuntimeService {
   private readonly deliverables: JsonFileDeliverableStore;
   private readonly evidence: JsonFileEvidenceStore;
   private readonly contextPackages: JsonFileContextPackageStore;
+  private readonly audit: JsonFileAuditStore;
   private readonly contextBuilder: ContextPackageBuilder;
   private readonly rea: ReaConnector;
   private readonly localFiles = new LocalFilesConnector();
@@ -103,6 +105,7 @@ export class DailyRuntimeService {
     this.deliverables = new JsonFileDeliverableStore(path.join(dataDirectory, "deliverables.json"));
     this.evidence = new JsonFileEvidenceStore(path.join(dataDirectory, "evidence.json"));
     this.contextPackages = new JsonFileContextPackageStore(path.join(dataDirectory, "context-packages.json"));
+    this.audit = new JsonFileAuditStore(path.join(dataDirectory, "audit.json"));
     this.contextBuilder = new ContextPackageBuilder(this.contextPackages);
     const reaTransport = options.reaTransport ?? (options.reaCli ? new ReaCliTransport(options.reaCli) : new MockReaTransport());
     this.rea = new ReaConnector(reaTransport);
@@ -241,10 +244,39 @@ export class DailyRuntimeService {
     return this.contextPackages.get(contextPackageId);
   }
 
-  reviewContextPackage(contextPackageId: string, status: "in_review" | "approved" | "superseded") {
+  listAuditRecords(entityId?: string): readonly AuditRecord[] {
+    return this.audit.list(entityId);
+  }
+
+  reviewEvidence(evidenceId: string, status: Extract<EvidenceStatus, "reviewed" | "approved" | "superseded" | "archived">, reviewerId = "desktop-user", reason?: string): Evidence {
+    const evidence = this.evidence.review(evidenceId, status, reviewerId);
+    this.audit.append({
+      id: `audit-evidence-${randomUUID()}`,
+      action: "evidence.reviewed",
+      entityType: "evidence",
+      entityId: evidence.id,
+      actorId: reviewerId,
+      occurredAt: new Date().toISOString(),
+      details: { status, ...(reason ? { reason } : {}) },
+    });
+    return evidence;
+  }
+
+  reviewContextPackage(contextPackageId: string, status: "in_review" | "approved" | "superseded", reviewerId = "desktop-user", reason?: string) {
     const contextPackage = this.contextPackages.get(contextPackageId);
     if (!contextPackage) throw new Error(`Context Package not found: ${contextPackageId}`);
-    return this.contextPackages.update(contextPackageId, { status, freshness: status === "approved" ? "current" : contextPackage.freshness });
+    const reviewed = this.contextPackages.update(contextPackageId, { status, reviewedBy: reviewerId, freshness: status === "approved" ? "current" : contextPackage.freshness });
+    this.audit.append({
+      id: `audit-context-${randomUUID()}`,
+      action: "context.reviewed",
+      entityType: "context_package",
+      entityId: contextPackageId,
+      issueId: contextPackage.sourceIssueIds[0],
+      actorId: reviewerId,
+      occurredAt: new Date().toISOString(),
+      details: { status, ...(reason ? { reason } : {}) },
+    });
+    return reviewed;
   }
 
   createMarkdownDeliverable(issueId: string, contextPackageId: string, title: string): Deliverable {
@@ -253,7 +285,7 @@ export class DailyRuntimeService {
     if (contextPackage.status !== "approved") throw new Error("Approve the Context Package before generating a Deliverable");
     const content = renderMarkdownDeliverable(title, contextPackage);
     const now = new Date().toISOString();
-    return this.deliverables.save({
+    const deliverable = this.deliverables.save({
       id: `deliverable-${randomUUID()}`,
       issueId,
       title,
@@ -264,6 +296,42 @@ export class DailyRuntimeService {
       createdAt: now,
       updatedAt: now,
     });
+    this.audit.append({
+      id: `audit-deliverable-${deliverable.id}`,
+      action: "deliverable.created",
+      entityType: "deliverable",
+      entityId: deliverable.id,
+      issueId,
+      actorId: "desktop-user",
+      occurredAt: now,
+      details: { format: deliverable.format, contextPackageIds: deliverable.sourceContextPackageIds },
+    });
+    return deliverable;
+  }
+
+  exportDeliverable(deliverableId: string, targetPath: string): { deliverableId: string; path: string } {
+    const deliverable = this.deliverables.get(deliverableId);
+    if (!deliverable) throw new Error(`Deliverable not found: ${deliverableId}`);
+    const resolvedPath = path.resolve(targetPath);
+    if (!path.isAbsolute(targetPath)) throw new Error("Export path must be absolute");
+    if (path.extname(resolvedPath).toLowerCase() !== ".md") throw new Error("Markdown export path must end with .md");
+    try {
+      writeFileSync(resolvedPath, deliverable.content, { encoding: "utf8", flag: "wx" });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "EEXIST") throw new Error("Export refused because the selected file already exists");
+      throw error;
+    }
+    this.audit.append({
+      id: `audit-export-${randomUUID()}`,
+      action: "deliverable.exported",
+      entityType: "deliverable",
+      entityId: deliverable.id,
+      issueId: deliverable.issueId,
+      actorId: "desktop-user",
+      occurredAt: new Date().toISOString(),
+      details: { path: resolvedPath },
+    });
+    return { deliverableId, path: resolvedPath };
   }
 
   listDeliverables(issueId?: string): readonly Deliverable[] {
