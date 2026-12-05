@@ -5,15 +5,42 @@ type View = "overview" | "issue" | "evidence" | "deliverable";
 type Issue = {
   id: string;
   planeId?: string;
+  agentId?: string;
   title: string;
   type: string;
   status: string;
   owner: string;
   description: string;
   evidenceCount: number;
-  evidence?: Array<{ id: string; title: string; source: string; kind: string; status: string }>;
+  evidence?: EvidenceItem[];
+  runs?: RunRecord[];
   runCount?: number;
   comments?: Array<{ id: string; text: string; createdAt: string }>;
+};
+
+type EvidenceItem = {
+  id: string;
+  title: string;
+  source: string;
+  kind: string;
+  status: string;
+  producedAt?: string;
+};
+
+type RunRecord = {
+  id: string;
+  issueId: string;
+  agentId?: string;
+  runtimeId?: string;
+  status: string;
+  connectorCallIds: string[];
+  outputEvidenceIds: string[];
+  trigger: { kind: string; actorId?: string; sourceId?: string };
+  createdAt: string;
+  updatedAt: string;
+  startedAt?: string;
+  finishedAt?: string;
+  error?: { code: string; message: string; retryable: boolean; details?: unknown };
 };
 
 type PlaneConnectionStatus = {
@@ -28,9 +55,14 @@ type PlaneConnectionStatus = {
 
 type RunState = {
   id: string;
+  issueId?: string;
+  agentId?: string;
+  connectorId?: string;
   status: string;
   evidenceCount: number;
   message: string;
+  startedAt?: string;
+  finishedAt?: string;
   contextPackageId?: string;
   contextStatus?: string;
   deliverableId?: string;
@@ -101,6 +133,7 @@ function App() {
   const [connection, setConnection] = useState<PlaneConnectionStatus>({ configured: false });
   const [showConnect, setShowConnect] = useState(false);
   const [runState, setRunState] = useState<RunState | undefined>();
+  const [selectedRunId, setSelectedRunId] = useState<string | undefined>();
   const [workspaceIssues, setWorkspaceIssues] = useState<Issue[]>(issues);
   const [workspaceRoot, setWorkspaceRoot] = useState<string | undefined>();
   const [issueTypes, setIssueTypes] = useState<Array<{ id: string; name: string }>>([]);
@@ -137,18 +170,21 @@ function App() {
 
   useEffect(() => {
     const desktop = window.dailyDesktop;
-    if (!desktop || selectedIssue.planeId) return;
+    if (!desktop) return;
+    let active = true;
     void Promise.all([desktop.listIssueRuns(selectedIssue.id), desktop.listIssueEvidence(selectedIssue.id)]).then(([runs, evidence]) => {
-      const mappedEvidence = evidence.map((item) => ({
-        id: item.id,
-        title: item.content ?? `Evidence from ${item.sourceRef.id}`,
-        source: item.sourceRef.location?.path ?? item.sourceRef.uri ?? item.sourceRef.id,
-        kind: item.observationType,
-        status: item.status,
-      }));
-      setSelectedIssue((current) => ({ ...current, evidenceCount: mappedEvidence.length, evidence: mappedEvidence, runCount: runs.length }));
+      if (!active) return;
+      const mappedEvidence = mapEvidence(evidence);
+      setSelectedIssue((current) => ({ ...current, evidenceCount: mappedEvidence.length, evidence: mappedEvidence, runs, runCount: runs.length }));
+      setSelectedRunId((current) => current && runs.some((run) => run.id === current) ? current : runs.at(-1)?.id);
+      setRunState((current) => {
+        if (current?.issueId === selectedIssue.id && current.status === "running") return current;
+        const latest = runs.at(-1);
+        return latest ? runToState(latest) : undefined;
+      });
     }).catch(() => undefined);
-  }, [selectedIssue.id, selectedIssue.planeId]);
+    return () => { active = false; };
+  }, [selectedIssue.id]);
 
   useEffect(() => {
     const desktop = window.dailyDesktop;
@@ -197,7 +233,7 @@ function App() {
     setActiveView("issue");
     setRunOpen(true);
     if (!window.dailyDesktop) return;
-    setRunState({ id: "pending", status: "running", evidenceCount: 0, message: "Starting Investigator Agent…" });
+    setRunState({ id: "pending", issueId: issue.id, agentId: issue.agentId, status: "running", evidenceCount: 0, message: "Starting Investigator Agent…", startedAt: new Date().toISOString() });
     try {
       const result = await window.dailyDesktop.startRun({
         issueId: issue.id,
@@ -207,14 +243,19 @@ function App() {
       });
       setRunState({
         id: result.run.id,
+        issueId: result.run.issueId,
+        agentId: result.run.agentId,
         status: result.run.status,
         evidenceCount: result.evidence.length,
         message: "Evidence captured and saved locally.",
+        startedAt: result.run.startedAt,
+        finishedAt: result.run.finishedAt,
         contextPackageId: result.contextPackage?.id,
       });
       const [runs, evidence] = await Promise.all([window.dailyDesktop.listIssueRuns(issue.id), window.dailyDesktop.listIssueEvidence(issue.id)]);
-      const mappedEvidence = evidence.map((item) => ({ id: item.id, title: item.content ?? `Evidence from ${item.sourceRef.id}`, source: item.sourceRef.location?.path ?? item.sourceRef.uri ?? item.sourceRef.id, kind: item.observationType, status: item.status }));
-      setSelectedIssue((current) => ({ ...current, evidenceCount: mappedEvidence.length, evidence: mappedEvidence, runCount: runs.length }));
+      const mappedEvidence = mapEvidence(evidence);
+      setSelectedIssue((current) => ({ ...current, evidenceCount: mappedEvidence.length, evidence: mappedEvidence, runs, runCount: runs.length }));
+      setSelectedRunId(result.run.id);
       if (connection.configured && connection.projectId && issue.planeId) {
         const comments = await window.dailyDesktop.listPlaneComments({ issueId: issue.planeId, projectId: connection.projectId });
         setSelectedIssue((current) => ({
@@ -412,7 +453,7 @@ function App() {
           </div>
 
           {activeView === "overview" && <Overview items={workspaceIssues} onSelectIssue={selectIssue} />}
-          {activeView === "issue" && <IssueWorkspace issue={selectedIssue} onRun={runIssue} onHandoff={createSolutionIssue} onComment={addComment} onReviewContext={reviewContext} onCreateDeliverable={createDeliverable} contextStatus={runState?.contextStatus} canHandoff={Boolean(runState?.contextPackageId)} canComment={Boolean(connection.configured && connection.projectId && selectedIssue.planeId)} />}
+          {activeView === "issue" && <IssueWorkspace issue={selectedIssue} agents={agents} selectedRunId={selectedRunId} onSelectRun={setSelectedRunId} onRun={runIssue} onHandoff={createSolutionIssue} onComment={addComment} onReviewContext={reviewContext} onCreateDeliverable={createDeliverable} contextStatus={runState?.contextStatus} canHandoff={Boolean(runState?.contextPackageId)} canComment={Boolean(connection.configured && connection.projectId && selectedIssue.planeId)} />}
           {activeView === "evidence" && <EvidenceViewer issue={selectedIssue} onReviewEvidence={reviewEvidence} />}
           {activeView === "deliverable" && <DeliverablePreview deliverables={deliverables} selectedIssueId={selectedIssue.id} onExport={exportDeliverable} />}
         </main>
@@ -446,7 +487,7 @@ function App() {
         </aside>
       </div>
 
-      {runOpen && <RunConsole runState={runState} />}
+      {runOpen && <RunConsole issue={selectedIssue} agents={agents} selectedRunId={selectedRunId} onSelectRun={setSelectedRunId} runState={runState} />}
       {showConnect && <PlaneConnectModal connection={connection} onClose={() => setShowConnect(false)} onSubmit={connectPlane} />}
       {showNewIssue && <NewIssueModal issueTypes={issueTypes} agents={agents} onClose={() => setShowNewIssue(false)} onSubmit={createIssue} onCreateType={createIssueType} />}
       {showAgents && <AgentManagerModal agents={agents} onClose={() => setShowAgents(false)} onSubmit={saveAgent} />}
@@ -496,6 +537,7 @@ function mapLocalIssue(issue: { id: string; typeId: string; title: string; descr
   const assignedAgent = issue.agentId ? agents.find((agent) => agent.id === issue.agentId) : undefined;
   return {
     id: issue.id,
+    agentId: issue.agentId,
     title: issue.title,
     type: formatIssueType(issue.typeId),
     status: displayIssueStatus(issue.status),
@@ -514,16 +556,68 @@ function formatIssueType(typeId: string): string {
   return labels[typeId] ?? typeId;
 }
 
+function mapEvidence(items: Array<{ id: string; sourceRef: { id: string; uri?: string; location?: { path?: string } }; content?: string; observationType: string; status: string; producedAt: string }>): EvidenceItem[] {
+  return items.map((item) => ({
+    id: item.id,
+    title: item.content ?? `Evidence from ${item.sourceRef.id}`,
+    source: item.sourceRef.location?.path ?? item.sourceRef.uri ?? item.sourceRef.id,
+    kind: item.observationType,
+    status: item.status,
+    producedAt: item.producedAt,
+  }));
+}
+
+function runToState(run: RunRecord): RunState {
+  return {
+    id: run.id,
+    issueId: run.issueId,
+    agentId: run.agentId,
+    status: run.status,
+    evidenceCount: run.outputEvidenceIds.length,
+    message: run.error?.message ?? (run.status === "completed" ? "Evidence captured and saved locally." : `Run ${run.status}.`),
+    startedAt: run.startedAt,
+    finishedAt: run.finishedAt,
+  };
+}
+
+function formatRunTime(value?: string): string {
+  if (!value) return "—";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+}
+
+function runAgentName(run: RunRecord, agents: Array<{ id: string; name: string }>): string {
+  return agentName(run.agentId, agents);
+}
+
+function agentName(agentId: string | undefined, agents: Array<{ id: string; name: string }>): string {
+  return (agentId && agents.find((agent) => agent.id === agentId)?.name) ?? agentId ?? "Unassigned";
+}
+
+function runConnectorName(run: RunRecord, agents: Array<{ id: string; name: string; connectorIds: string[] }>): string {
+  const connectorIds = run.agentId ? agents.find((agent) => agent.id === run.agentId)?.connectorIds : undefined;
+  return connectorIds?.length ? connectorIds.join(", ") : "—";
+}
+
 function stripHtml(value: string): string {
   return value.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 }
 
-function IssueWorkspace({ issue, onRun, onHandoff, onComment, onReviewContext, onCreateDeliverable, contextStatus, canHandoff, canComment }: { issue: Issue; onRun: (issue: Issue) => void; onHandoff: (issue: Issue) => void; onComment: (issue: Issue, text: string) => Promise<void>; onReviewContext: (status: "in_review" | "approved" | "superseded") => Promise<void>; onCreateDeliverable: (issue: Issue) => Promise<void>; contextStatus?: string; canHandoff: boolean; canComment: boolean }) {
+function IssueWorkspace({ issue, agents, selectedRunId, onSelectRun, onRun, onHandoff, onComment, onReviewContext, onCreateDeliverable, contextStatus, canHandoff, canComment }: { issue: Issue; agents: DailyAgent[]; selectedRunId?: string; onSelectRun: (runId: string) => void; onRun: (issue: Issue) => void; onHandoff: (issue: Issue) => void; onComment: (issue: Issue, text: string) => Promise<void>; onReviewContext: (status: "in_review" | "approved" | "superseded") => Promise<void>; onCreateDeliverable: (issue: Issue) => Promise<void>; contextStatus?: string; canHandoff: boolean; canComment: boolean }) {
   const [commentText, setCommentText] = useState("");
   const comments = issue.comments ?? [];
   const evidence = issue.evidence ?? [];
+  const runs = issue.runs ?? [];
+  const selectedRun = runs.find((run) => run.id === selectedRunId) ?? runs.at(-1);
+  const selectedEvidence = selectedRun ? evidence.filter((item) => selectedRun.outputEvidenceIds.includes(item.id)) : evidence;
   const contextApproved = contextStatus === "approved";
-  return <div className="detail-page"><section className="panel issue-detail"><div className="detail-title-row"><div><span className="issue-key large">{issue.id}</span><span className="type-chip">{issue.type}</span><h2>{issue.title}</h2></div><div className="detail-actions"><button className="secondary-button" type="button" disabled={!contextApproved} onClick={() => onHandoff(issue)}>Create solution Issue</button><button className="primary-button" type="button" onClick={() => onRun(issue)}>Run analysis</button></div></div><p className="detail-description">{issue.description}</p><div className="acceptance-box"><div className="inspector-title">Completion criteria</div><div className="criterion"><span>○</span>Defined by the selected Issue Type</div><div className="criterion"><span>○</span>Review the generated Evidence</div><div className="criterion"><span>○</span>Approve the Context Package before handoff</div></div></section><section className="panel"><div className="panel-heading"><div><h3>Evidence produced</h3><p>{issue.evidenceCount} sources connected to this Issue · {issue.runCount ?? 0} Run(s)</p></div></div><div className="evidence-list">{evidence.length > 0 ? evidence.map((item) => <EvidenceRow key={item.id} title={item.title} source={item.source} kind={item.kind} />) : <div className="empty-state">No Evidence has been produced for this Issue.</div>}</div></section>{canHandoff && <section className="panel context-actions"><div className="panel-heading"><div><h3>Context Package</h3><p>Review the generated context before creating a deliverable or handoff.</p></div><span className="type-chip">{contextStatus ?? "draft"}</span></div><div className="detail-actions"><button className="secondary-button" type="button" onClick={() => void onReviewContext("approved")}>Approve Context</button><button className="secondary-button" type="button" disabled={!contextApproved} onClick={() => void onCreateDeliverable(issue)}>Generate Markdown</button></div></section>}{(canComment || comments.length > 0) && <section className="panel"><div className="panel-heading"><div><h3>Plane activity</h3><p>{comments.length} comments from the connected Work Item</p></div></div><div className="comment-list">{comments.map((comment) => <div className="comment-row" key={comment.id}><span className="comment-dot" /><div><strong>{comment.text}</strong><span>{new Date(comment.createdAt).toLocaleString()}</span></div></div>)}</div>{canComment && <form className="comment-form" onSubmit={(event) => { event.preventDefault(); const value = commentText.trim(); if (!value) return; void onComment(issue, value).then(() => setCommentText("")); }}><textarea value={commentText} onChange={(event) => setCommentText(event.target.value)} placeholder="Add context or a decision for this Work Item…" rows={3} /><button className="secondary-button" type="submit" disabled={!commentText.trim()}>Add comment</button></form>}</section>}</div>;
+  return <div className="detail-page">
+    <section className="panel issue-detail"><div className="detail-title-row"><div><span className="issue-key large">{issue.id}</span><span className="type-chip">{issue.type}</span><h2>{issue.title}</h2></div><div className="detail-actions"><button className="secondary-button" type="button" disabled={!contextApproved} onClick={() => onHandoff(issue)}>Create solution Issue</button><button className="primary-button" type="button" onClick={() => onRun(issue)}>Run analysis</button></div></div><p className="detail-description">{issue.description}</p><div className="acceptance-box"><div className="inspector-title">Completion criteria</div><div className="criterion"><span>○</span>Defined by the selected Issue Type</div><div className="criterion"><span>○</span>Review the generated Evidence</div><div className="criterion"><span>○</span>Approve the Context Package before handoff</div></div></section>
+    <RunHistory runs={runs} agents={agents} selectedRunId={selectedRun?.id} onSelectRun={onSelectRun} evidence={selectedEvidence} />
+    <section className="panel"><div className="panel-heading"><div><h3>Evidence produced</h3><p>{issue.evidenceCount} sources connected to this Issue · {issue.runCount ?? 0} Run(s)</p></div></div><div className="evidence-list">{evidence.length > 0 ? evidence.map((item) => <EvidenceRow key={item.id} title={item.title} source={item.source} kind={item.kind} />) : <div className="empty-state">No Evidence has been produced for this Issue.</div>}</div></section>
+    {canHandoff && <section className="panel context-actions"><div className="panel-heading"><div><h3>Context Package</h3><p>Review the generated context before creating a deliverable or handoff.</p></div><span className="type-chip">{contextStatus ?? "draft"}</span></div><div className="detail-actions"><button className="secondary-button" type="button" onClick={() => void onReviewContext("approved")}>Approve Context</button><button className="secondary-button" type="button" disabled={!contextApproved} onClick={() => void onCreateDeliverable(issue)}>Generate Markdown</button></div></section>}
+    {(canComment || comments.length > 0) && <section className="panel"><div className="panel-heading"><div><h3>Plane activity</h3><p>{comments.length} comments from the connected Work Item</p></div></div><div className="comment-list">{comments.map((comment) => <div className="comment-row" key={comment.id}><span className="comment-dot" /><div><strong>{comment.text}</strong><span>{new Date(comment.createdAt).toLocaleString()}</span></div></div>)}</div>{canComment && <form className="comment-form" onSubmit={(event) => { event.preventDefault(); const value = commentText.trim(); if (!value) return; void onComment(issue, value).then(() => setCommentText("")); }}><textarea value={commentText} onChange={(event) => setCommentText(event.target.value)} placeholder="Add context or a decision for this Work Item…" rows={3} /><button className="secondary-button" type="submit" disabled={!commentText.trim()}>Add comment</button></form>}</section>}
+  </div>;
 }
 
 function PlaneConnectModal({ connection, onClose, onSubmit }: { connection: PlaneConnectionStatus; onClose: () => void; onSubmit: (input: { baseUrl: string; workspaceSlug: string; apiKey: string; projectId?: string }) => void }) {
@@ -638,6 +732,15 @@ function NewIssueModal({ issueTypes, agents, onClose, onSubmit, onCreateType }: 
   return <div className="modal-backdrop"><form className="connect-modal" onSubmit={(event) => { event.preventDefault(); void onSubmit({ title, description, typeId, agentId: agentId || undefined }); }}><div className="modal-header"><div><div className="eyebrow">Daily workspace</div><h2>New Issue</h2></div><button className="icon-button small" type="button" onClick={onClose} aria-label="Close">×</button></div><label>Issue Type<select value={typeId} onChange={(event) => setTypeId(event.target.value)}>{issueTypes.map((type) => <option value={type.id} key={type.id}>{type.name}</option>)}</select></label><div className="inline-create"><input value={newType} onChange={(event) => setNewType(event.target.value)} placeholder="Create custom Issue Type" /><button className="text-button" type="button" disabled={!newType.trim()} onClick={() => { void onCreateType(newType.trim()).then((created) => { if (created) { setTypeId(created.id); setNewType(""); } }); }}>Add type</button></div><label>Agent<select value={agentId} onChange={(event) => setAgentId(event.target.value)}><option value="">Unassigned</option>{agents.map((agent) => <option value={agent.id} key={agent.id}>{agent.name}</option>)}</select></label><label>Title<input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="What needs to be solved?" required /></label><label>Description<textarea value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Describe the objective, question or expected output." rows={5} required /></label><div className="modal-actions"><button className="secondary-button" type="button" onClick={onClose}>Cancel</button><button className="primary-button" type="submit">Create Issue</button></div></form></div>;
 }
 
+function RunHistory({ runs, agents, selectedRunId, onSelectRun, evidence }: { runs: RunRecord[]; agents: DailyAgent[]; selectedRunId?: string; onSelectRun: (runId: string) => void; evidence: EvidenceItem[] }) {
+  const selectedRun = runs.find((run) => run.id === selectedRunId) ?? runs.at(-1);
+  return <section className="panel run-history-panel">
+    <div className="panel-heading"><div><h3>Run history</h3><p>{runs.length} local Run(s) for this Issue</p></div><span className="run-history-source">Local Runtime</span></div>
+    {runs.length > 0 ? <div className="run-history-list">{runs.slice().reverse().map((run) => <button key={run.id} className={`run-history-row ${run.id === selectedRun?.id ? "selected" : ""}`} type="button" onClick={() => onSelectRun(run.id)}><span className={`run-history-status ${run.status}`} /><span className="run-history-id">{run.id.slice(0, 8)}</span><span className="run-history-agent">{runAgentName(run, agents)}</span><span className="run-history-connector">{runConnectorName(run, agents)}</span><span className="run-history-state">{run.status}</span><span className="run-history-count">{run.outputEvidenceIds.length} Evidence</span><span className="run-history-times"><span>Start {formatRunTime(run.startedAt ?? run.createdAt)}</span><span>End {formatRunTime(run.finishedAt)}</span></span></button>)}</div> : <div className="empty-state">No Run history for this Issue.</div>}
+    {selectedRun && <div className="run-history-detail"><div className="run-history-detail-heading"><div><strong>Evidence from Run {selectedRun.id.slice(0, 8)}</strong><span>{runAgentName(selectedRun, agents)} · {runConnectorName(selectedRun, agents)}</span></div><span className={`issue-status ${selectedRun.status}`}><i />{selectedRun.status}</span></div><div className="evidence-list">{evidence.length > 0 ? evidence.map((item) => <EvidenceRow key={item.id} title={item.title} source={item.source} kind={item.kind} />) : <div className="empty-state">This Run has no associated Evidence.</div>}</div></div>}
+  </section>;
+}
+
 function EvidenceRow({ id, title, source, kind, status, onReview }: { id?: string; title: string; source: string; kind: string; status?: string; onReview?: (evidenceId: string, status: "reviewed" | "approved" | "superseded" | "archived") => void }) {
   return <div className="evidence-row"><span className="evidence-icon">◇</span><div><strong>{title}</strong><span>{source}</span></div><span className={`evidence-kind ${kind.toLowerCase()}`}>{kind}</span>{status && <span className="label-hint">{status}</span>}{id && onReview && status !== "approved" && <button className="text-button" type="button" onClick={() => onReview(id, "approved")}>Approve</button>}</div>;
 }
@@ -656,8 +759,11 @@ function DeliverablePreview({ deliverables, selectedIssueId, onExport }: { deliv
   return <div className="detail-page"><section className="panel document-card"><div className="document-toolbar"><span className="document-status"><i /> No deliverable for {selectedIssueId}</span></div><div className="document-body"><div className="eyebrow">Deliverables</div><h2>Generate a reviewed Markdown brief from an Issue.</h2><p className="document-lede">Run an Agent, review its Context Package, then use Generate Markdown from the Issue page.</p></div></section></div>;
 }
 
-function RunConsole({ runState }: { runState?: RunState }) {
-  return <div className="run-console"><div className="console-heading"><div><span className="console-dot" /> Run console <span className="console-subtitle">{runState ? `Investigator Agent · ${runState.id.slice(0, 8)}` : "No active Run"}</span></div><div className="console-actions"><button type="button">Clear</button><button type="button">⌃</button></div></div><div className="console-body">{runState ? <div className="console-line active-line"><span className="console-time">now</span><span className="console-agent">agent</span><span>{runState.message} <em>{runState.status}</em></span></div> : <div className="console-line"><span className="console-time">—</span><span className="console-agent">system</span><span>Select an Issue and start an Agent Run.</span></div>}</div></div>;
+function RunConsole({ issue, agents, selectedRunId, onSelectRun, runState }: { issue: Issue; agents: DailyAgent[]; selectedRunId?: string; onSelectRun: (runId: string) => void; runState?: RunState }) {
+  const runs = issue.runs ?? [];
+  const selectedRun = runs.find((run) => run.id === selectedRunId) ?? runs.at(-1);
+  const selectedEvidence = selectedRun ? (issue.evidence ?? []).filter((item) => selectedRun.outputEvidenceIds.includes(item.id)) : [];
+  return <div className="run-console"><div className="console-heading"><div><span className="console-dot" /> Run console <span className="console-subtitle">{runState ? `${agentName(runState.agentId, agents)} · ${runState.id.slice(0, 8)}` : "No active Run"}</span></div><div className="console-actions"><button type="button">Clear</button><button type="button">⌃</button></div></div><div className="console-body">{runState ? <div className="console-line active-line"><span className="console-time">{formatRunTime(runState.startedAt)}</span><span className="console-agent">agent</span><span>{runState.message} <em>{runState.status}</em></span></div> : <div className="console-line"><span className="console-time">—</span><span className="console-agent">system</span><span>Select an Issue and start an Agent Run.</span></div>}{runs.length > 0 && <div className="console-history"><div className="console-history-heading">History for {issue.id}</div><div className="console-history-list">{runs.slice().reverse().map((run) => <button key={run.id} className={`console-history-row ${run.id === selectedRun?.id ? "selected" : ""}`} type="button" onClick={() => onSelectRun(run.id)}><span className={`run-history-status ${run.status}`} /><span>{runAgentName(run, agents)}</span><span>{runConnectorName(run, agents)}</span><span>{run.status}</span><span>{run.outputEvidenceIds.length} Evidence</span><span>{formatRunTime(run.startedAt ?? run.createdAt)} → {formatRunTime(run.finishedAt)}</span></button>)}</div>{selectedRun && <div className="console-evidence">Selected Run {selectedRun.id.slice(0, 8)} has {selectedEvidence.length} Evidence{selectedEvidence.length > 0 && <span> · {selectedEvidence.map((item) => item.title).join(" · ")}</span>}</div>}</div>}</div></div>;
 }
 
 export default App;

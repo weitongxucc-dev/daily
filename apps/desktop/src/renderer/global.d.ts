@@ -65,7 +65,7 @@ declare global {
       configureReaCli: (input: { command: string; args?: string[]; cwd?: string; timeoutMs?: number; maxOutputBytes?: number; env?: Record<string, string> }) => Promise<ReaCliSettings>;
       checkReaHealth: () => Promise<ReaHealthStatus>;
       startRun: (input: { issueId: string; question: string; targetPath: string; planeIssueId?: string }) => Promise<{
-        run: { id: string; status: string };
+        run: { id: string; issueId: string; agentId?: string; status: string; outputEvidenceIds: string[]; startedAt?: string; finishedAt?: string };
         connectorCall: { status: string };
         evidence: Array<{ id: string; status: string }>;
         contextPackage: { id: string; digest: string; evidenceRefs: string[]; status: string };
@@ -87,7 +87,21 @@ declare global {
       exportMarkdownDeliverable: (input: { deliverableId: string; title: string }) => Promise<{ canceled: boolean; deliverableId?: string; path?: string }>;
       listAuditRecords: (entityId?: string) => Promise<Array<{ id: string; action: string; entityType: string; entityId: string; issueId?: string; actorId: string; occurredAt: string; details?: Record<string, unknown> }>>;
       createLocalIssue: (input: { title: string; description: string; typeId: string; stageId?: string; agentId?: string }) => Promise<{ id: string; title: string; description?: string; typeId: string; status: string; projectId: string; agentId?: string; outputContextPackageIds: string[]; runIds: string[] }>;
-      listIssueRuns: (issueId: string) => Promise<Array<{ id: string; issueId: string; agentId?: string; status: string; createdAt: string; updatedAt: string; outputEvidenceIds: string[] }>>;
+      listIssueRuns: (issueId: string) => Promise<Array<{
+        id: string;
+        issueId: string;
+        agentId?: string;
+        runtimeId?: string;
+        status: string;
+        connectorCallIds: string[];
+        outputEvidenceIds: string[];
+        trigger: { kind: string; actorId?: string; sourceId?: string };
+        createdAt: string;
+        updatedAt: string;
+        startedAt?: string;
+        finishedAt?: string;
+        error?: { code: string; message: string; retryable: boolean; details?: unknown };
+      }>>;
       listIssueEvidence: (issueId: string) => Promise<Array<{ id: string; sourceRef: { id: string; type: string; uri?: string; location?: { path?: string } }; content?: string; normalizedResult?: unknown; observationType: string; coverage: { status: string; examined?: number; scope?: string }; limitations: string[]; unknowns: string[]; producedAt: string; digest: string; status: string; reviewedBy?: string }>>;
       createSolutionIssue: (input: { sourceIssueId: string; contextPackageId: string; title: string; projectId?: string }) => Promise<{ id: string; identifier: string; name: string }>;
     };
