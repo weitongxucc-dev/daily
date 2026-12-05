@@ -243,6 +243,24 @@ export class DailyRuntimeService {
     return this.agents.update(id, patch);
   }
 
+  assignIssueAgents(issueId: string, agentIds: string[], strategy?: "sequential" | "parallel") {
+    const issue = this.issues.get(issueId);
+    if (!issue) throw new Error(`Issue not found: ${issueId}`);
+    const normalizedAgentIds = [...new Set(agentIds.map((agentId) => agentId.trim()).filter(Boolean))];
+    if (normalizedAgentIds.length === 0) throw new Error("Issue must have at least one Agent assignment");
+    for (const agentId of normalizedAgentIds) {
+      if (!this.agents.get(agentId)) throw new Error(`Agent not found: ${agentId}`);
+    }
+    return this.issues.update(issueId, {
+      agentId: normalizedAgentIds[0],
+      agentIds: normalizedAgentIds,
+      customFields: {
+        ...issue.customFields,
+        ...(strategy ? { squadStrategy: strategy } : {}),
+      },
+    });
+  }
+
   createIssueType(name: string) {
     const project = this.workspace.get().projects[0];
     const trimmedName = name.trim();

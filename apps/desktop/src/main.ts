@@ -79,6 +79,22 @@ app.whenReady().then(() => {
     assertTrustedSender(event);
     return runtimeService.getRun(runId);
   });
+  ipcMain.handle("squad:create-run", (event, input: { issueId: string; strategy?: "sequential" | "parallel"; squadRunId?: string; parentRunId?: string; idempotencyKey?: string }) => {
+    assertTrustedSender(event);
+    return runtimeService.createSquadRun(input);
+  });
+  ipcMain.handle("squad:execute-agent", async (event, input: { squadRunId: string; agentId: string; question: string; targetPath: string; actorId?: string }) => {
+    assertTrustedSender(event);
+    return runtimeService.executeSquadAgent(input);
+  });
+  ipcMain.handle("squad:summarize", (event, squadRunId: string) => {
+    assertTrustedSender(event);
+    return runtimeService.summarizeSquadRun(squadRunId);
+  });
+  ipcMain.handle("squad:get-status", (event, squadRunId: string) => {
+    assertTrustedSender(event);
+    return runtimeService.getSquadStatus(squadRunId);
+  });
   ipcMain.handle("context:get", (event, contextPackageId: string) => {
     assertTrustedSender(event);
     return runtimeService.getContextPackage(contextPackageId);
@@ -117,6 +133,10 @@ app.whenReady().then(() => {
   ipcMain.handle("agents:update", (event, input: { id: string; patch: AgentUpdateInput }) => {
     assertTrustedSender(event);
     return runtimeService.updateAgent(input.id, input.patch);
+  });
+  ipcMain.handle("issue:assign-agents", (event, input: { issueId: string; agentIds: string[]; strategy?: "sequential" | "parallel" }) => {
+    assertTrustedSender(event);
+    return runtimeService.assignIssueAgents(input.issueId, input.agentIds, input.strategy);
   });
   ipcMain.handle("context:review", (event, input: { contextPackageId: string; status: "in_review" | "approved" | "superseded" }) => {
     assertTrustedSender(event);

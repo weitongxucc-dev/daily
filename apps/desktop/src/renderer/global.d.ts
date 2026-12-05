@@ -6,6 +6,35 @@ declare module "*.css" {
 }
 
 declare global {
+  interface SquadRunRecord {
+    id: string;
+    issueId: string;
+    squadId?: string;
+    parentRunId?: string;
+    strategy: "sequential" | "parallel";
+    status: string;
+    childRunIds: string[];
+    summaryOutputEvidenceIds: string[];
+    idempotencyKey: string;
+    createdAt: string;
+    updatedAt: string;
+  }
+
+  interface SquadChildRunRecord {
+    id: string;
+    issueId: string;
+    agentId?: string;
+    squadRunId?: string;
+    role?: string;
+    status: string;
+    outputEvidenceIds: string[];
+    createdAt: string;
+    updatedAt: string;
+    startedAt?: string;
+    finishedAt?: string;
+    error?: { code: string; message: string; retryable: boolean; details?: unknown };
+  }
+
   interface DailyAgent {
     id: string;
     name: string;
@@ -71,8 +100,12 @@ declare global {
         contextPackage: { id: string; digest: string; evidenceRefs: string[]; status: string };
       }>;
       getRun: (runId: string) => Promise<{ id: string; status: string } | undefined>;
+      createSquadRun: (input: { issueId: string; strategy?: "sequential" | "parallel"; squadRunId?: string; parentRunId?: string; idempotencyKey?: string }) => Promise<SquadRunRecord>;
+      executeSquadAgent: (input: { squadRunId: string; agentId: string; question: string; targetPath: string; actorId?: string }) => Promise<{ run: SquadChildRunRecord; evidence: Array<{ id: string; status: string }>; squadRun: SquadRunRecord }>;
+      summarizeSquadRun: (squadRunId: string) => Promise<{ squadRun: SquadRunRecord; childRuns: SquadChildRunRecord[]; summaryOutputEvidenceIds: string[]; errors: Array<{ agentId: string; runId: string; error: { code: string; message: string; retryable: boolean } }>; contextPackage: { id: string; digest: string; evidenceRefs: string[]; status: string } }>;
+      getSquadStatus: (squadRunId: string) => Promise<{ squadRun: SquadRunRecord; childRuns: SquadChildRunRecord[]; summaryOutputEvidenceIds: string[] } | undefined>;
       getContextPackage: (contextPackageId: string) => Promise<{ id: string; digest: string; evidenceRefs: string[]; status: string } | undefined>;
-      listLocalIssues: () => Promise<Array<{ id: string; projectId: string; typeId: string; title: string; description?: string; status: string; agentId?: string; outputContextPackageIds: string[]; runIds: string[]; updatedAt: string }>>;
+      listLocalIssues: () => Promise<Array<{ id: string; projectId: string; typeId: string; title: string; description?: string; status: string; agentId?: string; agentIds?: string[]; squadId?: string; customFields: Record<string, unknown>; outputContextPackageIds: string[]; runIds: string[]; updatedAt: string }>>;
       getWorkspace: () => Promise<{ workspace: { id: string; name: string }; projects: Array<{ id: string; name: string; stageIds: string[]; issueTypeIds: string[] }>; stages: Array<{ id: string; name: string; position: number }>; issueTypes: Array<{ id: string; name: string; fieldDefinitions: Array<{ id: string; name: string; label: string; type: string; required: boolean }> }>; workspaceRoot?: string }>;
       chooseWorkspace: () => Promise<{ workspaceRoot?: string }>;
       listIssueTypes: (projectId?: string) => Promise<Array<{ id: string; projectId: string; name: string; description?: string; fieldDefinitions: Array<{ id: string; name: string; label: string; type: string; required: boolean }> }>>;
@@ -80,6 +113,7 @@ declare global {
       listAgents: () => Promise<DailyAgent[]>;
       createAgent: (input: { name: string; description?: string; instructions: string; skillIds?: string[]; connectorIds: string[]; knowledgeScope?: DailyAgent["knowledgeScope"]; approvalPolicy: DailyAgent["approvalPolicy"]; access: DailyAgent["access"] }) => Promise<DailyAgent>;
       updateAgent: (input: { id: string; patch: { name?: string; description?: string; instructions?: string; skillIds?: string[]; connectorIds?: string[]; knowledgeScope?: DailyAgent["knowledgeScope"]; approvalPolicy?: DailyAgent["approvalPolicy"]; access?: DailyAgent["access"] } }) => Promise<DailyAgent>;
+      assignIssueAgents: (input: { issueId: string; agentIds: string[]; strategy?: "sequential" | "parallel" }) => Promise<{ id: string; agentId?: string; agentIds?: string[]; customFields: Record<string, unknown> }>;
       reviewContextPackage: (input: { contextPackageId: string; status: "in_review" | "approved" | "superseded" }) => Promise<{ id: string; status: string; freshness: string }>;
       reviewEvidence: (input: { evidenceId: string; status: "reviewed" | "approved" | "superseded" | "archived"; reason?: string }) => Promise<{ id: string; status: string; reviewedBy?: string }>;
       createMarkdownDeliverable: (input: { issueId: string; contextPackageId: string; title: string }) => Promise<{ id: string; issueId: string; title: string; format: string; content: string; sourceContextPackageIds: string[]; status: string; createdAt: string; updatedAt: string }>;

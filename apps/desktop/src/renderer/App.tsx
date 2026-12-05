@@ -6,6 +6,9 @@ type Issue = {
   id: string;
   planeId?: string;
   agentId?: string;
+  agentIds?: string[];
+  squadId?: string;
+  squadStrategy?: "sequential" | "parallel";
   title: string;
   type: string;
   status: string;
@@ -16,6 +19,16 @@ type Issue = {
   runs?: RunRecord[];
   runCount?: number;
   comments?: Array<{ id: string; text: string; createdAt: string }>;
+};
+
+type SquadMemberConfig = { agentId: string; role: string };
+
+type SquadState = {
+  squadRun: SquadRunRecord;
+  childRuns: SquadChildRunRecord[];
+  summaryOutputEvidenceIds: string[];
+  contextPackageId?: string;
+  message?: string;
 };
 
 type EvidenceItem = {
@@ -144,6 +157,8 @@ function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [reaSettings, setReaSettings] = useState<ReaCliSettings>({ configured: false, args: [], envKeys: [] });
   const [reaHealth, setReaHealth] = useState<ReaHealthStatus | undefined>();
+  const [squadState, setSquadState] = useState<SquadState | undefined>();
+  const [showSquadConfig, setShowSquadConfig] = useState(false);
 
   useEffect(() => {
     const desktop = window.dailyDesktop;
@@ -265,6 +280,50 @@ function App() {
       }
     } catch (error) {
       setRunState({ id: "failed", status: "failed", evidenceCount: 0, message: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
+  async function runSquad(issue: Issue, members: SquadMemberConfig[], strategy: "sequential" | "parallel") {
+    const desktop = window.dailyDesktop;
+    if (!desktop) return;
+    if (members.length === 0) {
+      setRunState({ id: "squad-config", issueId: issue.id, status: "failed", evidenceCount: 0, message: "Select at least one Agent for this Squad." });
+      return;
+    }
+    setSelectedIssue(issue);
+    setActiveView("issue");
+    setRunOpen(true);
+    setRunState({ id: "squad-pending", issueId: issue.id, status: "running", evidenceCount: 0, message: `Starting ${members.length} Agent Squad…`, startedAt: new Date().toISOString() });
+    setShowSquadConfig(false);
+    try {
+      await desktop.assignIssueAgents({ issueId: issue.id, agentIds: members.map((member) => member.agentId), strategy });
+      setSelectedIssue((current) => ({ ...current, agentId: members[0].agentId, agentIds: members.map((member) => member.agentId), squadStrategy: strategy }));
+      const created = await desktop.createSquadRun({ issueId: issue.id, strategy });
+      setSquadState({ squadRun: created, childRuns: [], summaryOutputEvidenceIds: [], message: "Squad Run queued." });
+      const execute = async (member: SquadMemberConfig) => {
+        const result = await desktop.executeSquadAgent({
+          squadRunId: created.id,
+          agentId: member.agentId,
+          question: issue.description,
+          targetPath: "workspace://current-project",
+          actorId: "desktop-user",
+        });
+        const status = await desktop.getSquadStatus(created.id);
+        if (status) setSquadState((current) => current ? { ...current, ...status, message: `${member.role} completed.` } : { ...status });
+        return result;
+      };
+      if (strategy === "parallel") await Promise.all(members.map(execute));
+      else for (const member of members) await execute(member);
+      const summary = await desktop.summarizeSquadRun(created.id);
+      setSquadState({ squadRun: summary.squadRun, childRuns: summary.childRuns, summaryOutputEvidenceIds: summary.summaryOutputEvidenceIds, contextPackageId: summary.contextPackage.id, message: summary.squadRun.status === "completed" ? "All Squad Agents completed." : `Squad Run ${summary.squadRun.status}.` });
+      setRunState({ id: summary.squadRun.id, issueId: issue.id, status: summary.squadRun.status, evidenceCount: summary.summaryOutputEvidenceIds.length, message: summary.squadRun.status === "completed" ? "Squad evidence captured and summarized." : `Squad Run ${summary.squadRun.status}.`, startedAt: summary.squadRun.createdAt, finishedAt: summary.squadRun.updatedAt, contextPackageId: summary.contextPackage.id });
+      const [runs, evidence] = await Promise.all([desktop.listIssueRuns(issue.id), desktop.listIssueEvidence(issue.id)]);
+      const mappedEvidence = mapEvidence(evidence);
+      setSelectedIssue((current) => ({ ...current, evidenceCount: mappedEvidence.length, evidence: mappedEvidence, runs, runCount: runs.length }));
+      setSelectedRunId(summary.childRuns.at(-1)?.id);
+    } catch (error) {
+      setSquadState((current) => current ? { ...current, message: error instanceof Error ? error.message : String(error) } : current);
+      setRunState({ id: "squad-failed", issueId: issue.id, status: "failed", evidenceCount: 0, message: error instanceof Error ? error.message : String(error) });
     }
   }
 
@@ -453,7 +512,7 @@ function App() {
           </div>
 
           {activeView === "overview" && <Overview items={workspaceIssues} onSelectIssue={selectIssue} />}
-          {activeView === "issue" && <IssueWorkspace issue={selectedIssue} agents={agents} selectedRunId={selectedRunId} onSelectRun={setSelectedRunId} onRun={runIssue} onHandoff={createSolutionIssue} onComment={addComment} onReviewContext={reviewContext} onCreateDeliverable={createDeliverable} contextStatus={runState?.contextStatus} canHandoff={Boolean(runState?.contextPackageId)} canComment={Boolean(connection.configured && connection.projectId && selectedIssue.planeId)} />}
+          {activeView === "issue" && <IssueWorkspace issue={selectedIssue} agents={agents} selectedRunId={selectedRunId} onSelectRun={setSelectedRunId} onRun={runIssue} onRunSquad={runSquad} onHandoff={createSolutionIssue} onComment={addComment} onReviewContext={reviewContext} onCreateDeliverable={createDeliverable} contextStatus={runState?.contextStatus} canHandoff={Boolean(runState?.contextPackageId)} canComment={Boolean(connection.configured && connection.projectId && selectedIssue.planeId)} squadState={squadState} onConfigureSquad={() => setShowSquadConfig(true)} />}
           {activeView === "evidence" && <EvidenceViewer issue={selectedIssue} onReviewEvidence={reviewEvidence} />}
           {activeView === "deliverable" && <DeliverablePreview deliverables={deliverables} selectedIssueId={selectedIssue.id} onExport={exportDeliverable} />}
         </main>
@@ -492,6 +551,7 @@ function App() {
       {showNewIssue && <NewIssueModal issueTypes={issueTypes} agents={agents} onClose={() => setShowNewIssue(false)} onSubmit={createIssue} onCreateType={createIssueType} />}
       {showAgents && <AgentManagerModal agents={agents} onClose={() => setShowAgents(false)} onSubmit={saveAgent} />}
       {showSettings && <SettingsModal settings={reaSettings} health={reaHealth} onClose={() => setShowSettings(false)} onSave={saveReaSettings} onHealthCheck={checkReaHealth} />}
+      {showSquadConfig && <SquadConfigModal issue={selectedIssue} agents={agents} onClose={() => setShowSquadConfig(false)} onRun={runSquad} />}
     </div>
   );
 }
@@ -533,11 +593,14 @@ function displayIssueStatus(status: string): string {
   return labels[status] ?? status;
 }
 
-function mapLocalIssue(issue: { id: string; typeId: string; title: string; description?: string; status: string; agentId?: string; outputContextPackageIds: string[] }, agents: Array<{ id: string; name: string }> = []): Issue {
+function mapLocalIssue(issue: { id: string; typeId: string; title: string; description?: string; status: string; agentId?: string; agentIds?: string[]; squadId?: string; customFields?: Record<string, unknown>; outputContextPackageIds: string[] }, agents: Array<{ id: string; name: string }> = []): Issue {
   const assignedAgent = issue.agentId ? agents.find((agent) => agent.id === issue.agentId) : undefined;
   return {
     id: issue.id,
     agentId: issue.agentId,
+    agentIds: issue.agentIds,
+    squadId: issue.squadId,
+    squadStrategy: issue.customFields?.squadStrategy === "sequential" || issue.customFields?.squadStrategy === "parallel" ? issue.customFields.squadStrategy : undefined,
     title: issue.title,
     type: formatIssueType(issue.typeId),
     status: displayIssueStatus(issue.status),
@@ -603,7 +666,7 @@ function stripHtml(value: string): string {
   return value.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 }
 
-function IssueWorkspace({ issue, agents, selectedRunId, onSelectRun, onRun, onHandoff, onComment, onReviewContext, onCreateDeliverable, contextStatus, canHandoff, canComment }: { issue: Issue; agents: DailyAgent[]; selectedRunId?: string; onSelectRun: (runId: string) => void; onRun: (issue: Issue) => void; onHandoff: (issue: Issue) => void; onComment: (issue: Issue, text: string) => Promise<void>; onReviewContext: (status: "in_review" | "approved" | "superseded") => Promise<void>; onCreateDeliverable: (issue: Issue) => Promise<void>; contextStatus?: string; canHandoff: boolean; canComment: boolean }) {
+function IssueWorkspace({ issue, agents, selectedRunId, onSelectRun, onRun, onRunSquad, onHandoff, onComment, onReviewContext, onCreateDeliverable, contextStatus, canHandoff, canComment, squadState, onConfigureSquad }: { issue: Issue; agents: DailyAgent[]; selectedRunId?: string; onSelectRun: (runId: string) => void; onRun: (issue: Issue) => void; onRunSquad: (issue: Issue, members: SquadMemberConfig[], strategy: "sequential" | "parallel") => Promise<void>; onHandoff: (issue: Issue) => void; onComment: (issue: Issue, text: string) => Promise<void>; onReviewContext: (status: "in_review" | "approved" | "superseded") => Promise<void>; onCreateDeliverable: (issue: Issue) => Promise<void>; contextStatus?: string; canHandoff: boolean; canComment: boolean; squadState?: SquadState; onConfigureSquad: () => void }) {
   const [commentText, setCommentText] = useState("");
   const comments = issue.comments ?? [];
   const evidence = issue.evidence ?? [];
@@ -612,12 +675,54 @@ function IssueWorkspace({ issue, agents, selectedRunId, onSelectRun, onRun, onHa
   const selectedEvidence = selectedRun ? evidence.filter((item) => selectedRun.outputEvidenceIds.includes(item.id)) : evidence;
   const contextApproved = contextStatus === "approved";
   return <div className="detail-page">
-    <section className="panel issue-detail"><div className="detail-title-row"><div><span className="issue-key large">{issue.id}</span><span className="type-chip">{issue.type}</span><h2>{issue.title}</h2></div><div className="detail-actions"><button className="secondary-button" type="button" disabled={!contextApproved} onClick={() => onHandoff(issue)}>Create solution Issue</button><button className="primary-button" type="button" onClick={() => onRun(issue)}>Run analysis</button></div></div><p className="detail-description">{issue.description}</p><div className="acceptance-box"><div className="inspector-title">Completion criteria</div><div className="criterion"><span>○</span>Defined by the selected Issue Type</div><div className="criterion"><span>○</span>Review the generated Evidence</div><div className="criterion"><span>○</span>Approve the Context Package before handoff</div></div></section>
+    <section className="panel issue-detail"><div className="detail-title-row"><div><span className="issue-key large">{issue.id}</span><span className="type-chip">{issue.type}</span><h2>{issue.title}</h2></div><div className="detail-actions"><button className="secondary-button" type="button" disabled={!contextApproved} onClick={() => onHandoff(issue)}>Create solution Issue</button><button className="secondary-button" type="button" onClick={onConfigureSquad}>Configure Squad</button><button className="primary-button" type="button" onClick={() => onRun(issue)}>Run analysis</button></div></div><p className="detail-description">{issue.description}</p><div className="acceptance-box"><div className="inspector-title">Completion criteria</div><div className="criterion"><span>○</span>Defined by the selected Issue Type</div><div className="criterion"><span>○</span>Review the generated Evidence</div><div className="criterion"><span>○</span>Approve the Context Package before handoff</div></div></section>
+    {squadState && <SquadRunPanel state={squadState} agents={agents} />}
     <RunHistory runs={runs} agents={agents} selectedRunId={selectedRun?.id} onSelectRun={onSelectRun} evidence={selectedEvidence} />
     <section className="panel"><div className="panel-heading"><div><h3>Evidence produced</h3><p>{issue.evidenceCount} sources connected to this Issue · {issue.runCount ?? 0} Run(s)</p></div></div><div className="evidence-list">{evidence.length > 0 ? evidence.map((item) => <EvidenceRow key={item.id} title={item.title} source={item.source} kind={item.kind} />) : <div className="empty-state">No Evidence has been produced for this Issue.</div>}</div></section>
     {canHandoff && <section className="panel context-actions"><div className="panel-heading"><div><h3>Context Package</h3><p>Review the generated context before creating a deliverable or handoff.</p></div><span className="type-chip">{contextStatus ?? "draft"}</span></div><div className="detail-actions"><button className="secondary-button" type="button" onClick={() => void onReviewContext("approved")}>Approve Context</button><button className="secondary-button" type="button" disabled={!contextApproved} onClick={() => void onCreateDeliverable(issue)}>Generate Markdown</button></div></section>}
     {(canComment || comments.length > 0) && <section className="panel"><div className="panel-heading"><div><h3>Plane activity</h3><p>{comments.length} comments from the connected Work Item</p></div></div><div className="comment-list">{comments.map((comment) => <div className="comment-row" key={comment.id}><span className="comment-dot" /><div><strong>{comment.text}</strong><span>{new Date(comment.createdAt).toLocaleString()}</span></div></div>)}</div>{canComment && <form className="comment-form" onSubmit={(event) => { event.preventDefault(); const value = commentText.trim(); if (!value) return; void onComment(issue, value).then(() => setCommentText("")); }}><textarea value={commentText} onChange={(event) => setCommentText(event.target.value)} placeholder="Add context or a decision for this Work Item…" rows={3} /><button className="secondary-button" type="submit" disabled={!commentText.trim()}>Add comment</button></form>}</section>}
   </div>;
+}
+
+function SquadRunPanel({ state, agents }: { state: SquadState; agents: DailyAgent[] }) {
+  return <section className="panel squad-panel">
+    <div className="panel-heading"><div><h3>Squad Run</h3><p>{state.squadRun.strategy === "parallel" ? "Parallel" : "Sequential"} execution · {state.childRuns.length} child Run(s)</p></div><span className={`issue-status ${state.squadRun.status}`}><i />{state.squadRun.status}</span></div>
+    {state.message && <div className="squad-message">{state.message}</div>}
+    <div className="squad-child-list">{state.childRuns.length > 0 ? state.childRuns.map((run) => <div className="squad-child-row" key={run.id}><span className={`run-history-status ${run.status}`} /><div><strong>{agentName(run.agentId, agents)}</strong><span>{run.role ?? "Agent"} · {run.id.slice(0, 12)}</span></div><span className={`issue-status ${run.status}`}><i />{run.status}</span><span className="squad-result-count">{run.outputEvidenceIds.length} Evidence</span></div>) : <div className="empty-state">Child Runs will appear here when the Squad starts.</div>}</div>
+  </section>;
+}
+
+function SquadConfigModal({ issue, agents, onClose, onRun }: { issue: Issue; agents: DailyAgent[]; onClose: () => void; onRun: (issue: Issue, members: SquadMemberConfig[], strategy: "sequential" | "parallel") => Promise<void> }) {
+  const initialIds = issue.agentIds?.length ? issue.agentIds : issue.agentId ? [issue.agentId] : [];
+  const [members, setMembers] = useState<SquadMemberConfig[]>(() => initialIds.map((agentId) => ({ agentId, role: agents.find((agent) => agent.id === agentId)?.name ?? "Agent" })));
+  const [strategy, setStrategy] = useState<"sequential" | "parallel">(issue.squadStrategy ?? "parallel");
+  const [error, setError] = useState<string>();
+
+  function toggleAgent(agentId: string) {
+    setMembers((current) => current.some((member) => member.agentId === agentId)
+      ? current.filter((member) => member.agentId !== agentId)
+      : [...current, { agentId, role: agents.find((agent) => agent.id === agentId)?.name ?? "Agent" }]);
+  }
+
+  function updateRole(agentId: string, role: string) {
+    setMembers((current) => current.map((member) => member.agentId === agentId ? { ...member, role } : member));
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (members.length === 0) {
+      setError("Select at least one Agent.");
+      return;
+    }
+    setError(undefined);
+    try {
+      await onRun(issue, members, strategy);
+    } catch (submissionError) {
+      setError(submissionError instanceof Error ? submissionError.message : String(submissionError));
+    }
+  }
+
+  return <div className="modal-backdrop"><form className="connect-modal squad-modal" onSubmit={(event) => void submit(event)}><div className="modal-header"><div><div className="eyebrow">Issue collaboration</div><h2>Configure Squad</h2></div><button className="icon-button small" type="button" onClick={onClose} aria-label="Close">×</button></div><p className="modal-copy">Choose the Agents assigned to this Issue, give each one a role, and decide how their child Runs should execute.</p><label>Execution strategy<select value={strategy} onChange={(event) => setStrategy(event.target.value as "sequential" | "parallel")}><option value="parallel">Parallel · run together</option><option value="sequential">Sequential · follow the order below</option></select></label><div className="squad-agent-picker"><div className="picker-label">Agents</div>{agents.length > 0 ? agents.map((agent) => { const member = members.find((item) => item.agentId === agent.id); return <div className={`squad-agent-option ${member ? "selected" : ""}`} key={agent.id}><label className="checkbox-label"><input type="checkbox" checked={Boolean(member)} onChange={() => toggleAgent(agent.id)} /><span><strong>{agent.name}</strong><small>{agent.connectorIds.join(", ")}</small></span></label>{member && <input className="squad-role-input" value={member.role} onChange={(event) => updateRole(agent.id, event.target.value)} aria-label={`${agent.name} role`} placeholder="Role" required />}</div>; }) : <div className="empty-state">No Agents are available in this workspace.</div>}</div>{error && <div className="modal-error">{error}</div>}<div className="modal-actions"><button className="secondary-button" type="button" onClick={onClose}>Cancel</button><button className="primary-button" type="submit">Start Squad Run</button></div></form></div>;
 }
 
 function PlaneConnectModal({ connection, onClose, onSubmit }: { connection: PlaneConnectionStatus; onClose: () => void; onSubmit: (input: { baseUrl: string; workspaceSlug: string; apiKey: string; projectId?: string }) => void }) {
