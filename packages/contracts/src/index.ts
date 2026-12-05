@@ -353,6 +353,8 @@ export interface ContextPackage {
   id: Id;
   version: number;
   sourceIssueIds: Id[];
+  /** Context Packages contributed by prior agent or issue analyses. */
+  sourceContextPackageIds?: Id[];
   objective?: string;
   problemDefinition?: string;
   observations: Id[];
@@ -360,10 +362,18 @@ export interface ContextPackage {
   hypotheses: Id[];
   findings: Finding[];
   contradictions: Contradiction[];
+  /** Traceability for each conclusion assembled from one or more sources. */
+  conclusionSources?: ConclusionSource[];
+  /** The competing agent or Evidence positions represented in this package. */
+  conflictingViews?: ConflictView[];
+  /** Human review decisions for conflicts in this package. */
+  conflictReviews?: ConflictReview[];
   constraints: string[];
   unresolvedQuestions: string[];
   recommendations: string[];
   confidence?: number;
+  /** Ordered confidence changes, including changes made during conflict review. */
+  confidenceHistory?: ConfidenceChange[];
   freshness: 'current' | 'review_recommended' | 'potentially_stale' | 'invalidated';
   status: 'draft' | 'in_review' | 'approved' | 'superseded' | 'archived';
   digest: string;
@@ -390,6 +400,8 @@ export interface Finding {
   evidenceIds: Id[];
   observationType: ObservationType;
   confidence?: number;
+  agentId?: Id;
+  runId?: Id;
 }
 
 export interface Contradiction {
@@ -398,6 +410,60 @@ export interface Contradiction {
   evidenceIds: Id[];
   resolution?: string;
   status: 'open' | 'resolved' | 'accepted_uncertainty';
+  viewIds?: Id[];
+  confidenceBefore?: number;
+  confidenceAfter?: number;
+  reviewStatus?: ConflictReviewStatus;
+  reviewedBy?: Id;
+  reviewedAt?: ISODateTime;
+}
+
+export type ConflictReviewStatus = 'open' | 'pending' | 'in_review' | 'resolved' | 'accepted_uncertainty';
+
+/** A durable link from a Context Package conclusion to the sources that support it. */
+export interface ConclusionSource {
+  id: Id;
+  conclusionId: Id;
+  evidenceIds: Id[];
+  contextPackageId?: Id;
+  agentId?: Id;
+  runId?: Id;
+  rationale?: string;
+}
+
+/** One position supplied by an agent or source when a conclusion conflicts. */
+export interface ConflictView {
+  id: Id;
+  conflictId: Id;
+  statement: string;
+  evidenceIds: Id[];
+  agentId?: Id;
+  runId?: Id;
+  confidence?: number;
+}
+
+/** A human decision on a conflicting conclusion. */
+export interface ConflictReview {
+  id: Id;
+  conflictId: Id;
+  status: ConflictReviewStatus;
+  reviewerId?: Id;
+  reviewedAt?: ISODateTime;
+  resolution?: string;
+  selectedViewId?: Id;
+  confidenceBefore?: number;
+  confidenceAfter?: number;
+}
+
+/** A point-in-time confidence adjustment with its reason and actor. */
+export interface ConfidenceChange {
+  id: Id;
+  previous?: number;
+  next?: number;
+  reason: string;
+  actorId?: Id;
+  occurredAt: ISODateTime;
+  conflictId?: Id;
 }
 
 export interface Artifact {

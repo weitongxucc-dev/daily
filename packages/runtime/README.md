@@ -13,6 +13,8 @@ The interface is intentionally small so a SQLite-backed store can replace it lat
 - `SquadRunCoordinator` creates one child Run per Agent assignment, records the role and order on each child, and executes them sequentially or in parallel through `SingleAgentRunCoordinator`.
 - `InMemorySquadRunStore` and `JsonFileSquadRunStore` persist Squad Run state, child Run IDs, and summary Evidence references. `InMemorySquadStore` and `JsonFileSquadStore` persist reusable Issue-to-Agent assignments.
 - `JsonFileAgentStore` and `JsonFileDeliverableStore` persist the local Agent Registry and Markdown deliverables.
+- `ContextPackageBuilder.merge` combines agent Context Packages while preserving source package IDs, conclusion sources, conflicting views, and confidence history.
+- `JsonFileContextPackageStore.reviewConflict` applies a human conflict decision, updates the Context Package version and confidence history, and appends a `context.conflict.reviewed` audit record. Legacy version 1 Context Package snapshots are restored with empty optional review collections, so existing Context Packages and Deliverables remain readable.
 
 The coordinator does not call models itself. Tests and future runtimes provide Connector clients to `SingleAgentRunCoordinator`. A completed Squad Run gathers child `outputEvidenceIds` into `summaryOutputEvidenceIds` and links them to an optional parent Run.
 

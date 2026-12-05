@@ -15,4 +15,6 @@ The contract separates:
 
 An Issue may keep its legacy `agentId` for a single assignment and use `agentIds` for multiple bound Agents. Child Runs record their Agent role, order, execution strategy, and parent Squad Run. `SquadRun.summaryOutputEvidenceIds` references the Evidence collected from child Runs, preserving the existing Evidence lineage.
 
+Context Packages created from a Squad can retain `sourceContextPackageIds`, `conclusionSources`, and `conflictingViews` so a merged conclusion remains traceable to its contributing agent analyses. `conflictReviews` records human decisions and `confidenceHistory` records each confidence adjustment without changing the original Evidence or source packages.
+
 Run `node --experimental-strip-types packages/contracts/src/index.test.ts` on Node 22+ for the lightweight contract assertions.

@@ -47,6 +47,44 @@ try {
   const auditStore = new JsonFileAuditStore(join(directory, "audit.json"));
   auditStore.append({ id: "audit-1", action: "evidence.reviewed", entityType: "evidence", entityId: "evidence-1", actorId: "reviewer-1", occurredAt: "2026-12-04T00:00:00.000Z", details: { status: "approved" } });
   if (new JsonFileAuditStore(join(directory, "audit.json")).list("evidence-1").length !== 1) throw new Error("audit restore failed");
+
+  const agentTwoContext = new ContextPackageBuilder(contextStore).build({
+    id: "context-2",
+    issueId: "issue-1",
+    objective: "Diagnose support search friction",
+    evidence: evidenceStore.list(),
+    createdBy: "agent-2",
+    createdAt: "2026-12-04T00:01:00.000Z",
+  });
+  const merged = new ContextPackageBuilder(contextStore).merge({
+    id: "context-merged",
+    packages: [context, agentTwoContext],
+    createdBy: "agent-lead",
+    createdAt: "2026-12-04T00:02:00.000Z",
+  });
+  const conflicted = contextStore.update(merged.id, {
+    contradictions: [{ id: "conflict-1", statement: "Search is fast", evidenceIds: ["evidence-1"], status: "open" }],
+    conflictingViews: [
+      { id: "view-1", conflictId: "conflict-1", statement: "Search is fast", evidenceIds: ["evidence-1"], agentId: "agent-1", confidence: 0.4 },
+      { id: "view-2", conflictId: "conflict-1", statement: "Search is slow", evidenceIds: ["evidence-1"], agentId: "agent-2", confidence: 0.8 },
+    ],
+    confidence: 0.6,
+  });
+  if (conflicted.sourceContextPackageIds?.length !== 2 || conflicted.conclusionSources?.length !== 2) throw new Error("merged context lineage missing");
+  const reviewedConflict = contextStore.reviewConflict({
+    contextPackageId: conflicted.id,
+    conflictId: "conflict-1",
+    status: "resolved",
+    reviewerId: "reviewer-2",
+    reviewedAt: "2026-12-04T00:03:00.000Z",
+    selectedViewId: "view-2",
+    resolution: "The slower observation is from the current workflow.",
+    confidenceAfter: 0.85,
+  }, auditStore);
+  if (reviewedConflict.version !== conflicted.version + 1 || reviewedConflict.contradictions[0]?.status !== "resolved" || reviewedConflict.contradictions[0]?.reviewStatus !== "resolved") throw new Error("conflict review state missing");
+  if (reviewedConflict.confidenceHistory?.at(-1)?.next !== 0.85) throw new Error("confidence change missing");
+  if (auditStore.list(conflicted.id).some((record) => record.action === "context.conflict.reviewed") !== true) throw new Error("conflict review audit missing");
+  if (new JsonFileContextPackageStore(contextPath).get("context-merged")?.conflictReviews?.[0]?.reviewerId !== "reviewer-2") throw new Error("conflict review restore failed");
 } finally {
   rmSync(directory, { recursive: true, force: true });
 }
