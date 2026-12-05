@@ -45,6 +45,7 @@ export class SquadRunCoordinator {
   private readonly squadRuns: SquadRunStore;
   private readonly singleAgent: SingleAgentRunCoordinator;
   private readonly clock: Clock;
+  private readonly cancellationRequests = new Set<Id>();
 
   constructor(
     runs: RunStore,
@@ -62,15 +63,22 @@ export class SquadRunCoordinator {
     validateSquadRunInput(input);
     const existing = this.squadRuns.get(input.squadRun.id);
     if (!existing) this.squadRuns.create(input.squadRun);
-    const current = this.squadRuns.get(input.squadRun.id)!;
-    if (current.status !== 'queued') throw new Error(`Squad Run is not executable from status: ${current.status}`);
+    let current = this.squadRuns.get(input.squadRun.id)!;
+    if (current.status === 'completed') return this.collectResult(current.id);
+    if (!['queued', 'running'].includes(current.status)) throw new Error(`Squad Run is not executable from status: ${current.status}`);
 
     const assignments = [...input.assignments].sort((left, right) => left.order - right.order);
     const children = assignments.map((assignment) => this.ensureChildRun(current, assignment));
     this.squadRuns.attachChildRuns(current.id, children.map((run) => run.id));
-    this.appendSquadEvent('squad.run.queued', current.id);
-    this.squadRuns.transition(current.id, 'running');
-    this.appendSquadEvent('squad.run.started', current.id);
+    current = this.squadRuns.get(current.id)!;
+    if (current.status === 'queued') {
+      this.appendSquadEvent('squad.run.queued', current.id);
+      this.squadRuns.transition(current.id, 'running');
+      this.appendSquadEvent('squad.run.started', current.id);
+    } else {
+      this.appendSquadEvent('squad.run.resumed', current.id);
+    }
+    for (const child of children) this.squadRuns.recordChildRun(current.id, child.id, child.status, child.error);
 
     const results: Array<{ run: Run } | undefined> = [];
     const errors: SquadRunError[] = [];
@@ -91,20 +99,61 @@ export class SquadRunCoordinator {
       }
     }
 
+    const latest = this.squadRuns.get(current.id)!;
+    if (latest.status === 'cancelled' || this.cancellationRequests.has(current.id)) return this.collectResult(current.id, results, errors);
     const summaryOutputEvidenceIds = [...new Set(results.flatMap((item) => item?.run.outputEvidenceIds ?? []))];
     this.squadRuns.attachSummaryOutputEvidence(current.id, summaryOutputEvidenceIds);
     if (current.parentRunId && this.runs.get(current.parentRunId)) {
       this.runs.attachOutputEvidence(current.parentRunId, summaryOutputEvidenceIds);
     }
     const finalStatus = errors.length === 0 ? 'completed' : 'failed';
+    if (errors.length > 0) this.squadRuns.recordError(current.id, errors[0].error);
     this.squadRuns.transition(current.id, finalStatus);
     this.appendSquadEvent(finalStatus === 'completed' ? 'squad.run.completed' : 'squad.run.failed', current.id);
-    return {
-      squadRun: this.squadRuns.get(current.id)!,
-      childRuns: children.map((run) => this.runs.get(run.id)!).filter((run): run is Run => Boolean(run)),
-      summaryOutputEvidenceIds,
-      errors,
-    };
+    return this.collectResult(current.id, results, errors);
+  }
+
+  /** Re-enter a persisted queued or running Squad Run after a client restart. */
+  async resume(input: SquadRunInput): Promise<SquadRunResult> {
+    return this.execute(input);
+  }
+
+  /** Re-queue a failed, blocked, or cancelled Squad Run and its unfinished children. */
+  async retry(input: SquadRunInput, reason = 'retry requested'): Promise<SquadRunResult> {
+    validateSquadRunInput(input);
+    const current = this.squadRuns.get(input.squadRun.id);
+    if (!current) throw new Error(`Squad Run not found: ${input.squadRun.id}`);
+    const retried = this.squadRuns.retry(current.id, reason);
+    this.cancellationRequests.delete(current.id);
+    for (const childRunId of retried.childRunIds) {
+      const child = this.runs.get(childRunId);
+      if (child && ['failed', 'cancelled', 'blocked'].includes(child.status)) {
+        this.runs.retry(childRunId, reason);
+        this.squadRuns.recordChildRun(current.id, childRunId, 'queued');
+      }
+    }
+    this.runs.appendEvent({ type: 'squad.run.retrying', eventId: `${current.id}:retrying:${retried.retryCount}`, entityId: current.id, payload: { squadRunId: current.id, retryCount: retried.retryCount, reason } });
+    return this.execute(input);
+  }
+
+  /** Cancel a Squad Run and all active child Runs. Repeated cancellation is idempotent. */
+  cancel(squadRunId: Id, reason = 'cancelled by user'): SquadRunResult {
+    const current = this.squadRuns.get(squadRunId);
+    if (!current) throw new Error(`Squad Run not found: ${squadRunId}`);
+    this.cancellationRequests.add(squadRunId);
+    for (const childRunId of current.childRunIds) {
+      const child = this.runs.get(childRunId);
+      if (child && ['deferred', 'queued', 'dispatched', 'running', 'awaiting_approval'].includes(child.status)) {
+        this.runs.cancel(childRunId, reason);
+      }
+      const latestChild = this.runs.get(childRunId);
+      if (latestChild) this.squadRuns.recordChildRun(squadRunId, childRunId, latestChild.status, latestChild.error);
+    }
+    if (current.status === 'queued' || current.status === 'running' || current.status === 'blocked') {
+      this.squadRuns.cancel(squadRunId, reason);
+      this.appendSquadEvent('squad.run.cancelled', squadRunId, reason);
+    }
+    return this.collectResult(squadRunId);
   }
 
   /** Execute one child Agent Run while keeping the Squad Run open for more assignments. */
@@ -123,16 +172,26 @@ export class SquadRunCoordinator {
       this.squadRuns.transition(current.id, 'running');
       this.appendSquadEvent('squad.run.started', current.id);
     }
-    if (child.status === 'completed') return { run: child, evidence: [] };
-    const result = await this.singleAgent.execute({
-      run: child,
-      connectorId: input.assignment.connectorId,
-      capability: input.assignment.capability,
-      input: input.assignment.input,
-      context: input.assignment.context,
-      agentId: input.assignment.agentId,
-    });
-    return { run: result.run, evidence: result.evidence };
+    if (child.status === 'completed') {
+      this.squadRuns.recordChildRun(current.id, child.id, child.status, child.error);
+      return { run: child, evidence: [] };
+    }
+    try {
+      const result = await this.singleAgent.execute({
+        run: child,
+        connectorId: input.assignment.connectorId,
+        capability: input.assignment.capability,
+        input: input.assignment.input,
+        context: input.assignment.context,
+        agentId: input.assignment.agentId,
+      });
+      this.squadRuns.recordChildRun(current.id, child.id, result.run.status, result.run.error);
+      return { run: result.run, evidence: result.evidence };
+    } catch (error) {
+      const failed = this.runs.get(child.id);
+      if (failed) this.squadRuns.recordChildRun(current.id, child.id, failed.status, failed.error);
+      throw error;
+    }
   }
 
   /** Collect child output evidence and optionally close a Squad Run. */
@@ -142,6 +201,7 @@ export class SquadRunCoordinator {
     const childRuns = squadRun.childRunIds
       .map((id) => this.runs.get(id))
       .filter((run): run is Run => Boolean(run));
+    for (const childRun of childRuns) this.squadRuns.recordChildRun(squadRunId, childRun.id, childRun.status, childRun.error);
     const summaryOutputEvidenceIds = [...new Set(childRuns.flatMap((run) => run.outputEvidenceIds))];
     this.squadRuns.attachSummaryOutputEvidence(squadRunId, summaryOutputEvidenceIds);
     if (squadRun.parentRunId && this.runs.get(squadRun.parentRunId)) {
@@ -149,7 +209,11 @@ export class SquadRunCoordinator {
     }
     const hasFailure = childRuns.some((run) => run.status === 'failed');
     const expected = expectedChildRunCount ?? childRuns.length;
-    if (hasFailure) {
+    if (squadRun.status === 'cancelled') {
+      // Cancellation is terminal and must not be overwritten by a late child result.
+    } else if (hasFailure) {
+      const failedRun = childRuns.find((run) => run.status === 'failed');
+      if (failedRun?.error) this.squadRuns.recordError(squadRunId, failedRun.error);
       this.squadRuns.transition(squadRunId, 'failed');
       this.appendSquadEvent('squad.run.failed', squadRunId);
     } else if (childRuns.length >= expected && childRuns.length > 0 && childRuns.every((run) => run.status === 'completed')) {
@@ -189,7 +253,10 @@ export class SquadRunCoordinator {
   }
 
   private async executeChild(assignment: SquadAgentTask, run: Run): Promise<{ result?: { run: Run }; error?: SquadRunError }> {
-    if (run.status === 'completed') return { result: { run } };
+    if (run.status === 'completed') {
+      if (run.squadRunId) this.squadRuns.recordChildRun(run.squadRunId, run.id, run.status, run.error);
+      return { result: { run } };
+    }
     try {
       const result = await this.singleAgent.execute({
         run,
@@ -199,21 +266,47 @@ export class SquadRunCoordinator {
         context: assignment.context,
         agentId: assignment.agentId,
       });
+      this.squadRuns.recordChildRun(run.squadRunId!, run.id, result.run.status, result.run.error);
       return { result };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
+      const failure: RunError = this.runs.get(run.id)?.error ?? { code: 'agent_run_failed', message, retryable: true };
+      if (this.runs.get(run.id)?.status !== 'failed') {
+        this.runs.recordError(run.id, failure);
+        this.runs.transition(run.id, 'failed');
+        this.runs.appendEvent({ type: 'run.failed', eventId: `${run.id}:failed`, entityId: run.id, payload: { runId: run.id, reason: failure.message } });
+      }
+      if (run.squadRunId) this.squadRuns.recordChildRun(run.squadRunId, run.id, 'failed', failure);
       return {
         error: {
           agentId: assignment.agentId,
           runId: run.id,
-          error: { code: 'agent_run_failed', message, retryable: true },
+          error: failure,
         },
       };
     }
   }
 
-  private appendSquadEvent(type: 'squad.run.queued' | 'squad.run.started' | 'squad.run.completed' | 'squad.run.failed', squadRunId: Id): void {
-    this.runs.appendEvent({ type, eventId: `${squadRunId}:${type}`, entityId: squadRunId, payload: { squadRunId } });
+  private collectResult(squadRunId: Id, results: Array<{ run: Run } | undefined> = [], errors: SquadRunError[] = []): SquadRunResult {
+    const squadRun = this.squadRuns.get(squadRunId);
+    if (!squadRun) throw new Error(`Squad Run not found: ${squadRunId}`);
+    const childRuns = squadRun.childRunIds.map((id) => this.runs.get(id)).filter((run): run is Run => Boolean(run));
+    const summaryOutputEvidenceIds = [...new Set([
+      ...squadRun.summaryOutputEvidenceIds,
+      ...results.flatMap((item) => item?.run.outputEvidenceIds ?? []),
+      ...childRuns.flatMap((run) => run.outputEvidenceIds),
+    ])];
+    if (summaryOutputEvidenceIds.length > squadRun.summaryOutputEvidenceIds.length) this.squadRuns.attachSummaryOutputEvidence(squadRunId, summaryOutputEvidenceIds);
+    return {
+      squadRun: this.squadRuns.get(squadRunId)!,
+      childRuns,
+      summaryOutputEvidenceIds,
+      errors,
+    };
+  }
+
+  private appendSquadEvent(type: 'squad.run.queued' | 'squad.run.started' | 'squad.run.resumed' | 'squad.run.completed' | 'squad.run.failed' | 'squad.run.cancelled', squadRunId: Id, reason?: string): void {
+    this.runs.appendEvent({ type, eventId: `${squadRunId}:${type}`, entityId: squadRunId, payload: { squadRunId, reason } });
   }
 }
 

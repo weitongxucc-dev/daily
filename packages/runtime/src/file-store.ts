@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import type { DomainEvent, Id, ISODateTime, Run, RunStatus } from "../../contracts/src/index.ts";
+import type { DomainEvent, Id, Run, RunError, RunStatus } from "../../contracts/src/index.ts";
 import { InMemoryRunStore, type Clock, type RunStore, systemClock } from "./index.ts";
 
 interface RunStoreSnapshot {
@@ -49,10 +49,32 @@ export class JsonFileRunStore implements RunStore {
     return updated;
   }
 
+  recordError(id: Id, error: RunError): Run {
+    const updated = this.memory.recordError(id, error);
+    this.persist();
+    return updated;
+  }
+
   transition(id: Id, status: RunStatus): Run {
     const updated = this.memory.transition(id, status);
     this.persist();
     return updated;
+  }
+
+  retry(id: Id, reason?: string): Run {
+    const updated = this.memory.retry(id, reason);
+    this.persist();
+    return updated;
+  }
+
+  cancel(id: Id, reason?: string): Run {
+    const updated = this.memory.cancel(id, reason);
+    this.persist();
+    return updated;
+  }
+
+  recoverable(): readonly Run[] {
+    return this.memory.recoverable();
   }
 
   appendEvent(event: DomainEvent): boolean {

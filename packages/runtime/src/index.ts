@@ -1,4 +1,4 @@
-import type { DomainEvent, Id, ISODateTime, Run, RunStatus, SquadExecutionStrategy, SquadRun } from '../../contracts/src/index.ts';
+import type { DomainEvent, Id, ISODateTime, Run, RunError, RunStatus, SquadExecutionStrategy, SquadRun } from '../../contracts/src/index.ts';
 
 export interface Clock {
   now(): ISODateTime;
@@ -43,7 +43,11 @@ export interface RunStore {
   get(id: Id): Run | undefined;
   getByIdempotencyKey(key: string): Run | undefined;
   attachOutputEvidence(id: Id, evidenceIds: readonly Id[]): Run;
+  recordError(id: Id, error: RunError): Run;
   transition(id: Id, status: RunStatus): Run;
+  retry(id: Id, reason?: string): Run;
+  cancel(id: Id, reason?: string): Run;
+  recoverable(): readonly Run[];
   appendEvent(event: DomainEvent): boolean;
   events(): readonly DomainEvent[];
 }
@@ -71,7 +75,7 @@ export class InMemoryRunStore implements RunStore {
     }
 
     if (this.runs.has(run.id)) throw new Error(`Run already exists: ${run.id}`);
-    const stored = { ...run, createdAt: run.createdAt || this.clock.now(), updatedAt: run.updatedAt || this.clock.now() };
+    const stored = { ...run, retryCount: run.retryCount ?? 0, createdAt: run.createdAt || this.clock.now(), updatedAt: run.updatedAt || this.clock.now() };
     this.runs.set(stored.id, stored);
     this.idempotencyKeys.set(stored.idempotencyKey, stored.id);
     return stored;
@@ -100,6 +104,14 @@ export class InMemoryRunStore implements RunStore {
     return this.get(id)!;
   }
 
+  recordError(id: Id, error: RunError): Run {
+    const current = this.runs.get(id);
+    if (!current) throw new Error(`Run not found: ${id}`);
+    const updated = { ...current, error: cloneRunError(error), updatedAt: this.clock.now() };
+    this.runs.set(id, updated);
+    return this.get(id)!;
+  }
+
   transition(id: Id, status: RunStatus): Run {
     const current = this.runs.get(id);
     if (!current) throw new Error(`Run not found: ${id}`);
@@ -116,6 +128,34 @@ export class InMemoryRunStore implements RunStore {
     };
     this.runs.set(id, updated);
     return this.get(id)!;
+  }
+
+  retry(id: Id, reason?: string): Run {
+    const current = this.runs.get(id);
+    if (!current) throw new Error(`Run not found: ${id}`);
+    if (current.status === 'queued') return this.get(id)!;
+    if (!['failed', 'cancelled', 'blocked'].includes(current.status)) {
+      throw new InvalidRunTransitionError(current.status, 'queued');
+    }
+    this.transition(id, 'queued');
+    const queued = this.runs.get(id)!;
+    const updated = { ...queued, retryCount: (queued.retryCount ?? 0) + 1, error: undefined, finishedAt: undefined, updatedAt: this.clock.now() };
+    this.runs.set(id, updated);
+    this.appendEvent({ type: 'run.retrying', eventId: `${id}:retrying:${updated.retryCount}`, entityId: id, payload: { runId: id, retryCount: updated.retryCount, reason } });
+    return this.get(id)!;
+  }
+
+  cancel(id: Id, reason = 'cancelled by user'): Run {
+    const current = this.runs.get(id);
+    if (!current) throw new Error(`Run not found: ${id}`);
+    if (current.status === 'cancelled') return this.get(id)!;
+    this.transition(id, 'cancelled');
+    this.appendEvent({ type: 'run.cancelled', eventId: `${id}:cancelled`, entityId: id, payload: { runId: id, reason } });
+    return this.get(id)!;
+  }
+
+  recoverable(): readonly Run[] {
+    return this.list().filter((run) => run.status === 'queued' || run.status === 'running');
   }
 
   appendEvent(event: DomainEvent): boolean {
@@ -164,6 +204,7 @@ export function createQueuedRun(input: RunFactoryInput, clock: Clock = systemClo
     outputEvidenceIds: [],
     approval: { required: false, status: 'not_required' },
     idempotencyKey: input.idempotencyKey,
+    retryCount: 0,
     createdAt: timestamp,
     updatedAt: timestamp,
   };
@@ -188,11 +229,18 @@ export function createQueuedSquadRun(input: SquadRunFactoryInput, clock: Clock =
     strategy: input.strategy,
     status: 'queued',
     childRunIds: [],
+    childRunStatuses: {},
+    childRunErrors: {},
     summaryOutputEvidenceIds: [],
     idempotencyKey: input.idempotencyKey,
+    retryCount: 0,
     createdAt: timestamp,
     updatedAt: timestamp,
   };
+}
+
+function cloneRunError(error: RunError): RunError {
+  return { ...error, details: error.details === undefined ? undefined : JSON.parse(JSON.stringify(error.details)) };
 }
 
 export * from './squad-store.ts';

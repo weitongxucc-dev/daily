@@ -75,7 +75,10 @@ export class SingleAgentRunCoordinator {
     if (!existing) this.runs.create(input.run);
     const current = this.runs.get(input.run.id)!;
     if (current.status === "completed") throw new Error(`Run already completed: ${current.id}`);
-    if (!['queued', 'dispatched'].includes(current.status)) throw new Error(`Run is not executable from status: ${current.status}`);
+    // A persisted running Run may have been interrupted by a client restart.
+    // Re-issuing the connector call is safe because the request carries the
+    // same idempotency key and the Run store deduplicates its lineage.
+    if (!['queued', 'dispatched', 'running'].includes(current.status)) throw new Error(`Run is not executable from status: ${current.status}`);
     if (current.status === "queued") {
       this.runs.appendEvent({ type: "run.queued", eventId: `${current.id}:queued`, entityId: current.id, payload: { runId: current.id } });
       this.runs.transition(current.id, "dispatched");
@@ -111,13 +114,22 @@ export class SingleAgentRunCoordinator {
       connectorCall.output = toJsonValue(response.output);
       connectorCall.evidenceIds = savedEvidence.map((item) => item.id);
       connectorCall.finishedAt = this.clock.now();
+      const currentAfterCall = this.runs.get(input.run.id);
+      if (currentAfterCall?.status === "cancelled") {
+        return { run: currentAfterCall, connectorCall, evidence: savedEvidence };
+      }
       const completed = this.runs.transition(input.run.id, "completed");
       this.runs.appendEvent({ type: "run.completed", eventId: `${input.run.id}:completed`, entityId: input.run.id, payload: { runId: input.run.id } });
       return { run: completed, connectorCall, evidence: savedEvidence };
     } catch (error) {
+      const cancelled = this.runs.get(input.run.id);
+      if (cancelled?.status === "cancelled") {
+        return { run: cancelled, connectorCall, evidence: [] };
+      }
       connectorCall.status = "failed";
       connectorCall.finishedAt = this.clock.now();
       connectorCall.error = { code: "connector_failed", message: error instanceof Error ? error.message : String(error), retryable: true };
+      this.runs.recordError(input.run.id, connectorCall.error!);
       this.runs.transition(input.run.id, "failed");
       this.runs.appendEvent({ type: "run.failed", eventId: `${input.run.id}:failed`, entityId: input.run.id, payload: { runId: input.run.id } });
       throw error;

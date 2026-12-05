@@ -208,8 +208,14 @@ export interface SquadRun {
   strategy: SquadExecutionStrategy;
   status: SquadRunStatus;
   childRunIds: Id[];
+  /** The last known status for each child, retained for recovery before child Runs are loaded. */
+  childRunStatuses: Record<Id, RunStatus>;
+  /** Failure details for child Runs that could not complete. */
+  childRunErrors: Record<Id, RunError>;
   summaryOutputEvidenceIds: Id[];
   idempotencyKey: string;
+  retryCount: number;
+  error?: RunError;
   createdAt: ISODateTime;
   updatedAt: ISODateTime;
 }
@@ -279,6 +285,7 @@ export interface Run {
   outputEvidenceIds: Id[];
   approval: Approval;
   idempotencyKey: string;
+  retryCount: number;
   error?: RunError;
   startedAt?: ISODateTime;
   finishedAt?: ISODateTime;
@@ -524,8 +531,10 @@ export type DomainEvent =
   | { type: 'plane.issue.created'; eventId: string; entityId: Id; payload: Issue }
   | { type: 'plane.issue.updated'; eventId: string; entityId: Id; payload: Partial<Issue> }
   | { type: 'plane.issue.status.changed'; eventId: string; entityId: Id; payload: { status: IssueStatus; previousStatus?: IssueStatus } }
-  | { type: 'run.queued' | 'run.dispatched' | 'run.started' | 'run.awaiting_approval' | 'run.completed' | 'run.failed' | 'run.cancelled'; eventId: string; entityId: Id; payload: { runId: Id } }
-  | { type: 'squad.run.queued' | 'squad.run.started' | 'squad.run.completed' | 'squad.run.failed' | 'squad.run.cancelled'; eventId: string; entityId: Id; payload: { squadRunId: Id } }
+  | { type: 'run.queued' | 'run.dispatched' | 'run.started' | 'run.awaiting_approval' | 'run.completed' | 'run.failed' | 'run.cancelled'; eventId: string; entityId: Id; payload: { runId: Id; reason?: string } }
+  | { type: 'run.retrying'; eventId: string; entityId: Id; payload: { runId: Id; retryCount: number; reason?: string } }
+  | { type: 'squad.run.queued' | 'squad.run.started' | 'squad.run.resumed' | 'squad.run.completed' | 'squad.run.failed' | 'squad.run.cancelled'; eventId: string; entityId: Id; payload: { squadRunId: Id; reason?: string } }
+  | { type: 'squad.run.retrying'; eventId: string; entityId: Id; payload: { squadRunId: Id; retryCount: number; reason?: string } }
   | { type: 'evidence.created' | 'evidence.approved' | 'evidence.superseded'; eventId: string; entityId: Id; payload: { evidenceId: Id } }
   | { type: 'github.branch.created' | 'github.pr.created' | 'github.ci.completed' | 'github.pr.merged'; eventId: string; entityId: Id; payload: { artifactId: Id } };
 

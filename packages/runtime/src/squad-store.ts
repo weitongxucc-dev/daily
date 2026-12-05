@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { dirname } from 'node:path';
 import type { Clock } from './index.ts';
 import { systemClock } from './index.ts';
-import type { Id, Squad, SquadRun, SquadRunStatus } from '../../contracts/src/index.ts';
+import type { Id, RunError, RunStatus, Squad, SquadRun, SquadRunStatus } from '../../contracts/src/index.ts';
 
 export interface SquadStore {
   create(squad: Squad): Squad;
@@ -37,8 +37,13 @@ export interface SquadRunStore {
   get(id: Id): SquadRun | undefined;
   getByIdempotencyKey(key: string): SquadRun | undefined;
   attachChildRuns(id: Id, childRunIds: readonly Id[]): SquadRun;
+  recordChildRun(id: Id, childRunId: Id, status: RunStatus, error?: RunError): SquadRun;
   attachSummaryOutputEvidence(id: Id, evidenceIds: readonly Id[]): SquadRun;
   transition(id: Id, status: SquadRunStatus): SquadRun;
+  recordError(id: Id, error: RunError): SquadRun;
+  retry(id: Id, reason?: string): SquadRun;
+  cancel(id: Id, reason?: string): SquadRun;
+  recoverable(): readonly SquadRun[];
 }
 
 const allowedSquadRunTransitions: Record<SquadRunStatus, readonly SquadRunStatus[]> = {
@@ -80,7 +85,14 @@ export class InMemorySquadRunStore implements SquadRunStore {
     const existingId = this.idempotencyKeys.get(run.idempotencyKey);
     if (existingId) return this.get(existingId)!;
     if (this.runs.has(run.id)) throw new Error(`Squad Run already exists: ${run.id}`);
-    const stored = { ...cloneSquadRun(run), createdAt: run.createdAt || this.clock.now(), updatedAt: run.updatedAt || this.clock.now() };
+    const stored = {
+      ...cloneSquadRun(run),
+      childRunStatuses: { ...(run.childRunStatuses ?? {}) },
+      childRunErrors: cloneRunErrors(run.childRunErrors ?? {}),
+      retryCount: run.retryCount ?? 0,
+      createdAt: run.createdAt || this.clock.now(),
+      updatedAt: run.updatedAt || this.clock.now(),
+    };
     this.runs.set(stored.id, stored);
     this.idempotencyKeys.set(stored.idempotencyKey, stored.id);
     return this.get(stored.id)!;
@@ -102,7 +114,23 @@ export class InMemorySquadRunStore implements SquadRunStore {
 
   attachChildRuns(id: Id, childRunIds: readonly Id[]): SquadRun {
     const current = this.require(id);
-    const updated = { ...current, childRunIds: [...new Set([...current.childRunIds, ...childRunIds])], updatedAt: this.clock.now() };
+    const childRunStatuses = { ...current.childRunStatuses };
+    for (const childRunId of childRunIds) {
+      if (!childRunStatuses[childRunId]) childRunStatuses[childRunId] = 'queued';
+    }
+    const updated = { ...current, childRunIds: [...new Set([...current.childRunIds, ...childRunIds])], childRunStatuses, updatedAt: this.clock.now() };
+    this.runs.set(id, updated);
+    return this.get(id)!;
+  }
+
+  recordChildRun(id: Id, childRunId: Id, status: RunStatus, error?: RunError): SquadRun {
+    const current = this.require(id);
+    if (!current.childRunIds.includes(childRunId)) throw new Error(`Run ${childRunId} is not a child of Squad Run ${id}`);
+    const childRunStatuses = { ...current.childRunStatuses, [childRunId]: status };
+    const childRunErrors = { ...current.childRunErrors };
+    if (error) childRunErrors[childRunId] = cloneRunError(error);
+    else delete childRunErrors[childRunId];
+    const updated = { ...current, childRunStatuses, childRunErrors, updatedAt: this.clock.now() };
     this.runs.set(id, updated);
     return this.get(id)!;
   }
@@ -121,6 +149,37 @@ export class InMemorySquadRunStore implements SquadRunStore {
     const updated = { ...current, status, updatedAt: this.clock.now() };
     this.runs.set(id, updated);
     return this.get(id)!;
+  }
+
+  recordError(id: Id, error: RunError): SquadRun {
+    const current = this.require(id);
+    const updated = { ...current, error: cloneRunError(error), updatedAt: this.clock.now() };
+    this.runs.set(id, updated);
+    return this.get(id)!;
+  }
+
+  retry(id: Id, reason?: string): SquadRun {
+    const current = this.require(id);
+    if (current.status === 'queued') return this.get(id)!;
+    if (!['failed', 'cancelled', 'blocked'].includes(current.status)) {
+      throw new InvalidSquadRunTransitionError(current.status, 'queued');
+    }
+    this.transition(id, 'queued');
+    const queued = this.runs.get(id)!;
+    const updated = { ...queued, retryCount: (queued.retryCount ?? 0) + 1, error: undefined, updatedAt: this.clock.now() };
+    this.runs.set(id, updated);
+    return this.get(id)!;
+  }
+
+  cancel(id: Id, reason = 'cancelled by user'): SquadRun {
+    const current = this.require(id);
+    if (current.status === 'cancelled') return this.get(id)!;
+    this.transition(id, 'cancelled');
+    return this.get(id)!;
+  }
+
+  recoverable(): readonly SquadRun[] {
+    return this.list().filter((run) => run.status === 'queued' || run.status === 'running');
   }
 
   private require(id: Id): SquadRun {
@@ -209,6 +268,12 @@ export class JsonFileSquadRunStore implements SquadRunStore {
     return updated;
   }
 
+  recordChildRun(id: Id, childRunId: Id, status: RunStatus, error?: RunError): SquadRun {
+    const updated = this.memory.recordChildRun(id, childRunId, status, error);
+    this.persist();
+    return updated;
+  }
+
   attachSummaryOutputEvidence(id: Id, evidenceIds: readonly Id[]): SquadRun {
     const updated = this.memory.attachSummaryOutputEvidence(id, evidenceIds);
     this.persist();
@@ -219,6 +284,28 @@ export class JsonFileSquadRunStore implements SquadRunStore {
     const updated = this.memory.transition(id, status);
     this.persist();
     return updated;
+  }
+
+  recordError(id: Id, error: RunError): SquadRun {
+    const updated = this.memory.recordError(id, error);
+    this.persist();
+    return updated;
+  }
+
+  retry(id: Id, reason?: string): SquadRun {
+    const updated = this.memory.retry(id, reason);
+    this.persist();
+    return updated;
+  }
+
+  cancel(id: Id, reason?: string): SquadRun {
+    const updated = this.memory.cancel(id, reason);
+    this.persist();
+    return updated;
+  }
+
+  recoverable(): readonly SquadRun[] {
+    return this.memory.recoverable();
   }
 
   private restore(): void {
@@ -259,7 +346,22 @@ function cloneSquad(squad: Squad): Squad {
 }
 
 function cloneSquadRun(run: SquadRun): SquadRun {
-  return { ...run, childRunIds: [...run.childRunIds], summaryOutputEvidenceIds: [...run.summaryOutputEvidenceIds] };
+  return {
+    ...run,
+    childRunIds: [...run.childRunIds],
+    childRunStatuses: { ...(run.childRunStatuses ?? {}) },
+    childRunErrors: cloneRunErrors(run.childRunErrors ?? {}),
+    summaryOutputEvidenceIds: [...run.summaryOutputEvidenceIds],
+    error: run.error ? cloneRunError(run.error) : undefined,
+  };
+}
+
+function cloneRunError(error: RunError): RunError {
+  return { ...error, details: error.details === undefined ? undefined : JSON.parse(JSON.stringify(error.details)) };
+}
+
+function cloneRunErrors(errors: Record<Id, RunError>): Record<Id, RunError> {
+  return Object.fromEntries(Object.entries(errors).map(([id, error]) => [id, cloneRunError(error)]));
 }
 
 function writeAtomic(filePath: string, value: unknown): void {
