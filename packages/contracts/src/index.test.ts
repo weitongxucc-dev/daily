@@ -1,4 +1,4 @@
-import { isEvidenceStatus, isIssueStatus, isRunStatus } from './index.ts';
+import { isEvidenceStatus, isIssueStatus, isRunStatus, isSquadExecutionStrategy, isSquadRunStatus } from './index.ts';
 
 const assertions: Array<[boolean, string]> = [
   [isIssueStatus('in_progress'), 'issue status'],
@@ -7,6 +7,10 @@ const assertions: Array<[boolean, string]> = [
   [!isRunStatus('started'), 'invalid run status'],
   [isEvidenceStatus('approved'), 'evidence status'],
   [!isEvidenceStatus('pending'), 'invalid evidence status'],
+  [isSquadExecutionStrategy('parallel'), 'squad strategy'],
+  [!isSquadExecutionStrategy('round_robin'), 'invalid squad strategy'],
+  [isSquadRunStatus('running'), 'squad run status'],
+  [!isSquadRunStatus('dispatched'), 'invalid squad run status'],
 ];
 
 for (const [condition, label] of assertions) {

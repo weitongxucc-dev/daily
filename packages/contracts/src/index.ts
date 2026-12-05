@@ -30,6 +30,9 @@ export type RunStatus =
   | 'blocked'
   | 'superseded';
 
+export type SquadExecutionStrategy = 'sequential' | 'parallel';
+export type SquadRunStatus = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled' | 'blocked' | 'superseded';
+
 export type EvidenceStatus = 'captured' | 'normalized' | 'reviewed' | 'approved' | 'superseded' | 'archived';
 export type SyncStatus = 'local' | 'queued' | 'syncing' | 'synced' | 'conflict';
 export type ObservationType = 'observed' | 'calculated' | 'derived' | 'inferred' | 'estimated' | 'hypothesis' | 'unknown' | string;
@@ -134,6 +137,8 @@ export interface Issue {
   priority?: 'low' | 'medium' | 'high' | 'urgent' | string;
   assigneeId?: Id;
   agentId?: Id;
+  /** Agents explicitly bound to this Issue. `agentId` remains for single-agent compatibility. */
+  agentIds?: Id[];
   squadId?: Id;
   problemId?: Id;
   parentIssueId?: Id;
@@ -170,6 +175,41 @@ export interface Agent {
   approvalPolicy: ApprovalPolicy;
   access: 'owner_only' | 'workspace' | 'selected_members';
   version: number;
+  createdAt: ISODateTime;
+  updatedAt: ISODateTime;
+}
+
+export interface SquadMember {
+  agentId: Id;
+  role: string;
+  order: number;
+}
+
+export type SquadAgentBinding = SquadMember;
+
+/** A reusable multi-agent assignment for one Issue. */
+export interface Squad {
+  id: Id;
+  issueId: Id;
+  members: SquadMember[];
+  /** Optional denormalized member IDs for Issue assignment queries. */
+  agentIds?: Id[];
+  strategy: SquadExecutionStrategy;
+  createdAt: ISODateTime;
+  updatedAt: ISODateTime;
+}
+
+/** One execution of a Squad. Child Agent Runs point back through `squadRunId`. */
+export interface SquadRun {
+  id: Id;
+  issueId: Id;
+  squadId?: Id;
+  parentRunId?: Id;
+  strategy: SquadExecutionStrategy;
+  status: SquadRunStatus;
+  childRunIds: Id[];
+  summaryOutputEvidenceIds: Id[];
+  idempotencyKey: string;
   createdAt: ISODateTime;
   updatedAt: ISODateTime;
 }
@@ -228,6 +268,10 @@ export interface Run {
   agentId?: Id;
   runtimeId?: Id;
   parentRunId?: Id;
+  squadRunId?: Id;
+  role?: string;
+  sequence?: number;
+  executionStrategy?: SquadExecutionStrategy;
   status: RunStatus;
   trigger: RunTrigger;
   inputContextDigest?: string;
@@ -415,6 +459,7 @@ export type DomainEvent =
   | { type: 'plane.issue.updated'; eventId: string; entityId: Id; payload: Partial<Issue> }
   | { type: 'plane.issue.status.changed'; eventId: string; entityId: Id; payload: { status: IssueStatus; previousStatus?: IssueStatus } }
   | { type: 'run.queued' | 'run.dispatched' | 'run.started' | 'run.awaiting_approval' | 'run.completed' | 'run.failed' | 'run.cancelled'; eventId: string; entityId: Id; payload: { runId: Id } }
+  | { type: 'squad.run.queued' | 'squad.run.started' | 'squad.run.completed' | 'squad.run.failed' | 'squad.run.cancelled'; eventId: string; entityId: Id; payload: { squadRunId: Id } }
   | { type: 'evidence.created' | 'evidence.approved' | 'evidence.superseded'; eventId: string; entityId: Id; payload: { evidenceId: Id } }
   | { type: 'github.branch.created' | 'github.pr.created' | 'github.ci.completed' | 'github.pr.merged'; eventId: string; entityId: Id; payload: { artifactId: Id } };
 
@@ -424,6 +469,14 @@ export function isIssueStatus(value: unknown): value is IssueStatus {
 
 export function isRunStatus(value: unknown): value is RunStatus {
   return typeof value === 'string' && ['deferred', 'queued', 'dispatched', 'running', 'awaiting_approval', 'completed', 'failed', 'cancelled', 'blocked', 'superseded'].includes(value);
+}
+
+export function isSquadExecutionStrategy(value: unknown): value is SquadExecutionStrategy {
+  return value === 'sequential' || value === 'parallel';
+}
+
+export function isSquadRunStatus(value: unknown): value is SquadRunStatus {
+  return typeof value === 'string' && ['queued', 'running', 'completed', 'failed', 'cancelled', 'blocked', 'superseded'].includes(value);
 }
 
 export function isEvidenceStatus(value: unknown): value is EvidenceStatus {

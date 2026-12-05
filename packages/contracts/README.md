@@ -5,10 +5,14 @@ Shared TypeScript contracts for the desktop workbench. The package is dependency
 The contract separates:
 
 - `Issue` as durable work context.
+- `Squad` as a reusable multi-agent assignment for one Issue, with explicit roles and sequential or parallel strategy.
+- `SquadRun` as one persisted coordination attempt whose child `Run` records point back through `squadRunId`.
 - `Run` as one execution attempt.
 - `Evidence` as a sourced observation with coverage and limitations.
 - `ContextPackage` as a versioned handoff between Issues.
 - `ConnectorCall` as one external tool call.
 - `Artifact` and `Verification` as durable outputs and checks.
+
+An Issue may keep its legacy `agentId` for a single assignment and use `agentIds` for multiple bound Agents. Child Runs record their Agent role, order, execution strategy, and parent Squad Run. `SquadRun.summaryOutputEvidenceIds` references the Evidence collected from child Runs, preserving the existing Evidence lineage.
 
 Run `node --experimental-strip-types packages/contracts/src/index.test.ts` on Node 22+ for the lightweight contract assertions.

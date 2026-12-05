@@ -1,4 +1,4 @@
-import type { DomainEvent, Id, ISODateTime, Run, RunStatus } from '../../contracts/src/index.ts';
+import type { DomainEvent, Id, ISODateTime, Run, RunStatus, SquadExecutionStrategy, SquadRun } from '../../contracts/src/index.ts';
 
 export interface Clock {
   now(): ISODateTime;
@@ -137,6 +137,10 @@ export interface RunFactoryInput {
   agentId?: Id;
   runtimeId?: Id;
   parentRunId?: Id;
+  squadRunId?: Id;
+  role?: string;
+  sequence?: number;
+  executionStrategy?: SquadExecutionStrategy;
   trigger?: Run['trigger'];
   inputContextDigest?: string;
 }
@@ -149,6 +153,10 @@ export function createQueuedRun(input: RunFactoryInput, clock: Clock = systemClo
     agentId: input.agentId,
     runtimeId: input.runtimeId,
     parentRunId: input.parentRunId,
+    squadRunId: input.squadRunId,
+    role: input.role,
+    sequence: input.sequence,
+    executionStrategy: input.executionStrategy,
     status: 'queued',
     trigger: input.trigger ?? { kind: 'manual' },
     inputContextDigest: input.inputContextDigest,
@@ -160,3 +168,32 @@ export function createQueuedRun(input: RunFactoryInput, clock: Clock = systemClo
     updatedAt: timestamp,
   };
 }
+
+export interface SquadRunFactoryInput {
+  id: Id;
+  issueId: Id;
+  idempotencyKey: string;
+  squadId?: Id;
+  parentRunId?: Id;
+  strategy: SquadExecutionStrategy;
+}
+
+export function createQueuedSquadRun(input: SquadRunFactoryInput, clock: Clock = systemClock): SquadRun {
+  const timestamp = clock.now();
+  return {
+    id: input.id,
+    issueId: input.issueId,
+    squadId: input.squadId,
+    parentRunId: input.parentRunId,
+    strategy: input.strategy,
+    status: 'queued',
+    childRunIds: [],
+    summaryOutputEvidenceIds: [],
+    idempotencyKey: input.idempotencyKey,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  };
+}
+
+export * from './squad-store.ts';
+export * from './squad-coordinator.ts';

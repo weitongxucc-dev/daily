@@ -10,6 +10,10 @@ The interface is intentionally small so a SQLite-backed store can replace it lat
 - `get` returns a detached Run snapshot.
 - `JsonFileRunStore` writes an atomic versioned snapshot and restores it after app restart.
 - `SingleAgentRunCoordinator` links a Run, ConnectorCall and Evidence for the first vertical slice.
+- `SquadRunCoordinator` creates one child Run per Agent assignment, records the role and order on each child, and executes them sequentially or in parallel through `SingleAgentRunCoordinator`.
+- `InMemorySquadRunStore` and `JsonFileSquadRunStore` persist Squad Run state, child Run IDs, and summary Evidence references. `InMemorySquadStore` and `JsonFileSquadStore` persist reusable Issue-to-Agent assignments.
 - `JsonFileAgentStore` and `JsonFileDeliverableStore` persist the local Agent Registry and Markdown deliverables.
+
+The coordinator does not call models itself. Tests and future runtimes provide Connector clients to `SingleAgentRunCoordinator`. A completed Squad Run gathers child `outputEvidenceIds` into `summaryOutputEvidenceIds` and links them to an optional parent Run.
 
 Run `node --experimental-strip-types packages/runtime/src/index.test.ts` on Node 22+ for the lightweight runtime assertions.

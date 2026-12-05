@@ -66,6 +66,7 @@ function cloneIssue(issue: Issue): Issue {
     ...issue,
     inputContextPackageIds: [...issue.inputContextPackageIds],
     outputContextPackageIds: [...issue.outputContextPackageIds],
+    agentIds: issue.agentIds ? [...issue.agentIds] : undefined,
     runIds: [...issue.runIds],
     artifactIds: [...issue.artifactIds],
     relationIds: [...issue.relationIds],
