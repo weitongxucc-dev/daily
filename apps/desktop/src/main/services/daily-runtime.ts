@@ -131,9 +131,10 @@ export class DailyRuntimeService {
       createdAt: new Date().toISOString(),
     });
     if (this.plane && this.status.projectId) {
+      const workItem = await this.plane.getIssue(this.status.projectId, input.issueId);
       await this.plane.upsertComment({
         projectId: this.status.projectId,
-        workItemId: input.issueId,
+        workItemId: workItem.id,
         commentHtml: `<p><strong>Daily Agent completed</strong></p><p>Captured ${result.evidence.length} evidence item(s).</p><p>Context Package: ${contextPackage.id}</p>`,
         access: "INTERNAL",
         externalId: result.run.id,
@@ -169,7 +170,8 @@ export class DailyRuntimeService {
     if (!this.plane) throw new Error("Connect Plane before reading Work Item comments");
     const resolvedProjectId = projectId ?? this.status.projectId;
     if (!resolvedProjectId) throw new Error("A Plane project ID is required to read comments");
-    return this.plane.listComments(resolvedProjectId, issueId);
+    const workItem = await this.plane.getIssue(resolvedProjectId, issueId);
+    return this.plane.listComments(resolvedProjectId, workItem.id);
   }
 
   async addPlaneComment(issueId: string, text: string, projectId?: string): Promise<PlaneComment> {
@@ -178,9 +180,10 @@ export class DailyRuntimeService {
     if (!resolvedProjectId) throw new Error("A Plane project ID is required to add a comment");
     const trimmedText = text.trim();
     if (!trimmedText) throw new Error("Comment text is required");
+    const workItem = await this.plane.getIssue(resolvedProjectId, issueId);
     return this.plane.upsertComment({
       projectId: resolvedProjectId,
-      workItemId: issueId,
+      workItemId: workItem.id,
       commentHtml: `<p>${escapeHtml(trimmedText).replaceAll("\n", "<br>")}</p>`,
       access: "INTERNAL",
       externalId: randomUUID(),

@@ -4,6 +4,7 @@ type View = "overview" | "issue" | "evidence" | "deliverable";
 
 type Issue = {
   id: string;
+  planeId?: string;
   title: string;
   type: string;
   status: string;
@@ -88,6 +89,7 @@ function App() {
     void desktop.listPlaneIssues(connection.projectId).then((planeIssues) => {
       const mappedIssues = planeIssues.map((issue) => ({
         id: issue.identifier,
+        planeId: issue.id,
         title: issue.name,
         type: "Plane Work Item",
         status: displayIssueStatus(issue.status),
@@ -103,15 +105,16 @@ function App() {
   useEffect(() => {
     const desktop = window.dailyDesktop;
     if (!desktop || !connection.configured || !connection.projectId || selectedIssue.id.startsWith("AI-")) return;
-    void desktop.getPlaneIssue({ issueId: selectedIssue.id, projectId: connection.projectId }).then((issue) => {
+    void desktop.getPlaneIssue({ issueId: selectedIssue.planeId ?? selectedIssue.id, projectId: connection.projectId }).then((issue) => {
       setSelectedIssue((current) => ({
         ...current,
         id: issue.identifier,
+        planeId: issue.id,
         title: issue.name,
         description: issue.description ?? current.description,
         status: displayIssueStatus(issue.status),
       }));
-      void desktop.listPlaneComments({ issueId: issue.identifier, projectId: connection.projectId }).then((comments) => {
+      void desktop.listPlaneComments({ issueId: issue.id, projectId: connection.projectId }).then((comments) => {
         setSelectedIssue((current) => ({
           ...current,
           comments: comments.map((comment) => ({ id: comment.id, text: comment.commentText ?? stripHtml(comment.commentHtml), createdAt: comment.createdAt })),
@@ -149,7 +152,7 @@ function App() {
     setRunState({ id: "pending", status: "running", evidenceCount: 0, message: "Starting Investigator Agent…" });
     try {
       const result = await window.dailyDesktop.startRun({
-        issueId: issue.id,
+        issueId: issue.planeId ?? issue.id,
         question: issue.description,
         targetPath: "workspace://current-project",
       });
@@ -161,7 +164,7 @@ function App() {
         contextPackageId: result.contextPackage?.id,
       });
       if (connection.configured && connection.projectId) {
-        const comments = await window.dailyDesktop.listPlaneComments({ issueId: issue.id, projectId: connection.projectId });
+        const comments = await window.dailyDesktop.listPlaneComments({ issueId: issue.planeId ?? issue.id, projectId: connection.projectId });
         setSelectedIssue((current) => ({
           ...current,
           comments: comments.map((comment) => ({ id: comment.id, text: comment.commentText ?? stripHtml(comment.commentHtml), createdAt: comment.createdAt })),
@@ -189,7 +192,7 @@ function App() {
   async function addComment(issue: Issue, text: string) {
     if (!window.dailyDesktop || !connection.configured || !connection.projectId) return;
     try {
-      const comment = await window.dailyDesktop.addPlaneComment({ issueId: issue.id, text, projectId: connection.projectId });
+      const comment = await window.dailyDesktop.addPlaneComment({ issueId: issue.planeId ?? issue.id, text, projectId: connection.projectId });
       setSelectedIssue((current) => ({
         ...current,
         comments: [...(current.comments ?? []), { id: comment.id, text: comment.commentText ?? stripHtml(comment.commentHtml), createdAt: comment.createdAt }],
