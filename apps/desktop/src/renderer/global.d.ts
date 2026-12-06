@@ -43,6 +43,8 @@ declare global {
     skillIds: string[];
     connectorIds: string[];
     knowledgeScope: { workspaceIds?: string[]; engagementIds?: string[]; projectIds?: string[]; issueIds?: string[]; sourceIds?: string[]; allowDynamicReferences: boolean };
+    model?: { provider: string; model: string; temperature?: number; extra?: Record<string, unknown> };
+    budget?: { maxTokens?: number; maxCostCents?: number; maxDurationMs?: number; maxTurns?: number };
     approvalPolicy: { default: "none" | "human" | "rule"; highRiskActions: string[]; allowAgentToCreateIssues: boolean };
     access: "owner_only" | "workspace" | "selected_members";
     version: number;
@@ -217,8 +219,8 @@ declare global {
       listIssueTypes: (projectId?: string) => Promise<Array<{ id: string; projectId: string; name: string; description?: string; fieldDefinitions: Array<{ id: string; name: string; label: string; type: string; required: boolean }> }>>;
       createIssueType: (name: string) => Promise<{ id: string; projectId: string; name: string; fieldDefinitions: Array<{ id: string; name: string; label: string; type: string; required: boolean }> }>;
       listAgents: () => Promise<DailyAgent[]>;
-      createAgent: (input: { name: string; description?: string; instructions: string; skillIds?: string[]; connectorIds: string[]; knowledgeScope?: DailyAgent["knowledgeScope"]; approvalPolicy: DailyAgent["approvalPolicy"]; access: DailyAgent["access"] }) => Promise<DailyAgent>;
-      updateAgent: (input: { id: string; patch: { name?: string; description?: string; instructions?: string; skillIds?: string[]; connectorIds?: string[]; knowledgeScope?: DailyAgent["knowledgeScope"]; approvalPolicy?: DailyAgent["approvalPolicy"]; access?: DailyAgent["access"] } }) => Promise<DailyAgent>;
+      createAgent: (input: { name: string; description?: string; instructions: string; skillIds?: string[]; connectorIds: string[]; knowledgeScope?: DailyAgent["knowledgeScope"]; model?: DailyAgent["model"]; budget?: DailyAgent["budget"]; approvalPolicy: DailyAgent["approvalPolicy"]; access: DailyAgent["access"] }) => Promise<DailyAgent>;
+      updateAgent: (input: { id: string; patch: { name?: string; description?: string; instructions?: string; skillIds?: string[]; connectorIds?: string[]; knowledgeScope?: DailyAgent["knowledgeScope"]; model?: DailyAgent["model"]; budget?: DailyAgent["budget"]; approvalPolicy?: DailyAgent["approvalPolicy"]; access?: DailyAgent["access"] } }) => Promise<DailyAgent>;
       assignIssueAgents: (input: { issueId: string; agentIds: string[]; strategy?: "sequential" | "parallel" }) => Promise<{ id: string; agentId?: string; agentIds?: string[]; customFields: Record<string, unknown> }>;
       reviewContextPackage: (input: { contextPackageId: string; status: "in_review" | "approved" | "superseded" }) => Promise<{ id: string; status: string; freshness: string }>;
       reviewEvidence: (input: { evidenceId: string; status: "reviewed" | "approved" | "superseded" | "archived"; reason?: string }) => Promise<{ id: string; status: string; reviewedBy?: string }>;

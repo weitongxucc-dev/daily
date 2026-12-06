@@ -9,6 +9,14 @@ import { ReaConnector, type ReaAnalyzeInput, type ReaAnalyzeOutput } from "./rea
 
 const directory = mkdtempSync(join(tmpdir(), "daily-rea-cli-"));
 const protocolFixture = fileURLToPath(new URL("../fixtures/rea-cli/rea-fixture.mjs", import.meta.url));
+const agent = {
+  id: "agent-test",
+  name: "Research Agent",
+  instructions: "Inspect the selected workspace and cite evidence.",
+  model: { provider: "ollama", model: "qwen2.5", temperature: 0.2 },
+  budget: { maxTokens: 1200 },
+  approvalPolicy: { default: "human" as const, highRiskActions: ["write_files"], allowAgentToCreateIssues: false },
+};
 
 function script(name: string, body: string): string {
   const filePath = join(directory, name);
@@ -29,7 +37,7 @@ function context(signal?: AbortSignal) {
 try {
   const successCommand = script("success.sh", `input=$(cat)
 case "$input" in
-  *'"targetPath":"/tmp/target"'*'"question":"What is this?"'*) ;;
+  *'"targetPath":"/tmp/target"'*'"question":"What is this?"'*'"agent":{"id":"agent-test"'*'"instructions":"Inspect the selected workspace and cite evidence."'*'"model":{"provider":"ollama","model":"qwen2.5","temperature":0.2}'*'"budget":{"maxTokens":1200}'*'"approvalPolicy":{"default":"human"'*) ;;
   *) exit 9 ;;
 esac
 printf '%s' '{"evidenceId":"ev-cli-1","normalizedResult":{"finding":"ok"},"coverage":{"status":"complete","exhausted":true},"limitations":[],"unknowns":[],"provider":"rea-test","providerVersion":"1.2.3"}'`);
@@ -37,7 +45,7 @@ printf '%s' '{"evidenceId":"ev-cli-1","normalizedResult":{"finding":"ok"},"cover
   const result = await connector.call<ReaAnalyzeInput, ReaAnalyzeOutput>({
     capability: "analyze",
     input: { targetPath: "/tmp/target", question: "What is this?" },
-    context: context(),
+    context: { ...context(), agent },
   });
   assert.equal(result.output.evidenceId, "ev-cli-1");
   assert.equal(result.evidence?.[0]?.sourceRef, "ev-cli-1");

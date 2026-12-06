@@ -4,7 +4,7 @@ import path from "node:path";
 import { safeStorage } from "electron";
 import { GitHubReadOnlyConnector, LocalFilesConnector, MockReaTransport, ReaCliTransport, ReaConnector } from "../../../../../packages/connectors/src/index.ts";
 import type { ConnectorContext, GitHubFetch, GitHubHttpClient, GitHubReadInput, GitHubTokenProvider, GitHubTokenResolver, ReaCliTransportOptions, ReaTransport } from "../../../../../packages/connectors/src/index.ts";
-import type { ConnectorCallResponse, ConnectorClient, EvidenceDraft } from "../../../../../packages/connectors/src/contracts.ts";
+import type { AgentExecutionContext, ConnectorCallResponse, ConnectorClient, EvidenceDraft } from "../../../../../packages/connectors/src/contracts.ts";
 import type { Agent, ConflictReviewStatus, ConflictView, ContextPackage, Contradiction, Deliverable, Evidence, EvidenceStatus, Issue, SquadExecutionStrategy, SquadRun } from "../../../../../packages/contracts/src/index.ts";
 import { JsonFileAuditStore, type AuditRecord } from "../../../../../packages/runtime/src/audit.ts";
 import { JsonFileIssueStore } from "../../../../../packages/runtime/src/issue-store.ts";
@@ -517,6 +517,7 @@ export class DailyRuntimeService {
     const agentId = issue?.agentId ?? "agent-investigator";
     const agent = this.agents.get(agentId);
     if (!agent) throw new Error(`Agent not found: ${agentId}`);
+    const agentContext = toAgentExecutionContext(agent);
     const connectorId = agent.connectorIds.find((id) => this.connectors.has(id)) ?? "local-files";
     const capability = connectorId === "rea" ? "analyze" : "inspect";
     const run = createQueuedRun({
@@ -530,12 +531,13 @@ export class DailyRuntimeService {
       run,
       connectorId,
       capability,
-      input: { targetPath, question: input.question },
+      input: { targetPath, question: input.question, agent: agentContext },
       context: {
         workspaceId: this.workspace.get().workspace.id,
         issueId: input.issueId,
         actorId: "desktop-user",
         idempotencyKey: run.idempotencyKey,
+        agent: agentContext,
       },
       agentId,
     });
@@ -601,6 +603,7 @@ export class DailyRuntimeService {
     const targetPath = resolveAuthorizedTargetPath(input.targetPath || "workspace://current-project", this.workspaceRoot);
     const connectorId = agent.connectorIds.find((id) => this.connectors.has(id)) ?? "local-files";
     const capability = connectorId === "rea" ? "analyze" : "inspect";
+    const agentContext = toAgentExecutionContext(agent);
     const inputContextDigest = issue.inputContextPackageIds
       .map((id) => this.contextPackages.get(id)?.digest)
       .find((digest): digest is string => Boolean(digest));
@@ -610,12 +613,13 @@ export class DailyRuntimeService {
       order,
       connectorId,
       capability,
-      input: { targetPath, question: input.question },
+      input: { targetPath, question: input.question, agent: agentContext },
       context: {
         workspaceId: this.workspace.get().workspace.id,
         issueId: issue.id,
         actorId: input.actorId ?? "desktop-user",
         idempotencyKey: `${squadRun.id}:${input.agentId}:${order}`,
+        agent: agentContext,
       },
       inputContextDigest,
     };
@@ -698,18 +702,20 @@ export class DailyRuntimeService {
       if (!agent) throw new Error(`Agent not found: ${agentId}`);
       const member = configuredSquad?.members.find((item) => item.agentId === agentId);
       const connectorId = agent.connectorIds.find((id) => this.connectors.has(id)) ?? "local-files";
+      const agentContext = toAgentExecutionContext(agent);
       return {
         agentId,
         role: member?.role ?? agent.name,
         order: member?.order ?? order,
         connectorId,
         capability: connectorId === "rea" ? "analyze" : "inspect",
-        input: { targetPath: resolveAuthorizedTargetPath(input.targetPath || "workspace://current-project", this.workspaceRoot), question: input.question },
+        input: { targetPath: resolveAuthorizedTargetPath(input.targetPath || "workspace://current-project", this.workspaceRoot), question: input.question, agent: agentContext },
         context: {
           workspaceId: this.workspace.get().workspace.id,
           issueId: issue.id,
           actorId: input.actorId ?? "desktop-user",
           idempotencyKey: `${squadRun.id}:${agentId}:${member?.order ?? order}`,
+          agent: agentContext,
         },
       };
     });
@@ -1265,6 +1271,28 @@ function defaultAgents(): Agent[] {
     createdAt,
     updatedAt: createdAt,
   }];
+}
+
+function toAgentExecutionContext(agent: Agent): AgentExecutionContext {
+  return {
+    id: agent.id,
+    name: agent.name,
+    instructions: agent.instructions,
+    model: agent.model
+      ? {
+        provider: agent.model.provider,
+        model: agent.model.model,
+        temperature: agent.model.temperature,
+        extra: agent.model.extra ? { ...agent.model.extra } : undefined,
+      }
+      : undefined,
+    budget: agent.budget ? { ...agent.budget } : undefined,
+    approvalPolicy: {
+      default: agent.approvalPolicy.default,
+      highRiskActions: [...agent.approvalPolicy.highRiskActions],
+      allowAgentToCreateIssues: agent.approvalPolicy.allowAgentToCreateIssues,
+    },
+  };
 }
 
 function createDefaultIssue(id: string, typeId: string, title: string, status: Issue["status"], description: string, agentId: string | undefined, createdAt: string): Issue {

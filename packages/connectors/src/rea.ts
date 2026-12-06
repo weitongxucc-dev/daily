@@ -8,6 +8,7 @@ import type {
   ConnectorCallRequest,
   ConnectorCallResponse,
   EvidenceDraft,
+  AgentExecutionContext,
 } from "./contracts.ts";
 
 export interface ReaAnalyzeInput {
@@ -15,6 +16,7 @@ export interface ReaAnalyzeInput {
   question: string;
   provider?: string;
   detail?: "summary" | "complete";
+  agent?: AgentExecutionContext;
 }
 
 export interface ReaAnalyzeOutput {
@@ -85,8 +87,9 @@ export class ReaConnector implements ConnectorClient {
       });
     }
 
+    const input = request.input as ReaAnalyzeInput;
     const result = await this.transport.analyze(
-      request.input as ReaAnalyzeInput,
+      { ...input, agent: request.context.agent ?? input.agent },
       request.context,
     );
     const evidence: EvidenceDraft = {

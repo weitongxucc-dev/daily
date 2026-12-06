@@ -31,7 +31,32 @@ export interface ConnectorContext {
   runId?: string;
   actorId: string;
   idempotencyKey: string;
+  /** Agent execution metadata forwarded to a configured local or remote provider. */
+  agent?: AgentExecutionContext;
   signal?: AbortSignal;
+}
+
+export interface AgentExecutionContext {
+  id: string;
+  name: string;
+  instructions: string;
+  model?: {
+    provider: string;
+    model: string;
+    temperature?: number;
+    extra?: Record<string, unknown>;
+  };
+  budget?: {
+    maxTokens?: number;
+    maxCostCents?: number;
+    maxDurationMs?: number;
+    maxTurns?: number;
+  };
+  approvalPolicy: {
+    default: "none" | "human" | "rule";
+    highRiskActions: string[];
+    allowAgentToCreateIssues: boolean;
+  };
 }
 
 export interface ConnectorCallRequest<TInput = unknown> {

@@ -88,6 +88,8 @@ type AgentFormInput = {
   description?: string;
   instructions: string;
   connectorIds: string[];
+  model?: { provider: string; model: string; temperature?: number };
+  budget?: { maxTokens?: number };
   access: DailyAgent["access"];
   approvalPolicy: DailyAgent["approvalPolicy"];
 };
@@ -850,6 +852,10 @@ function AgentManagerModal({ agents, onClose, onSubmit }: { agents: DailyAgent[]
   const [description, setDescription] = useState("");
   const [instructions, setInstructions] = useState("");
   const [connectorIds, setConnectorIds] = useState<string[]>(["local-files"]);
+  const [modelProvider, setModelProvider] = useState("");
+  const [modelName, setModelName] = useState("");
+  const [modelTemperature, setModelTemperature] = useState("");
+  const [maxTokens, setMaxTokens] = useState("");
   const [access, setAccess] = useState<DailyAgent["access"]>("workspace");
   const [approvalDefault, setApprovalDefault] = useState<DailyAgent["approvalPolicy"]["default"]>("none");
   const [highRiskActions, setHighRiskActions] = useState("");
@@ -862,6 +868,10 @@ function AgentManagerModal({ agents, onClose, onSubmit }: { agents: DailyAgent[]
     setDescription(agent?.description ?? "");
     setInstructions(agent?.instructions ?? "");
     setConnectorIds(agent?.connectorIds.length ? [...agent.connectorIds] : ["local-files"]);
+    setModelProvider(agent?.model?.provider ?? "");
+    setModelName(agent?.model?.model ?? "");
+    setModelTemperature(agent?.model?.temperature === undefined ? "" : String(agent.model.temperature));
+    setMaxTokens(agent?.budget?.maxTokens === undefined ? "" : String(agent.budget.maxTokens));
     setAccess(agent?.access ?? "workspace");
     setApprovalDefault(agent?.approvalPolicy.default ?? "none");
     setHighRiskActions(agent?.approvalPolicy.highRiskActions.join(", ") ?? "");
@@ -887,6 +897,10 @@ function AgentManagerModal({ agents, onClose, onSubmit }: { agents: DailyAgent[]
         description: description.trim() || undefined,
         instructions,
         connectorIds,
+        model: modelProvider.trim() && modelName.trim()
+          ? { provider: modelProvider.trim(), model: modelName.trim(), ...(modelTemperature.trim() ? { temperature: Number(modelTemperature) } : {}) }
+          : undefined,
+        budget: maxTokens.trim() ? { maxTokens: Number(maxTokens) } : undefined,
         access,
         approvalPolicy: {
           default: approvalDefault,
@@ -900,7 +914,7 @@ function AgentManagerModal({ agents, onClose, onSubmit }: { agents: DailyAgent[]
     }
   }
 
-  return <div className="modal-backdrop"><div className="connect-modal agent-modal"><div className="modal-header"><div><div className="eyebrow">Daily workspace</div><h2>Agents</h2></div><button className="icon-button small" type="button" onClick={onClose} aria-label="Close">×</button></div><div className="agent-list">{agents.length > 0 ? agents.map((agent) => <div className="agent-list-row" key={agent.id}><div><strong>{agent.name}</strong><span>{agent.connectorIds.join(", ")} · {agent.access}</span></div><button className="text-button" type="button" onClick={() => resetForm(agent)}>Edit</button></div>) : <div className="empty-state">No custom agents yet.</div>}</div><form onSubmit={(event) => void submit(event)}><div className="agent-form-heading"><div className="eyebrow">{editing ? "Edit agent" : "New agent"}</div>{editing && <button className="text-button" type="button" onClick={() => resetForm()}>Create new</button>}</div><label>Name<input value={name} onChange={(event) => setName(event.target.value)} placeholder="Research Agent" required /></label><label>Description <span className="label-hint">optional</span><input value={description} onChange={(event) => setDescription(event.target.value)} placeholder="What this agent is for" /></label><label>Instructions<textarea value={instructions} onChange={(event) => setInstructions(event.target.value)} placeholder="Describe the agent's objective and operating instructions." rows={4} required /></label><label>Connectors</label><div className="checkbox-grid">{availableConnectors.map((connector) => <label className="checkbox-label" key={connector.id}><input type="checkbox" checked={connectorIds.includes(connector.id)} onChange={() => toggleConnector(connector.id)} />{connector.label}</label>)}</div><label>Access scope<select value={access} onChange={(event) => setAccess(event.target.value as DailyAgent["access"])}><option value="owner_only">Owner only</option><option value="workspace">Workspace</option><option value="selected_members">Selected members</option></select></label><label>Approval policy<select value={approvalDefault} onChange={(event) => setApprovalDefault(event.target.value as DailyAgent["approvalPolicy"]["default"])}><option value="none">No approval by default</option><option value="human">Human approval</option><option value="rule">Rule based</option></select></label><label>High-risk actions <span className="label-hint">comma separated</span><input value={highRiskActions} onChange={(event) => setHighRiskActions(event.target.value)} placeholder="write_files, send_external" /></label><label className="checkbox-label"><input type="checkbox" checked={allowAgentToCreateIssues} onChange={(event) => setAllowAgentToCreateIssues(event.target.checked)} />Allow this agent to create Issues</label>{error && <div className="modal-error">{error}</div>}<div className="modal-actions"><button className="secondary-button" type="button" onClick={onClose}>Close</button><button className="primary-button" type="submit">{editing ? "Save changes" : "Create agent"}</button></div></form></div></div>;
+  return <div className="modal-backdrop"><div className="connect-modal agent-modal"><div className="modal-header"><div><div className="eyebrow">Daily workspace</div><h2>Agents</h2></div><button className="icon-button small" type="button" onClick={onClose} aria-label="Close">×</button></div><div className="agent-list">{agents.length > 0 ? agents.map((agent) => <div className="agent-list-row" key={agent.id}><div><strong>{agent.name}</strong><span>{agent.connectorIds.join(", ")} · {agent.access}</span></div><button className="text-button" type="button" onClick={() => resetForm(agent)}>Edit</button></div>) : <div className="empty-state">No custom agents yet.</div>}</div><form onSubmit={(event) => void submit(event)}><div className="agent-form-heading"><div className="eyebrow">{editing ? "Edit agent" : "New agent"}</div>{editing && <button className="text-button" type="button" onClick={() => resetForm()}>Create new</button>}</div><label>Name<input value={name} onChange={(event) => setName(event.target.value)} placeholder="Research Agent" required /></label><label>Description <span className="label-hint">optional</span><input value={description} onChange={(event) => setDescription(event.target.value)} placeholder="What this agent is for" /></label><label>Instructions<textarea value={instructions} onChange={(event) => setInstructions(event.target.value)} placeholder="Describe the agent's objective and operating instructions." rows={4} required /></label><label>Connectors</label><div className="checkbox-grid">{availableConnectors.map((connector) => <label className="checkbox-label" key={connector.id}><input type="checkbox" checked={connectorIds.includes(connector.id)} onChange={() => toggleConnector(connector.id)} />{connector.label}</label>)}</div><div className="checkbox-grid"><label>Model provider <span className="label-hint">optional</span><input value={modelProvider} onChange={(event) => setModelProvider(event.target.value)} placeholder="ollama, openai-compatible" /></label><label>Model <span className="label-hint">optional</span><input value={modelName} onChange={(event) => setModelName(event.target.value)} placeholder="model name" /></label><label>Temperature <span className="label-hint">optional</span><input type="number" min="0" max="2" step="0.1" value={modelTemperature} onChange={(event) => setModelTemperature(event.target.value)} placeholder="0.2" /></label><label>Max tokens <span className="label-hint">optional</span><input type="number" min="1" value={maxTokens} onChange={(event) => setMaxTokens(event.target.value)} placeholder="4000" /></label></div><label>Access scope<select value={access} onChange={(event) => setAccess(event.target.value as DailyAgent["access"])}><option value="owner_only">Owner only</option><option value="workspace">Workspace</option><option value="selected_members">Selected members</option></select></label><label>Approval policy<select value={approvalDefault} onChange={(event) => setApprovalDefault(event.target.value as DailyAgent["approvalPolicy"]["default"])}><option value="none">No approval by default</option><option value="human">Human approval</option><option value="rule">Rule based</option></select></label><label>High-risk actions <span className="label-hint">comma separated</span><input value={highRiskActions} onChange={(event) => setHighRiskActions(event.target.value)} placeholder="write_files, send_external" /></label><label className="checkbox-label"><input type="checkbox" checked={allowAgentToCreateIssues} onChange={(event) => setAllowAgentToCreateIssues(event.target.checked)} />Allow this agent to create Issues</label>{error && <div className="modal-error">{error}</div>}<div className="modal-actions"><button className="secondary-button" type="button" onClick={onClose}>Close</button><button className="primary-button" type="submit">{editing ? "Save changes" : "Create agent"}</button></div></form></div></div>;
 }
 
 function NewIssueModal({ issueTypes, agents, onClose, onSubmit, onCreateType }: { issueTypes: Array<{ id: string; name: string }>; agents: Array<{ id: string; name: string }>; onClose: () => void; onSubmit: (input: { title: string; description: string; typeId: string; agentId?: string }) => Promise<void>; onCreateType: (name: string) => Promise<{ id: string; name: string } | undefined> }) {

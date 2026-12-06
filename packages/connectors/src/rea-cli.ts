@@ -115,6 +115,7 @@ export class ReaCliTransport implements ReaTransport {
       question: input.question,
       ...(input.provider === undefined ? {} : { provider: input.provider }),
       ...(input.detail === undefined ? {} : { detail: input.detail }),
+      ...(input.agent === undefined ? {} : { agent: input.agent }),
     });
     const child = this.startProcess(input);
 
