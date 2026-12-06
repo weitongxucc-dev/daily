@@ -528,9 +528,6 @@ export interface ConnectorCapability {
 }
 
 export type DomainEvent =
-  | { type: 'plane.issue.created'; eventId: string; entityId: Id; payload: Issue }
-  | { type: 'plane.issue.updated'; eventId: string; entityId: Id; payload: Partial<Issue> }
-  | { type: 'plane.issue.status.changed'; eventId: string; entityId: Id; payload: { status: IssueStatus; previousStatus?: IssueStatus } }
   | { type: 'run.queued' | 'run.dispatched' | 'run.started' | 'run.awaiting_approval' | 'run.completed' | 'run.failed' | 'run.cancelled'; eventId: string; entityId: Id; payload: { runId: Id; reason?: string } }
   | { type: 'run.retrying'; eventId: string; entityId: Id; payload: { runId: Id; retryCount: number; reason?: string } }
   | { type: 'squad.run.queued' | 'squad.run.started' | 'squad.run.resumed' | 'squad.run.completed' | 'squad.run.failed' | 'squad.run.cancelled'; eventId: string; entityId: Id; payload: { squadRunId: Id; reason?: string } }

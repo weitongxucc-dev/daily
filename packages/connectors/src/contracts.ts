@@ -1,4 +1,4 @@
-export type ConnectorKind = "mcp" | "rea" | "github" | "plane" | "file" | "custom";
+export type ConnectorKind = "mcp" | "rea" | "github" | "file" | "custom";
 
 export type ConnectorAccess = "read" | "write" | "read_write";
 
