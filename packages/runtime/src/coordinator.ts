@@ -8,10 +8,12 @@ import type {
   Run,
 } from "../../contracts/src/index.ts";
 import type {
+  ConnectorCapability,
   ConnectorCallRequest,
   ConnectorClient,
   EvidenceDraft,
 } from "../../connectors/src/contracts.ts";
+import { ConnectorError } from "../../connectors/src/contracts.ts";
 import { type Clock, createQueuedRun, type RunStore, systemClock } from "./index.ts";
 
 export interface EvidenceStore {
@@ -49,12 +51,25 @@ export interface SingleAgentRunResult {
   evidence: Evidence[];
 }
 
+export interface ApprovalDecision {
+  approverId: Id;
+  reason?: string;
+}
+
+interface PendingExecution {
+  input: SingleAgentRunInput<unknown>;
+  connectorCall: ConnectorCall;
+}
+
+type ApprovalPolicy = NonNullable<ConnectorCallRequest["context"]["agent"]>["approvalPolicy"];
+
 /** Executes one Connector call while preserving Run and Evidence lineage. */
 export class SingleAgentRunCoordinator {
   private readonly runs: RunStore;
   private readonly evidence: EvidenceStore;
   private readonly connectors: ReadonlyMap<string, ConnectorClient>;
   private readonly clock: Clock;
+  private readonly pendingApprovals = new Map<Id, PendingExecution>();
 
   constructor(
     runs: RunStore,
@@ -69,8 +84,35 @@ export class SingleAgentRunCoordinator {
   }
 
   async execute<TInput, TOutput>(input: SingleAgentRunInput<TInput>): Promise<SingleAgentRunResult> {
+    return this.executeInternal<TInput, TOutput>(input, false);
+  }
+
+  /** Approve a gated call and resume it through the normal connector path. */
+  async approveAndResume<TOutput = unknown>(runId: Id, decision: ApprovalDecision): Promise<SingleAgentRunResult> {
+    const pending = this.pendingApprovals.get(runId);
+    if (!pending) throw new Error(`Approval request not found: ${runId}`);
+    const current = this.runs.get(runId);
+    if (!current || current.status !== "awaiting_approval") throw new Error(`Run is not awaiting approval: ${runId}`);
+    const approval = {
+      required: true,
+      status: "approved" as const,
+      approverId: decision.approverId,
+      decidedAt: this.clock.now(),
+      reason: decision.reason,
+    };
+    this.runs.setApproval?.(runId, approval);
+    this.runs.transition(runId, "running");
+    this.runs.appendEvent({ type: "run.started", eventId: `${runId}:started`, entityId: runId, payload: { runId } });
+    this.pendingApprovals.delete(runId);
+    const result = await this.executeInternal<unknown, TOutput>(pending.input, true);
+    result.connectorCall.approval = approval;
+    return result;
+  }
+
+  private async executeInternal<TInput, TOutput>(input: SingleAgentRunInput<TInput>, approvalGranted: boolean): Promise<SingleAgentRunResult> {
     const connector = this.connectors.get(input.connectorId);
     if (!connector) throw new Error(`Connector not found: ${input.connectorId}`);
+    const capability = connector.describe().capabilities.find((item) => item.name === input.capability);
     const existing = this.runs.get(input.run.id);
     if (!existing) this.runs.create(input.run);
     const current = this.runs.get(input.run.id)!;
@@ -78,7 +120,12 @@ export class SingleAgentRunCoordinator {
     // A persisted running Run may have been interrupted by a client restart.
     // Re-issuing the connector call is safe because the request carries the
     // same idempotency key and the Run store deduplicates its lineage.
-    if (!['queued', 'dispatched', 'running'].includes(current.status)) throw new Error(`Run is not executable from status: ${current.status}`);
+    if (!['queued', 'dispatched', 'running', 'awaiting_approval'].includes(current.status)) throw new Error(`Run is not executable from status: ${current.status}`);
+    if (current.status === "awaiting_approval" && !approvalGranted) {
+      const pending = this.pendingApprovals.get(input.run.id);
+      if (pending) return { run: current, connectorCall: pending.connectorCall, evidence: [] };
+      throw new Error(`Run is awaiting approval: ${current.id}`);
+    }
     if (current.status === "queued") {
       this.runs.appendEvent({ type: "run.queued", eventId: `${current.id}:queued`, entityId: current.id, payload: { runId: current.id } });
       this.runs.transition(current.id, "dispatched");
@@ -89,17 +136,26 @@ export class SingleAgentRunCoordinator {
       this.runs.appendEvent({ type: "run.started", eventId: `${input.run.id}:started`, entityId: input.run.id, payload: { runId: input.run.id } });
     }
 
+    const approvalRequired = !approvalGranted && capability !== undefined && requiresHumanApproval(capability, input.context.agent?.approvalPolicy, input.connectorId);
     const connectorCall: ConnectorCall = {
       id: `${input.run.id}:${input.connectorId}:${input.capability}`,
       runId: input.run.id,
       connectorId: input.connectorId,
       capability: input.capability,
-      status: "running",
-      input: toJsonValue(input.input),
+      status: approvalRequired ? "queued" : "running",
+      input: sanitizeJsonValue(input.input),
       evidenceIds: [],
-      approval: { required: false, status: "not_required" },
-      startedAt: this.clock.now(),
+      approval: approvalRequired ? { required: true, status: "pending" } : { required: false, status: "not_required" },
+      startedAt: approvalRequired ? undefined : this.clock.now(),
     };
+
+    if (approvalRequired) {
+      this.pendingApprovals.set(input.run.id, { input: input as SingleAgentRunInput<unknown>, connectorCall });
+      this.runs.setApproval?.(input.run.id, connectorCall.approval);
+      this.runs.transition(input.run.id, "awaiting_approval");
+      this.runs.appendEvent({ type: "run.awaiting_approval", eventId: `${input.run.id}:awaiting_approval`, entityId: input.run.id, payload: { runId: input.run.id, reason: "Connector capability requires human approval" } });
+      return { run: this.runs.get(input.run.id)!, connectorCall, evidence: [] };
+    }
 
     try {
       const response = await connector.call<TInput, TOutput>({
@@ -128,11 +184,11 @@ export class SingleAgentRunCoordinator {
       }
       connectorCall.status = "failed";
       connectorCall.finishedAt = this.clock.now();
-      connectorCall.error = { code: "connector_failed", message: error instanceof Error ? error.message : String(error), retryable: true };
+      connectorCall.error = { code: "connector_failed", message: sanitizeErrorMessage(error), retryable: true };
       this.runs.recordError(input.run.id, connectorCall.error!);
       this.runs.transition(input.run.id, "failed");
       this.runs.appendEvent({ type: "run.failed", eventId: `${input.run.id}:failed`, entityId: input.run.id, payload: { runId: input.run.id } });
-      throw error;
+      throw sanitizedError(error);
     }
   }
 }
@@ -168,6 +224,46 @@ export function evidenceFromDraft(draft: EvidenceDraft, runId: Id, createdBy: Id
 
 function toJsonValue(value: unknown): JsonValue {
   return JSON.parse(JSON.stringify(value ?? null)) as JsonValue;
+}
+
+function requiresHumanApproval(capability: ConnectorCapability, policy: ApprovalPolicy | undefined, connectorId: string): boolean {
+  if (!capability.requiresApproval) return false;
+  if (!policy) return true;
+  if (policy.default === "none") return false;
+  if (policy.default === "rule") {
+    return policy.highRiskActions.includes(capability.name) || policy.highRiskActions.includes(`${connectorId}:${capability.name}`);
+  }
+  return true;
+}
+
+function sanitizeJsonValue(value: unknown): JsonValue {
+  if (Array.isArray(value)) return value.map((item) => sanitizeJsonValue(item)) as JsonValue;
+  if (value && typeof value === "object") {
+    const result: Record<string, JsonValue> = {};
+    for (const [key, child] of Object.entries(value)) {
+      result[key] = isSensitiveKey(key) ? "[REDACTED]" : sanitizeJsonValue(child);
+    }
+    return result;
+  }
+  return toJsonValue(value);
+}
+
+function isSensitiveKey(key: string): boolean {
+  return /(token|secret|password|passwd|api[-_]?key|authorization|credential)/i.test(key);
+}
+
+function sanitizeErrorMessage(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.replace(/(token|secret|password|passwd|api[-_]?key|authorization|credential)\s*[:=]\s*([^\s,;]+)/gi, "$1=[REDACTED]");
+}
+
+function sanitizedError(error: unknown): Error {
+  if (error instanceof ConnectorError) {
+    return new ConnectorError({ ...error.shape, message: sanitizeErrorMessage(error.shape.message) });
+  }
+  const result = new Error(sanitizeErrorMessage(error));
+  if (error instanceof Error) result.name = error.name;
+  return result;
 }
 
 export { createQueuedRun };

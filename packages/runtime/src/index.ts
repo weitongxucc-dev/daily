@@ -45,6 +45,8 @@ export interface RunStore {
   attachOutputEvidence(id: Id, evidenceIds: readonly Id[]): Run;
   recordError(id: Id, error: RunError): Run;
   transition(id: Id, status: RunStatus): Run;
+  /** Update approval metadata when the store supports it. */
+  setApproval?(id: Id, approval: Run['approval']): Run;
   retry(id: Id, reason?: string): Run;
   cancel(id: Id, reason?: string): Run;
   recoverable(): readonly Run[];
@@ -122,10 +124,23 @@ export class InMemoryRunStore implements RunStore {
     const updated: Run = {
       ...current,
       status,
+      approval: status === 'awaiting_approval'
+        ? { ...current.approval, required: true, status: 'pending' }
+        : status === 'running' && current.status === 'awaiting_approval'
+          ? { ...current.approval, required: true, status: 'approved' }
+          : current.approval,
       startedAt: current.startedAt ?? (status === 'running' ? now : undefined),
       finishedAt: ['completed', 'failed', 'cancelled', 'superseded'].includes(status) ? now : current.finishedAt,
       updatedAt: now,
     };
+    this.runs.set(id, updated);
+    return this.get(id)!;
+  }
+
+  setApproval(id: Id, approval: Run['approval']): Run {
+    const current = this.runs.get(id);
+    if (!current) throw new Error(`Run not found: ${id}`);
+    const updated = { ...current, approval: { ...approval }, updatedAt: this.clock.now() };
     this.runs.set(id, updated);
     return this.get(id)!;
   }
@@ -155,7 +170,7 @@ export class InMemoryRunStore implements RunStore {
   }
 
   recoverable(): readonly Run[] {
-    return this.list().filter((run) => run.status === 'queued' || run.status === 'running');
+    return this.list().filter((run) => run.status === 'queued' || run.status === 'running' || run.status === 'awaiting_approval');
   }
 
   appendEvent(event: DomainEvent): boolean {
