@@ -13,6 +13,7 @@ import { JsonFileAgentStore, type AgentCreateInput, type AgentUpdateInput } from
 import { JsonFileDeliverableStore } from "../../../../../packages/runtime/src/deliverable-store.ts";
 import { JsonFileRunStore } from "../../../../../packages/runtime/src/file-store.ts";
 import { SingleAgentRunCoordinator, evidenceFromDraft } from "../../../../../packages/runtime/src/coordinator.ts";
+import { JsonFilePendingExecutionStore } from "../../../../../packages/runtime/src/pending-execution-store.ts";
 import { systemClock } from "../../../../../packages/runtime/src/index.ts";
 import { ContextPackageBuilder } from "../../../../../packages/runtime/src/context.ts";
 import { JsonFileContextPackageStore, JsonFileEvidenceStore } from "../../../../../packages/runtime/src/domain-store.ts";
@@ -236,6 +237,7 @@ export class DailyRuntimeService {
   private readonly reaConfigPath: string;
   private readonly workspaceConfigPath: string;
   private readonly runs: JsonFileRunStore;
+  private readonly pendingExecutions: JsonFilePendingExecutionStore;
   private readonly squadRuns: JsonFileSquadRunStore;
   private readonly squads: JsonFileSquadStore;
   private readonly issues: JsonFileIssueStore;
@@ -264,6 +266,7 @@ export class DailyRuntimeService {
     this.reaConfigPath = path.join(dataDirectory, "rea-config.json");
     this.workspaceConfigPath = path.join(dataDirectory, "workspace-config.json");
     this.runs = new JsonFileRunStore(path.join(dataDirectory, "runs.json"));
+    this.pendingExecutions = new JsonFilePendingExecutionStore(path.join(dataDirectory, "pending-runs.json"));
     this.squadRuns = new JsonFileSquadRunStore(path.join(dataDirectory, "squad-runs.json"));
     this.squads = new JsonFileSquadStore(path.join(dataDirectory, "squads.json"));
     this.workspace = new JsonFileWorkspaceStore(path.join(dataDirectory, "workspace.json"), defaultWorkspace());
@@ -282,7 +285,7 @@ export class DailyRuntimeService {
     this.rea = new ReaConnector(reaTransport);
     this.github = this.createGitHubConnector(options.githubBaseUrl, options.githubMaxPages);
     this.connectors = new Map([["local-files", this.localFiles], ["rea", this.rea], ["github-readonly", this.github], ["github", this.github]]);
-    this.coordinator = new SingleAgentRunCoordinator(this.runs, this.evidence, this.connectors);
+    this.coordinator = new SingleAgentRunCoordinator(this.runs, this.evidence, this.connectors, systemClock, this.pendingExecutions);
     this.squadCoordinator = new SquadRunCoordinator(this.runs, this.squadRuns, this.coordinator);
     this.restoreGitHubConfig();
     this.restoreWorkspaceConfig();

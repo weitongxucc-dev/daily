@@ -1,8 +1,13 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { ConnectorClient, ConnectorCallRequest, ConnectorCallResponse } from "../../connectors/src/contracts.ts";
 import type { Run } from "../../contracts/src/index.ts";
 import { InMemoryRunStore, createQueuedRun } from "./index.ts";
 import { InMemoryEvidenceStore, SingleAgentRunCoordinator } from "./coordinator.ts";
+import { JsonFileRunStore } from "./file-store.ts";
+import { JsonFilePendingExecutionStore } from "./pending-execution-store.ts";
 
 const clock = { now: () => "2026-12-06T00:00:00.000Z" };
 
@@ -76,6 +81,34 @@ const noApprovalPolicy = { default: "none" as const, highRiskActions: [], allowA
     context: { workspaceId: "workspace-1", actorId: "user-1", idempotencyKey: "run-unconditional-approval:1", agent: { id: "agent-1", name: "Agent", instructions: "", approvalPolicy: noApprovalPolicy } },
   });
   assert.equal(pending.run.status, "awaiting_approval");
+}
+
+{
+  const directory = mkdtempSync(join(tmpdir(), "daily-approval-restart-"));
+  try {
+    let calls = 0;
+    const connectorMap = new Map([["approval-test", connector(true, async () => { calls += 1; return { callId: "call-restarted", output: { ok: true } }; })]]);
+    const runPath = join(directory, "runs.json");
+    const pendingPath = join(directory, "pending-runs.json");
+    const first = new SingleAgentRunCoordinator(new JsonFileRunStore(runPath, clock), new InMemoryEvidenceStore(), connectorMap, clock, new JsonFilePendingExecutionStore(pendingPath));
+    const input = {
+      run: run("run-approval-restart"),
+      connectorId: "approval-test",
+      capability: "write",
+      input: { value: "resume-after-restart" },
+      context: { workspaceId: "workspace-1", actorId: "user-1", idempotencyKey: "run-approval-restart:1", agent: { id: "agent-1", name: "Agent", instructions: "", approvalPolicy: noApprovalPolicy } },
+    };
+    const pending = await first.execute(input);
+    assert.equal(pending.run.status, "awaiting_approval");
+
+    const second = new SingleAgentRunCoordinator(new JsonFileRunStore(runPath, clock), new InMemoryEvidenceStore(), connectorMap, clock, new JsonFilePendingExecutionStore(pendingPath));
+    const resumed = await second.approveAndResume(input.run.id, { approverId: "reviewer-after-restart" });
+    assert.equal(calls, 1);
+    assert.equal(resumed.run.status, "completed");
+    assert.equal(new JsonFilePendingExecutionStore(pendingPath).list().length, 0);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 }
 
 {

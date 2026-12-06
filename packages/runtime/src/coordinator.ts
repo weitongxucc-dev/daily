@@ -15,6 +15,7 @@ import type {
 } from "../../connectors/src/contracts.ts";
 import { ConnectorError } from "../../connectors/src/contracts.ts";
 import { type Clock, createQueuedRun, type RunStore, systemClock } from "./index.ts";
+import { InMemoryPendingExecutionStore, type PendingExecutionStore } from "./pending-execution-store.ts";
 
 export interface EvidenceStore {
   save(evidence: Evidence): Evidence;
@@ -56,29 +57,26 @@ export interface ApprovalDecision {
   reason?: string;
 }
 
-interface PendingExecution {
-  input: SingleAgentRunInput<unknown>;
-  connectorCall: ConnectorCall;
-}
-
 /** Executes one Connector call while preserving Run and Evidence lineage. */
 export class SingleAgentRunCoordinator {
   private readonly runs: RunStore;
   private readonly evidence: EvidenceStore;
   private readonly connectors: ReadonlyMap<string, ConnectorClient>;
   private readonly clock: Clock;
-  private readonly pendingApprovals = new Map<Id, PendingExecution>();
+  private readonly pendingExecutions: PendingExecutionStore;
 
   constructor(
     runs: RunStore,
     evidence: EvidenceStore,
     connectors: ReadonlyMap<string, ConnectorClient>,
     clock: Clock = systemClock,
+    pendingExecutions: PendingExecutionStore = new InMemoryPendingExecutionStore(),
   ) {
     this.runs = runs;
     this.evidence = evidence;
     this.connectors = connectors;
     this.clock = clock;
+    this.pendingExecutions = pendingExecutions;
   }
 
   async execute<TInput, TOutput>(input: SingleAgentRunInput<TInput>): Promise<SingleAgentRunResult> {
@@ -87,7 +85,7 @@ export class SingleAgentRunCoordinator {
 
   /** Approve a gated call and resume it through the normal connector path. */
   async approveAndResume<TOutput = unknown>(runId: Id, decision: ApprovalDecision): Promise<SingleAgentRunResult> {
-    const pending = this.pendingApprovals.get(runId);
+    const pending = this.pendingExecutions.get(runId);
     if (!pending) throw new Error(`Approval request not found: ${runId}`);
     const current = this.runs.get(runId);
     if (!current || current.status !== "awaiting_approval") throw new Error(`Run is not awaiting approval: ${runId}`);
@@ -101,8 +99,15 @@ export class SingleAgentRunCoordinator {
     this.runs.setApproval?.(runId, approval);
     this.runs.transition(runId, "running");
     this.runs.appendEvent({ type: "run.started", eventId: `${runId}:started`, entityId: runId, payload: { runId } });
-    this.pendingApprovals.delete(runId);
-    const result = await this.executeInternal<unknown, TOutput>(pending.input, true);
+    const result = await this.executeInternal<unknown, TOutput>({
+      run: this.runs.get(runId)!,
+      connectorId: pending.connectorId,
+      capability: pending.capability,
+      input: pending.input,
+      context: pending.context,
+      agentId: pending.agentId,
+    }, true);
+    if (result.run.status !== "failed") this.pendingExecutions.delete(runId);
     result.connectorCall.approval = approval;
     return result;
   }
@@ -120,8 +125,8 @@ export class SingleAgentRunCoordinator {
     // same idempotency key and the Run store deduplicates its lineage.
     if (!['queued', 'dispatched', 'running', 'awaiting_approval'].includes(current.status)) throw new Error(`Run is not executable from status: ${current.status}`);
     if (current.status === "awaiting_approval" && !approvalGranted) {
-      const pending = this.pendingApprovals.get(input.run.id);
-      if (pending) return { run: current, connectorCall: pending.connectorCall, evidence: [] };
+      const pending = this.pendingExecutions.get(input.run.id);
+      if (pending) return { run: current, connectorCall: pendingConnectorCall(current, pending.connectorId, pending.capability, pending.input), evidence: [] };
       throw new Error(`Run is awaiting approval: ${current.id}`);
     }
     if (current.status === "queued") {
@@ -148,7 +153,14 @@ export class SingleAgentRunCoordinator {
     };
 
     if (approvalRequired) {
-      this.pendingApprovals.set(input.run.id, { input: input as SingleAgentRunInput<unknown>, connectorCall });
+      this.pendingExecutions.save({
+        runId: input.run.id,
+        connectorId: input.connectorId,
+        capability: input.capability,
+        input: toJsonValue(input.input),
+        context: JSON.parse(JSON.stringify({ ...input.context, signal: undefined })),
+        agentId: input.agentId,
+      });
       this.runs.setApproval?.(input.run.id, connectorCall.approval);
       this.runs.transition(input.run.id, "awaiting_approval");
       this.runs.appendEvent({ type: "run.awaiting_approval", eventId: `${input.run.id}:awaiting_approval`, entityId: input.run.id, payload: { runId: input.run.id, reason: "Connector capability requires human approval" } });
@@ -189,6 +201,19 @@ export class SingleAgentRunCoordinator {
       throw sanitizedError(error);
     }
   }
+}
+
+function pendingConnectorCall(run: Run, connectorId: string, capability: string, input: JsonValue): ConnectorCall {
+  return {
+    id: `${run.id}:${connectorId}:${capability}`,
+    runId: run.id,
+    connectorId,
+    capability,
+    status: "queued",
+    input,
+    evidenceIds: [],
+    approval: { ...run.approval },
+  };
 }
 
 export function evidenceFromDraft(draft: EvidenceDraft, runId: Id, createdBy: Id | undefined, clock: Clock): Evidence {
