@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { safeStorage } from "electron";
-import { GitHubReadOnlyConnector, LocalFilesConnector, MockReaTransport, ReaCliTransport, ReaConnector } from "../../../../../packages/connectors/src/index.ts";
+import { GitHubConnector, GitHubHttpTransport, GitHubReadOnlyConnector, LocalFilesConnector, MockReaTransport, ReaCliTransport, ReaConnector } from "../../../../../packages/connectors/src/index.ts";
 import type { ConnectorContext, GitHubFetch, GitHubHttpClient, GitHubReadInput, GitHubTokenProvider, GitHubTokenResolver, ReaCliTransportOptions, ReaTransport } from "../../../../../packages/connectors/src/index.ts";
 import type { AgentExecutionContext, ConnectorCallResponse, ConnectorClient, EvidenceDraft } from "../../../../../packages/connectors/src/contracts.ts";
 import type { Agent, CompletionCriterion, ConflictReviewStatus, ConflictView, ContextPackage, Contradiction, Deliverable, Evidence, EvidenceStatus, Issue, IssueFieldDefinition, IssueStatus, JsonValue, SquadExecutionStrategy, SquadRun } from "../../../../../packages/contracts/src/index.ts";
@@ -250,6 +250,7 @@ export class DailyRuntimeService {
   private readonly contextBuilder: ContextPackageBuilder;
   private rea: ReaConnector;
   private github: GitHubReadOnlyConnector;
+  private githubWrite: GitHubConnector;
   private readonly localFiles = new LocalFilesConnector();
   private readonly connectors: Map<string, ConnectorClient>;
   private readonly coordinator: SingleAgentRunCoordinator;
@@ -284,7 +285,8 @@ export class DailyRuntimeService {
     const reaTransport = options.reaTransport ?? (storedReaCli ? new ReaCliTransport(storedReaCli) : new MockReaTransport());
     this.rea = new ReaConnector(reaTransport);
     this.github = this.createGitHubConnector(options.githubBaseUrl, options.githubMaxPages);
-    this.connectors = new Map([["local-files", this.localFiles], ["rea", this.rea], ["github-readonly", this.github], ["github", this.github]]);
+    this.githubWrite = this.createGitHubWriteConnector(options.githubBaseUrl);
+    this.connectors = new Map([["local-files", this.localFiles], ["rea", this.rea], ["github-readonly", this.github], ["github", this.githubWrite]]);
     this.coordinator = new SingleAgentRunCoordinator(this.runs, this.evidence, this.connectors, systemClock, this.pendingExecutions);
     this.squadCoordinator = new SquadRunCoordinator(this.runs, this.squadRuns, this.coordinator);
     this.restoreGitHubConfig();
@@ -381,8 +383,9 @@ export class DailyRuntimeService {
     };
     this.githubConfig = stored;
     this.github = this.createGitHubConnector(baseUrl);
+    this.githubWrite = this.createGitHubWriteConnector(baseUrl);
     this.connectors.set("github-readonly", this.github);
-    this.connectors.set("github", this.github);
+    this.connectors.set("github", this.githubWrite);
     this.persistGitHubConfig(stored);
     return this.getGitHubConnection();
   }
@@ -1146,6 +1149,14 @@ export class DailyRuntimeService {
     });
   }
 
+  private createGitHubWriteConnector(baseUrl?: string): GitHubConnector {
+    return new GitHubConnector(new GitHubHttpTransport({
+      httpClient: this.githubHttpClient,
+      baseUrl: baseUrl ?? this.githubConfig?.baseUrl,
+      tokenProvider: this.resolveGitHubToken,
+    }));
+  }
+
   private readonly resolveGitHubToken: GitHubTokenResolver = async (context: ConnectorContext) => {
     const config = this.githubConfig;
     if (config?.tokenProvider === "safe-storage" && config.encryptedToken) {
@@ -1177,8 +1188,9 @@ export class DailyRuntimeService {
         encryptedToken: typeof stored.encryptedToken === "string" ? stored.encryptedToken : undefined,
       };
       this.github = this.createGitHubConnector(this.githubConfig.baseUrl);
+      this.githubWrite = this.createGitHubWriteConnector(this.githubConfig.baseUrl);
       this.connectors.set("github-readonly", this.github);
-      this.connectors.set("github", this.github);
+      this.connectors.set("github", this.githubWrite);
     } catch {
       // A malformed optional configuration must not prevent Daily from starting.
       this.githubConfig = undefined;

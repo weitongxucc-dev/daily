@@ -65,6 +65,10 @@ DAILY-005 当前已校验来源 Issue、Context Package 的 sourceIssueIds 和�
 
 DAILY-011 当前已新增 `docs/desktop-smoke-test-plan.md`，明确真实 Electron、Node 模拟和构建检查的证据边界，并覆盖空工作区、Issue、Run、审核、导出、失败、取消、重启读取和 IPC sender。提交 `33bd9f0` 已推送。2026-12-06 的真实 Electron 验收未执行，当前环境缺少 Electron 二进制，Orca 也没有可用的 macOS 原生 GUI 驱动，构建和 Node 回归均已通过。验收记录见 `docs/desktop-smoke-report-2026-12-06.md`，因此保持“进行中”。
 
+DAILY-009 当前已补齐 GitHub 写入连接器的真实 HTTP Transport，支持创建分支、创建 Pull Request 和读取 CI Checks。写入能力继续通过 Connector `requiresApproval` 进入 Runtime 审批链，Pull Request 和 Checks 输出会转换为 Evidence。本轮改动已通过 `npm run typecheck`、`npm test`、`npm run build:desktop`。Artifact、Verification、Audit 的完整交付血缘仍待实现，因此保持“进行中”。
+
+DAILY-011 当前已抽取主进程 IPC sender 校验函数，新增可信窗口、未知 WebContents 和窗口未建立三种 Node 回归检查，并接入 `npm test`。该检查验证 sender 比较规则，真实 Electron 第二窗口调用仍待目标设备验收，因此保持“进行中”。
+
 DAILY-004 和 DAILY-005 已新增独立回归测试 `packages/runtime/src/issue-lifecycle-traceability.test.ts`，覆盖自定义字段、状态转换、父 Issue、Context Package、Solution Issue、Audit 和重启持久化。提交 `0f96375` 已推送，`npm test` 已包含该测试。
 
 DAILY-006 当前已加入 Connector `requiresApproval` 的 Runtime 审批门、敏感输入和错误信息脱敏、审批后的单 Agent 继续执行，以及桌面端 `run:approve` IPC 和 `Approve and resume` 操作。提交 `1c48c76`、`cfb5fe7` 和 `0bce50a` 已通过 `npm run typecheck`、`npm test`、`npm run build:desktop`。提交 `c87cbdb` 新增 `pending-runs.json` 持久化和重启后的审批恢复，提交 `b87059e` 补齐 Squad 子 Run 审批暂停、取消、重试和幂等回归测试。Connector 自身声明的审批要求不会被 Agent 默认设置绕过。Squad 的跨进程自动续跑和真实 Electron 操作仍待验收，因此保持“进行中”。

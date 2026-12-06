@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { ConnectorError } from "./contracts.ts";
-import { GitHubReadOnlyConnector, type GitHubReadOutput } from "./github.ts";
+import { GitHubConnector, GitHubHttpTransport, GitHubReadOnlyConnector, type GitHubReadOutput } from "./github.ts";
 
 const context = {
   workspaceId: "workspace-test",
@@ -72,6 +72,30 @@ try {
   assert.deepEqual(emptyResult.output.items, []);
   assert.deepEqual(emptyResult.evidence?.[0]?.unknowns, ["No matching GitHub records were found."]);
   assert.equal(emptyResult.evidence?.[0]?.coverage?.status, "complete");
+
+  const writes: Array<{ url: string; init?: RequestInit }> = [];
+  const writeTransport = new GitHubHttpTransport({
+    baseUrl: "https://api.github.test",
+    tokenProvider: { getToken: () => "write-secret" },
+    httpClient: {
+      fetch: async (url, init) => {
+        writes.push({ url, init });
+        if (writes.length === 1) return response({ object: { sha: "base-sha" } });
+        if (writes.length === 2) return response({ ref: "refs/heads/feature", object: { sha: "feature-sha" } });
+        return response({ number: 7, html_url: "https://github.test/acme/app/pull/7", head: { ref: "feature" }, base: { ref: "main" }, state: "open" });
+      },
+    },
+  });
+  const branch = await writeTransport.createBranch({ repository: "acme/app", branch: "feature", baseRef: "main" }, context);
+  assert.equal(branch.sha, "feature-sha");
+  const pullRequest = await writeTransport.createPullRequest({ repository: "acme/app", title: "Implement delivery", body: "Approved implementation", head: "feature", base: "main" }, context);
+  assert.equal(pullRequest.number, 7);
+  const writeConnector = new GitHubConnector(writeTransport);
+  const writeResult = await writeConnector.call({ capability: "create_pull_request", input: { repository: "acme/app", title: "Implement delivery", body: "Approved implementation", head: "feature", base: "main" }, context });
+  assert.equal(writeResult.evidence?.[0]?.sourceType, "github-pull-request");
+  assert.equal(writes[1]?.init?.method, "POST");
+  assert.equal((writes[1]?.init?.headers as Headers).get("Authorization"), "Bearer write-secret");
+  assert.equal(String(writes[1]?.init?.body).includes("write-secret"), false);
 } catch (error) {
   console.error(error);
   process.exitCode = 1;

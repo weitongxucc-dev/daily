@@ -2,6 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { DailyRuntimeService, type DesktopRunInput, type GitHubConnectionInput, type GitHubReadRequest, type GitHubResearchInput, type ReaCliSettingsInput, type SolutionIssueInput, type SquadControlInput } from "./main/services/daily-runtime.ts";
+import { assertTrustedIpcSender } from "./main/ipc-security.ts";
 import type { AgentCreateInput, AgentUpdateInput } from "../../../packages/runtime/src/agent-store.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -10,7 +11,7 @@ let mainWindow: BrowserWindow | undefined;
 let runtimeService: DailyRuntimeService;
 
 function assertTrustedSender(event: Electron.IpcMainInvokeEvent): void {
-  if (!mainWindow || event.sender !== mainWindow.webContents) throw new Error("Untrusted IPC sender");
+  assertTrustedIpcSender(event, mainWindow?.webContents);
 }
 
 function createWindow() {

@@ -25,7 +25,7 @@ export interface GitHubPullRequest {
 }
 
 export interface GitHubTransport {
-  createBranch(input: { repository: string; branch: string; baseRef: string }): Promise<GitHubBranch>;
+  createBranch(input: { repository: string; branch: string; baseRef: string }, context?: ConnectorContext): Promise<GitHubBranch>;
   createPullRequest(input: {
     repository: string;
     title: string;
@@ -33,8 +33,8 @@ export interface GitHubTransport {
     head: string;
     base: string;
     draft?: boolean;
-  }): Promise<GitHubPullRequest>;
-  getChecks(input: { repository: string; ref: string }): Promise<unknown>;
+  }, context?: ConnectorContext): Promise<GitHubPullRequest>;
+  getChecks(input: { repository: string; ref: string }, context?: ConnectorContext): Promise<unknown>;
 }
 
 const definition: ConnectorDefinition = {
@@ -107,7 +107,7 @@ export class GitHubConnector implements ConnectorClient {
           repository: String(input.repository),
           branch: String(input.branch),
           baseRef: String(input.baseRef),
-        });
+        }, request.context);
         break;
       case "create_pull_request":
         output = await this.transport.createPullRequest({
@@ -117,13 +117,13 @@ export class GitHubConnector implements ConnectorClient {
           head: String(input.head),
           base: String(input.base),
           draft: Boolean(input.draft),
-        });
+        }, request.context);
         break;
       case "get_checks":
         output = await this.transport.getChecks({
           repository: String(input.repository),
           ref: String(input.ref),
-        });
+        }, request.context);
         break;
       default:
         throw new ConnectorError({
@@ -132,8 +132,32 @@ export class GitHubConnector implements ConnectorClient {
           retryable: false,
         });
     }
-    return { callId: request.context.idempotencyKey, output: output as TOutput };
+    const evidence = request.capability === "create_pull_request" || request.capability === "get_checks"
+      ? [githubWriteEvidence(request, output)]
+      : undefined;
+    return { callId: request.context.idempotencyKey, output: output as TOutput, evidence };
   }
+}
+
+function githubWriteEvidence(request: ConnectorCallRequest<unknown>, output: unknown): EvidenceDraft {
+  const record = isGithubRecord(output) ? output : {};
+  const sourceRef = typeof record.url === "string" && record.url ? record.url : `${request.context.idempotencyKey}:${request.capability}`;
+  return {
+    sourceRef,
+    sourceType: request.capability === "get_checks" ? "github-checks" : "github-pull-request",
+    observationType: "Observed",
+    content: output,
+    normalizedResult: output,
+    coverage: { status: "complete", scope: request.capability },
+    limitations: [],
+    unknowns: [],
+    provider: "github",
+    providerVersion: definition.version,
+  };
+}
+
+function isGithubRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 export class MockGitHubTransport implements GitHubTransport {
@@ -163,6 +187,72 @@ export class MockGitHubTransport implements GitHubTransport {
 
   async getChecks(input: { repository: string; ref: string }): Promise<unknown> {
     return { repository: input.repository, ref: input.ref, status: "queued", checks: [] };
+  }
+}
+
+export interface GitHubWriteTransportOptions {
+  httpClient: GitHubHttpClient | GitHubFetch;
+  tokenProvider?: GitHubTokenProvider | GitHubTokenResolver;
+  baseUrl?: string;
+}
+
+/** HTTP implementation for approved GitHub delivery actions. */
+export class GitHubHttpTransport implements GitHubTransport {
+  private readonly fetchImpl: GitHubFetch;
+  private readonly tokenProvider?: GitHubTokenProvider | GitHubTokenResolver;
+  private readonly baseUrl: string;
+
+  constructor(options: GitHubWriteTransportOptions) {
+    const client = options.httpClient;
+    if (typeof client === "function") this.fetchImpl = client;
+    else if (client.fetch) this.fetchImpl = client.fetch.bind(client);
+    else if (client.request) this.fetchImpl = client.request.bind(client);
+    else throw new Error("GitHub HTTP client must provide fetch or request.");
+    this.tokenProvider = options.tokenProvider;
+    this.baseUrl = (options.baseUrl ?? "https://api.github.com").replace(/\/$/, "");
+  }
+
+  async createBranch(input: { repository: string; branch: string; baseRef: string }, context?: ConnectorContext): Promise<GitHubBranch> {
+    const repository = encodeRepository(input.repository);
+    const base = await this.request<{ object?: { sha?: string } }>(`/repos/${repository}/git/ref/heads/${encodePath(input.baseRef)}`, { method: "GET" }, context);
+    const sha = base.object?.sha;
+    if (!sha) throw new ConnectorError({ code: "github_invalid_response", message: "GitHub base reference did not include a commit SHA.", retryable: false });
+    const created = await this.request<{ ref?: string; object?: { sha?: string } }>(`/repos/${repository}/git/refs`, { method: "POST", body: JSON.stringify({ ref: `refs/heads/${input.branch}`, sha }) }, context);
+    return { name: created.ref?.replace(/^refs\/heads\//, "") ?? input.branch, sha: created.object?.sha ?? sha };
+  }
+
+  async createPullRequest(input: { repository: string; title: string; body: string; head: string; base: string; draft?: boolean }, context?: ConnectorContext): Promise<GitHubPullRequest> {
+    const response = await this.request<{ number: number; html_url?: string; url?: string; head?: { ref?: string }; base?: { ref?: string }; state?: "open" | "closed" }>(`/repos/${encodeRepository(input.repository)}/pulls`, {
+      method: "POST",
+      body: JSON.stringify({ title: input.title, body: input.body, head: input.head, base: input.base, draft: input.draft ?? false }),
+    }, context);
+    return { number: response.number, url: response.html_url ?? response.url ?? "", head: response.head?.ref ?? input.head, base: response.base?.ref ?? input.base, state: response.state ?? "open" };
+  }
+
+  async getChecks(input: { repository: string; ref: string }, context?: ConnectorContext): Promise<unknown> {
+    return this.request<unknown>(`/repos/${encodeRepository(input.repository)}/commits/${encodePath(input.ref)}/check-runs`, { method: "GET" }, context);
+  }
+
+  private async request<T>(path: string, init: RequestInit, context?: ConnectorContext): Promise<T> {
+    const headers = new Headers(init.headers);
+    headers.set("Accept", "application/vnd.github+json");
+    headers.set("Content-Type", "application/json");
+    headers.set("X-GitHub-Api-Version", "2022-11-28");
+    const token = await this.resolveToken(context);
+    if (token) headers.set("Authorization", `Bearer ${token}`);
+    let response: Response;
+    try {
+      response = await this.fetchImpl(`${this.baseUrl}${path}`, { ...init, headers, signal: context?.signal });
+    } catch {
+      throw new ConnectorError({ code: "github_network_error", message: "GitHub request failed before receiving a response.", retryable: true });
+    }
+    if (!response.ok) throw await githubHttpError(response);
+    try { return await response.json() as T; } catch { throw new ConnectorError({ code: "github_invalid_response", message: "GitHub returned an invalid JSON response.", retryable: false }); }
+  }
+
+  private async resolveToken(context?: ConnectorContext): Promise<string | undefined> {
+    if (!this.tokenProvider || !context) return undefined;
+    return typeof this.tokenProvider === "function" ? this.tokenProvider(context) : this.tokenProvider.getToken(context);
   }
 }
 

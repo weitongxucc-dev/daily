@@ -122,11 +122,19 @@ npm --prefix apps/desktop run start -- --user-data-dir="$SMOKE_PROFILE"
 
 ## Node 模拟检查
 
-当前不新增测试脚本。仓库已有的 `p0.3-acceptance.test.ts` 覆盖了最小本地端到端数据链路，并在 `npm run test:runtime` 中执行。单独运行命令如下。
+仓库已有的 `p0.3-acceptance.test.ts` 覆盖了最小本地端到端数据链路，并在 `npm run test:runtime` 中执行。单独运行命令如下。
 
 ```sh
 node --experimental-strip-types packages/runtime/src/p0.3-acceptance.test.ts
 ```
+
+IPC sender 边界还提供了不依赖 Electron 二进制的纯函数检查，命令如下。
+
+```sh
+npm run test:desktop-security
+```
+
+该检查覆盖可信主窗口、未知 WebContents 和主窗口尚未建立三种情况。它证明 sender 比较规则和错误结果，不能替代真实 Electron 的第二窗口调用验证。
 
 该检查使用 `MockReaTransport` 和临时目录，临时创建 Electron `safeStorage` stub 以调用同一 `DailyRuntimeService` 入口。它覆盖这些结果。
 
