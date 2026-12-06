@@ -11,7 +11,7 @@
 | 编号 | 状态 | 任务 | 完成条件 |
 | --- | --- | --- | --- |
 | [DAILY-001](https://github.com/weitongxucc-dev/daily/issues/1) | 已完成 | 隔离 Plane 兼容代码 | Daily 核心 contracts、runtime、preload 和默认 Renderer 不依赖 Plane。Plane 代码移入明确的可选边界，或经过单独评审后移除。无 Plane 配置时核心测试和桌面启动均通过。 |
-| [DAILY-002](https://github.com/weitongxucc-dev/daily/issues/2) | 待开始 | 接入真实 Agent Provider | `Agent.instructions`、`model`、预算和审批策略进入真实执行链路。单 Agent Run 能调用一个可配置模型或本地 Provider，并将输出转成带来源的 Evidence。 |
+| [DAILY-002](https://github.com/weitongxucc-dev/daily/issues/2) | 进行中 | 接入真实 Agent Provider | `Agent.instructions`、`model`、预算和审批策略进入真实执行链路。单 Agent Run 能调用一个可配置模型或本地 Provider，并将输出转成带来源的 Evidence。 |
 | [DAILY-003](https://github.com/weitongxucc-dev/daily/issues/3) | 待开始 | 以本地 Workspace 数据替代演示数据 | Renderer 不再把硬编码 Issue、项目、阶段和进度作为默认权威。空工作区、已有数据和重启恢复均显示真实本地状态。 |
 | [DAILY-004](https://github.com/weitongxucc-dev/daily/issues/4) | 待开始 | 完善 Issue 生命周期和自定义类型 | 支持状态转换、阶段移动、自定义字段、完成条件、父子 Issue 和关系的读取、编辑与持久化。用户创建的 Issue Type 能在完整流程中生效。 |
 | [DAILY-005](https://github.com/weitongxucc-dev/daily/issues/5) | 进行中 | 完成研究到交付的上下文传递 | 研究 Issue 的已审核 Context Package 可以创建下游 Solution Issue，来源 Issue、Evidence、Context 和 Deliverable 可互相追溯。单 Agent 和 Squad 两条路径使用同一套契约。 |
@@ -54,3 +54,5 @@ DAILY-001 → DAILY-003 → DAILY-004
 ```
 
 每个 Issue 都应绑定代码入口、验收步骤和验证结果。没有真实使用路径或验收证据的任务保持“进行中”。
+
+DAILY-002 当前已完成 Agent 元数据从本地 Registry 经 Runtime、ConnectorContext 传入 REA CLI JSON 请求，Agent 管理界面也支持填写模型和最大 Token 预算。提交 `3050c2b` 已通过 `npm run typecheck`、`npm test`、`npm run build:desktop`。真实目标 Provider 尚未在当前设备完成安装和实机验收，因此保持“进行中”。
