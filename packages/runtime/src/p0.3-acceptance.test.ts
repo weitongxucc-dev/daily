@@ -186,6 +186,7 @@ try {
   assert.equal(service.transitionIssue(serviceIssue.id, "in_progress").status, "in_progress");
   const serviceRun = await service.startRun({ issueId: serviceIssue.id, targetPath: "workspace://current-project", question: "What did the mock REA find?" });
   assert.equal(serviceRun.run.status, "completed");
+  assert.ok(serviceRun.contextPackage, "completed run should produce a Context Package");
   service.reviewEvidence(serviceRun.evidence[0].id, "approved");
   service.reviewContextPackage(serviceRun.contextPackage.id, "approved");
   const serviceSolution = await service.createSolutionIssue({ sourceIssueId: serviceIssue.id, contextPackageId: serviceRun.contextPackage.id, title: "Service solution" });

@@ -15,7 +15,7 @@
 | [DAILY-003](https://github.com/weitongxucc-dev/daily/issues/3) | 进行中 | 以本地 Workspace 数据替代演示数据 | Renderer 不再把硬编码 Issue、项目、阶段和进度作为默认权威。空工作区、已有数据和重启恢复均显示真实本地状态。 |
 | [DAILY-004](https://github.com/weitongxucc-dev/daily/issues/4) | 进行中 | 完善 Issue 生命周期和自定义类型 | 支持状态转换、阶段移动、自定义字段、完成条件、父子 Issue 和关系的读取、编辑与持久化。用户创建的 Issue Type 能在完整流程中生效。 |
 | [DAILY-005](https://github.com/weitongxucc-dev/daily/issues/5) | 进行中 | 完成研究到交付的上下文传递 | 研究 Issue 的已审核 Context Package 可以创建下游 Solution Issue，来源 Issue、Evidence、Context 和 Deliverable 可互相追溯。单 Agent 和 Squad 两条路径使用同一套契约。 |
-| [DAILY-006](https://github.com/weitongxucc-dev/daily/issues/6) | 待开始 | 落实审批、取消和失败恢复 | Connector 的 `requiresApproval`、Agent 高风险动作和写入动作在 Runtime 中真正阻断或等待审批。单 Agent 与 Squad 的失败、取消、重试状态在桌面端可操作且不产生重复副作用。 |
+| [DAILY-006](https://github.com/weitongxucc-dev/daily/issues/6) | 进行中 | 落实审批、取消和失败恢复 | Connector 的 `requiresApproval`、Agent 高风险动作和写入动作在 Runtime 中真正阻断或等待审批。单 Agent 与 Squad 的失败、取消、重试状态在桌面端可操作且不产生重复副作用。 |
 
 ## P1 连接器和交付能力
 
@@ -66,3 +66,5 @@ DAILY-005 当前已校验来源 Issue、Context Package 的 sourceIssueIds 和�
 DAILY-011 当前已新增 `docs/desktop-smoke-test-plan.md`，明确真实 Electron、Node 模拟和构建检查的证据边界，并覆盖空工作区、Issue、Run、审核、导出、失败、取消、重启读取和 IPC sender。提交 `33bd9f0` 已推送。该文档不是实机验收结果，真实 Electron Harness 和人工报告仍待执行，因此保持“进行中”。
 
 DAILY-004 和 DAILY-005 已新增独立回归测试 `packages/runtime/src/issue-lifecycle-traceability.test.ts`，覆盖自定义字段、状态转换、父 Issue、Context Package、Solution Issue、Audit 和重启持久化。提交 `0f96375` 已推送，`npm test` 已包含该测试。
+
+DAILY-006 当前已加入 Connector `requiresApproval` 的 Runtime 审批门、敏感输入和错误信息脱敏、审批后的单 Agent 继续执行，以及桌面端 `run:approve` IPC 和 `Approve and resume` 操作。提交 `1c48c76` 及后续桌面接入已通过 `npm run typecheck`、`npm test`、`npm run build:desktop`。当前审批中的待执行输入仍保存在进程内，重启后只能恢复 Run 状态，不能继续原始调用，Squad 审批、取消和无副作用重试也仍待补齐，因此保持“进行中”。

@@ -108,6 +108,10 @@ app.whenReady().then(() => {
     assertTrustedSender(event);
     return runtimeService.startRun(input);
   });
+  ipcMain.handle("run:approve", async (event, input: Parameters<DailyRuntimeService["approveRun"]>[0]) => {
+    assertTrustedSender(event);
+    return runtimeService.approveRun(input);
+  });
   ipcMain.handle("run:get", (event, runId: string) => {
     assertTrustedSender(event);
     return runtimeService.getRun(runId);

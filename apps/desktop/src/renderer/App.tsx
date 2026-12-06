@@ -243,7 +243,7 @@ function App() {
         agentId: result.run.agentId,
         status: result.run.status,
         evidenceCount: result.evidence.length,
-        message: "Evidence captured and saved locally.",
+        message: result.run.status === "awaiting_approval" ? "Waiting for human approval before continuing." : "Evidence captured and saved locally.",
         startedAt: result.run.startedAt,
         finishedAt: result.run.finishedAt,
         contextPackageId: result.contextPackage?.id,
@@ -254,6 +254,32 @@ function App() {
       setSelectedRunId(result.run.id);
     } catch (error) {
       setRunState({ id: "failed", status: "failed", evidenceCount: 0, message: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
+  async function approveCurrentRun() {
+    const desktop = window.dailyDesktop;
+    if (!desktop?.approveRun || !runState?.id || !selectedIssue) return;
+    try {
+      const result = await desktop.approveRun({ runId: runState.id, approverId: "desktop-user" });
+      setRunState({
+        id: result.run.id,
+        issueId: result.run.issueId,
+        agentId: result.run.agentId,
+        status: result.run.status,
+        evidenceCount: result.evidence.length,
+        message: "Approval recorded. Evidence captured and saved locally.",
+        startedAt: result.run.startedAt,
+        finishedAt: result.run.finishedAt,
+        contextPackageId: result.contextPackage.id,
+      });
+      setContextPackage(result.contextPackage);
+      const [runs, evidence] = await Promise.all([desktop.listIssueRuns(selectedIssue.id), desktop.listIssueEvidence(selectedIssue.id)]);
+      const mappedEvidence = mapEvidence(evidence);
+      setSelectedIssue((current) => current ? ({ ...current, evidenceCount: mappedEvidence.length, evidence: mappedEvidence, runs, runCount: runs.length }) : current);
+      setSelectedRunId(result.run.id);
+    } catch (error) {
+      setRunState((current) => ({ id: current?.id ?? runState.id, issueId: selectedIssue.id, status: "failed", evidenceCount: current?.evidenceCount ?? 0, message: error instanceof Error ? error.message : String(error) }));
     }
   }
 
@@ -569,7 +595,7 @@ function App() {
           </div>
 
           {activeView === "overview" && <Overview items={workspaceIssues} onSelectIssue={selectIssue} projectName={workspaceMeta?.projects[0]?.name} />}
-          {activeView === "issue" && selectedIssue && <IssueWorkspace issue={selectedIssue} agents={agents} selectedRunId={selectedRunId} onSelectRun={setSelectedRunId} onRun={runIssue} onRunGitHubResearch={runGitHubResearch} onRunSquad={runSquad} onHandoff={createSolutionIssue} onReviewContext={reviewContext} onReviewConflict={reviewContextConflict} onCreateDeliverable={createDeliverable} onStatusChange={transitionIssue} contextStatus={runState?.contextStatus} contextPackage={contextPackage} githubSource={githubSource} onConfigureGithub={() => setShowGithubSource(true)} canHandoff={Boolean(runState?.contextPackageId)} squadState={squadState} squadControlBusy={squadControlBusy} onControlSquad={(action) => void controlSquadRun(action)} onConfigureSquad={() => setShowSquadConfig(true)} />}
+          {activeView === "issue" && selectedIssue && <IssueWorkspace issue={selectedIssue} agents={agents} selectedRunId={selectedRunId} onSelectRun={setSelectedRunId} onRun={runIssue} onApproveRun={approveCurrentRun} onRunGitHubResearch={runGitHubResearch} onRunSquad={runSquad} onHandoff={createSolutionIssue} onReviewContext={reviewContext} onReviewConflict={reviewContextConflict} onCreateDeliverable={createDeliverable} onStatusChange={transitionIssue} contextStatus={runState?.contextStatus} contextPackage={contextPackage} githubSource={githubSource} onConfigureGithub={() => setShowGithubSource(true)} canHandoff={Boolean(runState?.contextPackageId)} squadState={squadState} squadControlBusy={squadControlBusy} onControlSquad={(action) => void controlSquadRun(action)} onConfigureSquad={() => setShowSquadConfig(true)} />}
           {activeView === "evidence" && selectedIssue && <EvidenceViewer issue={selectedIssue} onReviewEvidence={reviewEvidence} />}
           {activeView === "deliverable" && selectedIssue && <DeliverablePreview deliverables={deliverables} selectedIssueId={selectedIssue.id} onExport={exportDeliverable} />}
           {!selectedIssue && <section className="panel empty-state">Create or select a local Issue to begin a Run.</section>}
@@ -722,14 +748,14 @@ function runConnectorName(run: RunRecord, agents: Array<{ id: string; name: stri
   return connectorIds?.length ? connectorIds.join(", ") : "—";
 }
 
-function IssueWorkspace({ issue, agents, selectedRunId, onSelectRun, onRun, onRunGitHubResearch, onRunSquad, onHandoff, onReviewContext, onReviewConflict, onCreateDeliverable, onStatusChange, contextStatus, contextPackage, githubSource, onConfigureGithub, canHandoff, squadState, squadControlBusy, onControlSquad, onConfigureSquad }: { issue: Issue; agents: DailyAgent[]; selectedRunId?: string; onSelectRun: (runId: string) => void; onRun: (issue: Issue) => void; onRunGitHubResearch: (issue: Issue) => Promise<void>; onRunSquad: (issue: Issue, members: SquadMemberConfig[], strategy: "sequential" | "parallel") => Promise<void>; onHandoff: (issue: Issue) => void; onReviewContext: (status: "in_review" | "approved" | "superseded") => Promise<void>; onReviewConflict: (input: { conflictId: string; status: "in_review" | "resolved" | "accepted_uncertainty"; resolution?: string; selectedViewId?: string; confidenceAfter?: number }) => Promise<void>; onCreateDeliverable: (issue: Issue) => Promise<void>; onStatusChange: (issue: Issue, status: NonNullable<Issue["rawStatus"]>) => Promise<void>; contextStatus?: string; contextPackage?: ContextPackageState; githubSource: GitHubSourceConfig; onConfigureGithub: () => void; canHandoff: boolean; squadState?: SquadState; squadControlBusy: boolean; onControlSquad: (action: "resume" | "retry" | "cancel") => void; onConfigureSquad: () => void }) {
+function IssueWorkspace({ issue, agents, selectedRunId, onSelectRun, onRun, onApproveRun, onRunGitHubResearch, onRunSquad, onHandoff, onReviewContext, onReviewConflict, onCreateDeliverable, onStatusChange, contextStatus, contextPackage, githubSource, onConfigureGithub, canHandoff, squadState, squadControlBusy, onControlSquad, onConfigureSquad }: { issue: Issue; agents: DailyAgent[]; selectedRunId?: string; onSelectRun: (runId: string) => void; onRun: (issue: Issue) => void; onApproveRun: () => Promise<void>; onRunGitHubResearch: (issue: Issue) => Promise<void>; onRunSquad: (issue: Issue, members: SquadMemberConfig[], strategy: "sequential" | "parallel") => Promise<void>; onHandoff: (issue: Issue) => void; onReviewContext: (status: "in_review" | "approved" | "superseded") => Promise<void>; onReviewConflict: (input: { conflictId: string; status: "in_review" | "resolved" | "accepted_uncertainty"; resolution?: string; selectedViewId?: string; confidenceAfter?: number }) => Promise<void>; onCreateDeliverable: (issue: Issue) => Promise<void>; onStatusChange: (issue: Issue, status: NonNullable<Issue["rawStatus"]>) => Promise<void>; contextStatus?: string; contextPackage?: ContextPackageState; githubSource: GitHubSourceConfig; onConfigureGithub: () => void; canHandoff: boolean; squadState?: SquadState; squadControlBusy: boolean; onControlSquad: (action: "resume" | "retry" | "cancel") => void; onConfigureSquad: () => void }) {
   const evidence = issue.evidence ?? [];
   const runs = issue.runs ?? [];
   const selectedRun = runs.find((run) => run.id === selectedRunId) ?? runs.at(-1);
   const selectedEvidence = selectedRun ? evidence.filter((item) => selectedRun.outputEvidenceIds.includes(item.id)) : evidence;
   const contextApproved = contextStatus === "approved";
   return <div className="detail-page">
-    <section className="panel issue-detail"><div className="detail-title-row"><div><span className="issue-key large">{issue.id}</span><span className="type-chip">{issue.type}</span><h2>{issue.title}</h2></div><div className="detail-actions"><select aria-label="Issue status" value={issue.rawStatus ?? "todo"} onChange={(event) => void onStatusChange(issue, event.target.value)}><option value="backlog">Backlog</option><option value="todo">Todo</option><option value="in_progress">In progress</option><option value="in_review">In review</option><option value="awaiting_approval">Awaiting approval</option><option value="awaiting_client">Awaiting client</option><option value="blocked">Blocked</option><option value="failed">Failed</option><option value="done">Done</option><option value="cancelled">Cancelled</option><option value="superseded">Superseded</option></select><button className="secondary-button" type="button" disabled={!contextApproved} onClick={() => onHandoff(issue)}>Create solution Issue</button><button className="secondary-button" type="button" onClick={onConfigureSquad}>Configure Squad</button><button className="primary-button" type="button" onClick={() => onRun(issue)}>Run analysis</button></div></div><p className="detail-description">{issue.description}</p><div className="acceptance-box"><div className="inspector-title">Completion criteria</div><div className="criterion"><span>○</span>Defined by the selected Issue Type</div><div className="criterion"><span>○</span>Review the generated Evidence</div><div className="criterion"><span>○</span>Approve the Context Package before handoff</div></div></section>
+    <section className="panel issue-detail"><div className="detail-title-row"><div><span className="issue-key large">{issue.id}</span><span className="type-chip">{issue.type}</span><h2>{issue.title}</h2></div><div className="detail-actions"><select aria-label="Issue status" value={issue.rawStatus ?? "todo"} onChange={(event) => void onStatusChange(issue, event.target.value)}><option value="backlog">Backlog</option><option value="todo">Todo</option><option value="in_progress">In progress</option><option value="in_review">In review</option><option value="awaiting_approval">Awaiting approval</option><option value="awaiting_client">Awaiting client</option><option value="blocked">Blocked</option><option value="failed">Failed</option><option value="done">Done</option><option value="cancelled">Cancelled</option><option value="superseded">Superseded</option></select>{selectedRun?.status === "awaiting_approval" && <button className="primary-button" type="button" onClick={() => void onApproveRun()}>Approve and resume</button>}<button className="secondary-button" type="button" disabled={!contextApproved} onClick={() => onHandoff(issue)}>Create solution Issue</button><button className="secondary-button" type="button" onClick={onConfigureSquad}>Configure Squad</button><button className="primary-button" type="button" onClick={() => onRun(issue)}>Run analysis</button></div></div><p className="detail-description">{issue.description}</p><div className="acceptance-box"><div className="inspector-title">Completion criteria</div><div className="criterion"><span>○</span>Defined by the selected Issue Type</div><div className="criterion"><span>○</span>Review the generated Evidence</div><div className="criterion"><span>○</span>Approve the Context Package before handoff</div></div></section>
     <section className="panel github-source-panel"><div className="panel-heading"><div><h3>GitHub research source</h3><p>{githubSource.configured && githubSource.repository ? `${githubSource.repository}${githubSource.ref ? ` · ${githubSource.ref}` : ""}` : "Configure a read-only repository before starting research."}</p></div><span className={`source-status ${githubSource.configured ? "ready" : "unconfigured"}`}>{githubSource.configured ? "Ready" : "Not configured"}</span></div>{githubSource.error && <div className="inline-error">{githubSource.error}</div>}<div className="detail-actions source-actions"><button className="secondary-button" type="button" onClick={onConfigureGithub}>Configure source</button><button className="secondary-button" type="button" disabled={!githubSource.configured} onClick={() => void onRunGitHubResearch(issue)}>Start GitHub research</button></div></section>
     {squadState && <SquadRunPanel state={squadState} agents={agents} busy={squadControlBusy} onControl={onControlSquad} />}
     <RunHistory runs={runs} agents={agents} selectedRunId={selectedRun?.id} onSelectRun={onSelectRun} evidence={selectedEvidence} />

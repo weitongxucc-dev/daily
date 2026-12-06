@@ -26,6 +26,12 @@ export interface DesktopRunInput {
   targetPath: string;
 }
 
+export interface RunApprovalInput {
+  runId: string;
+  approverId?: string;
+  reason?: string;
+}
+
 export interface LocalIssueCreateInput {
   title: string;
   description: string;
@@ -553,6 +559,11 @@ export class DailyRuntimeService {
       },
       agentId,
     });
+    const localIssue = this.issues.get(input.issueId);
+    if (result.run.status === "awaiting_approval") {
+      if (localIssue && !localIssue.runIds.includes(result.run.id)) this.issues.update(input.issueId, { runIds: [...localIssue.runIds, result.run.id] });
+      return { ...result, contextPackage: undefined };
+    }
     const contextPackage = this.contextBuilder.build({
       id: `context-${result.run.id}`,
       issueId: input.issueId,
@@ -561,13 +572,37 @@ export class DailyRuntimeService {
       createdBy: agentId,
       createdAt: new Date().toISOString(),
     });
-    const localIssue = this.issues.get(input.issueId);
     if (localIssue) {
       this.issues.update(input.issueId, {
         runIds: [...localIssue.runIds, result.run.id],
         outputContextPackageIds: [...localIssue.outputContextPackageIds, contextPackage.id],
       });
     }
+    return { ...result, contextPackage };
+  }
+
+  async approveRun(input: RunApprovalInput) {
+    const existingRun = this.runs.get(input.runId);
+    if (!existingRun) throw new Error(`Run not found: ${input.runId}`);
+    const issue = this.issues.get(existingRun.issueId);
+    if (!issue) throw new Error(`Issue not found: ${existingRun.issueId}`);
+    const agentId = existingRun.agentId ?? issue.agentId ?? "agent-investigator";
+    const result = await this.coordinator.approveAndResume(input.runId, {
+      approverId: input.approverId?.trim() || "desktop-user",
+      reason: input.reason,
+    });
+    const contextPackage = this.contextBuilder.build({
+      id: `context-${result.run.id}`,
+      issueId: issue.id,
+      objective: issue.description ?? issue.title,
+      evidence: result.evidence,
+      createdBy: agentId,
+      createdAt: new Date().toISOString(),
+    });
+    this.issues.update(issue.id, {
+      runIds: issue.runIds.includes(result.run.id) ? issue.runIds : [...issue.runIds, result.run.id],
+      outputContextPackageIds: [...issue.outputContextPackageIds, contextPackage.id],
+    });
     return { ...result, contextPackage };
   }
 

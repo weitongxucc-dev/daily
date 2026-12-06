@@ -199,6 +199,12 @@ declare global {
         run: { id: string; issueId: string; agentId?: string; status: string; outputEvidenceIds: string[]; startedAt?: string; finishedAt?: string };
         connectorCall: { status: string };
         evidence: Array<{ id: string; status: string }>;
+        contextPackage?: { id: string; digest: string; evidenceRefs: string[]; status: string };
+      }>;
+      approveRun: (input: { runId: string; approverId?: string; reason?: string }) => Promise<{
+        run: { id: string; issueId: string; agentId?: string; status: string; outputEvidenceIds: string[]; startedAt?: string; finishedAt?: string };
+        connectorCall: { status: string };
+        evidence: Array<{ id: string; status: string }>;
         contextPackage: { id: string; digest: string; evidenceRefs: string[]; status: string };
       }>;
       getRun: (runId: string) => Promise<{ id: string; status: string } | undefined>;

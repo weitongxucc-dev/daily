@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld("dailyDesktop", {
   configureGitHubSource: (input: { repository: string; ref?: string; baseUrl?: string }) => ipcRenderer.invoke("github:configure", input),
   startGitHubResearch: (input: { issueId: string; question: string; repository: string; ref?: string }) => ipcRenderer.invoke("github:research", input),
   startRun: (input: { issueId: string; question: string; targetPath: string }) => ipcRenderer.invoke("run:start", input),
+  approveRun: (input: { runId: string; approverId?: string; reason?: string }) => ipcRenderer.invoke("run:approve", input),
   getRun: (runId: string) => ipcRenderer.invoke("run:get", runId),
   createSquadRun: (input: { issueId: string; strategy?: "sequential" | "parallel"; squadRunId?: string; parentRunId?: string; idempotencyKey?: string }) => ipcRenderer.invoke("squad:create-run", input),
   executeSquadAgent: (input: { squadRunId: string; agentId: string; question: string; targetPath: string; actorId?: string }) => ipcRenderer.invoke("squad:execute-agent", input),

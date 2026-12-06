@@ -91,6 +91,7 @@ try {
   assert.ok(evidence, "the run should produce evidence");
   service.reviewEvidence(evidence.id, "approved", "reviewer-lifecycle");
   const contextPackage = runResult.contextPackage;
+  assert.ok(contextPackage, "completed run should produce a Context Package");
   assert.deepEqual(contextPackage.sourceIssueIds, [sourceIssue.id]);
   assert.deepEqual(contextPackage.evidenceRefs, [evidence.id]);
   await assert.rejects(
