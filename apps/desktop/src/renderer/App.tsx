@@ -46,6 +46,7 @@ type RunRecord = {
   id: string;
   issueId: string;
   agentId?: string;
+  squadRunId?: string;
   runtimeId?: string;
   status: string;
   connectorCallIds: string[];
@@ -260,6 +261,7 @@ function App() {
   async function approveCurrentRun() {
     const desktop = window.dailyDesktop;
     if (!desktop?.approveRun || !runState?.id || !selectedIssue) return;
+    const selectedRun = selectedIssue.runs?.find((run) => run.id === runState.id);
     try {
       const result = await desktop.approveRun({ runId: runState.id, approverId: "desktop-user" });
       setRunState({
@@ -268,12 +270,16 @@ function App() {
         agentId: result.run.agentId,
         status: result.run.status,
         evidenceCount: result.evidence.length,
-        message: "Approval recorded. Evidence captured and saved locally.",
+        message: result.contextPackage ? "Approval recorded. Evidence captured and saved locally." : "Approval recorded. The Squad can continue with the remaining Agents.",
         startedAt: result.run.startedAt,
         finishedAt: result.run.finishedAt,
-        contextPackageId: result.contextPackage.id,
+        contextPackageId: result.contextPackage?.id,
       });
-      setContextPackage(result.contextPackage);
+      if (result.contextPackage) setContextPackage(result.contextPackage);
+      if (selectedRun?.squadRunId && desktop.getSquadStatus) {
+        const status = await desktop.getSquadStatus(selectedRun.squadRunId);
+        if (status) setSquadState((current) => current ? { ...current, ...status, message: status.childRuns.some((child) => child.status === "awaiting_approval") ? "Squad is waiting for another approval." : `Squad Run ${status.squadRun.status}.` } : { ...status });
+      }
       const [runs, evidence] = await Promise.all([desktop.listIssueRuns(selectedIssue.id), desktop.listIssueEvidence(selectedIssue.id)]);
       const mappedEvidence = mapEvidence(evidence);
       setSelectedIssue((current) => current ? ({ ...current, evidenceCount: mappedEvidence.length, evidence: mappedEvidence, runs, runCount: runs.length }) : current);
@@ -340,14 +346,21 @@ function App() {
         return result;
       };
       if (strategy === "parallel") await Promise.all(members.map(execute));
-      else for (const member of members) await execute(member);
+      else {
+        for (const member of members) {
+          const result = await execute(member);
+          if (result.run.status === "awaiting_approval") break;
+        }
+      }
       const summary = await desktop.summarizeSquadRun(created.id);
-      setSquadState({ squadRun: summary.squadRun, childRuns: summary.childRuns, summaryOutputEvidenceIds: summary.summaryOutputEvidenceIds, contextPackageId: summary.contextPackage.id, message: summary.squadRun.status === "completed" ? "All Squad Agents completed." : `Squad Run ${summary.squadRun.status}.` });
-      setRunState({ id: summary.squadRun.id, issueId: issue.id, status: summary.squadRun.status, evidenceCount: summary.summaryOutputEvidenceIds.length, message: summary.squadRun.status === "completed" ? "Squad evidence captured and summarized." : `Squad Run ${summary.squadRun.status}.`, startedAt: summary.squadRun.createdAt, finishedAt: summary.squadRun.updatedAt, contextPackageId: summary.contextPackage.id });
+      const pendingChild = summary.childRuns.find((child) => child.status === "awaiting_approval");
+      setSquadState({ squadRun: summary.squadRun, childRuns: summary.childRuns, summaryOutputEvidenceIds: summary.summaryOutputEvidenceIds, contextPackageId: summary.contextPackage?.id, message: pendingChild ? "Squad is waiting for approval before continuing." : summary.squadRun.status === "completed" ? "All Squad Agents completed." : `Squad Run ${summary.squadRun.status}.` });
+      if (summary.contextPackage) setContextPackage(summary.contextPackage);
+      setRunState({ id: pendingChild?.id ?? summary.squadRun.id, issueId: issue.id, agentId: pendingChild?.agentId, status: pendingChild?.status ?? summary.squadRun.status, evidenceCount: summary.summaryOutputEvidenceIds.length, message: pendingChild ? "Waiting for human approval before continuing the Squad." : summary.squadRun.status === "completed" ? "Squad evidence captured and summarized." : `Squad Run ${summary.squadRun.status}.`, startedAt: pendingChild?.startedAt ?? summary.squadRun.createdAt, finishedAt: summary.squadRun.status === "completed" ? summary.squadRun.updatedAt : undefined, contextPackageId: summary.contextPackage?.id });
       const [runs, evidence] = await Promise.all([desktop.listIssueRuns(issue.id), desktop.listIssueEvidence(issue.id)]);
       const mappedEvidence = mapEvidence(evidence);
       setSelectedIssue((current) => current ? ({ ...current, evidenceCount: mappedEvidence.length, evidence: mappedEvidence, runs, runCount: runs.length }) : current);
-      setSelectedRunId(summary.childRuns.at(-1)?.id);
+      setSelectedRunId(pendingChild?.id ?? summary.childRuns.at(-1)?.id);
     } catch (error) {
       setSquadState((current) => current ? { ...current, message: error instanceof Error ? error.message : String(error) } : current);
       setRunState({ id: "squad-failed", issueId: issue.id, status: "failed", evidenceCount: 0, message: error instanceof Error ? error.message : String(error) });

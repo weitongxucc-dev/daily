@@ -589,6 +589,14 @@ export class DailyRuntimeService {
     if (!existingRun) throw new Error(`Run not found: ${input.runId}`);
     const issue = this.issues.get(existingRun.issueId);
     if (!issue) throw new Error(`Issue not found: ${existingRun.issueId}`);
+    if (existingRun.squadRunId) {
+      const result = await this.squadCoordinator.approveChildRun(existingRun.squadRunId, existingRun.id, {
+        approverId: input.approverId?.trim() || "desktop-user",
+        reason: input.reason,
+      });
+      const contextPackage = result.squadRun.status === "completed" ? this.summarizeSquadRun(result.squadRun.id).contextPackage : undefined;
+      return { ...result, contextPackage };
+    }
     const agentId = existingRun.agentId ?? issue.agentId ?? "agent-investigator";
     const result = await this.coordinator.approveAndResume(input.runId, {
       approverId: input.approverId?.trim() || "desktop-user",
@@ -690,6 +698,7 @@ export class DailyRuntimeService {
     const configuredSquad = squadRun.squadId ? this.squads.get(squadRun.squadId) : undefined;
     const expectedCount = configuredSquad?.members.length ?? issue.agentIds?.length ?? (issue.agentId ? 1 : 0);
     const result = this.squadCoordinator.summarize(squadRunId, expectedCount);
+    if (result.squadRun.status !== "completed") return { ...result, contextPackage: undefined };
     const evidence = result.summaryOutputEvidenceIds
       .map((id) => this.evidence.get(id))
       .filter((item): item is Evidence => Boolean(item));

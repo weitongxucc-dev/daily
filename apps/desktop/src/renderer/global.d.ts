@@ -196,21 +196,21 @@ declare global {
       listGitHubPullRequests?: (input?: GitHubReadRequest) => Promise<GitHubReadResult>;
       listGitHubCommits?: (input?: GitHubReadRequest) => Promise<GitHubReadResult>;
       startRun: (input: { issueId: string; question: string; targetPath: string }) => Promise<{
-        run: { id: string; issueId: string; agentId?: string; status: string; outputEvidenceIds: string[]; startedAt?: string; finishedAt?: string };
+        run: { id: string; issueId: string; agentId?: string; squadRunId?: string; status: string; outputEvidenceIds: string[]; startedAt?: string; finishedAt?: string };
         connectorCall: { status: string };
         evidence: Array<{ id: string; status: string }>;
         contextPackage?: { id: string; digest: string; evidenceRefs: string[]; status: string };
       }>;
       approveRun: (input: { runId: string; approverId?: string; reason?: string }) => Promise<{
-        run: { id: string; issueId: string; agentId?: string; status: string; outputEvidenceIds: string[]; startedAt?: string; finishedAt?: string };
+        run: { id: string; issueId: string; agentId?: string; squadRunId?: string; status: string; outputEvidenceIds: string[]; startedAt?: string; finishedAt?: string };
         connectorCall: { status: string };
         evidence: Array<{ id: string; status: string }>;
-        contextPackage: { id: string; digest: string; evidenceRefs: string[]; status: string };
+        contextPackage?: { id: string; digest: string; evidenceRefs: string[]; status: string };
       }>;
       getRun: (runId: string) => Promise<{ id: string; status: string } | undefined>;
       createSquadRun: (input: { issueId: string; strategy?: "sequential" | "parallel"; squadRunId?: string; parentRunId?: string; idempotencyKey?: string }) => Promise<SquadRunRecord>;
       executeSquadAgent: (input: { squadRunId: string; agentId: string; question: string; targetPath: string; actorId?: string }) => Promise<{ run: SquadChildRunRecord; evidence: Array<{ id: string; status: string }>; squadRun: SquadRunRecord }>;
-      summarizeSquadRun: (squadRunId: string) => Promise<{ squadRun: SquadRunRecord; childRuns: SquadChildRunRecord[]; summaryOutputEvidenceIds: string[]; errors: Array<{ agentId: string; runId: string; error: { code: string; message: string; retryable: boolean } }>; contextPackage: { id: string; digest: string; evidenceRefs: string[]; status: string } }>;
+      summarizeSquadRun: (squadRunId: string) => Promise<{ squadRun: SquadRunRecord; childRuns: SquadChildRunRecord[]; summaryOutputEvidenceIds: string[]; errors: Array<{ agentId: string; runId: string; error: { code: string; message: string; retryable: boolean } }>; contextPackage?: { id: string; digest: string; evidenceRefs: string[]; status: string } }>;
       getSquadStatus: (squadRunId: string) => Promise<{ squadRun: SquadRunRecord; childRuns: SquadChildRunRecord[]; summaryOutputEvidenceIds: string[] } | undefined>;
       resumeSquadRun?: (input: { squadRunId: string; question: string; targetPath: string; actorId?: string }) => Promise<{ squadRun: SquadRunRecord; childRuns: SquadChildRunRecord[]; summaryOutputEvidenceIds: string[]; contextPackage?: ContextPackageRecord }>;
       retrySquadRun?: (input: { squadRunId: string; question: string; targetPath: string; actorId?: string }) => Promise<{ squadRun: SquadRunRecord; childRuns: SquadChildRunRecord[]; summaryOutputEvidenceIds: string[]; contextPackage?: ContextPackageRecord }>;

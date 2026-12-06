@@ -129,6 +129,7 @@ export class SingleAgentRunCoordinator {
       if (pending) return { run: current, connectorCall: pendingConnectorCall(current, pending.connectorId, pending.capability, pending.input), evidence: [] };
       throw new Error(`Run is awaiting approval: ${current.id}`);
     }
+    if (current.status === "queued") this.pendingExecutions.delete(input.run.id);
     if (current.status === "queued") {
       this.runs.appendEvent({ type: "run.queued", eventId: `${current.id}:queued`, entityId: current.id, payload: { runId: current.id } });
       this.runs.transition(current.id, "dispatched");

@@ -1,7 +1,7 @@
 import type { ConnectorCallRequest } from '../../connectors/src/contracts.ts';
 import type { Evidence, Id, Run, RunError, SquadRun } from '../../contracts/src/index.ts';
 import { createQueuedRun, type RunStore, type Clock, systemClock } from './index.ts';
-import { SingleAgentRunCoordinator } from './coordinator.ts';
+import { SingleAgentRunCoordinator, type ApprovalDecision } from './coordinator.ts';
 import { type SquadRunStore } from './squad-store.ts';
 
 export interface SquadAgentTask<TInput = unknown> {
@@ -101,6 +101,9 @@ export class SquadRunCoordinator {
 
     const latest = this.squadRuns.get(current.id)!;
     if (latest.status === 'cancelled' || this.cancellationRequests.has(current.id)) return this.collectResult(current.id, results, errors);
+    if (latest.childRunIds.some((childRunId) => this.runs.get(childRunId)?.status === 'awaiting_approval')) {
+      return this.collectResult(current.id, results, errors);
+    }
     const summaryOutputEvidenceIds = [...new Set(results.flatMap((item) => item?.run.outputEvidenceIds ?? []))];
     this.squadRuns.attachSummaryOutputEvidence(current.id, summaryOutputEvidenceIds);
     if (current.parentRunId && this.runs.get(current.parentRunId)) {
@@ -116,6 +119,26 @@ export class SquadRunCoordinator {
   /** Re-enter a persisted queued or running Squad Run after a client restart. */
   async resume(input: SquadRunInput): Promise<SquadRunResult> {
     return this.execute(input);
+  }
+
+  /** Approve one persisted child Run and refresh the parent Squad state. */
+  async approveChildRun(squadRunId: Id, childRunId: Id, decision: ApprovalDecision): Promise<SquadRunResult & { run: Run; connectorCall: Awaited<ReturnType<SingleAgentRunCoordinator['approveAndResume']>>['connectorCall']; evidence: Evidence[] }> {
+    const squadRun = this.squadRuns.get(squadRunId);
+    if (!squadRun) throw new Error(`Squad Run not found: ${squadRunId}`);
+    if (!squadRun.childRunIds.includes(childRunId)) throw new Error(`Run ${childRunId} is not a child of Squad Run ${squadRunId}`);
+    try {
+      const result = await this.singleAgent.approveAndResume(childRunId, decision);
+      this.squadRuns.recordChildRun(squadRunId, childRunId, result.run.status, result.run.error);
+      const summary = this.summarize(squadRunId, squadRun.childRunIds.length);
+      return { ...summary, run: result.run, connectorCall: result.connectorCall, evidence: result.evidence };
+    } catch (error) {
+      const failed = this.runs.get(childRunId);
+      if (failed) {
+        this.squadRuns.recordChildRun(squadRunId, childRunId, failed.status, failed.error);
+        this.summarize(squadRunId, squadRun.childRunIds.length);
+      }
+      throw error;
+    }
   }
 
   /** Re-queue a failed, blocked, or cancelled Squad Run and its unfinished children. */

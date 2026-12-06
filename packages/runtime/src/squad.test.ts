@@ -120,6 +120,30 @@ if (incrementalSummary.squadRun.status !== 'completed' || incrementalSummary.sum
   throw new Error('incremental Squad summary did not close with all evidence');
 }
 
+const approvalRuns = new InMemoryRunStore(clock);
+const approvalCallCount = { value: 0 };
+const getApprovalCallCount = (): number => approvalCallCount.value;
+const approvalConnector: ConnectorClient = {
+  describe: () => ({
+    id: 'approval-fake', name: 'Approval Fake', kind: 'custom', version: '1', dataLocality: 'local', runtimeRequirements: [],
+    capabilities: [{ name: 'run', description: 'approval test', access: 'write', inputSchema: {}, outputSchema: {}, producesEvidence: true, supportsCancellation: false, supportsPagination: false, requiresApproval: true }],
+  }),
+  health: async () => ({ ok: true }),
+  call: async <TInput, TOutput>(request: ConnectorCallRequest<TInput>): Promise<ConnectorCallResponse<TOutput>> => {
+    approvalCallCount.value += 1;
+    return { callId: `${request.context.runId}:approval`, output: {} as TOutput };
+  },
+};
+const approvalSquads = new InMemorySquadRunStore(clock);
+const approvalCoordinator = new SquadRunCoordinator(approvalRuns, approvalSquads, new SingleAgentRunCoordinator(approvalRuns, new InMemoryEvidenceStore(), new Map([['approval-fake', approvalConnector]]), clock), clock);
+const approvalSquad = createQueuedSquadRun({ id: 'squad-run-approval', issueId: 'issue-squad', strategy: 'sequential', idempotencyKey: 'squad-run-approval' }, clock);
+const approvalInput = { squadRun: approvalSquad, assignments: [{ agentId: 'agent-approval', role: 'writer', order: 0, connectorId: 'approval-fake', capability: 'run', input: { value: 'review' }, context: { workspaceId: 'workspace-1', actorId: 'user-1', idempotencyKey: 'squad-approval' } }] };
+const approvalPending = await approvalCoordinator.execute(approvalInput);
+if (getApprovalCallCount() !== 0 || approvalPending.squadRun.status !== 'running' || approvalPending.childRuns[0]?.status !== 'awaiting_approval') throw new Error('Squad approval did not pause the child Run');
+if (approvalCoordinator.summarize(approvalSquad.id, 1).squadRun.status !== 'running') throw new Error('Squad summary closed while approval was pending');
+const approvalResumed = await approvalCoordinator.approveChildRun(approvalSquad.id, approvalPending.childRuns[0].id, { approverId: 'reviewer-1' });
+if (getApprovalCallCount() !== 1 || approvalResumed.squadRun.status !== 'completed' || approvalResumed.run.status !== 'completed') throw new Error('Squad child approval did not complete the Squad');
+
 const invalid = new InMemorySquadRunStore(clock);
 invalid.create(createQueuedSquadRun({ id: 'invalid', issueId: 'issue-squad', strategy: 'sequential', idempotencyKey: 'invalid' }, clock));
 invalid.transition('invalid', 'running');
