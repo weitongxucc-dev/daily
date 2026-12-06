@@ -2,7 +2,7 @@
 
 ## 使用规则
 
-本文档是当前实现任务的唯一清单。PRD 定义产品目标和验收，`docs/product-boundary.md` 定义 Daily 与 Plane、Multica 的关系。GitHub 仓库截至 2026-12-06 没有开放或已关闭的正式 Issue，因此以下编号用于本地开发分工，不代表 GitHub Issue 编号。
+本文档是当前实现任务的本地索引。PRD 定义产品目标和验收，`docs/product-boundary.md` 定义 Daily 与 Plane、Multica 的关系，GitHub Issue 是执行状态和协作入口。编号与 GitHub Issue 一一对应，状态变更需要同步更新两处。
 
 状态只使用四种值：`已完成`、`进行中`、`待开始`、`搁置`。实现任务完成后补充验证命令和提交引用，再更新状态。
 
@@ -10,7 +10,7 @@
 
 | 编号 | 状态 | 任务 | 完成条件 |
 | --- | --- | --- | --- |
-| [DAILY-001](https://github.com/weitongxucc-dev/daily/issues/1) | 待开始 | 隔离 Plane 兼容代码 | Daily 核心 contracts、runtime、preload 和默认 Renderer 不依赖 Plane。Plane 代码移入明确的可选边界，或经过单独评审后移除。无 Plane 配置时核心测试和桌面启动均通过。 |
+| [DAILY-001](https://github.com/weitongxucc-dev/daily/issues/1) | 已完成 | 隔离 Plane 兼容代码 | Daily 核心 contracts、runtime、preload 和默认 Renderer 不依赖 Plane。Plane 代码移入明确的可选边界，或经过单独评审后移除。无 Plane 配置时核心测试和桌面启动均通过。 |
 | [DAILY-002](https://github.com/weitongxucc-dev/daily/issues/2) | 待开始 | 接入真实 Agent Provider | `Agent.instructions`、`model`、预算和审批策略进入真实执行链路。单 Agent Run 能调用一个可配置模型或本地 Provider，并将输出转成带来源的 Evidence。 |
 | [DAILY-003](https://github.com/weitongxucc-dev/daily/issues/3) | 待开始 | 以本地 Workspace 数据替代演示数据 | Renderer 不再把硬编码 Issue、项目、阶段和进度作为默认权威。空工作区、已有数据和重启恢复均显示真实本地状态。 |
 | [DAILY-004](https://github.com/weitongxucc-dev/daily/issues/4) | 待开始 | 完善 Issue 生命周期和自定义类型 | 支持状态转换、阶段移动、自定义字段、完成条件、父子 Issue 和关系的读取、编辑与持久化。用户创建的 Issue Type 能在完整流程中生效。 |
@@ -42,6 +42,7 @@
 - `DAILY-103` Agent Registry、单 Agent Run、Squad Run、恢复、重试和取消基础能力。
 - `DAILY-104` REA CLI 配置、健康检查、Evidence 协议和失败状态。
 - `DAILY-105` GitHub 只读研究入口、Context 冲突审核和桌面端 IPC 桥接。
+- `DAILY-106` Plane 从核心 contracts、Runtime、Main、Preload 和默认 Renderer 移出，保留在隔离的可选兼容包中。
 
 ## 推荐顺序
 

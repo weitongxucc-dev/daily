@@ -4,7 +4,6 @@ type View = "overview" | "issue" | "evidence" | "deliverable";
 
 type Issue = {
   id: string;
-  planeId?: string;
   agentId?: string;
   agentIds?: string[];
   squadId?: string;
@@ -18,7 +17,6 @@ type Issue = {
   evidence?: EvidenceItem[];
   runs?: RunRecord[];
   runCount?: number;
-  comments?: Array<{ id: string; text: string; createdAt: string }>;
 };
 
 type SquadMemberConfig = { agentId: string; role: string };
@@ -56,16 +54,6 @@ type RunRecord = {
   startedAt?: string;
   finishedAt?: string;
   error?: { code: string; message: string; retryable: boolean; details?: unknown };
-};
-
-type PlaneConnectionStatus = {
-  configured: boolean;
-  baseUrl?: string;
-  workspaceSlug?: string;
-  projectId?: string;
-  user?: { id: string; email?: string; displayName?: string };
-  projects?: Array<{ id: string; identifier: string; name: string; description?: string }>;
-  error?: string;
 };
 
 type RunState = {
@@ -145,8 +133,6 @@ function App() {
   const [activeView, setActiveView] = useState<View>("overview");
   const [selectedIssue, setSelectedIssue] = useState(issues[0]);
   const [runOpen, setRunOpen] = useState(true);
-  const [connection, setConnection] = useState<PlaneConnectionStatus>({ configured: false });
-  const [showConnect, setShowConnect] = useState(false);
   const [runState, setRunState] = useState<RunState | undefined>();
   const [selectedRunId, setSelectedRunId] = useState<string | undefined>();
   const [workspaceIssues, setWorkspaceIssues] = useState<Issue[]>(issues);
@@ -170,7 +156,6 @@ function App() {
   useEffect(() => {
     const desktop = window.dailyDesktop;
     if (!desktop) return;
-    void desktop.getPlaneConnection().then(setConnection);
     void desktop.getWorkspace().then((workspace) => setWorkspaceRoot(workspace.workspaceRoot));
     void desktop.listIssueTypes().then((types) => setIssueTypes(types)).catch(() => undefined);
     void desktop.listAgents().then((items) => setAgents(items)).catch(() => undefined);
@@ -243,27 +228,6 @@ function App() {
     return () => { active = false; };
   }, [selectedIssue.id]);
 
-  useEffect(() => {
-    const desktop = window.dailyDesktop;
-    if (!desktop || !connection.configured || !connection.projectId || !selectedIssue.planeId) return;
-    void desktop.getPlaneIssue({ issueId: selectedIssue.planeId ?? selectedIssue.id, projectId: connection.projectId }).then((issue) => {
-      setSelectedIssue((current) => ({
-        ...current,
-        id: issue.identifier,
-        planeId: issue.id,
-        title: issue.name,
-        description: issue.description ?? current.description,
-        status: displayIssueStatus(issue.status),
-      }));
-      void desktop.listPlaneComments({ issueId: issue.id, projectId: connection.projectId }).then((comments) => {
-        setSelectedIssue((current) => ({
-          ...current,
-          comments: comments.map((comment) => ({ id: comment.id, text: comment.commentText ?? stripHtml(comment.commentHtml), createdAt: comment.createdAt })),
-        }));
-      }).catch(() => undefined);
-    }).catch(() => undefined);
-  }, [connection.configured, connection.projectId, selectedIssue.id]);
-
   const activeLabel = useMemo(
     () => navItems.find((item) => item.id === activeView)?.label ?? "Project overview",
     [activeView],
@@ -272,17 +236,6 @@ function App() {
   function selectIssue(issue: Issue) {
     setSelectedIssue(issue);
     setActiveView("issue");
-  }
-
-  async function connectPlane(input: { baseUrl: string; workspaceSlug: string; apiKey: string; projectId?: string }) {
-    if (!window.dailyDesktop) return;
-    try {
-      const next = await window.dailyDesktop.connectPlane(input);
-      setConnection(next);
-      setShowConnect(false);
-    } catch (error) {
-      setConnection({ configured: false, error: error instanceof Error ? error.message : String(error) });
-    }
   }
 
   async function runIssue(issue: Issue) {
@@ -296,7 +249,6 @@ function App() {
         issueId: issue.id,
         question: issue.description,
         targetPath: "workspace://current-project",
-        planeIssueId: issue.planeId,
       });
       setRunState({
         id: result.run.id,
@@ -313,13 +265,6 @@ function App() {
       const mappedEvidence = mapEvidence(evidence);
       setSelectedIssue((current) => ({ ...current, evidenceCount: mappedEvidence.length, evidence: mappedEvidence, runs, runCount: runs.length }));
       setSelectedRunId(result.run.id);
-      if (connection.configured && connection.projectId && issue.planeId) {
-        const comments = await window.dailyDesktop.listPlaneComments({ issueId: issue.planeId, projectId: connection.projectId });
-        setSelectedIssue((current) => ({
-          ...current,
-          comments: comments.map((comment) => ({ id: comment.id, text: comment.commentText ?? stripHtml(comment.commentHtml), createdAt: comment.createdAt })),
-        }));
-      }
     } catch (error) {
       setRunState({ id: "failed", status: "failed", evidenceCount: 0, message: error instanceof Error ? error.message : String(error) });
     }
@@ -535,25 +480,6 @@ function App() {
     }
   }
 
-  async function addComment(issue: Issue, text: string) {
-    if (!window.dailyDesktop || !connection.configured || !connection.projectId || !issue.planeId) return;
-    try {
-      const comment = await window.dailyDesktop.addPlaneComment({ issueId: issue.planeId ?? issue.id, text, projectId: connection.projectId });
-      setSelectedIssue((current) => ({
-        ...current,
-        comments: [...(current.comments ?? []), { id: comment.id, text: comment.commentText ?? stripHtml(comment.commentHtml), createdAt: comment.createdAt }],
-      }));
-    } catch (error) {
-      setRunState((current) => ({
-        id: current?.id ?? "comment",
-        status: current?.status ?? "ready",
-        evidenceCount: current?.evidenceCount ?? 0,
-        contextPackageId: current?.contextPackageId,
-        message: error instanceof Error ? error.message : String(error),
-      }));
-    }
-  }
-
   async function saveReaSettings(input: { command: string; args: string[]; cwd?: string; timeoutMs?: number; maxOutputBytes?: number; env?: Record<string, string> }) {
     if (!window.dailyDesktop) return;
     try {
@@ -641,7 +567,7 @@ function App() {
           </div>
 
           {activeView === "overview" && <Overview items={workspaceIssues} onSelectIssue={selectIssue} />}
-          {activeView === "issue" && <IssueWorkspace issue={selectedIssue} agents={agents} selectedRunId={selectedRunId} onSelectRun={setSelectedRunId} onRun={runIssue} onRunGitHubResearch={runGitHubResearch} onRunSquad={runSquad} onHandoff={createSolutionIssue} onComment={addComment} onReviewContext={reviewContext} onReviewConflict={reviewContextConflict} onCreateDeliverable={createDeliverable} contextStatus={runState?.contextStatus} contextPackage={contextPackage} githubSource={githubSource} onConfigureGithub={() => setShowGithubSource(true)} canHandoff={Boolean(runState?.contextPackageId)} canComment={Boolean(connection.configured && connection.projectId && selectedIssue.planeId)} squadState={squadState} squadControlBusy={squadControlBusy} onControlSquad={(action) => void controlSquadRun(action)} onConfigureSquad={() => setShowSquadConfig(true)} />}
+          {activeView === "issue" && <IssueWorkspace issue={selectedIssue} agents={agents} selectedRunId={selectedRunId} onSelectRun={setSelectedRunId} onRun={runIssue} onRunGitHubResearch={runGitHubResearch} onRunSquad={runSquad} onHandoff={createSolutionIssue} onReviewContext={reviewContext} onReviewConflict={reviewContextConflict} onCreateDeliverable={createDeliverable} contextStatus={runState?.contextStatus} contextPackage={contextPackage} githubSource={githubSource} onConfigureGithub={() => setShowGithubSource(true)} canHandoff={Boolean(runState?.contextPackageId)} squadState={squadState} squadControlBusy={squadControlBusy} onControlSquad={(action) => void controlSquadRun(action)} onConfigureSquad={() => setShowSquadConfig(true)} />}
           {activeView === "evidence" && <EvidenceViewer issue={selectedIssue} onReviewEvidence={reviewEvidence} />}
           {activeView === "deliverable" && <DeliverablePreview deliverables={deliverables} selectedIssueId={selectedIssue.id} onExport={exportDeliverable} />}
         </main>
@@ -676,7 +602,6 @@ function App() {
       </div>
 
       {runOpen && <RunConsole issue={selectedIssue} agents={agents} selectedRunId={selectedRunId} onSelectRun={setSelectedRunId} runState={runState} />}
-      {showConnect && <PlaneConnectModal connection={connection} onClose={() => setShowConnect(false)} onSubmit={connectPlane} />}
       {showNewIssue && <NewIssueModal issueTypes={issueTypes} agents={agents} onClose={() => setShowNewIssue(false)} onSubmit={createIssue} onCreateType={createIssueType} />}
       {showAgents && <AgentManagerModal agents={agents} onClose={() => setShowAgents(false)} onSubmit={saveAgent} />}
       {showSettings && <SettingsModal settings={reaSettings} health={reaHealth} onClose={() => setShowSettings(false)} onSave={saveReaSettings} onHealthCheck={checkReaHealth} />}
@@ -792,13 +717,7 @@ function runConnectorName(run: RunRecord, agents: Array<{ id: string; name: stri
   return connectorIds?.length ? connectorIds.join(", ") : "—";
 }
 
-function stripHtml(value: string): string {
-  return value.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
-}
-
-function IssueWorkspace({ issue, agents, selectedRunId, onSelectRun, onRun, onRunGitHubResearch, onRunSquad, onHandoff, onComment, onReviewContext, onReviewConflict, onCreateDeliverable, contextStatus, contextPackage, githubSource, onConfigureGithub, canHandoff, canComment, squadState, squadControlBusy, onControlSquad, onConfigureSquad }: { issue: Issue; agents: DailyAgent[]; selectedRunId?: string; onSelectRun: (runId: string) => void; onRun: (issue: Issue) => void; onRunGitHubResearch: (issue: Issue) => Promise<void>; onRunSquad: (issue: Issue, members: SquadMemberConfig[], strategy: "sequential" | "parallel") => Promise<void>; onHandoff: (issue: Issue) => void; onComment: (issue: Issue, text: string) => Promise<void>; onReviewContext: (status: "in_review" | "approved" | "superseded") => Promise<void>; onReviewConflict: (input: { conflictId: string; status: "in_review" | "resolved" | "accepted_uncertainty"; resolution?: string; selectedViewId?: string; confidenceAfter?: number }) => Promise<void>; onCreateDeliverable: (issue: Issue) => Promise<void>; contextStatus?: string; contextPackage?: ContextPackageState; githubSource: GitHubSourceConfig; onConfigureGithub: () => void; canHandoff: boolean; canComment: boolean; squadState?: SquadState; squadControlBusy: boolean; onControlSquad: (action: "resume" | "retry" | "cancel") => void; onConfigureSquad: () => void }) {
-  const [commentText, setCommentText] = useState("");
-  const comments = issue.comments ?? [];
+function IssueWorkspace({ issue, agents, selectedRunId, onSelectRun, onRun, onRunGitHubResearch, onRunSquad, onHandoff, onReviewContext, onReviewConflict, onCreateDeliverable, contextStatus, contextPackage, githubSource, onConfigureGithub, canHandoff, squadState, squadControlBusy, onControlSquad, onConfigureSquad }: { issue: Issue; agents: DailyAgent[]; selectedRunId?: string; onSelectRun: (runId: string) => void; onRun: (issue: Issue) => void; onRunGitHubResearch: (issue: Issue) => Promise<void>; onRunSquad: (issue: Issue, members: SquadMemberConfig[], strategy: "sequential" | "parallel") => Promise<void>; onHandoff: (issue: Issue) => void; onReviewContext: (status: "in_review" | "approved" | "superseded") => Promise<void>; onReviewConflict: (input: { conflictId: string; status: "in_review" | "resolved" | "accepted_uncertainty"; resolution?: string; selectedViewId?: string; confidenceAfter?: number }) => Promise<void>; onCreateDeliverable: (issue: Issue) => Promise<void>; contextStatus?: string; contextPackage?: ContextPackageState; githubSource: GitHubSourceConfig; onConfigureGithub: () => void; canHandoff: boolean; squadState?: SquadState; squadControlBusy: boolean; onControlSquad: (action: "resume" | "retry" | "cancel") => void; onConfigureSquad: () => void }) {
   const evidence = issue.evidence ?? [];
   const runs = issue.runs ?? [];
   const selectedRun = runs.find((run) => run.id === selectedRunId) ?? runs.at(-1);
@@ -811,7 +730,6 @@ function IssueWorkspace({ issue, agents, selectedRunId, onSelectRun, onRun, onRu
     <RunHistory runs={runs} agents={agents} selectedRunId={selectedRun?.id} onSelectRun={onSelectRun} evidence={selectedEvidence} />
     <section className="panel"><div className="panel-heading"><div><h3>Evidence produced</h3><p>{issue.evidenceCount} sources connected to this Issue · {issue.runCount ?? 0} Run(s)</p></div></div><div className="evidence-list">{evidence.length > 0 ? evidence.map((item) => <EvidenceRow key={item.id} title={item.title} source={item.source} kind={item.kind} />) : <div className="empty-state">No Evidence has been produced for this Issue.</div>}</div></section>
     {canHandoff && <section className="panel context-actions"><div className="panel-heading"><div><h3>Context Package</h3><p>Review the generated context before creating a deliverable or handoff.</p></div><span className="type-chip">{contextStatus ?? "draft"}</span></div><div className="detail-actions"><button className="secondary-button" type="button" onClick={() => void onReviewContext("approved")}>Approve Context</button><button className="secondary-button" type="button" disabled={!contextApproved} onClick={() => void onCreateDeliverable(issue)}>Generate Markdown</button></div>{contextPackage && <ContextConflictPanel contextPackage={contextPackage} onReview={onReviewConflict} />}</section>}
-    {(canComment || comments.length > 0) && <section className="panel"><div className="panel-heading"><div><h3>Plane activity</h3><p>{comments.length} comments from the connected Work Item</p></div></div><div className="comment-list">{comments.map((comment) => <div className="comment-row" key={comment.id}><span className="comment-dot" /><div><strong>{comment.text}</strong><span>{new Date(comment.createdAt).toLocaleString()}</span></div></div>)}</div>{canComment && <form className="comment-form" onSubmit={(event) => { event.preventDefault(); const value = commentText.trim(); if (!value) return; void onComment(issue, value).then(() => setCommentText("")); }}><textarea value={commentText} onChange={(event) => setCommentText(event.target.value)} placeholder="Add context or a decision for this Work Item…" rows={3} /><button className="secondary-button" type="submit" disabled={!commentText.trim()}>Add comment</button></form>}</section>}
   </div>;
 }
 
@@ -888,14 +806,6 @@ function SquadConfigModal({ issue, agents, onClose, onRun }: { issue: Issue; age
   }
 
   return <div className="modal-backdrop"><form className="connect-modal squad-modal" onSubmit={(event) => void submit(event)}><div className="modal-header"><div><div className="eyebrow">Issue collaboration</div><h2>Configure Squad</h2></div><button className="icon-button small" type="button" onClick={onClose} aria-label="Close">×</button></div><p className="modal-copy">Choose the Agents assigned to this Issue, give each one a role, and decide how their child Runs should execute.</p><label>Execution strategy<select value={strategy} onChange={(event) => setStrategy(event.target.value as "sequential" | "parallel")}><option value="parallel">Parallel · run together</option><option value="sequential">Sequential · follow the order below</option></select></label><div className="squad-agent-picker"><div className="picker-label">Agents</div>{agents.length > 0 ? agents.map((agent) => { const member = members.find((item) => item.agentId === agent.id); return <div className={`squad-agent-option ${member ? "selected" : ""}`} key={agent.id}><label className="checkbox-label"><input type="checkbox" checked={Boolean(member)} onChange={() => toggleAgent(agent.id)} /><span><strong>{agent.name}</strong><small>{agent.connectorIds.join(", ")}</small></span></label>{member && <input className="squad-role-input" value={member.role} onChange={(event) => updateRole(agent.id, event.target.value)} aria-label={`${agent.name} role`} placeholder="Role" required />}</div>; }) : <div className="empty-state">No Agents are available in this workspace.</div>}</div>{error && <div className="modal-error">{error}</div>}<div className="modal-actions"><button className="secondary-button" type="button" onClick={onClose}>Cancel</button><button className="primary-button" type="submit">Start Squad Run</button></div></form></div>;
-}
-
-function PlaneConnectModal({ connection, onClose, onSubmit }: { connection: PlaneConnectionStatus; onClose: () => void; onSubmit: (input: { baseUrl: string; workspaceSlug: string; apiKey: string; projectId?: string }) => void }) {
-  const [baseUrl, setBaseUrl] = useState(connection.baseUrl ?? "https://api.plane.so");
-  const [workspaceSlug, setWorkspaceSlug] = useState(connection.workspaceSlug ?? "");
-  const [projectId, setProjectId] = useState(connection.projectId ?? "");
-  const [apiKey, setApiKey] = useState("");
-  return <div className="modal-backdrop"><form className="connect-modal" onSubmit={(event) => { event.preventDefault(); onSubmit({ baseUrl, workspaceSlug, projectId: projectId || undefined, apiKey }); }}><div className="modal-header"><div><div className="eyebrow">Workspace connection</div><h2>Connect Plane</h2></div><button className="icon-button small" type="button" onClick={onClose} aria-label="Close">×</button></div><p className="modal-copy">Daily keeps the Plane API key in the Electron main process and stores it with the operating system secure storage when available.</p><label>Plane URL<input value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} placeholder="https://api.plane.so" required /></label><label>Workspace slug<input value={workspaceSlug} onChange={(event) => setWorkspaceSlug(event.target.value)} placeholder="my-team" required /></label><label>Project ID <span className="label-hint">optional</span><input value={projectId} onChange={(event) => setProjectId(event.target.value)} placeholder="project UUID" /></label><label>API key<input type="password" value={apiKey} onChange={(event) => setApiKey(event.target.value)} placeholder="Plane personal access token" required /></label>{connection.error && <div className="modal-error">{connection.error}</div>}<div className="modal-actions"><button className="secondary-button" type="button" onClick={onClose}>Cancel</button><button className="primary-button" type="submit">Connect and test</button></div></form></div>;
 }
 
 function SettingsModal({ settings, health, onClose, onSave, onHealthCheck }: { settings: ReaCliSettings; health?: ReaHealthStatus; onClose: () => void; onSave: (input: { command: string; args: string[]; cwd?: string; timeoutMs?: number; maxOutputBytes?: number; env?: Record<string, string> }) => Promise<void>; onHealthCheck: () => Promise<void> }) {

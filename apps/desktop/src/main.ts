@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { DailyRuntimeService, type DesktopRunInput, type GitHubConnectionInput, type GitHubReadRequest, type GitHubResearchInput, type PlaneConnectionInput, type ReaCliSettingsInput, type SolutionIssueInput, type SquadControlInput } from "./main/services/daily-runtime.ts";
+import { DailyRuntimeService, type DesktopRunInput, type GitHubConnectionInput, type GitHubReadRequest, type GitHubResearchInput, type ReaCliSettingsInput, type SolutionIssueInput, type SquadControlInput } from "./main/services/daily-runtime.ts";
 import type { AgentCreateInput, AgentUpdateInput } from "../../../packages/runtime/src/agent-store.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -51,14 +51,6 @@ app.whenReady().then(() => {
     version: app.getVersion(),
     mode: isDevelopment ? "development" : "production",
   }));
-  ipcMain.handle("plane:get-connection", (event) => {
-    assertTrustedSender(event);
-    return runtimeService.getConnectionStatus();
-  });
-  ipcMain.handle("plane:connect", async (event, input: PlaneConnectionInput) => {
-    assertTrustedSender(event);
-    return runtimeService.connectPlane(input);
-  });
   ipcMain.handle("rea:get-config", (event) => {
     assertTrustedSender(event);
     return runtimeService.getReaCliSettings();
@@ -245,22 +237,6 @@ app.whenReady().then(() => {
   ipcMain.handle("issue:list-evidence", (event, issueId: string) => {
     assertTrustedSender(event);
     return runtimeService.listIssueEvidence(issueId);
-  });
-  ipcMain.handle("plane:list-issues", async (event, projectId?: string) => {
-    assertTrustedSender(event);
-    return runtimeService.listPlaneIssues(projectId);
-  });
-  ipcMain.handle("plane:get-issue", async (event, input: { issueId: string; projectId?: string }) => {
-    assertTrustedSender(event);
-    return runtimeService.getPlaneIssue(input.issueId, input.projectId);
-  });
-  ipcMain.handle("plane:list-comments", async (event, input: { issueId: string; projectId?: string }) => {
-    assertTrustedSender(event);
-    return runtimeService.listPlaneComments(input.issueId, input.projectId);
-  });
-  ipcMain.handle("plane:add-comment", async (event, input: { issueId: string; text: string; projectId?: string }) => {
-    assertTrustedSender(event);
-    return runtimeService.addPlaneComment(input.issueId, input.text, input.projectId);
   });
   ipcMain.handle("issue:create-solution", async (event, input: SolutionIssueInput) => {
     assertTrustedSender(event);

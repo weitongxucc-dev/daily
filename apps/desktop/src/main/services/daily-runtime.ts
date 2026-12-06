@@ -5,12 +5,8 @@ import { safeStorage } from "electron";
 import { GitHubReadOnlyConnector, LocalFilesConnector, MockReaTransport, ReaCliTransport, ReaConnector } from "../../../../../packages/connectors/src/index.ts";
 import type { ConnectorContext, GitHubFetch, GitHubHttpClient, GitHubReadInput, GitHubTokenProvider, GitHubTokenResolver, ReaCliTransportOptions, ReaTransport } from "../../../../../packages/connectors/src/index.ts";
 import type { ConnectorCallResponse, ConnectorClient, EvidenceDraft } from "../../../../../packages/connectors/src/contracts.ts";
-import { PlaneHttpClient, type PlaneProject } from "../../../../../packages/plane-adapter/src/http.ts";
-import type { PlaneComment } from "../../../../../packages/plane-adapter/src/types.ts";
-import type { PlaneCurrentUser } from "../../../../../packages/plane-adapter/src/http.ts";
 import type { Agent, ConflictReviewStatus, ConflictView, ContextPackage, Contradiction, Deliverable, Evidence, EvidenceStatus, Issue, SquadExecutionStrategy, SquadRun } from "../../../../../packages/contracts/src/index.ts";
 import { JsonFileAuditStore, type AuditRecord } from "../../../../../packages/runtime/src/audit.ts";
-import { PlaneResourceStore } from "../../../../../packages/plane-reuse/src/resources.ts";
 import { JsonFileIssueStore } from "../../../../../packages/runtime/src/issue-store.ts";
 import { JsonFileWorkspaceStore, type WorkspaceSnapshot } from "../../../../../packages/runtime/src/workspace-store.ts";
 import { JsonFileAgentStore, type AgentCreateInput, type AgentUpdateInput } from "../../../../../packages/runtime/src/agent-store.ts";
@@ -24,28 +20,10 @@ import { createQueuedRun, createQueuedSquadRun } from "../../../../../packages/r
 import { JsonFileSquadRunStore, JsonFileSquadStore } from "../../../../../packages/runtime/src/squad-store.ts";
 import { SquadRunCoordinator, type SquadAgentTask } from "../../../../../packages/runtime/src/squad-coordinator.ts";
 
-export interface PlaneConnectionInput {
-  baseUrl: string;
-  workspaceSlug: string;
-  apiKey: string;
-  projectId?: string;
-}
-
-export interface PlaneConnectionStatus {
-  configured: boolean;
-  baseUrl?: string;
-  workspaceSlug?: string;
-  projectId?: string;
-  user?: PlaneCurrentUser;
-  projects?: PlaneProject[];
-  error?: string;
-}
-
 export interface DesktopRunInput {
   issueId: string;
   question: string;
   targetPath: string;
-  planeIssueId?: string;
 }
 
 export interface LocalIssueCreateInput {
@@ -216,14 +194,6 @@ export interface ReaHealthStatus {
   checkedAt: string;
 }
 
-interface StoredConfig {
-  baseUrl: string;
-  workspaceSlug: string;
-  projectId?: string;
-  encryptedApiKey?: string;
-  workspaceRoot?: string;
-}
-
 interface StoredGitHubConfig {
   version: 1;
   repository: string;
@@ -245,7 +215,6 @@ interface StoredReaConfig {
 }
 
 export class DailyRuntimeService {
-  private readonly configPath: string;
   private readonly githubConfigPath: string;
   private readonly reaConfigPath: string;
   private readonly workspaceConfigPath: string;
@@ -266,8 +235,6 @@ export class DailyRuntimeService {
   private readonly connectors: Map<string, ConnectorClient>;
   private readonly coordinator: SingleAgentRunCoordinator;
   private readonly squadCoordinator: SquadRunCoordinator;
-  private plane?: PlaneHttpClient;
-  private status: PlaneConnectionStatus = { configured: false };
   private workspaceRoot?: string;
   private reaCliConfig?: ReaCliTransportOptions;
   private readonly githubHttpClient: GitHubHttpClient | GitHubFetch;
@@ -276,7 +243,6 @@ export class DailyRuntimeService {
 
   constructor(dataDirectory: string, options: DailyRuntimeOptions = {}) {
     mkdirSync(dataDirectory, { recursive: true });
-    this.configPath = path.join(dataDirectory, "plane-config.json");
     this.githubConfigPath = path.join(dataDirectory, "github-config.json");
     this.reaConfigPath = path.join(dataDirectory, "rea-config.json");
     this.workspaceConfigPath = path.join(dataDirectory, "workspace-config.json");
@@ -301,7 +267,6 @@ export class DailyRuntimeService {
     this.connectors = new Map([["local-files", this.localFiles], ["rea", this.rea], ["github-readonly", this.github], ["github", this.github]]);
     this.coordinator = new SingleAgentRunCoordinator(this.runs, this.evidence, this.connectors);
     this.squadCoordinator = new SquadRunCoordinator(this.runs, this.squadRuns, this.coordinator);
-    this.restorePlaneConfig();
     this.restoreGitHubConfig();
     this.restoreWorkspaceConfig();
   }
@@ -338,10 +303,6 @@ export class DailyRuntimeService {
     } catch (error) {
       return { configured: Boolean(this.reaCliConfig), ok: false, message: sanitizeHealthError(error), checkedAt: new Date().toISOString() };
     }
-  }
-
-  getConnectionStatus(): PlaneConnectionStatus {
-    return { ...this.status, projects: this.status.projects ? [...this.status.projects] : undefined };
   }
 
   getGitHubConnection(): GitHubConnectionStatus {
@@ -550,30 +511,6 @@ export class DailyRuntimeService {
     return resolved;
   }
 
-  async connectPlane(input: PlaneConnectionInput): Promise<PlaneConnectionStatus> {
-    validatePlaneUrl(input.baseUrl);
-    if (!input.workspaceSlug.trim()) throw new Error("Plane workspace slug is required");
-    if (!input.apiKey.trim()) throw new Error("Plane API key is required");
-    const client = new PlaneHttpClient({
-      baseUrl: input.baseUrl,
-      workspaceSlug: input.workspaceSlug,
-      apiKey: input.apiKey,
-    });
-    const user = await client.getCurrentUser();
-    const resources = await new PlaneResourceStore(client).load();
-    this.plane = client;
-    this.status = {
-      configured: true,
-      baseUrl: input.baseUrl.replace(/\/$/, ""),
-      workspaceSlug: input.workspaceSlug,
-      projectId: input.projectId ?? resources.projects[0]?.id,
-      user,
-      projects: resources.projects,
-    };
-    this.persistPlaneConfig({ ...input, projectId: this.status.projectId });
-    return this.getConnectionStatus();
-  }
-
   async startRun(input: DesktopRunInput) {
     const targetPath = resolveAuthorizedTargetPath(input.targetPath, this.workspaceRoot);
     const issue = this.issues.get(input.issueId);
@@ -615,17 +552,6 @@ export class DailyRuntimeService {
       this.issues.update(input.issueId, {
         runIds: [...localIssue.runIds, result.run.id],
         outputContextPackageIds: [...localIssue.outputContextPackageIds, contextPackage.id],
-      });
-    }
-    if (this.plane && this.status.projectId && input.planeIssueId) {
-      const workItem = await this.plane.getIssue(this.status.projectId, input.planeIssueId);
-      await this.plane.upsertComment({
-        projectId: this.status.projectId,
-        workItemId: workItem.id,
-        commentHtml: `<p><strong>Daily Agent completed</strong></p><p>Captured ${result.evidence.length} evidence item(s).</p><p>Context Package: ${contextPackage.id}</p>`,
-        access: "INTERNAL",
-        externalId: result.run.id,
-        externalSource: "daily",
       });
     }
     return { ...result, contextPackage };
@@ -1046,45 +972,6 @@ export class DailyRuntimeService {
     });
   }
 
-  async listPlaneIssues(projectId?: string) {
-    if (!this.plane) throw new Error("Connect Plane before listing Work Items");
-    const resolvedProjectId = projectId ?? this.status.projectId;
-    if (!resolvedProjectId) throw new Error("A Plane project ID is required to list Work Items");
-    return new PlaneResourceStore(this.plane).listWorkItems(resolvedProjectId);
-  }
-
-  async getPlaneIssue(issueId: string, projectId?: string) {
-    if (!this.plane) throw new Error("Connect Plane before opening a Work Item");
-    const resolvedProjectId = projectId ?? this.status.projectId;
-    if (!resolvedProjectId) throw new Error("A Plane project ID is required to open a Work Item");
-    return new PlaneResourceStore(this.plane).getWorkItem(resolvedProjectId, issueId);
-  }
-
-  async listPlaneComments(issueId: string, projectId?: string): Promise<PlaneComment[]> {
-    if (!this.plane) throw new Error("Connect Plane before reading Work Item comments");
-    const resolvedProjectId = projectId ?? this.status.projectId;
-    if (!resolvedProjectId) throw new Error("A Plane project ID is required to read comments");
-    const workItem = await this.plane.getIssue(resolvedProjectId, issueId);
-    return this.plane.listComments(resolvedProjectId, workItem.id);
-  }
-
-  async addPlaneComment(issueId: string, text: string, projectId?: string): Promise<PlaneComment> {
-    if (!this.plane) throw new Error("Connect Plane before adding a Work Item comment");
-    const resolvedProjectId = projectId ?? this.status.projectId;
-    if (!resolvedProjectId) throw new Error("A Plane project ID is required to add a comment");
-    const trimmedText = text.trim();
-    if (!trimmedText) throw new Error("Comment text is required");
-    const workItem = await this.plane.getIssue(resolvedProjectId, issueId);
-    return this.plane.upsertComment({
-      projectId: resolvedProjectId,
-      workItemId: workItem.id,
-      commentHtml: `<p>${escapeHtml(trimmedText).replaceAll("\n", "<br>")}</p>`,
-      access: "INTERNAL",
-      externalId: randomUUID(),
-      externalSource: "daily-user",
-    });
-  }
-
   async createSolutionIssue(input: SolutionIssueInput) {
     const contextPackage = this.contextPackages.get(input.contextPackageId);
     if (!contextPackage) throw new Error(`Context Package not found: ${input.contextPackageId}`);
@@ -1194,53 +1081,10 @@ export class DailyRuntimeService {
     writeFileSync(this.reaConfigPath, JSON.stringify(stored, null, 2), "utf8");
   }
 
-  private restorePlaneConfig(): void {
-    if (!existsSync(this.configPath)) return;
-    const stored = JSON.parse(readFileSync(this.configPath, "utf8")) as StoredConfig;
-    const apiKey = stored.encryptedApiKey && safeStorage.isEncryptionAvailable()
-      ? safeStorage.decryptString(Buffer.from(stored.encryptedApiKey, "base64"))
-      : undefined;
-    this.status = {
-      configured: Boolean(apiKey),
-      baseUrl: stored.baseUrl,
-      workspaceSlug: stored.workspaceSlug,
-      projectId: stored.projectId,
-    };
-    this.workspaceRoot = stored.workspaceRoot;
-    if (apiKey) {
-      this.plane = new PlaneHttpClient({ baseUrl: stored.baseUrl, workspaceSlug: stored.workspaceSlug, apiKey });
-    }
-  }
-
-  private persistPlaneConfig(input: PlaneConnectionInput & { workspaceRoot?: string }): void {
-    const stored: StoredConfig = {
-      baseUrl: input.baseUrl.replace(/\/$/, ""),
-      workspaceSlug: input.workspaceSlug,
-      projectId: input.projectId,
-      encryptedApiKey: safeStorage.isEncryptionAvailable()
-        ? input.apiKey ? safeStorage.encryptString(input.apiKey).toString("base64") : undefined
-        : undefined,
-    };
-    writeFileSync(this.configPath, JSON.stringify(stored, null, 2), "utf8");
-  }
-
   private restoreWorkspaceConfig(): void {
     if (this.workspaceRoot || !existsSync(this.workspaceConfigPath)) return;
     const stored = JSON.parse(readFileSync(this.workspaceConfigPath, "utf8")) as { version?: number; workspaceRoot?: string };
     if (stored.version === 1) this.workspaceRoot = stored.workspaceRoot;
-  }
-}
-
-function validatePlaneUrl(value: string): void {
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
-    throw new Error("Plane URL is invalid");
-  }
-  const localDevelopmentHost = ["localhost", "127.0.0.1", "::1"].includes(url.hostname);
-  if (url.protocol !== "https:" && !(url.protocol === "http:" && localDevelopmentHost)) {
-    throw new Error("Plane URL must use HTTPS, except for local development");
   }
 }
 
@@ -1371,10 +1215,6 @@ function decryptReaSecret(value: string): string {
   if (value.startsWith("safe:") && safeStorage.isEncryptionAvailable()) return safeStorage.decryptString(Buffer.from(value.slice(5), "base64"));
   if (value.startsWith("base64:")) return Buffer.from(value.slice(7), "base64").toString("utf8");
   return value;
-}
-
-function escapeHtml(value: string): string {
-  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 }
 
 function resolveAuthorizedTargetPath(requestedPath: string, workspaceRoot: string | undefined): string {

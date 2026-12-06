@@ -50,16 +50,6 @@ declare global {
     updatedAt: string;
   }
 
-  interface PlaneConnectionStatus {
-    configured: boolean;
-    baseUrl?: string;
-    workspaceSlug?: string;
-    projectId?: string;
-    user?: { id: string; email?: string; displayName?: string };
-    projects?: Array<{ id: string; identifier: string; name: string; description?: string }>;
-    error?: string;
-  }
-
   interface ReaCliSettings {
     configured: boolean;
     command?: string;
@@ -191,12 +181,6 @@ declare global {
         version: string;
         mode: string;
       }>;
-      getPlaneConnection: () => Promise<PlaneConnectionStatus>;
-      listPlaneIssues: (projectId?: string) => Promise<Array<{ id: string; projectId: string; identifier: string; name: string; description?: string; status: string; priority?: string; updatedAt: string }>>;
-      getPlaneIssue: (input: { issueId: string; projectId?: string }) => Promise<{ id: string; projectId: string; identifier: string; name: string; description?: string; status: string; priority?: string; updatedAt: string }>;
-      listPlaneComments: (input: { issueId: string; projectId?: string }) => Promise<Array<{ id: string; workItemId: string; commentHtml: string; commentText?: string; actorId?: string; createdAt: string; externalId?: string; externalSource?: string }>>;
-      addPlaneComment: (input: { issueId: string; text: string; projectId?: string }) => Promise<{ id: string; workItemId: string; commentHtml: string; commentText?: string; createdAt: string; externalId?: string; externalSource?: string }>;
-      connectPlane: (input: { baseUrl: string; workspaceSlug: string; apiKey: string; projectId?: string }) => Promise<PlaneConnectionStatus>;
       getReaCliConfig: () => Promise<ReaCliSettings>;
       configureReaCli: (input: { command: string; args?: string[]; cwd?: string; timeoutMs?: number; maxOutputBytes?: number; env?: Record<string, string> }) => Promise<ReaCliSettings>;
       checkReaHealth: () => Promise<ReaHealthStatus>;
@@ -209,7 +193,7 @@ declare global {
       listGitHubIssues?: (input?: GitHubReadRequest) => Promise<GitHubReadResult>;
       listGitHubPullRequests?: (input?: GitHubReadRequest) => Promise<GitHubReadResult>;
       listGitHubCommits?: (input?: GitHubReadRequest) => Promise<GitHubReadResult>;
-      startRun: (input: { issueId: string; question: string; targetPath: string; planeIssueId?: string }) => Promise<{
+      startRun: (input: { issueId: string; question: string; targetPath: string }) => Promise<{
         run: { id: string; issueId: string; agentId?: string; status: string; outputEvidenceIds: string[]; startedAt?: string; finishedAt?: string };
         connectorCall: { status: string };
         evidence: Array<{ id: string; status: string }>;

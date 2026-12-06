@@ -2,12 +2,6 @@ import { contextBridge, ipcRenderer } from "electron";
 
 contextBridge.exposeInMainWorld("dailyDesktop", {
   getRuntime: () => ipcRenderer.invoke("app:get-runtime"),
-  getPlaneConnection: () => ipcRenderer.invoke("plane:get-connection"),
-  listPlaneIssues: (projectId?: string) => ipcRenderer.invoke("plane:list-issues", projectId),
-  getPlaneIssue: (input: { issueId: string; projectId?: string }) => ipcRenderer.invoke("plane:get-issue", input),
-  listPlaneComments: (input: { issueId: string; projectId?: string }) => ipcRenderer.invoke("plane:list-comments", input),
-  addPlaneComment: (input: { issueId: string; text: string; projectId?: string }) => ipcRenderer.invoke("plane:add-comment", input),
-  connectPlane: (input: { baseUrl: string; workspaceSlug: string; apiKey: string; projectId?: string }) => ipcRenderer.invoke("plane:connect", input),
   getReaCliConfig: () => ipcRenderer.invoke("rea:get-config"),
   configureReaCli: (input: { command: string; args?: string[]; cwd?: string; timeoutMs?: number; maxOutputBytes?: number; env?: Record<string, string> }) => ipcRenderer.invoke("rea:configure", input),
   checkReaHealth: () => ipcRenderer.invoke("rea:health-check"),
@@ -26,7 +20,7 @@ contextBridge.exposeInMainWorld("dailyDesktop", {
   getGitHubSource: () => ipcRenderer.invoke("github:get-connection"),
   configureGitHubSource: (input: { repository: string; ref?: string; baseUrl?: string }) => ipcRenderer.invoke("github:configure", input),
   startGitHubResearch: (input: { issueId: string; question: string; repository: string; ref?: string }) => ipcRenderer.invoke("github:research", input),
-  startRun: (input: { issueId: string; question: string; targetPath: string; planeIssueId?: string }) => ipcRenderer.invoke("run:start", input),
+  startRun: (input: { issueId: string; question: string; targetPath: string }) => ipcRenderer.invoke("run:start", input),
   getRun: (runId: string) => ipcRenderer.invoke("run:get", runId),
   createSquadRun: (input: { issueId: string; strategy?: "sequential" | "parallel"; squadRunId?: string; parentRunId?: string; idempotencyKey?: string }) => ipcRenderer.invoke("squad:create-run", input),
   executeSquadAgent: (input: { squadRunId: string; agentId: string; question: string; targetPath: string; actorId?: string }) => ipcRenderer.invoke("squad:execute-agent", input),
