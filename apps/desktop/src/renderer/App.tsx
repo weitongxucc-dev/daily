@@ -4,6 +4,7 @@ type View = "overview" | "issue" | "evidence" | "deliverable";
 
 type Issue = {
   id: string;
+  stageId?: string;
   agentId?: string;
   agentIds?: string[];
   squadId?: string;
@@ -94,36 +95,6 @@ type AgentFormInput = {
   approvalPolicy: DailyAgent["approvalPolicy"];
 };
 
-const issues: Issue[] = [
-  {
-    id: "AI-014",
-    title: "分析客服搜索行为与现有实现",
-    type: "Reverse Engineering",
-    status: "In progress",
-    owner: "Investigator Agent",
-    description: "追踪搜索请求从界面到本地服务的路径，并记录可验证的行为证据。",
-    evidenceCount: 8,
-  },
-  {
-    id: "AI-015",
-    title: "形成客服自动化机会清单",
-    type: "Problem Diagnosis",
-    status: "In review",
-    owner: "Consulting Lead",
-    description: "基于访谈和流程资料，整理问题树、假设和需要客户确认的约束。",
-    evidenceCount: 14,
-  },
-  {
-    id: "AI-016",
-    title: "生成首版实施路线图",
-    type: "Solution Design",
-    status: "Todo",
-    owner: "Unassigned",
-    description: "将已确认的问题转化为技术、流程和组织三个层面的实施路线图。",
-    evidenceCount: 4,
-  },
-];
-
 const navItems: Array<{ id: View; label: string; icon: string }> = [
   { id: "overview", label: "Project overview", icon: "⌂" },
   { id: "issue", label: "Issues", icon: "◈" },
@@ -133,11 +104,12 @@ const navItems: Array<{ id: View; label: string; icon: string }> = [
 
 function App() {
   const [activeView, setActiveView] = useState<View>("overview");
-  const [selectedIssue, setSelectedIssue] = useState(issues[0]);
+  const [selectedIssue, setSelectedIssue] = useState<Issue | undefined>();
   const [runOpen, setRunOpen] = useState(true);
   const [runState, setRunState] = useState<RunState | undefined>();
   const [selectedRunId, setSelectedRunId] = useState<string | undefined>();
-  const [workspaceIssues, setWorkspaceIssues] = useState<Issue[]>(issues);
+  const [workspaceIssues, setWorkspaceIssues] = useState<Issue[]>([]);
+  const [workspaceMeta, setWorkspaceMeta] = useState<{ workspace: { id: string; name: string }; projects: Array<{ id: string; name: string; stageIds: string[]; issueTypeIds: string[] }>; stages: Array<{ id: string; name: string; position: number }> }>();
   const [workspaceRoot, setWorkspaceRoot] = useState<string | undefined>();
   const [issueTypes, setIssueTypes] = useState<Array<{ id: string; name: string }>>([]);
   const [agents, setAgents] = useState<DailyAgent[]>([]);
@@ -158,7 +130,10 @@ function App() {
   useEffect(() => {
     const desktop = window.dailyDesktop;
     if (!desktop) return;
-    void desktop.getWorkspace().then((workspace) => setWorkspaceRoot(workspace.workspaceRoot));
+    void desktop.getWorkspace().then((workspace) => {
+      setWorkspaceRoot(workspace.workspaceRoot);
+      setWorkspaceMeta({ workspace: workspace.workspace, projects: workspace.projects, stages: workspace.stages });
+    });
     void desktop.listIssueTypes().then((types) => setIssueTypes(types)).catch(() => undefined);
     void desktop.listAgents().then((items) => setAgents(items)).catch(() => undefined);
     void desktop.listDeliverables().then((items) => setDeliverables(items)).catch(() => undefined);
@@ -166,9 +141,8 @@ function App() {
     void desktop.getGitHubConnection?.().then((connection) => setGithubSource({ configured: connection.configured, repository: connection.repository, ref: connection.branch, baseUrl: connection.baseUrl, error: connection.error })).catch((error) => setGithubSource({ configured: false, error: error instanceof Error ? error.message : String(error) }));
     void desktop.listLocalIssues().then((localIssues) => {
       const mappedIssues = localIssues.map((issue) => mapLocalIssue(issue));
-      if (mappedIssues.length === 0) return;
       setWorkspaceIssues(mappedIssues);
-      setSelectedIssue((current) => current.id.startsWith("AI-") ? mappedIssues[0] : current);
+      setSelectedIssue((current) => mappedIssues.find((issue) => issue.id === current?.id) ?? mappedIssues[0]);
     }).catch(() => undefined);
   }, []);
 
@@ -178,8 +152,13 @@ function App() {
       setIssueConflicts([]);
       return;
     }
+    if (!selectedIssue) {
+      setIssueConflicts([]);
+      return;
+    }
+    const issue = selectedIssue;
     let active = true;
-    void desktop.listIssueConflicts(selectedIssue.id).then(async (conflicts) => {
+    void desktop.listIssueConflicts(issue.id).then(async (conflicts) => {
       if (!active) return;
       setIssueConflicts(conflicts);
       const first = conflicts[0];
@@ -190,7 +169,7 @@ function App() {
       }
     }).catch(() => { if (active) setIssueConflicts([]); });
     return () => { active = false; };
-  }, [selectedIssue.id]);
+  }, [selectedIssue?.id]);
 
   useEffect(() => {
     const desktop = window.dailyDesktop;
@@ -209,26 +188,31 @@ function App() {
   useEffect(() => {
     const desktop = window.dailyDesktop;
     if (!desktop || agents.length === 0) return;
-    void desktop.listLocalIssues().then((localIssues) => setWorkspaceIssues(localIssues.map((issue) => mapLocalIssue(issue, agents)))).catch(() => undefined);
+    void desktop.listLocalIssues().then((localIssues) => {
+      const mappedIssues = localIssues.map((issue) => mapLocalIssue(issue, agents));
+      setWorkspaceIssues(mappedIssues);
+      setSelectedIssue((current) => mappedIssues.find((issue) => issue.id === current?.id) ?? mappedIssues[0]);
+    }).catch(() => undefined);
   }, [agents]);
 
   useEffect(() => {
     const desktop = window.dailyDesktop;
-    if (!desktop) return;
+    if (!desktop || !selectedIssue) return;
+    const issue = selectedIssue;
     let active = true;
-    void Promise.all([desktop.listIssueRuns(selectedIssue.id), desktop.listIssueEvidence(selectedIssue.id)]).then(([runs, evidence]) => {
+    void Promise.all([desktop.listIssueRuns(issue.id), desktop.listIssueEvidence(issue.id)]).then(([runs, evidence]) => {
       if (!active) return;
       const mappedEvidence = mapEvidence(evidence);
-      setSelectedIssue((current) => ({ ...current, evidenceCount: mappedEvidence.length, evidence: mappedEvidence, runs, runCount: runs.length }));
+      setSelectedIssue((current) => current ? ({ ...current, evidenceCount: mappedEvidence.length, evidence: mappedEvidence, runs, runCount: runs.length }) : current);
       setSelectedRunId((current) => current && runs.some((run) => run.id === current) ? current : runs.at(-1)?.id);
       setRunState((current) => {
-        if (current?.issueId === selectedIssue.id && current.status === "running") return current;
+        if (current?.issueId === issue.id && current.status === "running") return current;
         const latest = runs.at(-1);
         return latest ? runToState(latest) : undefined;
       });
     }).catch(() => undefined);
     return () => { active = false; };
-  }, [selectedIssue.id]);
+  }, [selectedIssue?.id]);
 
   const activeLabel = useMemo(
     () => navItems.find((item) => item.id === activeView)?.label ?? "Project overview",
@@ -265,7 +249,7 @@ function App() {
       });
       const [runs, evidence] = await Promise.all([window.dailyDesktop.listIssueRuns(issue.id), window.dailyDesktop.listIssueEvidence(issue.id)]);
       const mappedEvidence = mapEvidence(evidence);
-      setSelectedIssue((current) => ({ ...current, evidenceCount: mappedEvidence.length, evidence: mappedEvidence, runs, runCount: runs.length }));
+      setSelectedIssue((current) => current ? ({ ...current, evidenceCount: mappedEvidence.length, evidence: mappedEvidence, runs, runCount: runs.length }) : current);
       setSelectedRunId(result.run.id);
     } catch (error) {
       setRunState({ id: "failed", status: "failed", evidenceCount: 0, message: error instanceof Error ? error.message : String(error) });
@@ -293,7 +277,7 @@ function App() {
       setGithubSource((current) => ({ ...current, error: undefined }));
       const [runs, evidence] = await Promise.all([desktop.listIssueRuns(issue.id), desktop.listIssueEvidence(issue.id)]);
       const mappedEvidence = mapEvidence(evidence);
-      setSelectedIssue((current) => ({ ...current, evidenceCount: mappedEvidence.length, evidence: mappedEvidence, runs, runCount: runs.length }));
+      setSelectedIssue((current) => current ? ({ ...current, evidenceCount: mappedEvidence.length, evidence: mappedEvidence, runs, runCount: runs.length }) : current);
     } catch (error) {
       setRunState({ id: "github-failed", issueId: issue.id, status: "failed", evidenceCount: 0, message: error instanceof Error ? error.message : String(error) });
     }
@@ -313,7 +297,7 @@ function App() {
     setShowSquadConfig(false);
     try {
       await desktop.assignIssueAgents({ issueId: issue.id, agentIds: members.map((member) => member.agentId), strategy });
-      setSelectedIssue((current) => ({ ...current, agentId: members[0].agentId, agentIds: members.map((member) => member.agentId), squadStrategy: strategy }));
+      setSelectedIssue((current) => current ? ({ ...current, agentId: members[0].agentId, agentIds: members.map((member) => member.agentId), squadStrategy: strategy }) : current);
       const created = await desktop.createSquadRun({ issueId: issue.id, strategy });
       setSquadState({ squadRun: created, childRuns: [], summaryOutputEvidenceIds: [], message: "Squad Run queued." });
       const execute = async (member: SquadMemberConfig) => {
@@ -335,7 +319,7 @@ function App() {
       setRunState({ id: summary.squadRun.id, issueId: issue.id, status: summary.squadRun.status, evidenceCount: summary.summaryOutputEvidenceIds.length, message: summary.squadRun.status === "completed" ? "Squad evidence captured and summarized." : `Squad Run ${summary.squadRun.status}.`, startedAt: summary.squadRun.createdAt, finishedAt: summary.squadRun.updatedAt, contextPackageId: summary.contextPackage.id });
       const [runs, evidence] = await Promise.all([desktop.listIssueRuns(issue.id), desktop.listIssueEvidence(issue.id)]);
       const mappedEvidence = mapEvidence(evidence);
-      setSelectedIssue((current) => ({ ...current, evidenceCount: mappedEvidence.length, evidence: mappedEvidence, runs, runCount: runs.length }));
+      setSelectedIssue((current) => current ? ({ ...current, evidenceCount: mappedEvidence.length, evidence: mappedEvidence, runs, runCount: runs.length }) : current);
       setSelectedRunId(summary.childRuns.at(-1)?.id);
     } catch (error) {
       setSquadState((current) => current ? { ...current, message: error instanceof Error ? error.message : String(error) } : current);
@@ -383,6 +367,8 @@ function App() {
 
   async function reviewContextConflict(input: { conflictId: string; status: "in_review" | "resolved" | "accepted_uncertainty"; resolution?: string; selectedViewId?: string; confidenceAfter?: number }) {
     const desktop = window.dailyDesktop;
+    if (!selectedIssue) return;
+    const issue = selectedIssue;
     const contextPackageId = runState?.contextPackageId ?? issueConflicts.find((item) => item.conflict.id === input.conflictId)?.contextPackageId;
     if (!desktop?.reviewContextConflict || !contextPackageId) {
       setRunState((current) => current ? { ...current, status: "failed", message: "Conflict review is unavailable until the desktop Context review bridge is configured." } : { id: "context-conflict", status: "failed", evidenceCount: 0, message: "Conflict review is unavailable until the desktop Context review bridge is configured." });
@@ -392,7 +378,7 @@ function App() {
       const reviewed = await desktop.reviewContextConflict({ contextPackageId, ...input });
       setContextPackage(reviewed);
       setRunState((current) => current ? { ...current, contextStatus: reviewed.status, message: `Context conflict ${input.status}.` } : current);
-      if (desktop.listIssueConflicts) setIssueConflicts(await desktop.listIssueConflicts(selectedIssue.id));
+      if (desktop.listIssueConflicts) setIssueConflicts(await desktop.listIssueConflicts(issue.id));
     } catch (error) {
       setRunState((current) => current ? { ...current, status: "failed", message: error instanceof Error ? error.message : String(error) } : current);
     }
@@ -415,6 +401,8 @@ function App() {
 
   async function controlSquadRun(action: "resume" | "retry" | "cancel") {
     const desktop = window.dailyDesktop;
+    if (!selectedIssue) return;
+    const issue = selectedIssue;
     const squadRunId = squadState?.squadRun.id;
     if (!squadRunId || !desktop) return;
     setSquadControlBusy(true);
@@ -425,10 +413,10 @@ function App() {
         result = await desktop.cancelSquadRun({ squadRunId, reason: "Cancelled from Daily desktop" });
       } else if (action === "resume") {
         if (!desktop.resumeSquadRun) throw new Error("Squad Run resume is unavailable until the desktop run-control bridge is configured.");
-        result = await desktop.resumeSquadRun({ squadRunId, question: selectedIssue.description, targetPath: "workspace://current-project", actorId: "desktop-user" });
+        result = await desktop.resumeSquadRun({ squadRunId, question: issue.description, targetPath: "workspace://current-project", actorId: "desktop-user" });
       } else {
         if (!desktop.retrySquadRun) throw new Error("Squad Run retry is unavailable until the desktop run-control bridge is configured.");
-        result = await desktop.retrySquadRun({ squadRunId, question: selectedIssue.description, targetPath: "workspace://current-project", actorId: "desktop-user" });
+        result = await desktop.retrySquadRun({ squadRunId, question: issue.description, targetPath: "workspace://current-project", actorId: "desktop-user" });
       }
       setSquadState((current) => current ? { ...current, squadRun: result.squadRun, childRuns: result.childRuns, summaryOutputEvidenceIds: result.summaryOutputEvidenceIds, contextPackageId: result.contextPackage?.id, message: `Squad Run ${result.squadRun.status}.` } : current);
       setRunState((current) => current ? { ...current, status: result.squadRun.status, message: `Squad Run ${result.squadRun.status}.`, contextPackageId: result.contextPackage?.id ?? current.contextPackageId } : current);
@@ -444,7 +432,7 @@ function App() {
     if (!window.dailyDesktop) return;
     try {
       const reviewed = await window.dailyDesktop.reviewEvidence({ evidenceId, status });
-      setSelectedIssue((current) => ({ ...current, evidence: current.evidence?.map((item) => item.id === reviewed.id ? { ...item, status: reviewed.status } : item) }));
+      setSelectedIssue((current) => current ? ({ ...current, evidence: current.evidence?.map((item) => item.id === reviewed.id ? { ...item, status: reviewed.status } : item) }) : current);
     } catch (error) {
       setRunState((current) => ({ id: current?.id ?? "evidence-review", status: "failed", evidenceCount: current?.evidenceCount ?? 0, message: error instanceof Error ? error.message : String(error) }));
     }
@@ -542,11 +530,8 @@ function App() {
 
           <div className="sidebar-section-label project-label">Project</div>
           <div className="project-tree">
-            <div className="tree-row tree-root"><span>⌄</span><strong>AI adoption diagnosis</strong></div>
-            <div className="tree-row"><span className="tree-line" /><span className="stage-dot discovery" /><span>Discovery</span><span className="count">3</span></div>
-            <div className="tree-row"><span className="tree-line" /><span className="stage-dot research" /><span>Research</span><span className="count">8</span></div>
-            <div className="tree-row"><span className="tree-line" /><span className="stage-dot diagnosis" /><span>Diagnosis</span><span className="count">4</span></div>
-            <div className="tree-row"><span className="tree-line" /><span className="stage-dot solution" /><span>Solution</span><span className="count">2</span></div>
+            <div className="tree-row tree-root"><span>⌄</span><strong>{workspaceMeta?.projects[0]?.name ?? "No project"}</strong></div>
+            {workspaceMeta?.stages.map((stage) => <div className="tree-row" key={stage.id}><span className="tree-line" /><span className={`stage-dot ${stage.name.toLowerCase()}`} /><span>{stage.name}</span><span className="count">{workspaceIssues.filter((issue) => issue.stageId === stage.id).length}</span></div>)}
           </div>
 
           <div className="sidebar-spacer" />
@@ -559,8 +544,8 @@ function App() {
         <main className="main-content">
           <div className="content-header">
             <div>
-              <div className="breadcrumb">AI Transformation / Acme <span>›</span> {activeLabel}</div>
-              <h1>{activeView === "overview" ? "AI adoption diagnosis" : activeLabel}</h1>
+              <div className="breadcrumb">{workspaceMeta?.workspace.name ?? "Daily workspace"} <span>›</span> {activeLabel}</div>
+              <h1>{activeView === "overview" ? (workspaceMeta?.projects[0]?.name ?? "Workspace overview") : activeLabel}</h1>
             </div>
             <div className="header-actions">
               <button className="secondary-button" type="button">Share</button>
@@ -568,10 +553,11 @@ function App() {
             </div>
           </div>
 
-          {activeView === "overview" && <Overview items={workspaceIssues} onSelectIssue={selectIssue} />}
-          {activeView === "issue" && <IssueWorkspace issue={selectedIssue} agents={agents} selectedRunId={selectedRunId} onSelectRun={setSelectedRunId} onRun={runIssue} onRunGitHubResearch={runGitHubResearch} onRunSquad={runSquad} onHandoff={createSolutionIssue} onReviewContext={reviewContext} onReviewConflict={reviewContextConflict} onCreateDeliverable={createDeliverable} contextStatus={runState?.contextStatus} contextPackage={contextPackage} githubSource={githubSource} onConfigureGithub={() => setShowGithubSource(true)} canHandoff={Boolean(runState?.contextPackageId)} squadState={squadState} squadControlBusy={squadControlBusy} onControlSquad={(action) => void controlSquadRun(action)} onConfigureSquad={() => setShowSquadConfig(true)} />}
-          {activeView === "evidence" && <EvidenceViewer issue={selectedIssue} onReviewEvidence={reviewEvidence} />}
-          {activeView === "deliverable" && <DeliverablePreview deliverables={deliverables} selectedIssueId={selectedIssue.id} onExport={exportDeliverable} />}
+          {activeView === "overview" && <Overview items={workspaceIssues} onSelectIssue={selectIssue} projectName={workspaceMeta?.projects[0]?.name} />}
+          {activeView === "issue" && selectedIssue && <IssueWorkspace issue={selectedIssue} agents={agents} selectedRunId={selectedRunId} onSelectRun={setSelectedRunId} onRun={runIssue} onRunGitHubResearch={runGitHubResearch} onRunSquad={runSquad} onHandoff={createSolutionIssue} onReviewContext={reviewContext} onReviewConflict={reviewContextConflict} onCreateDeliverable={createDeliverable} contextStatus={runState?.contextStatus} contextPackage={contextPackage} githubSource={githubSource} onConfigureGithub={() => setShowGithubSource(true)} canHandoff={Boolean(runState?.contextPackageId)} squadState={squadState} squadControlBusy={squadControlBusy} onControlSquad={(action) => void controlSquadRun(action)} onConfigureSquad={() => setShowSquadConfig(true)} />}
+          {activeView === "evidence" && selectedIssue && <EvidenceViewer issue={selectedIssue} onReviewEvidence={reviewEvidence} />}
+          {activeView === "deliverable" && selectedIssue && <DeliverablePreview deliverables={deliverables} selectedIssueId={selectedIssue.id} onExport={exportDeliverable} />}
+          {!selectedIssue && <section className="panel empty-state">Create or select a local Issue to begin a Run.</section>}
         </main>
 
         <aside className="inspector">
@@ -581,19 +567,19 @@ function App() {
           </div>
           <div className="run-card">
             <div className="run-card-top"><span className="run-status-dot" /> {runState?.status ?? "Ready"}</div>
-            <h3>Investigator Agent</h3>
-            <p>{runState?.message ?? "Run a research Issue to capture evidence."}</p>
+            <h3>{selectedIssue?.owner ?? "No active Agent"}</h3>
+            <p>{runState?.message ?? (selectedIssue ? "Run the selected Issue to capture evidence." : "Select an Issue to begin a Run.")}</p>
             <div className="run-progress"><span style={{ width: runState?.status === "completed" ? "100%" : runState ? "62%" : "0%" }} /></div>
             <div className="run-meta"><span>{runState ? `Run ${runState.id.slice(0, 8)}` : "No active run"}</span><span>{runState ? `${runState.evidenceCount} evidence` : "—"}</span></div>
           </div>
-          <div className="inspector-section">
+          {selectedIssue && <div className="inspector-section">
             <div className="inspector-title">Issue context</div>
             <div className="context-row"><span className="context-key">Issue</span><strong>{selectedIssue.id}</strong></div>
             <div className="context-row"><span className="context-key">Type</span><span className="type-chip">{selectedIssue.type}</span></div>
             <div className="context-row"><span className="context-key">Evidence</span><strong>{selectedIssue.evidenceCount} sources</strong></div>
             {runState?.contextPackageId && <div className="context-row"><span className="context-key">Context</span><strong>{runState.contextPackageId.slice(0, 16)}</strong></div>}
             <div className="context-row"><span className="context-key">Runtime</span><span>Local / macOS</span></div>
-          </div>
+          </div>}
           <div className="inspector-section">
             <div className="inspector-title">Approvals</div>
             <div className="approval-row"><span className="approval-check">✓</span><span>Read project files</span><span className="approved">Approved</span></div>
@@ -603,32 +589,32 @@ function App() {
         </aside>
       </div>
 
-      {runOpen && <RunConsole issue={selectedIssue} agents={agents} selectedRunId={selectedRunId} onSelectRun={setSelectedRunId} runState={runState} />}
+      {runOpen && selectedIssue && <RunConsole issue={selectedIssue} agents={agents} selectedRunId={selectedRunId} onSelectRun={setSelectedRunId} runState={runState} />}
       {showNewIssue && <NewIssueModal issueTypes={issueTypes} agents={agents} onClose={() => setShowNewIssue(false)} onSubmit={createIssue} onCreateType={createIssueType} />}
       {showAgents && <AgentManagerModal agents={agents} onClose={() => setShowAgents(false)} onSubmit={saveAgent} />}
       {showSettings && <SettingsModal settings={reaSettings} health={reaHealth} onClose={() => setShowSettings(false)} onSave={saveReaSettings} onHealthCheck={checkReaHealth} />}
-      {showSquadConfig && <SquadConfigModal issue={selectedIssue} agents={agents} onClose={() => setShowSquadConfig(false)} onRun={runSquad} />}
+      {showSquadConfig && selectedIssue && <SquadConfigModal issue={selectedIssue} agents={agents} onClose={() => setShowSquadConfig(false)} onRun={runSquad} />}
       {showGithubSource && <GitHubSourceModal source={githubSource} onClose={() => setShowGithubSource(false)} onSave={saveGithubSource} />}
     </div>
   );
 }
 
-function Overview({ items, onSelectIssue }: { items: Issue[]; onSelectIssue: (issue: Issue) => void }) {
+function Overview({ items, onSelectIssue, projectName }: { items: Issue[]; onSelectIssue: (issue: Issue) => void; projectName?: string }) {
   return (
     <div className="overview-page">
       <section className="hero-card">
         <div>
-          <div className="eyebrow">Current objective</div>
-          <h2>Identify the highest-value AI adoption opportunities.</h2>
-          <p>Turn interviews, operating data and technical constraints into a reviewed implementation roadmap.</p>
+          <div className="eyebrow">{projectName ?? "Workspace overview"}</div>
+          <h2>{items.length > 0 ? `${items.length} local Issue${items.length === 1 ? "" : "s"} ready for execution.` : "No local Issues yet."}</h2>
+          <p>{items.length > 0 ? "Select an Issue to inspect its evidence, run history and delivery context." : "Create an Issue to begin the research-to-delivery workflow."}</p>
         </div>
-        <div className="hero-metric"><strong>68%</strong><span>diagnosis complete</span><div className="metric-track"><i style={{ width: "68%" }} /></div></div>
+        <div className="hero-metric"><strong>{items.length}</strong><span>local Issues</span><div className="metric-track"><i style={{ width: items.length > 0 ? "100%" : "0%" }} /></div></div>
       </section>
       <div className="overview-grid">
-        <section className="panel progress-panel"><div className="panel-heading"><h3>Project progress</h3><button className="text-button" type="button">View stages</button></div><div className="stage-track"><Stage label="Discovery" value="Complete" tone="done" /><Stage label="Research" value="In progress" tone="active" /><Stage label="Diagnosis" value="Next" tone="next" /><Stage label="Solution" value="Planned" tone="next" /></div></section>
-        <section className="panel attention-panel"><div className="panel-heading"><h3>Needs attention</h3><span className="alert-count">3</span></div><div className="attention-row"><span className="attention-icon amber">!</span><div><strong>2 evidence sources need review</strong><span>Interview Analysis · 12 min ago</span></div></div><div className="attention-row"><span className="attention-icon blue">↗</span><div><strong>Solution issue is ready to start</strong><span>AI-016 · Waiting for assignment</span></div></div><div className="attention-row"><span className="attention-icon purple">⌁</span><div><strong>Context package has changed</strong><span>Diagnosis v2 · 1 affected issue</span></div></div></section>
+        <section className="panel progress-panel"><div className="panel-heading"><h3>Issue types</h3></div><div className="stage-track">{items.length > 0 ? Array.from(new Set(items.map((item) => item.type))).map((type) => <Stage key={type} label={type} value={`${items.filter((item) => item.type === type).length} Issue(s)`} tone="active" />) : <div className="empty-state">No local Issue data is available.</div>}</div></section>
+        <section className="panel attention-panel"><div className="panel-heading"><h3>Needs attention</h3><span className="alert-count">{items.filter((item) => item.status === "Blocked" || item.status === "Failed").length}</span></div>{items.filter((item) => item.status === "Blocked" || item.status === "Failed").length > 0 ? items.filter((item) => item.status === "Blocked" || item.status === "Failed").map((item) => <div className="attention-row" key={item.id}><span className="attention-icon amber">!</span><div><strong>{item.title}</strong><span>{item.id} · {item.status}</span></div></div>) : <div className="empty-state">No blocked or failed Issues.</div>}</section>
       </div>
-      <section className="panel issue-panel"><div className="panel-heading"><div><h3>Active issues</h3><p>Work across people and agents</p></div><button className="text-button" type="button">View all</button></div><div className="issue-table"><div className="table-header"><span>Issue</span><span>Type</span><span>Owner</span><span>Status</span></div>{items.map((issue) => <button key={issue.id} className="issue-row" type="button" onClick={() => onSelectIssue(issue)}><span className="issue-title"><span className="issue-key">{issue.id}</span><strong>{issue.title}</strong></span><span><span className="type-chip">{issue.type}</span></span><span className="owner-cell"><span className="mini-avatar">{issue.owner === "Unassigned" ? "–" : issue.owner.slice(0, 2)}</span>{issue.owner}</span><span className={`issue-status ${issue.status.toLowerCase().replaceAll(" ", "-")}`}><i />{issue.status}</span></button>)}</div></section>
+      <section className="panel issue-panel"><div className="panel-heading"><div><h3>Active issues</h3><p>Work across people and agents</p></div><button className="text-button" type="button">View all</button></div><div className="issue-table"><div className="table-header"><span>Issue</span><span>Type</span><span>Owner</span><span>Status</span></div>{items.map((issue) => <button key={issue.id} className="issue-row" type="button" onClick={() => onSelectIssue(issue)}><span className="issue-title"><span className="issue-key">{issue.id}</span><strong>{issue.title}</strong></span><span><span className="type-chip">{issue.type}</span></span><span className="owner-cell"><span className="mini-avatar">{issue.owner === "Unassigned" ? "–" : issue.owner.slice(0, 2)}</span>{issue.owner}</span><span className={`issue-status ${issue.status.toLowerCase().replaceAll(" ", "-")}`}><i />{issue.status}</span></button>)}</div>{items.length === 0 && <div className="empty-state">No local Issues have been created.</div>}</section>
     </div>
   );
 }
@@ -650,10 +636,11 @@ function displayIssueStatus(status: string): string {
   return labels[status] ?? status;
 }
 
-function mapLocalIssue(issue: { id: string; typeId: string; title: string; description?: string; status: string; agentId?: string; agentIds?: string[]; squadId?: string; customFields?: Record<string, unknown>; outputContextPackageIds: string[] }, agents: Array<{ id: string; name: string }> = []): Issue {
+function mapLocalIssue(issue: { id: string; stageId?: string; typeId: string; title: string; description?: string; status: string; agentId?: string; agentIds?: string[]; squadId?: string; customFields?: Record<string, unknown>; outputContextPackageIds: string[] }, agents: Array<{ id: string; name: string }> = []): Issue {
   const assignedAgent = issue.agentId ? agents.find((agent) => agent.id === issue.agentId) : undefined;
   return {
     id: issue.id,
+    stageId: issue.stageId,
     agentId: issue.agentId,
     agentIds: issue.agentIds,
     squadId: issue.squadId,
