@@ -61,8 +61,6 @@ interface PendingExecution {
   connectorCall: ConnectorCall;
 }
 
-type ApprovalPolicy = NonNullable<ConnectorCallRequest["context"]["agent"]>["approvalPolicy"];
-
 /** Executes one Connector call while preserving Run and Evidence lineage. */
 export class SingleAgentRunCoordinator {
   private readonly runs: RunStore;
@@ -136,7 +134,7 @@ export class SingleAgentRunCoordinator {
       this.runs.appendEvent({ type: "run.started", eventId: `${input.run.id}:started`, entityId: input.run.id, payload: { runId: input.run.id } });
     }
 
-    const approvalRequired = !approvalGranted && capability !== undefined && requiresHumanApproval(capability, input.context.agent?.approvalPolicy, input.connectorId);
+    const approvalRequired = !approvalGranted && capability !== undefined && requiresHumanApproval(capability);
     const connectorCall: ConnectorCall = {
       id: `${input.run.id}:${input.connectorId}:${input.capability}`,
       runId: input.run.id,
@@ -226,14 +224,10 @@ function toJsonValue(value: unknown): JsonValue {
   return JSON.parse(JSON.stringify(value ?? null)) as JsonValue;
 }
 
-function requiresHumanApproval(capability: ConnectorCapability, policy: ApprovalPolicy | undefined, connectorId: string): boolean {
-  if (!capability.requiresApproval) return false;
-  if (!policy) return true;
-  if (policy.default === "none") return false;
-  if (policy.default === "rule") {
-    return policy.highRiskActions.includes(capability.name) || policy.highRiskActions.includes(`${connectorId}:${capability.name}`);
-  }
-  return true;
+function requiresHumanApproval(capability: ConnectorCapability): boolean {
+  // Connector-declared approval is unconditional and cannot be bypassed by an
+  // Agent's default approval setting.
+  return capability.requiresApproval;
 }
 
 function sanitizeJsonValue(value: unknown): JsonValue {

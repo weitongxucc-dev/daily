@@ -37,6 +37,7 @@ function run(id: string): Run {
 }
 
 const policy = { default: "human" as const, highRiskActions: [], allowAgentToCreateIssues: false };
+const noApprovalPolicy = { default: "none" as const, highRiskActions: [], allowAgentToCreateIssues: false };
 
 {
   let calls = 0;
@@ -57,6 +58,24 @@ const policy = { default: "human" as const, highRiskActions: [], allowAgentToCre
   assert.equal(calls, 1);
   assert.equal(result.run.status, "completed");
   assert.equal(result.connectorCall.status, "completed");
+}
+
+{
+  const runs = new InMemoryRunStore(clock);
+  const coordinator = new SingleAgentRunCoordinator(
+    runs,
+    new InMemoryEvidenceStore(),
+    new Map([["approval-test", connector(true, async () => ({ callId: "call-unconditional", output: { ok: true } }))]]),
+    clock,
+  );
+  const pending = await coordinator.execute({
+    run: run("run-unconditional-approval"),
+    connectorId: "approval-test",
+    capability: "write",
+    input: { value: "must-review" },
+    context: { workspaceId: "workspace-1", actorId: "user-1", idempotencyKey: "run-unconditional-approval:1", agent: { id: "agent-1", name: "Agent", instructions: "", approvalPolicy: noApprovalPolicy } },
+  });
+  assert.equal(pending.run.status, "awaiting_approval");
 }
 
 {
