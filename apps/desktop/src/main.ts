@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { DailyRuntimeService, type DesktopRunInput, type GitHubConnectionInput, type GitHubReadRequest, type PlaneConnectionInput, type ReaCliSettingsInput, type SolutionIssueInput } from "./main/services/daily-runtime.ts";
+import { DailyRuntimeService, type DesktopRunInput, type GitHubConnectionInput, type GitHubReadRequest, type GitHubResearchInput, type PlaneConnectionInput, type ReaCliSettingsInput, type SolutionIssueInput, type SquadControlInput } from "./main/services/daily-runtime.ts";
 import type { AgentCreateInput, AgentUpdateInput } from "../../../packages/runtime/src/agent-store.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -108,6 +108,10 @@ app.whenReady().then(() => {
     assertTrustedSender(event);
     return runtimeService.listGitHubCommits(input);
   });
+  ipcMain.handle("github:research", async (event, input: GitHubResearchInput) => {
+    assertTrustedSender(event);
+    return runtimeService.startGitHubResearch(input);
+  });
   ipcMain.handle("run:start", async (event, input: DesktopRunInput) => {
     assertTrustedSender(event);
     return runtimeService.startRun(input);
@@ -131,6 +135,18 @@ app.whenReady().then(() => {
   ipcMain.handle("squad:get-status", (event, squadRunId: string) => {
     assertTrustedSender(event);
     return runtimeService.getSquadStatus(squadRunId);
+  });
+  ipcMain.handle("squad:resume", async (event, input: SquadControlInput) => {
+    assertTrustedSender(event);
+    return runtimeService.resumeSquadRun(input);
+  });
+  ipcMain.handle("squad:retry", async (event, input: SquadControlInput) => {
+    assertTrustedSender(event);
+    return runtimeService.retrySquadRun(input);
+  });
+  ipcMain.handle("squad:cancel", (event, input: { squadRunId: string; reason?: string }) => {
+    assertTrustedSender(event);
+    return runtimeService.cancelSquadRun(input.squadRunId, input.reason);
   });
   ipcMain.handle("context:get", (event, contextPackageId: string) => {
     assertTrustedSender(event);

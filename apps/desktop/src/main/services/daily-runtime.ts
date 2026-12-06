@@ -174,6 +174,20 @@ export interface GitHubReadResult<TOutput = unknown> extends ConnectorCallRespon
   savedEvidence: Evidence[];
 }
 
+export interface GitHubResearchInput {
+  issueId: string;
+  question: string;
+  repository: string;
+  ref?: string;
+}
+
+export interface SquadControlInput {
+  squadRunId: string;
+  question: string;
+  targetPath: string;
+  actorId?: string;
+}
+
 /** Settings accepted by the desktop REA CLI configuration screen. */
 export interface ReaCliSettingsInput {
   command: string;
@@ -442,6 +456,46 @@ export class DailyRuntimeService {
     return this.readGitHub("list_commits", input);
   }
 
+  async startGitHubResearch(input: GitHubResearchInput) {
+    const run = createQueuedRun({
+      id: randomUUID(),
+      issueId: input.issueId,
+      agentId: "agent-investigator",
+      idempotencyKey: `github-research:${input.issueId}:${Date.now()}`,
+      trigger: { kind: "manual", actorId: "desktop-user" },
+    });
+    const result = await this.coordinator.execute({
+      run,
+      connectorId: "github-readonly",
+      capability: "list_issues",
+      input: { repository: input.repository, ref: input.ref, state: "all", question: input.question },
+      context: {
+        workspaceId: this.workspace.get().workspace.id,
+        issueId: input.issueId,
+        actorId: "desktop-user",
+        idempotencyKey: run.idempotencyKey,
+      },
+      agentId: "agent-investigator",
+    });
+    const contextPackage = this.contextBuilder.build({
+      id: `context-${result.run.id}`,
+      issueId: input.issueId,
+      objective: input.question,
+      evidence: result.evidence,
+      createdBy: "agent-investigator",
+      createdAt: new Date().toISOString(),
+      runId: result.run.id,
+    });
+    const issue = this.issues.get(input.issueId);
+    if (issue) {
+      this.issues.update(input.issueId, {
+        runIds: [...issue.runIds, result.run.id],
+        outputContextPackageIds: [...issue.outputContextPackageIds, contextPackage.id],
+      });
+    }
+    return { ...result, contextPackage };
+  }
+
   getWorkspace() {
     return { ...this.workspace.get(), workspaceRoot: this.workspaceRoot };
   }
@@ -686,6 +740,60 @@ export class DailyRuntimeService {
       childRuns: squadRun.childRunIds.map((id) => this.runs.get(id)).filter((run): run is NonNullable<typeof run> => Boolean(run)),
       summaryOutputEvidenceIds: [...squadRun.summaryOutputEvidenceIds],
     };
+  }
+
+  async resumeSquadRun(input: SquadControlInput) {
+    const squadRun = this.squadRuns.get(input.squadRunId);
+    if (!squadRun) throw new Error(`Squad Run not found: ${input.squadRunId}`);
+    const result = await this.squadCoordinator.resume({ squadRun, assignments: this.buildSquadAssignments(squadRun, input) });
+    return this.withSquadContext(result);
+  }
+
+  async retrySquadRun(input: SquadControlInput) {
+    const squadRun = this.squadRuns.get(input.squadRunId);
+    if (!squadRun) throw new Error(`Squad Run not found: ${input.squadRunId}`);
+    const result = await this.squadCoordinator.retry({ squadRun, assignments: this.buildSquadAssignments(squadRun, input) });
+    return this.withSquadContext(result);
+  }
+
+  cancelSquadRun(squadRunId: string, reason?: string) {
+    return this.squadCoordinator.cancel(squadRunId, reason);
+  }
+
+  private buildSquadAssignments(squadRun: SquadRun, input: SquadControlInput): SquadAgentTask[] {
+    const issue = this.issues.get(squadRun.issueId);
+    if (!issue) throw new Error(`Issue not found: ${squadRun.issueId}`);
+    const configuredSquad = squadRun.squadId ? this.squads.get(squadRun.squadId) : undefined;
+    const agentIds = configuredSquad?.members.map((member) => member.agentId)
+      ?? (issue.agentIds?.length ? issue.agentIds : issue.agentId ? [issue.agentId] : []);
+    if (agentIds.length === 0) throw new Error(`Issue has no Agent assignments: ${issue.id}`);
+    return agentIds.map((agentId, order) => {
+      const agent = this.agents.get(agentId);
+      if (!agent) throw new Error(`Agent not found: ${agentId}`);
+      const member = configuredSquad?.members.find((item) => item.agentId === agentId);
+      const connectorId = agent.connectorIds.find((id) => this.connectors.has(id)) ?? "local-files";
+      return {
+        agentId,
+        role: member?.role ?? agent.name,
+        order: member?.order ?? order,
+        connectorId,
+        capability: connectorId === "rea" ? "analyze" : "inspect",
+        input: { targetPath: resolveAuthorizedTargetPath(input.targetPath || "workspace://current-project", this.workspaceRoot), question: input.question },
+        context: {
+          workspaceId: this.workspace.get().workspace.id,
+          issueId: issue.id,
+          actorId: input.actorId ?? "desktop-user",
+          idempotencyKey: `${squadRun.id}:${agentId}:${member?.order ?? order}`,
+        },
+      };
+    });
+  }
+
+  private withSquadContext(result: Awaited<ReturnType<SquadRunCoordinator["resume"]>>) {
+    const current = this.squadRuns.get(result.squadRun.id);
+    if (!current || !["completed", "failed"].includes(current.status)) return result;
+    const summary = this.summarizeSquadRun(current.id);
+    return { ...result, ...summary };
   }
 
   getRun(runId: string) {
