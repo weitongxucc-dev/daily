@@ -23,7 +23,7 @@ Daily Issue
 - `JsonFileAgentStore` 保存 Agent Registry，Issue 创建时可以选择已注册 Agent。
 - Context Package 支持审核状态更新，审核后的上下文可以生成并持久化 Markdown Deliverable，桌面端可直接预览和导出交付物。
 - `SquadRunCoordinator` 支持顺序和并行策略，将子 Agent Run 的 Evidence 汇总到 Squad Run 和父 Run。
-- REA Connector 支持受控 CLI Transport。桌面端默认使用 Mock transport，配置 CLI 后才会启动真实本地进程。
+- REA Connector 支持受控 CLI Transport。测试可显式注入 Mock transport，桌面端只有在用户配置 CLI 后才启动真实本地进程。默认 Mock 结果不作为真实 Agent Provider 的验收证据。
 - Solution Issue 会保存来源 Issue 和已审核 Context Package 的关系，审核、Solution Issue 和导出动作均写入本地 Audit。
 
 `packages/plane-adapter` 中的 Plane API 代码属于隔离的未来兼容层，不属于本纵向闭环，也不作为当前验收条件。

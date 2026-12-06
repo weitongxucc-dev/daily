@@ -44,7 +44,7 @@ Plane 不出现在这条核心链路中。`packages/plane-adapter`、`packages/p
 
 ## 现有代码的过渡状态
 
-仓库当前仍保留早期实现的 Plane adapter、IPC、Renderer 类型和连接弹窗。这些代码不代表产品边界，也不应继续扩展为 Daily 的默认工作流。后续代码任务需要将它们移到明确的可选集成边界，或在单独评审后移除。新功能不得依赖这些入口，核心测试不得要求 Plane 配置。
+仓库保留 Plane adapter、Plane 类型复用和上游源码作为参考或隔离的可选兼容层。Daily 核心的 contracts、Runtime、Electron Main、Preload 和默认 Renderer 已不再包含 Plane 连接、配置、Issue 查询或评论回写入口。后续代码任务不得把这些隔离包重新接入默认工作流，核心测试也不得要求 Plane 配置。
 
 ## 决策冲突处理
 
