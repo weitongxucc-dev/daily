@@ -189,6 +189,9 @@ try {
   service.reviewEvidence(serviceRun.evidence[0].id, "approved");
   service.reviewContextPackage(serviceRun.contextPackage.id, "approved");
   const serviceSolution = await service.createSolutionIssue({ sourceIssueId: serviceIssue.id, contextPackageId: serviceRun.contextPackage.id, title: "Service solution" });
+  assert.equal(serviceSolution.sourceIssueId, serviceIssue.id);
+  assert.equal(serviceSolution.contextPackageId, serviceRun.contextPackage.id);
+  assert.equal(service.listAuditRecords(serviceSolution.id).some((record) => record.action === "issue.created"), true);
   const serviceDeliverable = service.createMarkdownDeliverable(serviceSolution.id, serviceRun.contextPackage.id, "Service deliverable");
   const serviceExport = service.exportDeliverable(serviceDeliverable.id, join(directory, "service-export.md"));
   assert.equal(existsSync(serviceExport.path), true);

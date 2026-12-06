@@ -1034,17 +1034,39 @@ export class DailyRuntimeService {
   }
 
   async createSolutionIssue(input: SolutionIssueInput) {
+    const sourceIssue = this.issues.get(input.sourceIssueId);
+    if (!sourceIssue) throw new Error(`Source Issue not found: ${input.sourceIssueId}`);
     const contextPackage = this.contextPackages.get(input.contextPackageId);
     if (!contextPackage) throw new Error(`Context Package not found: ${input.contextPackageId}`);
     if (contextPackage.status !== "approved") throw new Error("Approve the Context Package before creating a solution Issue");
+    if (!contextPackage.sourceIssueIds.includes(sourceIssue.id)) throw new Error("Context Package is not linked to the source Issue");
+    const workspace = this.workspace.get();
+    const projectId = input.projectId ?? sourceIssue.projectId;
+    const project = workspace.projects.find((item) => item.id === projectId);
+    if (!project) throw new Error(`Project not found: ${projectId}`);
+    const solutionType = workspace.issueTypes.find((item) => item.id === "solution" && item.projectId === project.id)
+      ?? workspace.issueTypes.find((item) => item.name.toLowerCase().includes("solution") && item.projectId === project.id);
+    if (!solutionType) throw new Error(`Solution Issue Type not found in project: ${project.id}`);
     const now = new Date().toISOString();
-    const issue = createDefaultIssue(`AI-${randomUUID().slice(0, 8).toUpperCase()}`, "solution", input.title, "todo", `Generated from Daily research Issue ${input.sourceIssueId}.\n\nContext Package: ${contextPackage.id}\nDigest: ${contextPackage.digest}`, undefined, now);
-    this.issues.save({
+    const issue = createDefaultIssue(`AI-${randomUUID().slice(0, 8).toUpperCase()}`, solutionType.id, input.title, "todo", `Generated from Daily research Issue ${input.sourceIssueId}.\n\nContext Package: ${contextPackage.id}\nDigest: ${contextPackage.digest}`, undefined, now);
+    const saved = this.issues.save({
       ...issue,
+      projectId: project.id,
+      stageId: project.stageIds.at(-1) ?? project.stageIds[0],
       inputContextPackageIds: [contextPackage.id],
       parentIssueId: input.sourceIssueId,
     });
-    return { id: issue.id, identifier: issue.id, name: issue.title };
+    this.audit.append({
+      id: `audit-issue-created-${saved.id}`,
+      action: "issue.created",
+      entityType: "issue",
+      entityId: saved.id,
+      issueId: saved.id,
+      actorId: "desktop-user",
+      occurredAt: now,
+      details: { sourceIssueId: input.sourceIssueId, contextPackageId: contextPackage.id, projectId: saved.projectId },
+    });
+    return { id: saved.id, identifier: saved.id, name: saved.title, sourceIssueId: input.sourceIssueId, contextPackageId: contextPackage.id };
   }
 
   private restoreReaCliConfig(): ReaCliTransportOptions | undefined {
