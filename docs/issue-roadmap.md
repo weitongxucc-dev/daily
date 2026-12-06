@@ -60,3 +60,5 @@ DAILY-002 当前已完成 Agent 元数据从本地 Registry 经 Runtime、Connec
 DAILY-003 当前已移除 Renderer 的硬编码 Issue、项目、阶段计数和演示进度，启动时读取本地 Workspace 与 Issue Store，并为空工作区显示可操作的空状态。提交 `307aad6` 已通过 `npm run typecheck`、`npm test`、`npm run build:desktop`。真实 Electron 重启恢复仍需在目标设备进行一次人工验收，因此保持“进行中”。
 
 DAILY-004 当前已加入状态转换校验、自定义字段类型与必填校验、同项目父 Issue 约束、Issue Type 完成条件持久化，以及桌面端状态选择。提交 `29358ab` 已通过 `npm run typecheck`、`npm test`、`npm run build:desktop`，并将 P0.3 验收测试纳入 `npm test`。完整字段编辑、父子关系编辑和关系视图仍待补齐，因此保持“进行中”。
+
+DAILY-005 当前已校验来源 Issue、Context Package 的 sourceIssueIds 和目标 Project，Solution Issue 会继承正确的 Project、Solution Type、末阶段和 Context Package 关系，并记录 `issue.created` Audit。提交 `eb835b0` 已通过 `npm run typecheck`、`npm test`、`npm run build:desktop`。下游 Issue 的完整交互追踪和 Squad 汇总验收仍待补齐，因此保持“进行中”。
