@@ -64,3 +64,5 @@ DAILY-004 当前已加入状态转换校验、自定义字段类型与必填校�
 DAILY-005 当前已校验来源 Issue、Context Package 的 sourceIssueIds 和目标 Project，Solution Issue 会继承正确的 Project、Solution Type、末阶段和 Context Package 关系，并记录 `issue.created` Audit。提交 `eb835b0` 已通过 `npm run typecheck`、`npm test`、`npm run build:desktop`。下游 Issue 的完整交互追踪和 Squad 汇总验收仍待补齐，因此保持“进行中”。
 
 DAILY-011 当前已新增 `docs/desktop-smoke-test-plan.md`，明确真实 Electron、Node 模拟和构建检查的证据边界，并覆盖空工作区、Issue、Run、审核、导出、失败、取消、重启读取和 IPC sender。提交 `33bd9f0` 已推送。该文档不是实机验收结果，真实 Electron Harness 和人工报告仍待执行，因此保持“进行中”。
+
+DAILY-004 和 DAILY-005 已新增独立回归测试 `packages/runtime/src/issue-lifecycle-traceability.test.ts`，覆盖自定义字段、状态转换、父 Issue、Context Package、Solution Issue、Audit 和重启持久化。提交 `0f96375` 已推送，`npm test` 已包含该测试。
