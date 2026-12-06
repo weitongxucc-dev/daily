@@ -25,7 +25,7 @@
 | [DAILY-008](https://github.com/weitongxucc-dev/daily/issues/8) | 待开始 | 研究资料连接器 | 在 Local Files 基础上补齐访谈转录、文档、行业研究和企业知识库的输入路径。每种来源都保存原始引用、覆盖范围、限制和未知项。 |
 | [DAILY-009](https://github.com/weitongxucc-dev/daily/issues/9) | 进行中 | 软件开发交付连接器 | GitHub 从只读研究扩展到分支、PR、CI 和测试结果。写入动作经过审批，结果形成 Artifact、Verification 和 Audit。 |
 | [DAILY-010](https://github.com/weitongxucc-dev/daily/issues/10) | 待开始 | 多项目与桌面工作区管理 | 支持选择 Workspace、Project 和 Stage，不再固定使用第一个项目。路径授权、配置恢复和迁移覆盖多个项目。 |
-| [DAILY-011](https://github.com/weitongxucc-dev/daily/issues/11) | 待开始 | 桌面真实验收和回归套件 | 增加 Electron 主进程、Preload、Renderer 和本地文件边界的最小 smoke 测试，覆盖新建 Issue、Run、审核、交付导出和失败状态。 |
+| [DAILY-011](https://github.com/weitongxucc-dev/daily/issues/11) | 进行中 | 桌面真实验收和回归套件 | 增加 Electron 主进程、Preload、Renderer 和本地文件边界的最小 smoke 测试，覆盖新建 Issue、Run、审核、交付导出和失败状态。 |
 | [DAILY-012](https://github.com/weitongxucc-dev/daily/issues/12) | 待开始 | 交付物扩展 | 在 Markdown 稳定后再增加 Docx、PDF 或 PPTX，并保持 Evidence、Context Package、版本和审计关系。 |
 
 ## 搁置事项
@@ -62,3 +62,5 @@ DAILY-003 当前已移除 Renderer 的硬编码 Issue、项目、阶段计数和
 DAILY-004 当前已加入状态转换校验、自定义字段类型与必填校验、同项目父 Issue 约束、Issue Type 完成条件持久化，以及桌面端状态选择。提交 `29358ab` 已通过 `npm run typecheck`、`npm test`、`npm run build:desktop`，并将 P0.3 验收测试纳入 `npm test`。完整字段编辑、父子关系编辑和关系视图仍待补齐，因此保持“进行中”。
 
 DAILY-005 当前已校验来源 Issue、Context Package 的 sourceIssueIds 和目标 Project，Solution Issue 会继承正确的 Project、Solution Type、末阶段和 Context Package 关系，并记录 `issue.created` Audit。提交 `eb835b0` 已通过 `npm run typecheck`、`npm test`、`npm run build:desktop`。下游 Issue 的完整交互追踪和 Squad 汇总验收仍待补齐，因此保持“进行中”。
+
+DAILY-011 当前已新增 `docs/desktop-smoke-test-plan.md`，明确真实 Electron、Node 模拟和构建检查的证据边界，并覆盖空工作区、Issue、Run、审核、导出、失败、取消、重启读取和 IPC sender。提交 `33bd9f0` 已推送。该文档不是实机验收结果，真实 Electron Harness 和人工报告仍待执行，因此保持“进行中”。
