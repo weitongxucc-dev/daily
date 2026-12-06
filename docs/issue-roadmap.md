@@ -67,4 +67,4 @@ DAILY-011 当前已新增 `docs/desktop-smoke-test-plan.md`，明确真实 Elect
 
 DAILY-004 和 DAILY-005 已新增独立回归测试 `packages/runtime/src/issue-lifecycle-traceability.test.ts`，覆盖自定义字段、状态转换、父 Issue、Context Package、Solution Issue、Audit 和重启持久化。提交 `0f96375` 已推送，`npm test` 已包含该测试。
 
-DAILY-006 当前已加入 Connector `requiresApproval` 的 Runtime 审批门、敏感输入和错误信息脱敏、审批后的单 Agent 继续执行，以及桌面端 `run:approve` IPC 和 `Approve and resume` 操作。提交 `1c48c76` 及后续桌面接入已通过 `npm run typecheck`、`npm test`、`npm run build:desktop`。当前审批中的待执行输入仍保存在进程内，重启后只能恢复 Run 状态，不能继续原始调用，Squad 审批、取消和无副作用重试也仍待补齐，因此保持“进行中”。
+DAILY-006 当前已加入 Connector `requiresApproval` 的 Runtime 审批门、敏感输入和错误信息脱敏、审批后的单 Agent 继续执行，以及桌面端 `run:approve` IPC 和 `Approve and resume` 操作。提交 `1c48c76`、`cfb5fe7` 和 `0bce50a` 已通过 `npm run typecheck`、`npm test`、`npm run build:desktop`。Connector 自身声明的审批要求不会被 Agent 默认设置绕过。当前审批中的待执行输入仍保存在进程内，重启后只能恢复 Run 状态，不能继续原始调用，Squad 审批、取消和无副作用重试也仍待补齐，因此保持“进行中”。
