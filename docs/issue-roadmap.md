@@ -1,0 +1,55 @@
+# Daily 实现 Issue 清单
+
+## 使用规则
+
+本文档是当前实现任务的唯一清单。PRD 定义产品目标和验收，`docs/product-boundary.md` 定义 Daily 与 Plane、Multica 的关系。GitHub 仓库截至 2026-12-06 没有开放或已关闭的正式 Issue，因此以下编号用于本地开发分工，不代表 GitHub Issue 编号。
+
+状态只使用四种值：`已完成`、`进行中`、`待开始`、`搁置`。实现任务完成后补充验证命令和提交引用，再更新状态。
+
+## P0 核心闭环
+
+| 编号 | 状态 | 任务 | 完成条件 |
+| --- | --- | --- | --- |
+| DAILY-001 | 待开始 | 隔离 Plane 兼容代码 | Daily 核心 contracts、runtime、preload 和默认 Renderer 不依赖 Plane。Plane 代码移入明确的可选边界，或经过单独评审后移除。无 Plane 配置时核心测试和桌面启动均通过。 |
+| DAILY-002 | 待开始 | 接入真实 Agent Provider | `Agent.instructions`、`model`、预算和审批策略进入真实执行链路。单 Agent Run 能调用一个可配置模型或本地 Provider，并将输出转成带来源的 Evidence。 |
+| DAILY-003 | 待开始 | 以本地 Workspace 数据替代演示数据 | Renderer 不再把硬编码 Issue、项目、阶段和进度作为默认权威。空工作区、已有数据和重启恢复均显示真实本地状态。 |
+| DAILY-004 | 待开始 | 完善 Issue 生命周期和自定义类型 | 支持状态转换、阶段移动、自定义字段、完成条件、父子 Issue 和关系的读取、编辑与持久化。用户创建的 Issue Type 能在完整流程中生效。 |
+| DAILY-005 | 进行中 | 完成研究到交付的上下文传递 | 研究 Issue 的已审核 Context Package 可以创建下游 Solution Issue，来源 Issue、Evidence、Context 和 Deliverable 可互相追溯。单 Agent 和 Squad 两条路径使用同一套契约。 |
+| DAILY-006 | 待开始 | 落实审批、取消和失败恢复 | Connector 的 `requiresApproval`、Agent 高风险动作和写入动作在 Runtime 中真正阻断或等待审批。单 Agent 与 Squad 的失败、取消、重试状态在桌面端可操作且不产生重复副作用。 |
+
+## P1 连接器和交付能力
+
+| 编号 | 状态 | 任务 | 完成条件 |
+| --- | --- | --- | --- |
+| DAILY-007 | 待开始 | MCP Connector Gateway | 支持连接器注册、能力发现、凭据边界、健康检查、超时、取消和 Evidence 映射。桌面端能配置并查看 MCP Connector。 |
+| DAILY-008 | 待开始 | 研究资料连接器 | 在 Local Files 基础上补齐访谈转录、文档、行业研究和企业知识库的输入路径。每种来源都保存原始引用、覆盖范围、限制和未知项。 |
+| DAILY-009 | 进行中 | 软件开发交付连接器 | GitHub 从只读研究扩展到分支、PR、CI 和测试结果。写入动作经过审批，结果形成 Artifact、Verification 和 Audit。 |
+| DAILY-010 | 待开始 | 多项目与桌面工作区管理 | 支持选择 Workspace、Project 和 Stage，不再固定使用第一个项目。路径授权、配置恢复和迁移覆盖多个项目。 |
+| DAILY-011 | 待开始 | 桌面真实验收和回归套件 | 增加 Electron 主进程、Preload、Renderer 和本地文件边界的最小 smoke 测试，覆盖新建 Issue、Run、审核、交付导出和失败状态。 |
+| DAILY-012 | 待开始 | 交付物扩展 | 在 Markdown 稳定后再增加 Docx、PDF 或 PPTX，并保持 Evidence、Context Package、版本和审计关系。 |
+
+## 搁置事项
+
+| 编号 | 状态 | 任务 | 重新启动条件 |
+| --- | --- | --- | --- |
+| DAILY-013 | 搁置 | Plane 导入、同步、Webhook 和回写 | 完成独立产品评审、许可证审计、安全边界、对象映射和独立验收。它不进入 Daily MVP 或默认用户路径。 |
+| DAILY-014 | 搁置 | 移动端、客户门户和大规模远程 Runtime | 桌面端核心闭环稳定，并完成权限、数据迁移和真实客户场景验证。 |
+
+## 已完成基础
+
+- `DAILY-101` 本地 Workspace、Project、Stage、Issue Type 和 Issue Store。
+- `DAILY-102` Run、Evidence、Context Package 和 Markdown Deliverable 的本地持久化。
+- `DAILY-103` Agent Registry、单 Agent Run、Squad Run、恢复、重试和取消基础能力。
+- `DAILY-104` REA CLI 配置、健康检查、Evidence 协议和失败状态。
+- `DAILY-105` GitHub 只读研究入口、Context 冲突审核和桌面端 IPC 桥接。
+
+## 推荐顺序
+
+```text
+DAILY-001 → DAILY-003 → DAILY-004
+→ DAILY-002 → DAILY-005 → DAILY-006
+→ DAILY-007 / DAILY-008 / DAILY-009
+→ DAILY-010 / DAILY-011 → DAILY-012
+```
+
+每个 Issue 都应绑定代码入口、验收步骤和验证结果。没有真实使用路径或验收证据的任务保持“进行中”。

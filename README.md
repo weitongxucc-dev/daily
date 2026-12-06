@@ -9,6 +9,7 @@ Daily 借鉴 Plane 的 Work Item、状态流和协作交互，也借鉴 Multica 
 ## 当前文档
 
 - [产品边界与权威决策](docs/product-boundary.md)
+- [实现 Issue 清单](docs/issue-roadmap.md)
 - [产品需求文档](consulting-problem-delivery-prd.md)
 - [桌面客户端实施计划](desktop-client-implementation-plan.md)
 - [Plane 源码基础与复用边界](docs/architecture/plane-base.md)

@@ -25,6 +25,7 @@
 ## 按需读取文档
 
 - 产品需求与验收以 [`consulting-problem-delivery-prd.md`](consulting-problem-delivery-prd.md) 为准。
+- 当前实现任务以 [`docs/issue-roadmap.md`](docs/issue-roadmap.md) 为准，状态和优先级只在该文件维护。
 - 桌面入口与阶段安排参考 [`desktop-client-implementation-plan.md`](desktop-client-implementation-plan.md)。
 - 进程边界参考 [`docs/architecture/desktop-client.md`](docs/architecture/desktop-client.md)。
 - 产品边界以 [`docs/product-boundary.md`](docs/product-boundary.md) 为准。Plane 参考和隔离规则见 [`docs/architecture/plane-base.md`](docs/architecture/plane-base.md)。

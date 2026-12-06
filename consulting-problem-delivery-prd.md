@@ -1331,6 +1331,8 @@ Interview Analysis Issue
 
 ## 24. 版本路线图
 
+具体实现任务、状态和优先级以 [`docs/issue-roadmap.md`](docs/issue-roadmap.md) 为准。本节描述产品阶段，不替代实现 Issue 清单。
+
 ### 当前代码状态
 
 - 已完成 Electron 桌面外壳、本地 Workspace、Project、Stage、Issue Type、Issue Store、Run Store、Evidence Store 和 Context Package Store。
