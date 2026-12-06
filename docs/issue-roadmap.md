@@ -65,7 +65,7 @@ DAILY-005 当前已校验来源 Issue、Context Package 的 sourceIssueIds 和�
 
 DAILY-011 当前已新增 `docs/desktop-smoke-test-plan.md`，明确真实 Electron、Node 模拟和构建检查的证据边界，并覆盖空工作区、Issue、Run、审核、导出、失败、取消、重启读取和 IPC sender。提交 `33bd9f0` 已推送。2026-12-06 的真实 Electron 验收未执行，当前环境缺少 Electron 二进制，Orca 也没有可用的 macOS 原生 GUI 驱动，构建和 Node 回归均已通过。验收记录见 `docs/desktop-smoke-report-2026-12-06.md`，因此保持“进行中”。
 
-DAILY-009 当前已补齐 GitHub 写入连接器的真实 HTTP Transport，支持创建分支、创建 Pull Request 和读取 CI Checks。写入能力继续通过 Connector `requiresApproval` 进入 Runtime 审批链，Pull Request 和 Checks 输出会转换为 Evidence。本轮新增 `JsonFileArtifactStore` 和 `JsonFileVerificationStore`，支持原子持久化、幂等创建、按 Issue 查询和跨实例恢复，并接入 DailyRuntime、IPC 和 `npm test`。完成 Run 会写入 Artifact，Checks 会生成 Verification 和 Audit。GitHub delivery 的真实端到端 UI 验收仍待实现，因此保持“进行中”。
+DAILY-009 当前已补齐 GitHub 写入连接器的真实 HTTP Transport，支持创建分支、创建 Pull Request 和读取 CI Checks。写入能力继续通过 Connector `requiresApproval` 进入 Runtime 审批链，Pull Request 和 Checks 输出会转换为 Evidence。本轮新增 `JsonFileArtifactStore` 和 `JsonFileVerificationStore`，支持原子持久化、幂等创建、按 Issue 查询和跨实例恢复，并接入 DailyRuntime、IPC 和 `npm test`。完成 Run 会写入 Artifact，Checks 会生成 Verification 和 Audit，`github-delivery.test.ts` 覆盖审批后分支创建和 Artifact 审计。GitHub delivery 的真实端到端 UI 验收仍待实现，因此保持“进行中”。
 
 DAILY-011 当前已抽取主进程 IPC sender 校验函数，新增可信窗口、未知 WebContents 和窗口未建立三种 Node 回归检查，并接入 `npm test`。该检查验证 sender 比较规则，真实 Electron 第二窗口调用仍待目标设备验收，因此保持“进行中”。
 
