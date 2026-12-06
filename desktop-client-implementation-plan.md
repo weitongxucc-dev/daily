@@ -14,7 +14,7 @@ Daily Issue
 → Implementation Issue
 → GitHub branch / PR
 → CI / Test Verification
-→ 可选外部系统回写
+→ Deliverable
 ~~~
 
 ## 3. 客户端 V0
@@ -49,9 +49,9 @@ Daily Issue
 
 负责 REA、MCP、Git、测试和本地 Agent。每个 Run 使用项目目录白名单、工具白名单、凭证隔离和网络出口策略。
 
-### 4.4 Plane Adapter
+### 4.4 隔离的外部兼容层
 
-负责可选的 Plane API、OAuth、Webhook、Issue、评论、状态和关系同步。Webhook 使用 event_id 去重，delivery_id 用于投递诊断。Daily 不依赖 Plane 运行。
+Plane Adapter 和其他外部适配器不属于 Daily 核心运行路径。Plane API、OAuth、Webhook、Issue、评论、状态和关系同步只作为未来单独评审的兼容方案。Daily 不依赖 Plane 运行，适配器也不能改变本地领域对象的生命周期。
 
 ### 4.5 Domain Service
 
@@ -106,10 +106,6 @@ running → failed / cancelled / blocked / superseded
 ### 6.2 关键事件
 
 ~~~text
-plane.issue.created
-plane.issue.updated
-plane.issue.comment.created
-plane.issue.status.changed
 run.queued
 run.started
 run.awaiting_approval
@@ -126,9 +122,9 @@ github.pr.merged
 ### 6.3 可恢复性
 
 - Run 创建必须幂等。
-- Webhook 重试不能创建重复 Run。
-- Plane 断连时事件进入本地持久化队列。
-- 恢复后按事件顺序补偿同步。
+- Connector 重试不能创建重复 Run。
+- 外部 Connector 断连时事件进入本地持久化队列。
+- 恢复后按事件顺序补偿 Connector 调用。
 - 运行中断时保存部分 Evidence 和日志。
 - 进程清理失败时保留资源所有权和重试信息。
 
@@ -171,9 +167,9 @@ github.pr.merged
 
 部分完成：
 
-- Plane Adapter 已有 API 适配和评论回写，映射、Webhook 和冲突补偿仍未完成。
-- REA、MCP 和 GitHub 目前有契约或 Mock，真实 Transport 仍待接入。
-- Context Package 已能生成，审核、版本比较和过期检测仍待接入。
+- Plane Adapter 和 Plane Reuse 已存在，但属于隔离的参考与兼容代码，不计入核心进度。
+- REA、MCP 和 GitHub 已有契约、运行入口或 Mock，真实 Transport 仍按连接器路线推进。
+- Context Package 已能生成，审核、版本比较和过期检测按当前 PRD 推进。
 
 ### Sprint 1
 
@@ -185,9 +181,9 @@ github.pr.merged
 ### Sprint 2
 
 - 完成 Daily 本地 Issue Store。
-- 完成 Plane Adapter 的可选连接和映射。
-- 接收 Plane Webhook。
-- 显示同步状态。
+- 完成 Connector Gateway 和统一失败状态。
+- 完成本地 Evidence、Context Package 和 Deliverable 入口。
+- 显示 Run、审批和交付状态。
 
 ### Sprint 3
 
@@ -212,11 +208,10 @@ github.pr.merged
 ## 9. 验收标准
 
 - 新用户 10 分钟内可以创建 Issue、启动 Run、查看 Evidence 和审核结果。
-- 软件流程可以从 Daily Issue 产出 GitHub PR 和测试结果，Plane 作为可选外部同步目标。
+- 软件流程可以从 Daily Issue 产出 GitHub PR 和测试结果，Daily 本地对象保持完整闭环。
 - 咨询流程可以从访谈资料产出带引用的 Markdown。
 - 所有关键结论都可以回到来源。
 - Run 状态、审批、失败和重试在客户端可见。
-- Plane Webhook 重试不会产生重复 Run。
 - Renderer 无法直接访问本地凭证和任意文件路径。
 - REA 结果保存版本、Provider、目标 Digest、Coverage、Limitations 和 Unknowns。
 

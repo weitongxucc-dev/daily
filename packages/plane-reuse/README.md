@@ -1,6 +1,6 @@
 # Plane Reuse Layer
 
-Daily 通过这个边界引用 Plane 上游的类型和数据模型。这个包只承载 Plane 源码复用，不放置 Daily 的 Agent、Evidence 或 Context Package 逻辑。
+Daily 通过这个边界隔离引用 Plane 上游的类型和数据模型。这个包只承载参考和兼容代码，不放置 Daily 的 Agent、Evidence 或 Context Package 逻辑，也不属于 Daily 核心运行依赖。
 
 当前复用目标：
 

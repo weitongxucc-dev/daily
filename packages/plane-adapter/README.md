@@ -1,6 +1,6 @@
 # Plane Adapter
 
-Plane Adapter 是 Daily 的可选外部连接器，将 Plane API v2 和 v2 Webhook 事件映射到桌面客户端的领域对象。Daily 的本地 Issue、Run、Evidence 和 Context Package 不依赖这个 Adapter。
+Plane Adapter 是 Daily 的隔离兼容层，将 Plane API v2 和 v2 Webhook 事件映射到外部工作项。Daily 的本地 Issue、Run、Evidence 和 Context Package 不依赖这个 Adapter。它不属于当前 MVP、默认入口或核心验收，未来是否启用需要单独评审。
 
 当前提供：
 
@@ -12,7 +12,7 @@ Plane Adapter 是 Daily 的可选外部连接器，将 Plane API v2 和 v2 Webho
 - 基于 `eventId` 的幂等账本。
 - Mock Plane Client 和 Webhook Processor。
 
-`PlaneHttpClient` 使用 `/api/v2/` 接口和可配置的 `baseUrl`，适用于 Plane Cloud 和自托管实例。Adapter 不保存 Agent Run 或 Evidence，它只负责 Plane 工作项同步。
+`PlaneHttpClient` 使用 `/api/v2/` 接口和可配置的 `baseUrl`，适用于 Plane Cloud 和自托管实例。Adapter 不保存 Agent Run 或 Evidence，也不改变 Daily 本地对象的生命周期。
 
 ## 幂等规则
 

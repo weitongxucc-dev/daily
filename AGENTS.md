@@ -10,15 +10,16 @@
 ## 产品与架构边界
 
 - Daily 是独立的、local-first 的 Electron 桌面客户端。Daily 自己拥有 Workspace、Issue、Stage、Agent、Run、Evidence、Context Package 和 Deliverable。
-- Plane 和 Multica 是参考来源。Plane 的 Work Item、状态流和协作交互可借鉴，Multica 的 Issue-Agent 运行方式可借鉴。Plane 只能作为可选连接器，Daily 的核心运行不能依赖 Plane 服务。
+- Plane 和 Multica 仅作为参考产品。Plane 提供 Work Item、状态流和协作交互参考，Multica 提供 Issue、Agent、Run 和 Squad 参考。它们不属于 Daily 的运行依赖。
+- Daily 核心流程不要求 Plane 服务、地址、账号或 API Key。没有 Plane 配置时，Daily 必须能完成本地 Issue、Agent Run、Evidence、Context 审核和 Deliverable。
 - Renderer 只负责界面和用户输入。文件、网络、凭据、子进程和高风险动作必须经过 Electron Main Process 与本地 Runtime。
-- 领域模型不依赖第三方适配器。外部连接器负责导入、同步或回写，并处理幂等、断线、权限和版本差异。
+- 领域模型不依赖第三方适配器。外部连接器负责按统一契约读取资料或调用工具，连接器的同步、回写能力必须单独标记为可选集成。
 
 ## 仓库结构与开发命令
 
 - `apps/desktop/src/renderer` 是界面，`apps/desktop/src/main` 是 Electron 主进程，`apps/desktop/src/preload.ts` 是类型化桥接层。
 - `packages/contracts` 保存领域契约，`packages/runtime` 保存本地 Issue、Run、Evidence 和 Context Package，`packages/connectors` 保存工具连接器。
-- `packages/plane-adapter` 与 `packages/plane-reuse` 只提供可选 Plane 集成和类型复用，`upstream/plane` 是上游源码快照。
+- `packages/plane-adapter` 与 `packages/plane-reuse` 属于隔离的 Plane 参考和兼容层，`upstream/plane` 是上游源码快照，不能定义 Daily 核心对象或启动路径。
 - `npm test` 运行测试，`npm run typecheck` 执行 TypeScript 检查，`npm run build:desktop` 构建桌面端。开发时可运行 `npm --prefix apps/desktop run dev`，仅预览渲染层可运行 `npm --prefix apps/desktop run web`。
 
 ## 按需读取文档
@@ -26,7 +27,7 @@
 - 产品需求与验收以 [`consulting-problem-delivery-prd.md`](consulting-problem-delivery-prd.md) 为准。
 - 桌面入口与阶段安排参考 [`desktop-client-implementation-plan.md`](desktop-client-implementation-plan.md)。
 - 进程边界参考 [`docs/architecture/desktop-client.md`](docs/architecture/desktop-client.md)。
-- Plane 复用边界参考 [`docs/architecture/plane-base.md`](docs/architecture/plane-base.md)。
+- 产品边界以 [`docs/product-boundary.md`](docs/product-boundary.md) 为准。Plane 参考和隔离规则见 [`docs/architecture/plane-base.md`](docs/architecture/plane-base.md)。
 - 先读取任务直接涉及的章节，不在启动时通读仓库或全部文档。新增长期规则时登记真实入口，避免重复维护。
 
 ## 代码与数据规则

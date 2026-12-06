@@ -10,15 +10,13 @@ Daily Issue
 → Connector
 → Evidence
 → Context Package
-→ 下游 Work Item
+→ Solution Issue / Deliverable
 ```
 
 ## 当前已落地
 
 - `JsonFileIssueStore` 在本地保存 Daily Issue，桌面客户端不需要 Plane 服务即可启动和运行。
 - `JsonFileWorkspaceStore` 保存 Workspace、Project、Stage 和 Issue Type，并支持从桌面端创建 Issue 和自定义 Issue Type。
-- `PlaneHttpClient` 使用 Plane API v2 作为可选连接器，读取、创建和更新外部 Work Item。
-- Plane API 错误统一转换为 `PlaneApiError`，对限流和服务端错误执行有限重试。
 - `JsonFileRunStore` 将 Run 和事件写入版本化 JSON 快照，支持客户端重启后恢复。
 - `SingleAgentRunCoordinator` 负责 Run、ConnectorCall 和 Evidence 的最小血缘链路。
 - `LocalFilesConnector` 可以读取授权本地工作区中的文本文件，并生成带来源、覆盖范围、限制和未知项的 Evidence。
@@ -27,6 +25,8 @@ Daily Issue
 - `SquadRunCoordinator` 支持顺序和并行策略，将子 Agent Run 的 Evidence 汇总到 Squad Run 和父 Run。
 - REA Connector 支持受控 CLI Transport。桌面端默认使用 Mock transport，配置 CLI 后才会启动真实本地进程。
 - Solution Issue 会保存来源 Issue 和已审核 Context Package 的关系，审核、Solution Issue 和导出动作均写入本地 Audit。
+
+`packages/plane-adapter` 中的 Plane API 代码属于隔离的未来兼容层，不属于本纵向闭环，也不作为当前验收条件。
 
 ## P0.3 端到端验收
 
@@ -59,4 +59,4 @@ Daily Issue
 
 ## 验收
 
-同一个 Run 在客户端重启后仍可查询。一次 REA 分析需要同时产生 Run 完成记录、ConnectorCall 记录和带来源的 Evidence。启用 Plane 连接器后，重复的外部事件不能重复创建 Daily Issue 或 Run。
+同一个 Run 在客户端重启后仍可查询。一次 REA 分析需要同时产生 Run 完成记录、ConnectorCall 记录和带来源的 Evidence。核心闭环不要求 Plane 配置。未来外部适配器若单独启用，必须另行验证事件幂等和冲突恢复。

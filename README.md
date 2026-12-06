@@ -8,13 +8,14 @@ Daily 借鉴 Plane 的 Work Item、状态流和协作交互，也借鉴 Multica 
 
 ## 当前文档
 
+- [产品边界与权威决策](docs/product-boundary.md)
 - [产品需求文档](consulting-problem-delivery-prd.md)
 - [桌面客户端实施计划](desktop-client-implementation-plan.md)
 - [Plane 源码基础与复用边界](docs/architecture/plane-base.md)
 
 ## 产品方向
 
-Daily 以本地工作区、Agent Runtime、REA、GitHub 和 MCP Connector 为核心，支持从目标、问题、证据到执行和交付的完整链路。Plane 属于可选外部连接器，用于导入、同步或回写已有 Work Item。
+Daily 以本地工作区、Agent Runtime、REA、GitHub 和 MCP Connector 为核心，支持从目标、问题、证据到执行和交付的完整链路。Plane 和 Multica 只用于产品研究，Plane 适配代码保持隔离，未来是否接入需要单独评审，不进入 Daily 核心路径。
 
 当前阶段聚焦软件开发和咨询两个垂直切片，移动端暂不规划。
 

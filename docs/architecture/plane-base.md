@@ -1,14 +1,14 @@
-# Daily 的 Plane 源码基础
+# Plane 参考与隔离边界
 
 ## 产品关系
 
-Daily 和 Plane 是两个独立产品。
+Daily、Plane 和 Multica 是三个独立产品。
 
 - Plane 的源码和产品交互为 Daily 提供 Work Item、状态、协作和项目管理方面的参考。
 - Daily 自己提供桌面客户端入口、Workspace、Issue、问题诊断、Agent、Run、Evidence、Context Package 和交付编排能力。
-- Daily 可以在没有 Plane 服务的情况下独立运行。Plane 连接属于可选同步能力。
+- Daily 可以在没有 Plane 服务的情况下独立运行。Plane 不属于 Daily 当前核心路径或 MVP 验收。
 
-Daily 不把核心 Agent 和 Evidence 逻辑写入 Plane。启用连接器后，两套对象通过稳定的外部标识和同步事件关联。
+Plane API、Webhook、导入、同步和回写属于未来单独评审的外部集成候选。Daily 的本地对象始终是权威记录。
 
 ## 源码组织
 
@@ -30,7 +30,7 @@ git subtree pull --prefix=upstream/plane plane-upstream preview --squash
 
 ## 复用边界
 
-第一阶段优先借鉴或选择性复用 Plane 的以下代码和设计：
+当前允许借鉴 Plane 的以下代码和设计作为研究材料：
 
 - `packages/types`
 - `packages/constants`
@@ -38,6 +38,8 @@ git subtree pull --prefix=upstream/plane plane-upstream preview --squash
 - `packages/shared-state`
 - `packages/editor`
 - Plane Work Item、Project 和 Workspace 的对象与交互模型
+
+这些内容不能改变 Daily 的领域模型、启动路径和测试验收。Plane 代码只允许通过隔离包被引用。
 
 Daily 自有代码负责：
 
@@ -57,4 +59,4 @@ Plane 源码采用 AGPL-3.0。Daily 复用或修改 Plane 源码时保留版权�
 
 ## 当前状态
 
-Plane 源码已经纳入 Daily 仓库，作为参考和可复用代码来源。Daily 的本地 Runtime 和领域模型是主路径，Plane adapter 只在用户主动启用同步时工作。
+Plane 源码已经纳入 Daily 仓库，作为参考和隔离兼容代码来源。`packages/plane-adapter` 与 `packages/plane-reuse` 不属于 Daily 核心闭环。除非未来完成单独的产品、许可证、安全和验收评审，否则不得把它们写入默认入口或开发主线。

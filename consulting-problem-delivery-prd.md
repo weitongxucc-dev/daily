@@ -9,8 +9,9 @@
 - 工作名称：通用问题解决与交付工作台
 - 英文定位描述：Problem-to-Delivery Workbench
 - 产品形态：Desktop-first，移动端暂不规划
-- 基础平台：Daily-first，Plane 和其他工作管理系统作为可选连接器
+- 基础平台：Daily-first。Plane 和 Multica 仅作为参考产品，外部连接器按独立契约接入
 - Agent 执行层：自建 Orchestrator，兼容 OpenBot、Multica、REA 和其他 MCP Runtime
+- 权威边界：见 [`docs/product-boundary.md`](docs/product-boundary.md)
 
 ## 2. 文档变更摘要
 
@@ -19,7 +20,7 @@
 1. 产品保持通用定位，同时以软件开发、咨询、研究和服务产品开发作为场景包。
 2. 产品主线从“Issue 自动化”扩展为“目标、问题、证据、判断、决策和交付”。
 3. REA 被纳入 Connector 和 Evidence Contract 设计，作为软件分析场景的首个深度连接器。
-4. Daily 自己负责项目、阶段、Issue、领域对象、证据链、Agent Run 和交付血缘。Plane 只作为可选工作项同步连接器。
+4. Daily 自己负责项目、阶段、Issue、领域对象、证据链、Agent Run 和交付血缘。Plane 不进入当前核心链路，相关适配代码只作为隔离的未来集成候选。
 
 ## 3. 产品摘要
 
@@ -49,7 +50,7 @@
 
 移动端暂不纳入产品范围。Daily 的首版工作区、领域数据和 Agent Runtime 运行在桌面客户端本地。Web 服务和外部系统只作为可选协作、同步和远程 Runtime 能力存在。
 
-桌面客户端需要支持 macOS、Windows 和 Linux 的可行部署路径。首个实现可以复用 Electron 生态和本地 Node 工具链。是否复用 Plane Desktop 的外壳，需要完成代码、许可证和升级机制审计后决定。
+桌面客户端需要支持 macOS、Windows 和 Linux 的可行部署路径。首个实现可以复用 Electron 生态和本地 Node 工具链。Plane Desktop 的外壳只作为研究材料，Daily 不以 Plane Desktop 或 Plane 服务为基础。
 
 客户端的主要区域包括：
 
@@ -59,7 +60,7 @@
 - 本地文件、代码、Terminal 和测试面板。
 - Deliverable 和审批面板。
 
-客户端可以选择连接 Plane Cloud、自托管 Plane、GitHub 和独立领域服务。没有这些连接时，Daily 仍可以使用本地 Issue、资料、REA 和 Agent Runtime 完成工作。敏感项目可以将全部资料和 Runtime 保留在本机或客户内网。
+客户端可以选择连接 GitHub、REA、MCP 和用户自定义 Connector。没有外部服务时，Daily 仍可以使用本地 Issue、资料和 Agent Runtime 完成工作。Plane 不属于当前默认入口。敏感项目可以将全部资料和 Runtime 保留在本机或客户内网。
 
 ### 3.2 V0 桌面交互
 
@@ -108,11 +109,11 @@ V0 的多 Agent 只展示计划和交接。自由并行、复杂协作图和大�
 
 ## 5. 研究结论
 
-### 5.1 Plane 的可用能力
+### 5.1 Plane 的参考观察
 
-Plane 当前提供 REST API v2、工作区级 Webhooks、OAuth、MCP Server 和自托管能力。Webhooks 使用事件 ID、投递 ID、上一版本属性和 HMAC 签名，服务端需要自行完成幂等、重试状态和事件顺序处理。Plane 的 API 和 Webhooks 适合作为本产品的工作项同步入口。
+Plane 当前提供 REST API v2、工作区级 Webhooks、OAuth、MCP Server 和自托管能力。Webhooks 使用事件 ID、投递 ID、上一版本属性和 HMAC 签名。这些能力只作为参考资料，不能把 Plane API、服务或 Work Item 同步写入 Daily 当前 MVP。
 
-Plane 适合承载项目、阶段、工作项、评论、关系、权限和基础团队协作。证据、上下文包、决策血缘和 Agent Run 不应全部塞进工作项描述中，需要独立领域层保存结构化数据。
+Plane 的项目、阶段、工作项、评论、关系、权限和基础团队协作交互可供 Daily 研究。Daily 仍由本地领域层保存证据、上下文包、决策血缘和 Agent Run。
 
 ### 5.2 Multica 的可用设计
 
@@ -1056,7 +1057,9 @@ Feature 或 Bug Issue
 - 版本差异比较。
 - 交付结果反馈。
 
-## 20. Plane 集成设计
+## 20. Plane 适配器历史方案
+
+本节保留早期的外部集成设计，便于追踪调研和代码来源。它不属于当前 MVP、默认用户路径或核心验收。Daily 的本地对象、Agent Runtime、Evidence、Context Package 和 Deliverable 不依赖 Plane。未来若重新启用本节方案，需要单独完成产品、许可证、安全、数据映射和验收评审。
 
 ### 20.1 Daily 的职责
 
@@ -1068,7 +1071,7 @@ Daily 负责：
 - Issue 关系、资料和附件。
 - 本地运行、Evidence、Context Package 和交付血缘。
 
-Plane 连接器负责将这些对象与外部 Work Item 建立可选映射。
+Plane 连接器曾被设想为将这些对象与外部 Work Item 建立可选映射。该映射目前不属于 Daily 的主线实现。
 
 ### 20.2 领域服务的职责
 
@@ -1083,8 +1086,10 @@ Daily 本地领域模型负责：
 
 ### 20.3 同步规则
 
+以下规则只描述未来适配器的历史设计，当前 MVP 不实现它们。
+
 - Daily Issue 是工作项的主记录。
-- 外部 Plane Work Item 只在启用连接器后作为同步对象。
+- 外部 Work Item 只在未来单独启用适配器后作为映射对象。
 - Daily 保存 Issue 的扩展对象和执行关系。
 - Plane Webhook 通过 event_id 幂等处理。
 - webhook delivery_id 用于投递级别诊断。
@@ -1094,7 +1099,7 @@ Daily 本地领域模型负责：
 
 ### 20.4 断连和恢复
 
-Plane 或 Runtime 暂时不可用时：
+外部适配器或 Runtime 暂时不可用时：
 
 - 新 Run 进入 queued 或 deferred。
 - 领域服务继续保存本地 Evidence 和运行日志。
@@ -1103,7 +1108,7 @@ Plane 或 Runtime 暂时不可用时：
 
 ### 20.5 Plane Desktop 审计结论
 
-现有 Plane Desktop 3.0.1 是 Electron + ToDesktop 的桌面外壳，主要通过 WebContentsView 承载远程或自托管 Plane Web 应用。本地代码负责实例连接、标签页、网关、更新和深链，业务对象仍然位于 Plane 服务端。
+现有 Plane Desktop 3.0.1 是 Electron + ToDesktop 的桌面外壳，主要通过 WebContentsView 承载远程或自托管 Plane Web 应用。本地代码负责实例连接、标签页、网关、更新和深链，业务对象仍然位于 Plane 服务端。这些观察只用于桌面外壳研究，不改变 Daily 的独立产品边界。
 
 本产品可以复用其桌面外壳思路和实例连接方式。领域对象、Agent Orchestrator、Evidence 和本地 Runtime 需要由本产品控制。
 
@@ -1118,10 +1123,10 @@ Plane 或 Runtime 暂时不可用时：
                               │
         ┌─────────────────────┴─────────────────────┐
         │                                           │
-   Daily Domain Model                         Optional Adapters
-   Workspace / Issue / Stage                   Plane / GitHub / IM
-   Problem / Evidence / Run                    Import / Sync / Writeback
-   Context / Decision / Deliverable             Webhook / OAuth
+   Daily Domain Model                         Optional Connectors
+   Workspace / Issue / Stage                   GitHub / IM / user-defined
+   Problem / Evidence / Run                    Import / external actions
+   Context / Decision / Deliverable             API / CLI / MCP
         │                                           │
         └─────────────────────┬─────────────────────┘
                               │
@@ -1177,10 +1182,6 @@ Plane 或 Runtime 暂时不可用时：
 核心事件至少包括：
 
 ~~~text
-plane.issue.created
-plane.issue.updated
-plane.issue.comment.created
-plane.issue.status.changed
 run.queued
 run.dispatched
 run.started
@@ -1197,7 +1198,7 @@ github.ci.completed
 github.pr.merged
 ~~~
 
-Run 需要保存 input_context_digest、agent_id、runtime_id、connector_call_ids、output_evidence_ids、idempotency_key 和 parent_run_id。Plane Webhook 的 event_id 用于去重，delivery_id 用于投递诊断。断连时事件进入本地持久化队列，恢复后进行补偿同步。
+Run 需要保存 input_context_digest、agent_id、runtime_id、connector_call_ids、output_evidence_ids、idempotency_key 和 parent_run_id。外部 Connector 的幂等键用于去重。断连时事件进入本地持久化队列，恢复后进行补偿调用。
 
 ## 22. 权限、安全和合规
 
@@ -1271,7 +1272,7 @@ Run 需要保存 input_context_digest、agent_id、runtime_id、connector_call_i
 - Leader、Specialist、Reviewer 三角色基础 Squad。
 - Run、审批、失败、取消和重试。
 - MCP Connector Gateway。
-- Plane API 和 Webhook 集成。
+- Local Files、REA、GitHub 和用户自定义 Connector。
 - Markdown Deliverable。
 - Evidence、Run 和 Deliverable 审计。
 
@@ -1334,15 +1335,15 @@ Interview Analysis Issue
 
 - 已完成 Electron 桌面外壳、本地 Workspace、Project、Stage、Issue Type、Issue Store、Run Store、Evidence Store 和 Context Package Store。
 - 已完成单 Agent Coordinator、Local Files Connector、动态 Evidence Viewer 和基础 Run Console。
-- Plane Adapter 已作为可选连接器提供 API 和评论适配，映射、Webhook 和冲突补偿尚未完成。
-- REA、MCP、GitHub、审批、Deliverable、Agent Registry 和多智能体协作仍属于后续实现。
+- 已完成 Agent Registry、可恢复 Squad Run、Context 冲突审核、Solution Issue 和 Markdown Deliverable 导出。
+- 已提供 REA CLI Transport、GitHub 只读研究入口和桌面端研究桥接。Plane Adapter 和 Plane Reuse 保留为隔离的参考与兼容代码，不属于核心进度。
+- REA、MCP、GitHub 的真实生产凭据和更完整写入能力仍按连接器路线推进。
 
 ### V0.2 研究与验证版
 
 - 完成通用对象模型。
 - 完成 Evidence Contract。
 - 完成 Daily 本地领域存储和 Issue 工作区。
-- 完成可选 Plane Adapter。
 - 完成 MCP Connector Gateway。
 - 完成 REA 技术验证。
 - 完成软件和咨询两个演示流程。
@@ -1417,12 +1418,9 @@ Interview Analysis Issue
 - 方案 Issue 可以读取诊断结果并输出 Markdown 方案。
 - 方案中的关键结论可以回溯到 Evidence 和 Decision。
 
-### 25.6 Plane 同步
+### 25.6 外部适配器（未来评审）
 
-- Plane Issue 创建、更新和状态变化可以同步到领域服务。
-- Webhook 重试不会创建重复 Run 或 Issue。
-- Plane 不可用时，领域服务可以保留本地运行状态。
-- 恢复后可以补偿同步并记录冲突。
+当前 MVP 不要求 Plane 连接、导入、同步或回写。未来若接入任意外部工作项系统，必须单独定义对象映射、幂等、断连恢复、冲突记录和数据权限，并通过独立验收。
 
 ## 26. 指标
 
@@ -1479,9 +1477,9 @@ Interview Analysis Issue
 
 使用项目级权限、固定快照、动态引用、Digest 和影响分析。
 
-### 27.6 Plane 同步不一致
+### 27.6 外部适配器一致性
 
-使用 event_id 幂等、补偿任务、状态映射、版本兼容检测和冲突记录。
+未来接入外部工作项系统时，需要使用幂等键、补偿任务、状态映射、版本兼容检测和冲突记录。该风险不属于当前核心闭环。
 
 ### 27.7 Runtime 权限过大
 
@@ -1502,10 +1500,10 @@ Plane 的开源版本使用 AGPL-3.0。Multica 使用带附加条件的 source-a
 ## 28. 待决策事项
 
 1. 产品品牌和正式名称。
-2. Plane 已确定为可选适配器，Daily 本地模型是主路径。
+2. Daily 已确定为独立产品。Plane 仅作为参考和未来单独评审的隔离兼容层。
 3. 首个默认场景包是软件开发、咨询，还是两者同时发布。
 4. REA Connector 是否作为软件场景包的默认能力。
-5. 领域服务是否独立部署，还是先作为 Plane 外部服务运行。
+5. 领域服务是否独立部署，还是先作为 Daily 的本地或客户内网 Runtime 运行。
 6. 首版支持哪些模型供应商和本地模型。
 7. 是否需要首版支持客户内网 Runtime。
 8. 客户是否直接进入系统，还是先服务内部团队。
@@ -1521,7 +1519,7 @@ Plane 的开源版本使用 AGPL-3.0。Multica 使用带附加条件的 source-a
 通用对象模型与 Evidence Contract
 
 第二步
-Plane Adapter、MCP Connector Gateway 和 Run Orchestrator
+本地 Runtime、MCP Connector Gateway 和 Run Orchestrator
 
 第三步
 REA 软件分析 Connector 和 GitHub Connector

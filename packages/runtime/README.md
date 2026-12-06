@@ -6,7 +6,7 @@ The interface is intentionally small so a SQLite-backed store can replace it lat
 
 - `create` is idempotent by `idempotencyKey`.
 - `transition` validates the Run state machine.
-- `appendEvent` deduplicates Plane Webhook and runtime events by `eventId`.
+- `appendEvent` deduplicates connector and runtime events by `eventId`.
 - `get` returns a detached Run snapshot.
 - `JsonFileRunStore` writes an atomic versioned snapshot and restores it after app restart.
 - `JsonFileRunStore` preserves Run retry counts and failure details, exposes queued and running Runs through `recoverable`, and makes cancellation and retry events idempotent.
