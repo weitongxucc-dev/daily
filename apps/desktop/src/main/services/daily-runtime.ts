@@ -5,7 +5,7 @@ import { safeStorage } from "electron";
 import { GitHubReadOnlyConnector, LocalFilesConnector, MockReaTransport, ReaCliTransport, ReaConnector } from "../../../../../packages/connectors/src/index.ts";
 import type { ConnectorContext, GitHubFetch, GitHubHttpClient, GitHubReadInput, GitHubTokenProvider, GitHubTokenResolver, ReaCliTransportOptions, ReaTransport } from "../../../../../packages/connectors/src/index.ts";
 import type { AgentExecutionContext, ConnectorCallResponse, ConnectorClient, EvidenceDraft } from "../../../../../packages/connectors/src/contracts.ts";
-import type { Agent, ConflictReviewStatus, ConflictView, ContextPackage, Contradiction, Deliverable, Evidence, EvidenceStatus, Issue, SquadExecutionStrategy, SquadRun } from "../../../../../packages/contracts/src/index.ts";
+import type { Agent, CompletionCriterion, ConflictReviewStatus, ConflictView, ContextPackage, Contradiction, Deliverable, Evidence, EvidenceStatus, Issue, IssueFieldDefinition, IssueStatus, JsonValue, SquadExecutionStrategy, SquadRun } from "../../../../../packages/contracts/src/index.ts";
 import { JsonFileAuditStore, type AuditRecord } from "../../../../../packages/runtime/src/audit.ts";
 import { JsonFileIssueStore } from "../../../../../packages/runtime/src/issue-store.ts";
 import { JsonFileWorkspaceStore, type WorkspaceSnapshot } from "../../../../../packages/runtime/src/workspace-store.ts";
@@ -35,6 +35,17 @@ export interface LocalIssueCreateInput {
   agentIds?: string[];
   squadId?: string;
   squadStrategy?: SquadExecutionStrategy;
+  customFields?: Record<string, JsonValue>;
+  parentIssueId?: string;
+}
+
+export interface LocalIssueUpdateInput {
+  stageId?: string;
+  title?: string;
+  description?: string;
+  customFields?: Record<string, JsonValue>;
+  parentIssueId?: string;
+  completionCriteria?: CompletionCriterion[];
 }
 
 export interface SquadRunCreateInput {
@@ -495,12 +506,13 @@ export class DailyRuntimeService {
     });
   }
 
-  createIssueType(name: string) {
+  createIssueType(input: string | { name: string; description?: string; fieldDefinitions?: IssueFieldDefinition[]; completionCriteria?: CompletionCriterion[] }) {
     const project = this.workspace.get().projects[0];
-    const trimmedName = name.trim();
+    const definition = typeof input === "string" ? { name: input } : input;
+    const trimmedName = definition.name.trim();
     if (!project) throw new Error("A Daily project is required before creating an Issue Type");
     if (!trimmedName) throw new Error("Issue Type name is required");
-    return this.workspace.createIssueType({ projectId: project.id, name: trimmedName });
+    return this.workspace.createIssueType({ projectId: project.id, name: trimmedName, description: definition.description, fieldDefinitions: definition.fieldDefinitions, completionCriteria: definition.completionCriteria });
   }
 
   setWorkspaceRoot(root: string): string {
@@ -946,6 +958,40 @@ export class DailyRuntimeService {
     return this.issues.list();
   }
 
+  transitionIssue(issueId: string, status: IssueStatus): Issue {
+    const issue = this.issues.get(issueId);
+    if (!issue) throw new Error(`Issue not found: ${issueId}`);
+    if (!isIssueStatus(status)) throw new Error(`Unsupported Issue status: ${status}`);
+    if (!allowedIssueTransitions[issue.status].includes(status)) throw new Error(`Invalid Issue transition from ${issue.status} to ${status}`);
+    return this.issues.update(issueId, { status });
+  }
+
+  updateLocalIssue(issueId: string, input: LocalIssueUpdateInput): Issue {
+    const issue = this.issues.get(issueId);
+    if (!issue) throw new Error(`Issue not found: ${issueId}`);
+    const workspace = this.workspace.get();
+    if (input.stageId !== undefined) {
+      const stage = workspace.stages.find((item) => item.id === input.stageId);
+      if (!stage || stage.projectId !== issue.projectId) throw new Error(`Stage not found in Issue project: ${input.stageId}`);
+    }
+    if (input.parentIssueId !== undefined) {
+      if (input.parentIssueId === issue.id) throw new Error("An Issue cannot be its own parent");
+      const parent = this.issues.get(input.parentIssueId);
+      if (!parent || parent.projectId !== issue.projectId) throw new Error("Parent Issue must belong to the same project");
+    }
+    const issueType = workspace.issueTypes.find((item) => item.id === issue.typeId);
+    const customFields = input.customFields ?? issue.customFields;
+    validateIssueFields(issueType?.fieldDefinitions ?? [], customFields);
+    return this.issues.update(issueId, {
+      ...(input.stageId === undefined ? {} : { stageId: input.stageId }),
+      ...(input.title === undefined ? {} : { title: input.title.trim() }),
+      ...(input.description === undefined ? {} : { description: input.description.trim() }),
+      ...(input.customFields === undefined ? {} : { customFields }),
+      ...(input.parentIssueId === undefined ? {} : { parentIssueId: input.parentIssueId }),
+      ...(input.completionCriteria === undefined ? {} : { completionCriteria: input.completionCriteria.map((criterion) => ({ ...criterion })) }),
+    });
+  }
+
   listIssueRuns(issueId: string) {
     return this.runs.list().filter((run) => run.issueId === issueId);
   }
@@ -966,6 +1012,13 @@ export class DailyRuntimeService {
       if (!this.agents.get(agentId)) throw new Error(`Agent not found: ${agentId}`);
     }
     const now = new Date().toISOString();
+    const customFields = input.customFields ?? {};
+    validateIssueFields(issueType.fieldDefinitions, customFields);
+    const parentIssueId = input.parentIssueId;
+    if (parentIssueId) {
+      const parent = this.issues.get(parentIssueId);
+      if (!parent || parent.projectId !== project.id) throw new Error("Parent Issue must belong to the same project");
+    }
     const issue = createDefaultIssue(`AI-${randomUUID().slice(0, 8).toUpperCase()}`, issueType.id, input.title, "todo", input.description, input.agentId, now);
     return this.issues.save({
       ...issue,
@@ -974,7 +1027,9 @@ export class DailyRuntimeService {
       agentId: input.agentId ?? agentIds[0],
       agentIds: agentIds.length > 0 ? agentIds : undefined,
       squadId: input.squadId,
-      customFields: input.squadStrategy ? { squadStrategy: input.squadStrategy } : issue.customFields,
+      parentIssueId,
+      completionCriteria: issueType.completionCriteria.map((criterion) => ({ ...criterion })),
+      customFields: { ...customFields, ...(input.squadStrategy ? { squadStrategy: input.squadStrategy } : {}) },
     });
   }
 
@@ -1238,6 +1293,46 @@ function defaultIssues(): Issue[] {
     createDefaultIssue("AI-015", "diagnosis", "形成客服自动化机会清单", "in_review", "基于访谈和流程资料，整理问题树、假设和需要客户确认的约束。", undefined, createdAt),
     createDefaultIssue("AI-016", "solution", "生成首版实施路线图", "todo", "将已确认的问题转化为技术、流程和组织三个层面的实施路线图。", undefined, createdAt),
   ];
+}
+
+const allowedIssueTransitions: Record<IssueStatus, IssueStatus[]> = {
+  backlog: ["todo", "cancelled"],
+  todo: ["in_progress", "cancelled"],
+  in_progress: ["in_review", "awaiting_client", "blocked", "failed", "cancelled"],
+  in_review: ["in_progress", "awaiting_approval", "done", "blocked"],
+  awaiting_approval: ["in_progress", "done", "blocked"],
+  awaiting_client: ["in_progress", "done", "blocked"],
+  blocked: ["todo", "in_progress", "cancelled"],
+  failed: ["todo", "in_progress", "cancelled"],
+  done: ["superseded"],
+  cancelled: ["todo"],
+  superseded: [],
+};
+
+function isIssueStatus(value: string): value is IssueStatus {
+  return Object.prototype.hasOwnProperty.call(allowedIssueTransitions, value);
+}
+
+function validateIssueFields(definitions: IssueFieldDefinition[], values: Record<string, unknown>): void {
+  for (const definition of definitions) {
+    const value = values[definition.name];
+    if (definition.required && (value === undefined || value === null || value === "")) {
+      throw new Error(`Issue field is required: ${definition.label}`);
+    }
+    if (value === undefined || value === null || value === "") continue;
+    const valid = definition.type === "number"
+      ? typeof value === "number" && Number.isFinite(value)
+      : definition.type === "boolean"
+        ? typeof value === "boolean"
+        : definition.type === "date"
+          ? typeof value === "string" && !Number.isNaN(Date.parse(value))
+          : definition.type === "multi_select"
+            ? Array.isArray(value)
+            : definition.type === "select"
+              ? typeof value === "string" && (!definition.options || definition.options.includes(value))
+              : typeof value === "string" || typeof value === "number" || typeof value === "boolean";
+    if (!valid) throw new Error(`Issue field has an invalid value: ${definition.label}`);
+  }
 }
 
 function defaultWorkspace(): WorkspaceSnapshot {

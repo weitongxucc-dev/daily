@@ -174,6 +174,16 @@ try {
     access: "workspace",
   });
   const serviceIssue = service.createLocalIssue({ title: "Service acceptance issue", description: "Exercise the desktop facade.", typeId: "research", agentId: serviceAgent.id });
+  const typedIssueType = service.createIssueType({
+    name: "Typed diagnosis",
+    fieldDefinitions: [{ id: "confidence", name: "confidence", label: "Confidence", type: "number", required: true }],
+    completionCriteria: [{ id: "criterion-confidence", description: "Confidence is recorded", kind: "field", required: true }],
+  });
+  const typedIssue = service.createLocalIssue({ title: "Typed issue", description: "Validate custom fields.", typeId: typedIssueType.id, customFields: { confidence: 0.8 } });
+  assert.deepEqual(typedIssue.completionCriteria.map((criterion) => criterion.id), ["criterion-confidence"]);
+  assert.throws(() => service.createLocalIssue({ title: "Invalid typed issue", description: "Missing confidence.", typeId: typedIssueType.id }), /Issue field is required/);
+  assert.throws(() => service.transitionIssue(serviceIssue.id, "done"), /Invalid Issue transition/);
+  assert.equal(service.transitionIssue(serviceIssue.id, "in_progress").status, "in_progress");
   const serviceRun = await service.startRun({ issueId: serviceIssue.id, targetPath: "workspace://current-project", question: "What did the mock REA find?" });
   assert.equal(serviceRun.run.status, "completed");
   service.reviewEvidence(serviceRun.evidence[0].id, "approved");

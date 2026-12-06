@@ -179,6 +179,14 @@ app.whenReady().then(() => {
     assertTrustedSender(event);
     return runtimeService.createIssueType(name);
   });
+  ipcMain.handle("issue:transition", (event, input: { issueId: string; status: import("../../../packages/contracts/src/index.ts").IssueStatus }) => {
+    assertTrustedSender(event);
+    return runtimeService.transitionIssue(input.issueId, input.status);
+  });
+  ipcMain.handle("issue:update-local", (event, input: { issueId: string; patch: Parameters<DailyRuntimeService["updateLocalIssue"]>[1] }) => {
+    assertTrustedSender(event);
+    return runtimeService.updateLocalIssue(input.issueId, input.patch);
+  });
   ipcMain.handle("agents:list", (event) => {
     assertTrustedSender(event);
     return runtimeService.listAgents();

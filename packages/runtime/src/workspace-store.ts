@@ -31,7 +31,7 @@ export class JsonFileWorkspaceStore {
       .map(cloneIssueType);
   }
 
-  createIssueType(input: { projectId: Id; name: string; description?: string; fieldDefinitions?: IssueFieldDefinition[] }): IssueType {
+  createIssueType(input: { projectId: Id; name: string; description?: string; fieldDefinitions?: IssueFieldDefinition[]; completionCriteria?: IssueType["completionCriteria"] }): IssueType {
     const now = new Date().toISOString();
     const issueType: IssueType = {
       id: `issue-type-${randomUUID()}`,
@@ -39,7 +39,7 @@ export class JsonFileWorkspaceStore {
       name: input.name.trim(),
       description: input.description?.trim(),
       fieldDefinitions: input.fieldDefinitions?.map((field) => ({ ...field })) ?? [],
-      completionCriteria: [],
+      completionCriteria: input.completionCriteria?.map((criterion) => ({ ...criterion })) ?? [],
       createdAt: now,
       updatedAt: now,
     };
