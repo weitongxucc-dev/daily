@@ -77,6 +77,113 @@ declare global {
     checkedAt: string;
   }
 
+  interface GitHubSourceConfig {
+    configured: boolean;
+    repository?: string;
+    ref?: string;
+    baseUrl?: string;
+    error?: string;
+  }
+
+  interface GitHubConnectionStatus {
+    configured: boolean;
+    repository?: string;
+    branch?: string;
+    baseUrl?: string;
+    tokenProvider?: { kind: string; configured: boolean; id?: string };
+    error?: string;
+  }
+
+  interface GitHubReadRequest {
+    repository?: string;
+    owner?: string;
+    repo?: string;
+    path?: string;
+    filePath?: string;
+    ref?: string;
+    state?: "open" | "closed" | "all";
+    page?: number;
+    perPage?: number;
+    maxPages?: number;
+    issueId?: string;
+    idempotencyKey?: string;
+    persistEvidence?: boolean;
+  }
+
+  interface GitHubReadResult {
+    evidenceDrafts?: Array<{ sourceRef?: string; sourceType?: string }>;
+    savedEvidence?: Array<{ id: string; status: string }>;
+    output?: unknown;
+    evidence?: Array<{ id: string; status: string }>;
+  }
+
+  interface IssueContextConflictRecord {
+    contextPackageId: string;
+    issueId: string;
+    contextPackageVersion: number;
+    conflict: ContextConflict;
+    views: ContextConflictView[];
+    reviews: ContextConflictReview[];
+    sourceContextPackageIds: string[];
+    sourceIssueIds: string[];
+    evidenceIds: string[];
+  }
+
+  interface ContextConflictSourcesRecord {
+    contextPackageId: string;
+    conflictId: string;
+    evidence: Array<{ id: string; status: string; content?: string }>;
+    views: ContextConflictView[];
+    sourceContextPackages: ContextPackageRecord[];
+  }
+
+  interface ContextConflictView {
+    id: string;
+    conflictId: string;
+    statement: string;
+    evidenceIds: string[];
+    agentId?: string;
+    runId?: string;
+    confidence?: number;
+  }
+
+  interface ContextConflict {
+    id: string;
+    statement: string;
+    evidenceIds: string[];
+    resolution?: string;
+    status: string;
+    viewIds?: string[];
+    confidenceBefore?: number;
+    confidenceAfter?: number;
+    reviewStatus?: string;
+    reviewedBy?: string;
+    reviewedAt?: string;
+  }
+
+  interface ContextConflictReview {
+    id: string;
+    conflictId: string;
+    status: string;
+    reviewerId?: string;
+    reviewedAt?: string;
+    resolution?: string;
+    selectedViewId?: string;
+    confidenceBefore?: number;
+    confidenceAfter?: number;
+  }
+
+  interface ContextPackageRecord {
+    id: string;
+    digest: string;
+    status: string;
+    freshness?: string;
+    objective?: string;
+    contradictions?: ContextConflict[];
+    conflictingViews?: ContextConflictView[];
+    conflictReviews?: ContextConflictReview[];
+  }
+
   interface Window {
     dailyDesktop?: {
       getRuntime: () => Promise<{
@@ -93,6 +200,15 @@ declare global {
       getReaCliConfig: () => Promise<ReaCliSettings>;
       configureReaCli: (input: { command: string; args?: string[]; cwd?: string; timeoutMs?: number; maxOutputBytes?: number; env?: Record<string, string> }) => Promise<ReaCliSettings>;
       checkReaHealth: () => Promise<ReaHealthStatus>;
+      getGitHubConnection?: () => Promise<GitHubConnectionStatus>;
+      getGitHubConfig?: () => Promise<GitHubConnectionStatus>;
+      configureGitHub?: (input: { repository: string; branch?: string; baseUrl?: string; token?: string }) => Promise<GitHubConnectionStatus>;
+      connectGitHub?: (input: { repository: string; branch?: string; baseUrl?: string; token?: string }) => Promise<GitHubConnectionStatus>;
+      readGitHub?: (input: { capability: string } & GitHubReadRequest) => Promise<GitHubReadResult>;
+      readGitHubFile?: (input: GitHubReadRequest) => Promise<GitHubReadResult>;
+      listGitHubIssues?: (input?: GitHubReadRequest) => Promise<GitHubReadResult>;
+      listGitHubPullRequests?: (input?: GitHubReadRequest) => Promise<GitHubReadResult>;
+      listGitHubCommits?: (input?: GitHubReadRequest) => Promise<GitHubReadResult>;
       startRun: (input: { issueId: string; question: string; targetPath: string; planeIssueId?: string }) => Promise<{
         run: { id: string; issueId: string; agentId?: string; status: string; outputEvidenceIds: string[]; startedAt?: string; finishedAt?: string };
         connectorCall: { status: string };
@@ -104,7 +220,13 @@ declare global {
       executeSquadAgent: (input: { squadRunId: string; agentId: string; question: string; targetPath: string; actorId?: string }) => Promise<{ run: SquadChildRunRecord; evidence: Array<{ id: string; status: string }>; squadRun: SquadRunRecord }>;
       summarizeSquadRun: (squadRunId: string) => Promise<{ squadRun: SquadRunRecord; childRuns: SquadChildRunRecord[]; summaryOutputEvidenceIds: string[]; errors: Array<{ agentId: string; runId: string; error: { code: string; message: string; retryable: boolean } }>; contextPackage: { id: string; digest: string; evidenceRefs: string[]; status: string } }>;
       getSquadStatus: (squadRunId: string) => Promise<{ squadRun: SquadRunRecord; childRuns: SquadChildRunRecord[]; summaryOutputEvidenceIds: string[] } | undefined>;
+      resumeSquadRun?: (input: { squadRunId: string; question: string; targetPath: string; actorId?: string }) => Promise<{ squadRun: SquadRunRecord; childRuns: SquadChildRunRecord[]; summaryOutputEvidenceIds: string[]; contextPackage?: ContextPackageRecord }>;
+      retrySquadRun?: (input: { squadRunId: string; question: string; targetPath: string; actorId?: string }) => Promise<{ squadRun: SquadRunRecord; childRuns: SquadChildRunRecord[]; summaryOutputEvidenceIds: string[]; contextPackage?: ContextPackageRecord }>;
+      cancelSquadRun?: (input: { squadRunId: string; reason?: string }) => Promise<{ squadRun: SquadRunRecord; childRuns: SquadChildRunRecord[]; summaryOutputEvidenceIds: string[] }>;
       getContextPackage: (contextPackageId: string) => Promise<{ id: string; digest: string; evidenceRefs: string[]; status: string } | undefined>;
+      listIssueConflicts?: (issueId: string) => Promise<IssueContextConflictRecord[]>;
+      getContextConflictSources?: (input: { contextPackageId: string; conflictId: string }) => Promise<ContextConflictSourcesRecord>;
+      reviewContextConflict?: (input: { contextPackageId: string; conflictId: string; status: "open" | "pending" | "in_review" | "resolved" | "accepted_uncertainty"; resolution?: string; selectedViewId?: string; confidenceAfter?: number }) => Promise<ContextPackageRecord>;
       listLocalIssues: () => Promise<Array<{ id: string; projectId: string; typeId: string; title: string; description?: string; status: string; agentId?: string; agentIds?: string[]; squadId?: string; customFields: Record<string, unknown>; outputContextPackageIds: string[]; runIds: string[]; updatedAt: string }>>;
       getWorkspace: () => Promise<{ workspace: { id: string; name: string }; projects: Array<{ id: string; name: string; stageIds: string[]; issueTypeIds: string[] }>; stages: Array<{ id: string; name: string; position: number }>; issueTypes: Array<{ id: string; name: string; fieldDefinitions: Array<{ id: string; name: string; label: string; type: string; required: boolean }> }>; workspaceRoot?: string }>;
       chooseWorkspace: () => Promise<{ workspaceRoot?: string }>;

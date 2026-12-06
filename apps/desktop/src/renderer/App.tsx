@@ -31,6 +31,8 @@ type SquadState = {
   message?: string;
 };
 
+type ContextPackageState = ContextPackageRecord;
+
 type EvidenceItem = {
   id: string;
   title: string;
@@ -159,6 +161,11 @@ function App() {
   const [reaHealth, setReaHealth] = useState<ReaHealthStatus | undefined>();
   const [squadState, setSquadState] = useState<SquadState | undefined>();
   const [showSquadConfig, setShowSquadConfig] = useState(false);
+  const [githubSource, setGithubSource] = useState<GitHubSourceConfig>({ configured: false });
+  const [showGithubSource, setShowGithubSource] = useState(false);
+  const [contextPackage, setContextPackage] = useState<ContextPackageState | undefined>();
+  const [issueConflicts, setIssueConflicts] = useState<IssueContextConflictRecord[]>([]);
+  const [squadControlBusy, setSquadControlBusy] = useState(false);
 
   useEffect(() => {
     const desktop = window.dailyDesktop;
@@ -169,6 +176,7 @@ function App() {
     void desktop.listAgents().then((items) => setAgents(items)).catch(() => undefined);
     void desktop.listDeliverables().then((items) => setDeliverables(items)).catch(() => undefined);
     void desktop.getReaCliConfig().then(setReaSettings).catch(() => undefined);
+    void desktop.getGitHubConnection?.().then((connection) => setGithubSource({ configured: connection.configured, repository: connection.repository, ref: connection.branch, baseUrl: connection.baseUrl, error: connection.error })).catch((error) => setGithubSource({ configured: false, error: error instanceof Error ? error.message : String(error) }));
     void desktop.listLocalIssues().then((localIssues) => {
       const mappedIssues = localIssues.map((issue) => mapLocalIssue(issue));
       if (mappedIssues.length === 0) return;
@@ -176,6 +184,40 @@ function App() {
       setSelectedIssue((current) => current.id.startsWith("AI-") ? mappedIssues[0] : current);
     }).catch(() => undefined);
   }, []);
+
+  useEffect(() => {
+    const desktop = window.dailyDesktop;
+    if (!desktop?.listIssueConflicts) {
+      setIssueConflicts([]);
+      return;
+    }
+    let active = true;
+    void desktop.listIssueConflicts(selectedIssue.id).then(async (conflicts) => {
+      if (!active) return;
+      setIssueConflicts(conflicts);
+      const first = conflicts[0];
+      if (first && desktop.getContextConflictSources) {
+        const sources = await desktop.getContextConflictSources({ contextPackageId: first.contextPackageId, conflictId: first.conflict.id });
+        if (!active) return;
+        setContextPackage((current) => current ? { ...current, conflictingViews: sources.views, contradictions: conflicts.map((item) => item.conflict) } : current);
+      }
+    }).catch(() => { if (active) setIssueConflicts([]); });
+    return () => { active = false; };
+  }, [selectedIssue.id]);
+
+  useEffect(() => {
+    const desktop = window.dailyDesktop;
+    const contextPackageId = runState?.contextPackageId;
+    if (!desktop || !contextPackageId) {
+      setContextPackage(undefined);
+      return;
+    }
+    let active = true;
+    void desktop.getContextPackage(contextPackageId).then((result) => {
+      if (active && result) setContextPackage(result as ContextPackageState);
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [runState?.contextPackageId]);
 
   useEffect(() => {
     const desktop = window.dailyDesktop;
@@ -283,6 +325,33 @@ function App() {
     }
   }
 
+  async function runGitHubResearch(issue: Issue) {
+    const desktop = window.dailyDesktop;
+    if (!desktop?.readGitHub) {
+      setRunState({ id: "github-unavailable", issueId: issue.id, status: "failed", evidenceCount: 0, message: "GitHub research is unavailable until the desktop GitHub connector is configured." });
+      return;
+    }
+    if (!githubSource.configured || !githubSource.repository) {
+      setShowGithubSource(true);
+      return;
+    }
+    setSelectedIssue(issue);
+    setActiveView("issue");
+    setRunOpen(true);
+    setRunState({ id: "github-pending", issueId: issue.id, status: "running", evidenceCount: 0, message: `Researching ${githubSource.repository}…`, startedAt: new Date().toISOString() });
+    try {
+      const result = await desktop.readGitHub({ capability: "list_issues", repository: githubSource.repository, ref: githubSource.ref, issueId: issue.id, persistEvidence: true });
+      const evidenceCount = result.savedEvidence?.length ?? result.evidence?.length ?? result.evidenceDrafts?.length ?? 0;
+      setRunState({ id: `github-${Date.now()}`, issueId: issue.id, status: "completed", evidenceCount, message: `GitHub research captured ${evidenceCount} Evidence item(s).`, finishedAt: new Date().toISOString() });
+      setGithubSource((current) => ({ ...current, error: undefined }));
+      const [runs, evidence] = await Promise.all([desktop.listIssueRuns(issue.id), desktop.listIssueEvidence(issue.id)]);
+      const mappedEvidence = mapEvidence(evidence);
+      setSelectedIssue((current) => ({ ...current, evidenceCount: mappedEvidence.length, evidence: mappedEvidence, runs, runCount: runs.length }));
+    } catch (error) {
+      setRunState({ id: "github-failed", issueId: issue.id, status: "failed", evidenceCount: 0, message: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
   async function runSquad(issue: Issue, members: SquadMemberConfig[], strategy: "sequential" | "parallel") {
     const desktop = window.dailyDesktop;
     if (!desktop) return;
@@ -361,7 +430,67 @@ function App() {
   async function reviewContext(status: "in_review" | "approved" | "superseded") {
     if (!runState?.contextPackageId || !window.dailyDesktop) return;
     const contextPackage = await window.dailyDesktop.reviewContextPackage({ contextPackageId: runState.contextPackageId, status });
+    setContextPackage((current) => current ? { ...current, status: contextPackage.status } : current);
     setRunState((current) => current ? { ...current, contextStatus: contextPackage.status, message: `Context Package ${contextPackage.status}.` } : current);
+  }
+
+  async function reviewContextConflict(input: { conflictId: string; status: "in_review" | "resolved" | "accepted_uncertainty"; resolution?: string; selectedViewId?: string; confidenceAfter?: number }) {
+    const desktop = window.dailyDesktop;
+    const contextPackageId = runState?.contextPackageId ?? issueConflicts.find((item) => item.conflict.id === input.conflictId)?.contextPackageId;
+    if (!desktop?.reviewContextConflict || !contextPackageId) {
+      setRunState((current) => current ? { ...current, status: "failed", message: "Conflict review is unavailable until the desktop Context review bridge is configured." } : { id: "context-conflict", status: "failed", evidenceCount: 0, message: "Conflict review is unavailable until the desktop Context review bridge is configured." });
+      return;
+    }
+    try {
+      const reviewed = await desktop.reviewContextConflict({ contextPackageId, ...input });
+      setContextPackage(reviewed);
+      setRunState((current) => current ? { ...current, contextStatus: reviewed.status, message: `Context conflict ${input.status}.` } : current);
+      if (desktop.listIssueConflicts) setIssueConflicts(await desktop.listIssueConflicts(selectedIssue.id));
+    } catch (error) {
+      setRunState((current) => current ? { ...current, status: "failed", message: error instanceof Error ? error.message : String(error) } : current);
+    }
+  }
+
+  async function saveGithubSource(input: { repository: string; ref?: string; baseUrl?: string }) {
+    const desktop = window.dailyDesktop;
+    if (!desktop?.configureGitHub) {
+      setGithubSource({ configured: false, error: "GitHub source configuration is unavailable until the desktop connector is configured." });
+      return;
+    }
+    try {
+      const saved = await desktop.configureGitHub({ repository: input.repository, branch: input.ref, baseUrl: input.baseUrl });
+      setGithubSource({ configured: saved.configured, repository: saved.repository, ref: saved.branch, baseUrl: saved.baseUrl, error: saved.error });
+      setShowGithubSource(false);
+    } catch (error) {
+      setGithubSource({ configured: false, repository: input.repository, ref: input.ref, baseUrl: input.baseUrl, error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
+  async function controlSquadRun(action: "resume" | "retry" | "cancel") {
+    const desktop = window.dailyDesktop;
+    const squadRunId = squadState?.squadRun.id;
+    if (!squadRunId || !desktop) return;
+    setSquadControlBusy(true);
+    try {
+      let result: { squadRun: SquadRunRecord; childRuns: SquadChildRunRecord[]; summaryOutputEvidenceIds: string[]; contextPackage?: ContextPackageRecord };
+      if (action === "cancel") {
+        if (!desktop.cancelSquadRun) throw new Error("Squad Run cancellation is unavailable until the desktop run-control bridge is configured.");
+        result = await desktop.cancelSquadRun({ squadRunId, reason: "Cancelled from Daily desktop" });
+      } else if (action === "resume") {
+        if (!desktop.resumeSquadRun) throw new Error("Squad Run resume is unavailable until the desktop run-control bridge is configured.");
+        result = await desktop.resumeSquadRun({ squadRunId, question: selectedIssue.description, targetPath: "workspace://current-project", actorId: "desktop-user" });
+      } else {
+        if (!desktop.retrySquadRun) throw new Error("Squad Run retry is unavailable until the desktop run-control bridge is configured.");
+        result = await desktop.retrySquadRun({ squadRunId, question: selectedIssue.description, targetPath: "workspace://current-project", actorId: "desktop-user" });
+      }
+      setSquadState((current) => current ? { ...current, squadRun: result.squadRun, childRuns: result.childRuns, summaryOutputEvidenceIds: result.summaryOutputEvidenceIds, contextPackageId: result.contextPackage?.id, message: `Squad Run ${result.squadRun.status}.` } : current);
+      setRunState((current) => current ? { ...current, status: result.squadRun.status, message: `Squad Run ${result.squadRun.status}.`, contextPackageId: result.contextPackage?.id ?? current.contextPackageId } : current);
+      if (result.contextPackage) setContextPackage(result.contextPackage);
+    } catch (error) {
+      setSquadState((current) => current ? { ...current, message: error instanceof Error ? error.message : String(error) } : current);
+    } finally {
+      setSquadControlBusy(false);
+    }
   }
 
   async function reviewEvidence(evidenceId: string, status: "reviewed" | "approved" | "superseded" | "archived") {
@@ -512,7 +641,7 @@ function App() {
           </div>
 
           {activeView === "overview" && <Overview items={workspaceIssues} onSelectIssue={selectIssue} />}
-          {activeView === "issue" && <IssueWorkspace issue={selectedIssue} agents={agents} selectedRunId={selectedRunId} onSelectRun={setSelectedRunId} onRun={runIssue} onRunSquad={runSquad} onHandoff={createSolutionIssue} onComment={addComment} onReviewContext={reviewContext} onCreateDeliverable={createDeliverable} contextStatus={runState?.contextStatus} canHandoff={Boolean(runState?.contextPackageId)} canComment={Boolean(connection.configured && connection.projectId && selectedIssue.planeId)} squadState={squadState} onConfigureSquad={() => setShowSquadConfig(true)} />}
+          {activeView === "issue" && <IssueWorkspace issue={selectedIssue} agents={agents} selectedRunId={selectedRunId} onSelectRun={setSelectedRunId} onRun={runIssue} onRunGitHubResearch={runGitHubResearch} onRunSquad={runSquad} onHandoff={createSolutionIssue} onComment={addComment} onReviewContext={reviewContext} onReviewConflict={reviewContextConflict} onCreateDeliverable={createDeliverable} contextStatus={runState?.contextStatus} contextPackage={contextPackage} githubSource={githubSource} onConfigureGithub={() => setShowGithubSource(true)} canHandoff={Boolean(runState?.contextPackageId)} canComment={Boolean(connection.configured && connection.projectId && selectedIssue.planeId)} squadState={squadState} squadControlBusy={squadControlBusy} onControlSquad={(action) => void controlSquadRun(action)} onConfigureSquad={() => setShowSquadConfig(true)} />}
           {activeView === "evidence" && <EvidenceViewer issue={selectedIssue} onReviewEvidence={reviewEvidence} />}
           {activeView === "deliverable" && <DeliverablePreview deliverables={deliverables} selectedIssueId={selectedIssue.id} onExport={exportDeliverable} />}
         </main>
@@ -552,6 +681,7 @@ function App() {
       {showAgents && <AgentManagerModal agents={agents} onClose={() => setShowAgents(false)} onSubmit={saveAgent} />}
       {showSettings && <SettingsModal settings={reaSettings} health={reaHealth} onClose={() => setShowSettings(false)} onSave={saveReaSettings} onHealthCheck={checkReaHealth} />}
       {showSquadConfig && <SquadConfigModal issue={selectedIssue} agents={agents} onClose={() => setShowSquadConfig(false)} onRun={runSquad} />}
+      {showGithubSource && <GitHubSourceModal source={githubSource} onClose={() => setShowGithubSource(false)} onSave={saveGithubSource} />}
     </div>
   );
 }
@@ -666,7 +796,7 @@ function stripHtml(value: string): string {
   return value.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 }
 
-function IssueWorkspace({ issue, agents, selectedRunId, onSelectRun, onRun, onRunSquad, onHandoff, onComment, onReviewContext, onCreateDeliverable, contextStatus, canHandoff, canComment, squadState, onConfigureSquad }: { issue: Issue; agents: DailyAgent[]; selectedRunId?: string; onSelectRun: (runId: string) => void; onRun: (issue: Issue) => void; onRunSquad: (issue: Issue, members: SquadMemberConfig[], strategy: "sequential" | "parallel") => Promise<void>; onHandoff: (issue: Issue) => void; onComment: (issue: Issue, text: string) => Promise<void>; onReviewContext: (status: "in_review" | "approved" | "superseded") => Promise<void>; onCreateDeliverable: (issue: Issue) => Promise<void>; contextStatus?: string; canHandoff: boolean; canComment: boolean; squadState?: SquadState; onConfigureSquad: () => void }) {
+function IssueWorkspace({ issue, agents, selectedRunId, onSelectRun, onRun, onRunGitHubResearch, onRunSquad, onHandoff, onComment, onReviewContext, onReviewConflict, onCreateDeliverable, contextStatus, contextPackage, githubSource, onConfigureGithub, canHandoff, canComment, squadState, squadControlBusy, onControlSquad, onConfigureSquad }: { issue: Issue; agents: DailyAgent[]; selectedRunId?: string; onSelectRun: (runId: string) => void; onRun: (issue: Issue) => void; onRunGitHubResearch: (issue: Issue) => Promise<void>; onRunSquad: (issue: Issue, members: SquadMemberConfig[], strategy: "sequential" | "parallel") => Promise<void>; onHandoff: (issue: Issue) => void; onComment: (issue: Issue, text: string) => Promise<void>; onReviewContext: (status: "in_review" | "approved" | "superseded") => Promise<void>; onReviewConflict: (input: { conflictId: string; status: "in_review" | "resolved" | "accepted_uncertainty"; resolution?: string; selectedViewId?: string; confidenceAfter?: number }) => Promise<void>; onCreateDeliverable: (issue: Issue) => Promise<void>; contextStatus?: string; contextPackage?: ContextPackageState; githubSource: GitHubSourceConfig; onConfigureGithub: () => void; canHandoff: boolean; canComment: boolean; squadState?: SquadState; squadControlBusy: boolean; onControlSquad: (action: "resume" | "retry" | "cancel") => void; onConfigureSquad: () => void }) {
   const [commentText, setCommentText] = useState("");
   const comments = issue.comments ?? [];
   const evidence = issue.evidence ?? [];
@@ -676,20 +806,55 @@ function IssueWorkspace({ issue, agents, selectedRunId, onSelectRun, onRun, onRu
   const contextApproved = contextStatus === "approved";
   return <div className="detail-page">
     <section className="panel issue-detail"><div className="detail-title-row"><div><span className="issue-key large">{issue.id}</span><span className="type-chip">{issue.type}</span><h2>{issue.title}</h2></div><div className="detail-actions"><button className="secondary-button" type="button" disabled={!contextApproved} onClick={() => onHandoff(issue)}>Create solution Issue</button><button className="secondary-button" type="button" onClick={onConfigureSquad}>Configure Squad</button><button className="primary-button" type="button" onClick={() => onRun(issue)}>Run analysis</button></div></div><p className="detail-description">{issue.description}</p><div className="acceptance-box"><div className="inspector-title">Completion criteria</div><div className="criterion"><span>○</span>Defined by the selected Issue Type</div><div className="criterion"><span>○</span>Review the generated Evidence</div><div className="criterion"><span>○</span>Approve the Context Package before handoff</div></div></section>
-    {squadState && <SquadRunPanel state={squadState} agents={agents} />}
+    <section className="panel github-source-panel"><div className="panel-heading"><div><h3>GitHub research source</h3><p>{githubSource.configured && githubSource.repository ? `${githubSource.repository}${githubSource.ref ? ` · ${githubSource.ref}` : ""}` : "Configure a read-only repository before starting research."}</p></div><span className={`source-status ${githubSource.configured ? "ready" : "unconfigured"}`}>{githubSource.configured ? "Ready" : "Not configured"}</span></div>{githubSource.error && <div className="inline-error">{githubSource.error}</div>}<div className="detail-actions source-actions"><button className="secondary-button" type="button" onClick={onConfigureGithub}>Configure source</button><button className="secondary-button" type="button" disabled={!githubSource.configured} onClick={() => void onRunGitHubResearch(issue)}>Start GitHub research</button></div></section>
+    {squadState && <SquadRunPanel state={squadState} agents={agents} busy={squadControlBusy} onControl={onControlSquad} />}
     <RunHistory runs={runs} agents={agents} selectedRunId={selectedRun?.id} onSelectRun={onSelectRun} evidence={selectedEvidence} />
     <section className="panel"><div className="panel-heading"><div><h3>Evidence produced</h3><p>{issue.evidenceCount} sources connected to this Issue · {issue.runCount ?? 0} Run(s)</p></div></div><div className="evidence-list">{evidence.length > 0 ? evidence.map((item) => <EvidenceRow key={item.id} title={item.title} source={item.source} kind={item.kind} />) : <div className="empty-state">No Evidence has been produced for this Issue.</div>}</div></section>
-    {canHandoff && <section className="panel context-actions"><div className="panel-heading"><div><h3>Context Package</h3><p>Review the generated context before creating a deliverable or handoff.</p></div><span className="type-chip">{contextStatus ?? "draft"}</span></div><div className="detail-actions"><button className="secondary-button" type="button" onClick={() => void onReviewContext("approved")}>Approve Context</button><button className="secondary-button" type="button" disabled={!contextApproved} onClick={() => void onCreateDeliverable(issue)}>Generate Markdown</button></div></section>}
+    {canHandoff && <section className="panel context-actions"><div className="panel-heading"><div><h3>Context Package</h3><p>Review the generated context before creating a deliverable or handoff.</p></div><span className="type-chip">{contextStatus ?? "draft"}</span></div><div className="detail-actions"><button className="secondary-button" type="button" onClick={() => void onReviewContext("approved")}>Approve Context</button><button className="secondary-button" type="button" disabled={!contextApproved} onClick={() => void onCreateDeliverable(issue)}>Generate Markdown</button></div>{contextPackage && <ContextConflictPanel contextPackage={contextPackage} onReview={onReviewConflict} />}</section>}
     {(canComment || comments.length > 0) && <section className="panel"><div className="panel-heading"><div><h3>Plane activity</h3><p>{comments.length} comments from the connected Work Item</p></div></div><div className="comment-list">{comments.map((comment) => <div className="comment-row" key={comment.id}><span className="comment-dot" /><div><strong>{comment.text}</strong><span>{new Date(comment.createdAt).toLocaleString()}</span></div></div>)}</div>{canComment && <form className="comment-form" onSubmit={(event) => { event.preventDefault(); const value = commentText.trim(); if (!value) return; void onComment(issue, value).then(() => setCommentText("")); }}><textarea value={commentText} onChange={(event) => setCommentText(event.target.value)} placeholder="Add context or a decision for this Work Item…" rows={3} /><button className="secondary-button" type="submit" disabled={!commentText.trim()}>Add comment</button></form>}</section>}
   </div>;
 }
 
-function SquadRunPanel({ state, agents }: { state: SquadState; agents: DailyAgent[] }) {
+function SquadRunPanel({ state, agents, busy, onControl }: { state: SquadState; agents: DailyAgent[]; busy: boolean; onControl: (action: "resume" | "retry" | "cancel") => void }) {
   return <section className="panel squad-panel">
     <div className="panel-heading"><div><h3>Squad Run</h3><p>{state.squadRun.strategy === "parallel" ? "Parallel" : "Sequential"} execution · {state.childRuns.length} child Run(s)</p></div><span className={`issue-status ${state.squadRun.status}`}><i />{state.squadRun.status}</span></div>
     {state.message && <div className="squad-message">{state.message}</div>}
+    <div className="squad-controls"><button className="text-button" type="button" disabled={busy || ["completed", "cancelled"].includes(state.squadRun.status)} onClick={() => onControl("resume")}>Resume</button><button className="text-button" type="button" disabled={busy || !["failed", "blocked", "cancelled"].includes(state.squadRun.status)} onClick={() => onControl("retry")}>Retry</button><button className="text-button danger-button" type="button" disabled={busy || ["completed", "cancelled"].includes(state.squadRun.status)} onClick={() => onControl("cancel")}>Cancel</button></div>
     <div className="squad-child-list">{state.childRuns.length > 0 ? state.childRuns.map((run) => <div className="squad-child-row" key={run.id}><span className={`run-history-status ${run.status}`} /><div><strong>{agentName(run.agentId, agents)}</strong><span>{run.role ?? "Agent"} · {run.id.slice(0, 12)}</span></div><span className={`issue-status ${run.status}`}><i />{run.status}</span><span className="squad-result-count">{run.outputEvidenceIds.length} Evidence</span></div>) : <div className="empty-state">Child Runs will appear here when the Squad starts.</div>}</div>
   </section>;
+}
+
+function ContextConflictPanel({ contextPackage, onReview }: { contextPackage: ContextPackageState; onReview: (input: { conflictId: string; status: "in_review" | "resolved" | "accepted_uncertainty"; resolution?: string; selectedViewId?: string; confidenceAfter?: number }) => Promise<void> }) {
+  const conflicts = contextPackage.contradictions ?? [];
+  const views = contextPackage.conflictingViews ?? [];
+  const [activeConflict, setActiveConflict] = useState<string>();
+  const [resolution, setResolution] = useState("");
+  const [selectedViewId, setSelectedViewId] = useState("");
+  if (conflicts.length === 0) return <div className="conflict-empty">No conflicting conclusions were recorded in this Context Package.</div>;
+  const selected = conflicts.find((item) => item.id === activeConflict) ?? conflicts[0];
+  const selectedViews = views.filter((view) => view.conflictId === selected.id);
+  async function submit(status: "in_review" | "resolved" | "accepted_uncertainty") {
+    await onReview({ conflictId: selected.id, status, resolution: resolution.trim() || undefined, selectedViewId: selectedViewId || undefined });
+    setActiveConflict(selected.id);
+  }
+  return <div className="context-conflicts"><div className="conflict-heading"><div><strong>Conflicting conclusions</strong><span>{conflicts.length} item(s) need review</span></div><span className="conflict-count">{conflicts.filter((item) => item.reviewStatus !== "resolved" && item.status !== "resolved").length} open</span></div><div className="conflict-list">{conflicts.map((conflict) => <button className={`conflict-row ${conflict.id === selected.id ? "selected" : ""}`} type="button" key={conflict.id} onClick={() => { setActiveConflict(conflict.id); setResolution(conflict.resolution ?? ""); setSelectedViewId(""); }}><span className={`run-history-status ${conflict.reviewStatus ?? conflict.status}`} /><span>{conflict.statement}</span><span className="label-hint">{conflict.reviewStatus ?? conflict.status}</span></button>)}</div><div className="conflict-editor"><div className="eyebrow">Review selected conflict</div><p>{selected.statement}</p>{selectedViews.length > 0 && <div className="conflict-views">{selectedViews.map((view) => <label className="conflict-view" key={view.id}><input type="radio" name={`conflict-${selected.id}`} checked={selectedViewId === view.id} onChange={() => setSelectedViewId(view.id)} /><span><strong>{view.statement}</strong><small>{view.agentId ?? "Source"}{view.confidence === undefined ? "" : ` · ${Math.round(view.confidence * 100)}% confidence`}</small></span></label>)}</div>}<textarea value={resolution} onChange={(event) => setResolution(event.target.value)} rows={3} placeholder="Record the evidence-based resolution or accepted uncertainty." /><div className="detail-actions"><button className="text-button" type="button" onClick={() => void submit("in_review")}>Mark in review</button><button className="secondary-button" type="button" onClick={() => void submit("accepted_uncertainty")}>Accept uncertainty</button><button className="primary-button" type="button" disabled={!resolution.trim() && !selectedViewId} onClick={() => void submit("resolved")}>Resolve conflict</button></div></div></div>;
+}
+
+function GitHubSourceModal({ source, onClose, onSave }: { source: GitHubSourceConfig; onClose: () => void; onSave: (input: { repository: string; ref?: string; baseUrl?: string }) => Promise<void> }) {
+  const [repository, setRepository] = useState(source.repository ?? "");
+  const [ref, setRef] = useState(source.ref ?? "main");
+  const [baseUrl, setBaseUrl] = useState(source.baseUrl ?? "https://api.github.com");
+  const [error, setError] = useState<string>();
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError(undefined);
+    try {
+      await onSave({ repository: repository.trim(), ref: ref.trim() || undefined, baseUrl: baseUrl.trim() || undefined });
+    } catch (submissionError) {
+      setError(submissionError instanceof Error ? submissionError.message : String(submissionError));
+    }
+  }
+  return <div className="modal-backdrop"><form className="connect-modal" onSubmit={(event) => void submit(event)}><div className="modal-header"><div><div className="eyebrow">Research source</div><h2>Configure GitHub</h2></div><button className="icon-button small" type="button" onClick={onClose} aria-label="Close">×</button></div><p className="modal-copy">Daily uses the read-only GitHub connector. Tokens stay in the Electron main process and are never entered in this form.</p><label>Repository<input value={repository} onChange={(event) => setRepository(event.target.value)} placeholder="owner/repository" pattern="[^/\\s]+/[^/\\s]+" required /></label><label>Branch or ref <span className="label-hint">optional</span><input value={ref} onChange={(event) => setRef(event.target.value)} placeholder="main" /></label><label>API base URL <span className="label-hint">optional</span><input value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} placeholder="https://api.github.com" /></label>{(source.error || error) && <div className="modal-error">{error ?? source.error}</div>}<div className="modal-actions"><button className="secondary-button" type="button" onClick={onClose}>Cancel</button><button className="primary-button" type="submit">Save source</button></div></form></div>;
 }
 
 function SquadConfigModal({ issue, agents, onClose, onRun }: { issue: Issue; agents: DailyAgent[]; onClose: () => void; onRun: (issue: Issue, members: SquadMemberConfig[], strategy: "sequential" | "parallel") => Promise<void> }) {
