@@ -12,6 +12,8 @@ rea analyze-javascript-application /absolute/path/to/app --json
 
 Evidence 的稳定字段使用 snake_case。兼容层读取 `evidence_id`、`normalized_result`、`raw_result`、`coverage`、`limitations`、`unknowns`、`provider`、`provider_version` 和 `target_digest`，同时保留旧 fixture 使用的 camelCase 字段。`raw_result: null` 表示没有独立的 provider 原始结果。`normalized_result`、coverage、限制和未知项仍直接作为 Daily Evidence 的来源。
 
+当前 `rea-agents@7.0.0` 的真实 stdout 会包含多行 JSON 进度记录，最后一行是带 `summary` 的完整结果。Daily 的 `rea-cli-json` Transport 会跳过进度记录，解析最终结果，并将 `summary.evidence_id`、`summary.normalized_result` 和 Provider 元数据映射为统一的 `ReaAnalyzeOutput`。只有最终结果通过结构校验时，Run 才会进入完成状态。
+
 失败时 REA 以非零退出状态结束。结构化错误通常在 stdout 的 `{ "error": { "code", "message", "details" } }` 中返回。CLI 参数错误使用 `PARSE_ERROR`，请求或输入契约错误使用 `invalid_request`，还可能出现 `provider_unavailable`、`resource_constraint`、`cancelled` 和 `cleanup_incomplete`。Transport 保留退出码和信号，并把 REA 错误放入 `ConnectorError.shape.details`，不会把 stderr 或输入内容写入诊断。
 
 ## Daily 配置
@@ -36,6 +38,6 @@ const report = await checkReaCliCompatibility({ command: "/absolute/path/to/rea"
 
 ## 本地验证状态
 
-截至 2026-12-05，本工作区没有 `rea` 或 `rea-cli` 可执行文件。`/Users/xuxin/.rea-cli` 只有辅助脚本，不是 REA CLI。npm registry 的 `rea-agents` 元数据显示最新版本为 `7.0.0`，但本次没有把 npm 包当作已安装 CLI，也没有运行真实目标分析。因此本仓库不报告真实 REA 分析成功，兼容性测试使用 protocol fixture，并保留命令不可用、版本探测超时、非零退出、无效 JSON、无效 Evidence 和 REA 结构化错误码的诊断路径。
+截至 2026-12-06，本工作区没有固定安装的 `rea` 或 `rea-cli` 可执行文件。通过 `npx -y rea-agents@7.0.0` 的版本探测和最小 JavaScript 目标分析均已成功，Daily Runtime 端到端调用也已成功。实际 Daily 桌面源码目录的完整分析曾超过本轮执行时间，因此仍需在目标设备上单独记录完整项目验收。兼容性测试保留命令不可用、版本探测超时、非零退出、无效 JSON、无效 Evidence 和 REA 结构化错误码的诊断路径。
 
 运行真实检查时，先确认命令和版本，再对一个已授权的最小 JavaScript 目录执行一次目标分析。只有这两步都完成后，才能把 workspace 标记为真实 REA 已验证。

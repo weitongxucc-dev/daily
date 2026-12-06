@@ -219,7 +219,7 @@ export class ReaCliTransport implements ReaTransport {
         }
         let parsed: unknown;
         try {
-          parsed = JSON.parse(stdout);
+          parsed = this.options.protocol === "rea-cli-json" ? parseReaCliOutput(stdout) : JSON.parse(stdout);
         } catch {
           finish(() => reject(cliError("rea_cli_invalid_json", "REA CLI returned invalid JSON", false)));
           return;
@@ -454,43 +454,73 @@ function validateAnalyzeInput(input: ReaAnalyzeInput): void {
 function parseReaAnalyzeOutput(value: unknown): ReaAnalyzeOutput {
   const candidate = isRecord(value) && isRecord(value.output) ? value.output : value;
   if (!isRecord(candidate)) throw cliError("rea_cli_invalid_result", "REA CLI returned an invalid result", false);
-  const evidenceId = stringField(candidate, "evidenceId", "evidence_id");
+  const actualSummary = isRecord(candidate.summary) ? candidate.summary : undefined;
+  const actualNormalized = actualSummary && isRecord(actualSummary.normalized_result) ? actualSummary.normalized_result : undefined;
+  const evidenceId = stringField(candidate, "evidenceId", "evidence_id") ?? stringField(actualSummary, "evidence_id", "evidenceId");
   if (!evidenceId) {
     throw cliError("rea_cli_invalid_result", "REA CLI result is missing evidenceId", false);
   }
-  const normalizedResult = field(candidate, "normalizedResult", "normalized_result");
-  if (normalizedResult === undefined && !("normalizedResult" in candidate) && !("normalized_result" in candidate)) {
+  const directNormalizedResult = field(candidate, "normalizedResult", "normalized_result");
+  const normalizedResult = directNormalizedResult !== undefined ? directNormalizedResult : actualSummary?.normalized_result;
+  if (normalizedResult === undefined) {
     throw cliError("rea_cli_invalid_result", "REA CLI result is missing normalizedResult", false);
   }
-  if (!isRecord(candidate.coverage)) {
+  const coverage = field(candidate, "coverage") ?? actualNormalized?.coverage;
+  if (!isRecord(coverage)) {
     throw cliError("rea_cli_invalid_result", "REA CLI result has invalid coverage", false);
   }
-  if (!isStringArray(candidate.limitations) || !isStringArray(candidate.unknowns)) {
+  const limitations = field(candidate, "limitations") ?? actualNormalized?.limitations ?? actualSummary?.limitations;
+  const unknowns = field(candidate, "unknowns") ?? actualNormalized?.unknowns ?? actualSummary?.unknowns;
+  if (!isStringArray(limitations) || !isStringArray(unknowns)) {
     throw cliError("rea_cli_invalid_result", "REA CLI result has invalid limitations or unknowns", false);
   }
-  if (typeof candidate.provider !== "string" || !candidate.provider) {
+  const actualProvider = actualSummary && isRecord(actualSummary.provider) ? actualSummary.provider : undefined;
+  const provider = typeof candidate.provider === "string" ? candidate.provider : actualProvider
+    ? stringField(actualProvider, "name", "id")
+    : undefined;
+  if (!provider) {
     throw cliError("rea_cli_invalid_result", "REA CLI result is missing provider", false);
   }
-  const rawResult = field(candidate, "rawResultRef", "raw_result");
-  const providerVersion = stringField(candidate, "providerVersion", "provider_version");
-  const targetDigest = stringField(candidate, "targetDigest", "target_digest");
+  const rawResult = field(candidate, "rawResultRef", "raw_result") ?? actualSummary?.raw_result;
+  const providerVersion = stringField(candidate, "providerVersion", "provider_version") ?? stringField(actualProvider, "version");
+  const actualIdentity = actualSummary && isRecord(actualSummary.subject) && isRecord(actualSummary.subject.identity) ? actualSummary.subject.identity : undefined;
+  const targetDigest = stringField(candidate, "targetDigest", "target_digest") ?? stringField(actualIdentity, "sha256");
   return {
     evidenceId,
     normalizedResult,
     rawResult: rawResult === null ? undefined : rawResult,
     rawResultRef: typeof rawResult === "string" ? rawResult : undefined,
-    coverage: candidate.coverage as Record<string, unknown>,
-    limitations: candidate.limitations as string[],
-    unknowns: candidate.unknowns as string[],
-    provider: candidate.provider,
+    coverage: coverage as Record<string, unknown>,
+    limitations: limitations as string[],
+    unknowns: unknowns as string[],
+    provider,
     providerVersion,
     targetDigest,
   };
 }
 
+function parseReaCliOutput(value: string): unknown {
+  try {
+    return JSON.parse(value);
+  } catch {
+    const records = value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).flatMap((line) => {
+      try {
+        return [JSON.parse(line) as unknown];
+      } catch {
+        return [];
+      }
+    });
+    for (let index = records.length - 1; index >= 0; index -= 1) {
+      const record = records[index];
+      if (isRecord(record) && ("summary" in record || "error" in record || "output" in record)) return record;
+    }
+    throw new Error("REA CLI returned no JSON result");
+  }
+}
+
 function readReaCliError(value: string): { code?: string; message?: string; details?: Record<string, unknown> } | undefined {
   try {
-    const parsed: unknown = JSON.parse(value);
+    const parsed: unknown = parseReaCliOutput(value);
     if (!isRecord(parsed)) return undefined;
     const candidate = isRecord(parsed.error) ? parsed.error : parsed;
     return {
@@ -533,7 +563,8 @@ function field(record: Record<string, unknown>, ...keys: readonly string[]): unk
   return undefined;
 }
 
-function stringField(record: Record<string, unknown>, ...keys: readonly string[]): string | undefined {
+function stringField(record: Record<string, unknown> | undefined, ...keys: readonly string[]): string | undefined {
+  if (!record) return undefined;
   const value = field(record, ...keys);
   return typeof value === "string" && value ? value : undefined;
 }

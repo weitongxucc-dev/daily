@@ -55,7 +55,7 @@ DAILY-001 → DAILY-003 → DAILY-004
 
 每个 Issue 都应绑定代码入口、验收步骤和验证结果。没有真实使用路径或验收证据的任务保持“进行中”。
 
-DAILY-002 当前已完成 Agent 元数据从本地 Registry 经 Runtime、ConnectorContext 传入 REA CLI JSON 请求，Agent 管理界面也支持填写模型和最大 Token 预算。提交 `3050c2b` 已通过 `npm run typecheck`、`npm test`、`npm run build:desktop`。真实目标 Provider 尚未在当前设备完成安装和实机验收，因此保持“进行中”。
+DAILY-002 当前已完成 Agent 元数据从本地 Registry 经 Runtime、ConnectorContext 传入 REA CLI JSON 请求，Agent 管理界面也支持填写模型和最大 Token 预算。提交 `3050c2b` 已通过 `npm run typecheck`、`npm test`、`npm run build:desktop`。2026-12-06 通过 `npx rea-agents@7.0.0` 完成版本探测、真实最小 JavaScript 目标分析和 Daily Runtime 端到端 Run，REA CLI 的进度 NDJSON 与 `summary` 结果也已纳入适配层解析。实际 Daily 桌面源码的完整分析和 Electron 场景仍待验收，因此保持“进行中”。
 
 DAILY-003 当前已移除 Renderer 的硬编码 Issue、项目、阶段计数和演示进度，启动时读取本地 Workspace 与 Issue Store，并为空工作区显示可操作的空状态。提交 `307aad6` 已通过 `npm run typecheck`、`npm test`、`npm run build:desktop`。真实 Electron 重启恢复仍需在目标设备进行一次人工验收，因此保持“进行中”。
 

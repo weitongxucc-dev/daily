@@ -55,6 +55,12 @@ printf '%s' '{"output":{"evidenceId":"ev-wrapped","normalizedResult":null,"cover
   const wrapped = await new ReaCliTransport({ command: wrappedCommand }).analyze({ targetPath: "/tmp/target", question: "wrapped" }, context());
   assert.equal(wrapped.evidenceId, "ev-wrapped");
 
+  const realProtocolCommand = script("real-protocol.sh", `printf '%s\\n' '{"rea_progress":{"phase":"parse_javascript_sources"}}' '{"summary":{"evidence_id":"ev-real-protocol","normalized_result":{"coverage":{"status":"complete"},"limitations":[],"unknowns":[],"finding":"ok"},"provider":{"name":"rea-analysis-view","version":"1"}}}'`);
+  const progressProtocol = await new ReaCliTransport({ command: realProtocolCommand, protocol: "rea-cli-json", args: ["analyze-javascript-application", "{targetPath}", "--json"] }).analyze({ targetPath: "/tmp/target", question: "real protocol" }, context());
+  assert.equal(progressProtocol.evidenceId, "ev-real-protocol");
+  assert.equal(progressProtocol.provider, "rea-analysis-view");
+  assert.deepEqual(progressProtocol.coverage, { status: "complete" });
+
   const invalidJsonCommand = script("invalid-json.sh", `cat >/dev/null
 printf '%s' 'not-json'`);
   await assert.rejects(
