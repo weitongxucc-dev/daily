@@ -35,6 +35,7 @@ export interface RunApprovalInput {
 }
 
 export interface LocalIssueCreateInput {
+  projectId?: string;
   title: string;
   description: string;
   typeId: string;
@@ -605,10 +606,11 @@ export class DailyRuntimeService {
     });
   }
 
-  createIssueType(input: string | { name: string; description?: string; fieldDefinitions?: IssueFieldDefinition[]; completionCriteria?: CompletionCriterion[] }) {
-    const project = this.workspace.get().projects[0];
+  createIssueType(input: string | { name: string; projectId?: string; description?: string; fieldDefinitions?: IssueFieldDefinition[]; completionCriteria?: CompletionCriterion[] }, projectId?: string) {
+    const workspace = this.workspace.get();
     const definition = typeof input === "string" ? { name: input } : input;
     const trimmedName = definition.name.trim();
+    const project = workspace.projects.find((item) => item.id === (projectId ?? (typeof input === "string" ? undefined : input.projectId))) ?? workspace.projects[0];
     if (!project) throw new Error("A Daily project is required before creating an Issue Type");
     if (!trimmedName) throw new Error("Issue Type name is required");
     return this.workspace.createIssueType({ projectId: project.id, name: trimmedName, description: definition.description, fieldDefinitions: definition.fieldDefinitions, completionCriteria: definition.completionCriteria });
@@ -1148,8 +1150,8 @@ export class DailyRuntimeService {
 
   createLocalIssue(input: LocalIssueCreateInput) {
     const workspace = this.workspace.get();
-    const project = workspace.projects[0];
-    const issueType = workspace.issueTypes.find((item) => item.id === input.typeId);
+    const project = workspace.projects.find((item) => item.id === input.projectId) ?? workspace.projects[0];
+    const issueType = workspace.issueTypes.find((item) => item.id === input.typeId && (!input.projectId || item.projectId === input.projectId));
     if (!project) throw new Error("A Daily project is required before creating an Issue");
     if (!issueType) throw new Error(`Issue Type not found: ${input.typeId}`);
     const agentIds = [...new Set([...(input.agentIds ?? []), ...(input.agentId ? [input.agentId] : [])])];

@@ -195,7 +195,7 @@ declare global {
       listGitHubIssues?: (input?: GitHubReadRequest) => Promise<GitHubReadResult>;
       listGitHubPullRequests?: (input?: GitHubReadRequest) => Promise<GitHubReadResult>;
       listGitHubCommits?: (input?: GitHubReadRequest) => Promise<GitHubReadResult>;
-      startGitHubDelivery?: (input: { issueId: string; capability: "create_branch" | "create_pull_request" | "get_checks"; repository: string; branch?: string; baseRef?: string; title?: string; body?: string; head?: string; base?: string; ref?: string; draft?: boolean; actorId?: string }) => Promise<Record<string, unknown>>;
+      startGitHubDelivery?: (input: { issueId: string; capability: "create_branch" | "create_pull_request" | "get_checks"; repository: string; branch?: string; baseRef?: string; title?: string; body?: string; head?: string; base?: string; ref?: string; draft?: boolean; actorId?: string }) => Promise<{ run: { id: string; issueId: string; agentId?: string; status: string; outputEvidenceIds: string[]; startedAt?: string; finishedAt?: string }; connectorCall: { status: string; output?: unknown }; evidence: Array<{ id: string; status: string }>; artifact?: { id: string; kind: string; name: string; uri?: string }; verification?: { id: string; kind: string; status: string; summary: string } }>;
       startRun: (input: { issueId: string; question: string; targetPath: string }) => Promise<{
         run: { id: string; issueId: string; agentId?: string; squadRunId?: string; status: string; outputEvidenceIds: string[]; startedAt?: string; finishedAt?: string };
         connectorCall: { status: string };
@@ -222,9 +222,9 @@ declare global {
       reviewContextConflict?: (input: { contextPackageId: string; conflictId: string; status: "open" | "pending" | "in_review" | "resolved" | "accepted_uncertainty"; resolution?: string; selectedViewId?: string; confidenceAfter?: number }) => Promise<ContextPackageRecord>;
       listLocalIssues: () => Promise<Array<{ id: string; projectId: string; stageId?: string; typeId: string; title: string; description?: string; status: string; agentId?: string; agentIds?: string[]; squadId?: string; customFields: Record<string, unknown>; outputContextPackageIds: string[]; runIds: string[]; updatedAt: string }>>;
       getWorkspace: () => Promise<{ workspace: { id: string; name: string }; projects: Array<{ id: string; name: string; stageIds: string[]; issueTypeIds: string[] }>; stages: Array<{ id: string; name: string; position: number }>; issueTypes: Array<{ id: string; name: string; fieldDefinitions: Array<{ id: string; name: string; label: string; type: string; required: boolean }> }>; workspaceRoot?: string }>;
-      chooseWorkspace: () => Promise<{ workspaceRoot?: string }>;
+      chooseWorkspace: () => Promise<{ workspace: { id: string; name: string }; projects: Array<{ id: string; name: string; stageIds: string[]; issueTypeIds: string[] }>; stages: Array<{ id: string; name: string; position: number }>; issueTypes: Array<{ id: string; name: string; fieldDefinitions: Array<{ id: string; name: string; label: string; type: string; required: boolean }> }>; workspaceRoot?: string }>;
       listIssueTypes: (projectId?: string) => Promise<Array<{ id: string; projectId: string; name: string; description?: string; fieldDefinitions: Array<{ id: string; name: string; label: string; type: string; required: boolean }> }>>;
-      createIssueType: (name: string) => Promise<{ id: string; projectId: string; name: string; fieldDefinitions: Array<{ id: string; name: string; label: string; type: string; required: boolean }> }>;
+      createIssueType: (input: string | { name: string; projectId?: string }) => Promise<{ id: string; projectId: string; name: string; fieldDefinitions: Array<{ id: string; name: string; label: string; type: string; required: boolean }> }>;
       transitionIssue: (input: { issueId: string; status: "backlog" | "todo" | "in_progress" | "in_review" | "awaiting_approval" | "awaiting_client" | "blocked" | "failed" | "done" | "cancelled" | "superseded" }) => Promise<{ id: string; status: string; updatedAt: string }>;
       updateLocalIssue: (input: { issueId: string; patch: { stageId?: string; title?: string; description?: string; customFields?: Record<string, unknown>; parentIssueId?: string; completionCriteria?: Array<{ id: string; description: string; kind: string; required: boolean }> } }) => Promise<Record<string, unknown>>;
       listAgents: () => Promise<DailyAgent[]>;
@@ -237,7 +237,7 @@ declare global {
       listDeliverables: (issueId?: string) => Promise<Array<{ id: string; issueId: string; title: string; format: string; content: string; sourceContextPackageIds: string[]; status: string; createdAt: string; updatedAt: string }>>;
       exportMarkdownDeliverable: (input: { deliverableId: string; title: string }) => Promise<{ canceled: boolean; deliverableId?: string; path?: string }>;
       listAuditRecords: (entityId?: string) => Promise<Array<{ id: string; action: string; entityType: string; entityId: string; issueId?: string; actorId: string; occurredAt: string; details?: Record<string, unknown> }>>;
-      createLocalIssue: (input: { title: string; description: string; typeId: string; stageId?: string; agentId?: string }) => Promise<{ id: string; title: string; description?: string; typeId: string; status: string; projectId: string; agentId?: string; outputContextPackageIds: string[]; runIds: string[] }>;
+      createLocalIssue: (input: { projectId?: string; title: string; description: string; typeId: string; stageId?: string; agentId?: string }) => Promise<{ id: string; title: string; description?: string; typeId: string; status: string; projectId: string; agentId?: string; outputContextPackageIds: string[]; runIds: string[] }>;
       listIssueRuns: (issueId: string) => Promise<Array<{
         id: string;
         issueId: string;

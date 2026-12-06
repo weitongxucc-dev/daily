@@ -69,6 +69,8 @@ DAILY-009 当前已补齐 GitHub 写入连接器的真实 HTTP Transport，支�
 
 DAILY-011 当前已抽取主进程 IPC sender 校验函数，新增可信窗口、未知 WebContents 和窗口未建立三种 Node 回归检查，并接入 `npm test`。该检查验证 sender 比较规则，真实 Electron 第二窗口调用仍待目标设备验收，因此保持“进行中”。
 
+DAILY-010 当前已支持在桌面端选择当前 Project，Issue、Issue Type、Stage 统计和新建 Issue 会按当前 Project 过滤或写入。Workspace 数据仍保持本地 JSON 结构，跨项目路径迁移和完整配置恢复仍待补齐，因此保持“进行中”。
+
 DAILY-004 和 DAILY-005 已新增独立回归测试 `packages/runtime/src/issue-lifecycle-traceability.test.ts`，覆盖自定义字段、状态转换、父 Issue、Context Package、Solution Issue、Audit 和重启持久化。提交 `0f96375` 已推送，`npm test` 已包含该测试。
 
 DAILY-006 当前已加入 Connector `requiresApproval` 的 Runtime 审批门、敏感输入和错误信息脱敏、审批后的单 Agent 继续执行，以及桌面端 `run:approve` IPC 和 `Approve and resume` 操作。提交 `1c48c76`、`cfb5fe7` 和 `0bce50a` 已通过 `npm run typecheck`、`npm test`、`npm run build:desktop`。提交 `c87cbdb` 新增 `pending-runs.json` 持久化和重启后的审批恢复，提交 `b87059e` 补齐 Squad 子 Run 审批暂停、取消、重试和幂等回归测试。Connector 自身声明的审批要求不会被 Agent 默认设置绕过。Squad 的跨进程自动续跑和真实 Electron 操作仍待验收，因此保持“进行中”。

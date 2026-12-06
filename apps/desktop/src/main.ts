@@ -192,9 +192,9 @@ app.whenReady().then(() => {
     assertTrustedSender(event);
     return runtimeService.listIssueTypes(projectId);
   });
-  ipcMain.handle("issue-types:create", (event, name: string) => {
+  ipcMain.handle("issue-types:create", (event, input: string | { name: string; projectId?: string }) => {
     assertTrustedSender(event);
-    return runtimeService.createIssueType(name);
+    return runtimeService.createIssueType(input);
   });
   ipcMain.handle("issue:transition", (event, input: { issueId: string; status: import("../../../packages/contracts/src/index.ts").IssueStatus }) => {
     assertTrustedSender(event);
@@ -251,7 +251,7 @@ app.whenReady().then(() => {
     assertTrustedSender(event);
     return runtimeService.listAuditRecords(entityId);
   });
-  ipcMain.handle("issue:create-local", (event, input: { title: string; description: string; typeId: string; stageId?: string; agentId?: string }) => {
+  ipcMain.handle("issue:create-local", (event, input: { projectId?: string; title: string; description: string; typeId: string; stageId?: string; agentId?: string }) => {
     assertTrustedSender(event);
     return runtimeService.createLocalIssue(input);
   });
