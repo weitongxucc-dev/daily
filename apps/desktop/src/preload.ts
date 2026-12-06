@@ -20,6 +20,7 @@ contextBridge.exposeInMainWorld("dailyDesktop", {
   getGitHubSource: () => ipcRenderer.invoke("github:get-connection"),
   configureGitHubSource: (input: { repository: string; ref?: string; baseUrl?: string }) => ipcRenderer.invoke("github:configure", input),
   startGitHubResearch: (input: { issueId: string; question: string; repository: string; ref?: string }) => ipcRenderer.invoke("github:research", input),
+  startGitHubDelivery: (input: { issueId: string; capability: "create_branch" | "create_pull_request" | "get_checks"; repository: string; branch?: string; baseRef?: string; title?: string; body?: string; head?: string; base?: string; ref?: string; draft?: boolean; actorId?: string }) => ipcRenderer.invoke("github:deliver", input),
   startRun: (input: { issueId: string; question: string; targetPath: string }) => ipcRenderer.invoke("run:start", input),
   approveRun: (input: { runId: string; approverId?: string; reason?: string }) => ipcRenderer.invoke("run:approve", input),
   getRun: (runId: string) => ipcRenderer.invoke("run:get", runId),
@@ -54,5 +55,7 @@ contextBridge.exposeInMainWorld("dailyDesktop", {
   createLocalIssue: (input: { title: string; description: string; typeId: string; stageId?: string; agentId?: string }) => ipcRenderer.invoke("issue:create-local", input),
   listIssueRuns: (issueId: string) => ipcRenderer.invoke("issue:list-runs", issueId),
   listIssueEvidence: (issueId: string) => ipcRenderer.invoke("issue:list-evidence", issueId),
+  listArtifacts: (issueId?: string) => ipcRenderer.invoke("artifacts:list", issueId),
+  listVerifications: (issueId?: string) => ipcRenderer.invoke("verifications:list", issueId),
   createSolutionIssue: (input: { sourceIssueId: string; contextPackageId: string; title: string; projectId?: string }) => ipcRenderer.invoke("issue:create-solution", input),
 });

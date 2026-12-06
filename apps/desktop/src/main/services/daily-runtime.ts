@@ -5,7 +5,7 @@ import { safeStorage } from "electron";
 import { GitHubConnector, GitHubHttpTransport, GitHubReadOnlyConnector, LocalFilesConnector, MockReaTransport, ReaCliTransport, ReaConnector } from "../../../../../packages/connectors/src/index.ts";
 import type { ConnectorContext, GitHubFetch, GitHubHttpClient, GitHubReadInput, GitHubTokenProvider, GitHubTokenResolver, ReaCliTransportOptions, ReaTransport } from "../../../../../packages/connectors/src/index.ts";
 import type { AgentExecutionContext, ConnectorCallResponse, ConnectorClient, EvidenceDraft } from "../../../../../packages/connectors/src/contracts.ts";
-import type { Agent, CompletionCriterion, ConflictReviewStatus, ConflictView, ContextPackage, Contradiction, Deliverable, Evidence, EvidenceStatus, Issue, IssueFieldDefinition, IssueStatus, JsonValue, SquadExecutionStrategy, SquadRun } from "../../../../../packages/contracts/src/index.ts";
+import type { Agent, Artifact, CompletionCriterion, ConflictReviewStatus, ConflictView, ContextPackage, Contradiction, Deliverable, Evidence, EvidenceStatus, Issue, IssueFieldDefinition, IssueStatus, JsonValue, Run, SquadExecutionStrategy, SquadRun, Verification } from "../../../../../packages/contracts/src/index.ts";
 import { JsonFileAuditStore, type AuditRecord } from "../../../../../packages/runtime/src/audit.ts";
 import { JsonFileIssueStore } from "../../../../../packages/runtime/src/issue-store.ts";
 import { JsonFileWorkspaceStore, type WorkspaceSnapshot } from "../../../../../packages/runtime/src/workspace-store.ts";
@@ -17,6 +17,7 @@ import { JsonFilePendingExecutionStore } from "../../../../../packages/runtime/s
 import { systemClock } from "../../../../../packages/runtime/src/index.ts";
 import { ContextPackageBuilder } from "../../../../../packages/runtime/src/context.ts";
 import { JsonFileContextPackageStore, JsonFileEvidenceStore } from "../../../../../packages/runtime/src/domain-store.ts";
+import { JsonFileArtifactStore, JsonFileVerificationStore } from "../../../../../packages/runtime/src/delivery-store.ts";
 import { createQueuedRun, createQueuedSquadRun } from "../../../../../packages/runtime/src/index.ts";
 import { JsonFileSquadRunStore, JsonFileSquadStore } from "../../../../../packages/runtime/src/squad-store.ts";
 import { SquadRunCoordinator, type SquadAgentTask } from "../../../../../packages/runtime/src/squad-coordinator.ts";
@@ -177,6 +178,21 @@ export interface GitHubResearchInput {
   ref?: string;
 }
 
+export interface GitHubDeliveryInput {
+  issueId: string;
+  capability: "create_branch" | "create_pull_request" | "get_checks";
+  repository: string;
+  branch?: string;
+  baseRef?: string;
+  title?: string;
+  body?: string;
+  head?: string;
+  base?: string;
+  ref?: string;
+  draft?: boolean;
+  actorId?: string;
+}
+
 export interface SquadControlInput {
   squadRunId: string;
   question: string;
@@ -245,6 +261,8 @@ export class DailyRuntimeService {
   private readonly agents: JsonFileAgentStore;
   private readonly deliverables: JsonFileDeliverableStore;
   private readonly evidence: JsonFileEvidenceStore;
+  private readonly artifacts: JsonFileArtifactStore;
+  private readonly verifications: JsonFileVerificationStore;
   private readonly contextPackages: JsonFileContextPackageStore;
   private readonly audit: JsonFileAuditStore;
   private readonly contextBuilder: ContextPackageBuilder;
@@ -275,6 +293,8 @@ export class DailyRuntimeService {
     this.agents = new JsonFileAgentStore(path.join(dataDirectory, "agents.json"), defaultAgents());
     this.deliverables = new JsonFileDeliverableStore(path.join(dataDirectory, "deliverables.json"));
     this.evidence = new JsonFileEvidenceStore(path.join(dataDirectory, "evidence.json"));
+    this.artifacts = new JsonFileArtifactStore(path.join(dataDirectory, "artifacts.json"));
+    this.verifications = new JsonFileVerificationStore(path.join(dataDirectory, "verifications.json"));
     this.contextPackages = new JsonFileContextPackageStore(path.join(dataDirectory, "context-packages.json"));
     this.audit = new JsonFileAuditStore(path.join(dataDirectory, "audit.json"));
     this.contextBuilder = new ContextPackageBuilder(this.contextPackages);
@@ -480,6 +500,73 @@ export class DailyRuntimeService {
     return { ...result, contextPackage };
   }
 
+  async startGitHubDelivery(input: GitHubDeliveryInput) {
+    const issue = this.issues.get(input.issueId);
+    if (!issue) throw new Error(`Issue not found: ${input.issueId}`);
+    const agentId = issue.agentId ?? "agent-investigator";
+    const agent = this.agents.get(agentId);
+    if (!agent) throw new Error(`Agent not found: ${agentId}`);
+    const connectorInput = githubDeliveryInput(input);
+    const run = createQueuedRun({
+      id: randomUUID(),
+      issueId: issue.id,
+      agentId,
+      idempotencyKey: `github-delivery:${issue.id}:${input.capability}:${Date.now()}`,
+      trigger: { kind: "manual", actorId: input.actorId ?? "desktop-user" },
+    });
+    const result = await this.coordinator.execute({
+      run,
+      connectorId: "github",
+      capability: input.capability,
+      input: connectorInput,
+      context: {
+        workspaceId: this.workspace.get().workspace.id,
+        issueId: issue.id,
+        actorId: input.actorId ?? "desktop-user",
+        idempotencyKey: run.idempotencyKey,
+        agent: toAgentExecutionContext(agent),
+      },
+      agentId,
+    });
+    this.issues.update(issue.id, { runIds: [...new Set([...issue.runIds, result.run.id])] });
+    if (result.run.status !== "completed") return result;
+    return { ...result, ...this.recordGitHubDelivery(result.run, input.capability, result.connectorCall.output, input.actorId ?? "desktop-user") };
+  }
+
+  listArtifacts(issueId?: string): readonly Artifact[] {
+    return this.artifacts.list(issueId);
+  }
+
+  listVerifications(issueId?: string): readonly Verification[] {
+    return this.verifications.list(issueId);
+  }
+
+  private recordGitHubDelivery(run: Run, capability: GitHubDeliveryInput["capability"], output: JsonValue | undefined, actorId: string) {
+    const issue = this.issues.get(run.issueId);
+    if (!issue) throw new Error(`Issue not found: ${run.issueId}`);
+    const outputRecord = output && typeof output === "object" && !Array.isArray(output) ? output as Record<string, JsonValue> : {};
+    const artifact: Artifact = {
+      id: `artifact-${run.id}`,
+      kind: capability === "create_branch" ? "branch" : capability === "create_pull_request" ? "pull_request" : "report",
+      name: capability === "create_branch" ? String(outputRecord.name ?? "GitHub branch") : capability === "create_pull_request" ? `Pull Request #${String(outputRecord.number ?? "")}`.trim() : "GitHub Checks",
+      uri: typeof outputRecord.url === "string" ? outputRecord.url : undefined,
+      sourceRunId: run.id,
+      sourceIssueId: issue.id,
+      metadata: outputRecord,
+      createdAt: new Date().toISOString(),
+    };
+    const savedArtifact = this.artifacts.create(artifact);
+    this.issues.update(issue.id, { artifactIds: [...new Set([...issue.artifactIds, savedArtifact.id])] });
+    this.audit.append({ id: `audit-artifact-created-${savedArtifact.id}`, action: "artifact.created", entityType: "artifact", entityId: savedArtifact.id, issueId: issue.id, actorId: actorId, occurredAt: savedArtifact.createdAt, details: { capability, runId: run.id } });
+    let verification: Verification | undefined;
+    if (capability === "get_checks") {
+      const status = outputRecord.conclusion === "success" || outputRecord.status === "completed" ? "passed" : outputRecord.conclusion === "failure" ? "failed" : "inconclusive";
+      verification = this.verifications.create({ id: `verification-${run.id}`, artifactId: savedArtifact.id, issueId: issue.id, kind: "test", status, summary: `GitHub Checks result is ${status}.`, evidenceIds: run.outputEvidenceIds, createdAt: savedArtifact.createdAt, completedAt: status === "inconclusive" ? undefined : savedArtifact.createdAt });
+      this.audit.append({ id: `audit-verification-created-${verification.id}`, action: "verification.created", entityType: "verification", entityId: verification.id, issueId: issue.id, actorId, occurredAt: verification.createdAt, details: { artifactId: savedArtifact.id, runId: run.id, status } });
+    }
+    return { artifact: savedArtifact, verification };
+  }
+
   getWorkspace() {
     return { ...this.workspace.get(), workspaceRoot: this.workspaceRoot };
   }
@@ -592,6 +679,14 @@ export class DailyRuntimeService {
     if (!existingRun) throw new Error(`Run not found: ${input.runId}`);
     const issue = this.issues.get(existingRun.issueId);
     if (!issue) throw new Error(`Issue not found: ${existingRun.issueId}`);
+    const pendingExecution = this.pendingExecutions.get(existingRun.id);
+    if (pendingExecution?.connectorId === "github") {
+      const result = await this.coordinator.approveAndResume(input.runId, {
+        approverId: input.approverId?.trim() || "desktop-user",
+        reason: input.reason,
+      });
+      return { ...result, ...this.recordGitHubDelivery(result.run, pendingExecution.capability as GitHubDeliveryInput["capability"], result.connectorCall.output, input.approverId?.trim() || "desktop-user") };
+    }
     if (existingRun.squadRunId) {
       const result = await this.squadCoordinator.approveChildRun(existingRun.squadRunId, existingRun.id, {
         approverId: input.approverId?.trim() || "desktop-user",
@@ -1392,6 +1487,20 @@ const allowedIssueTransitions: Record<IssueStatus, IssueStatus[]> = {
 
 function isIssueStatus(value: string): value is IssueStatus {
   return Object.prototype.hasOwnProperty.call(allowedIssueTransitions, value);
+}
+
+function githubDeliveryInput(input: GitHubDeliveryInput): Record<string, JsonValue> {
+  const base: Record<string, JsonValue> = { repository: input.repository };
+  if (input.capability === "create_branch") {
+    if (!input.branch?.trim() || !input.baseRef?.trim()) throw new Error("GitHub branch delivery requires branch and baseRef");
+    return { ...base, branch: input.branch.trim(), baseRef: input.baseRef.trim() };
+  }
+  if (input.capability === "create_pull_request") {
+    if (!input.title?.trim() || !input.head?.trim() || !input.base?.trim()) throw new Error("GitHub Pull Request delivery requires title, head and base");
+    return { ...base, title: input.title.trim(), body: input.body ?? "", head: input.head.trim(), base: input.base.trim(), draft: input.draft ?? false };
+  }
+  if (!input.ref?.trim()) throw new Error("GitHub Checks delivery requires ref");
+  return { ...base, ref: input.ref.trim() };
 }
 
 function validateIssueFields(definitions: IssueFieldDefinition[], values: Record<string, unknown>): void {

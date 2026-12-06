@@ -2,11 +2,11 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { dirname } from "node:path";
 import type { Id, ISODateTime, JsonValue } from "../../contracts/src/index.ts";
 
-export type AuditEntityType = "issue" | "evidence" | "context_package" | "deliverable";
+export type AuditEntityType = "issue" | "evidence" | "context_package" | "deliverable" | "artifact" | "verification";
 
 export interface AuditRecord {
   id: Id;
-  action: "issue.created" | "evidence.reviewed" | "context.reviewed" | "context.conflict.reviewed" | "deliverable.created" | "deliverable.exported";
+  action: "issue.created" | "evidence.reviewed" | "context.reviewed" | "context.conflict.reviewed" | "deliverable.created" | "deliverable.exported" | "artifact.created" | "verification.created";
   entityType: AuditEntityType;
   entityId: Id;
   issueId?: Id;

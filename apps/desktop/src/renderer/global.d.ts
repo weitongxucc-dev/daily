@@ -195,6 +195,7 @@ declare global {
       listGitHubIssues?: (input?: GitHubReadRequest) => Promise<GitHubReadResult>;
       listGitHubPullRequests?: (input?: GitHubReadRequest) => Promise<GitHubReadResult>;
       listGitHubCommits?: (input?: GitHubReadRequest) => Promise<GitHubReadResult>;
+      startGitHubDelivery?: (input: { issueId: string; capability: "create_branch" | "create_pull_request" | "get_checks"; repository: string; branch?: string; baseRef?: string; title?: string; body?: string; head?: string; base?: string; ref?: string; draft?: boolean; actorId?: string }) => Promise<Record<string, unknown>>;
       startRun: (input: { issueId: string; question: string; targetPath: string }) => Promise<{
         run: { id: string; issueId: string; agentId?: string; squadRunId?: string; status: string; outputEvidenceIds: string[]; startedAt?: string; finishedAt?: string };
         connectorCall: { status: string };
@@ -253,6 +254,8 @@ declare global {
         error?: { code: string; message: string; retryable: boolean; details?: unknown };
       }>>;
       listIssueEvidence: (issueId: string) => Promise<Array<{ id: string; sourceRef: { id: string; type: string; uri?: string; location?: { path?: string } }; content?: string; normalizedResult?: unknown; observationType: string; coverage: { status: string; examined?: number; scope?: string }; limitations: string[]; unknowns: string[]; producedAt: string; digest: string; status: string; reviewedBy?: string }>>;
+      listArtifacts?: (issueId?: string) => Promise<Array<Record<string, unknown>>>;
+      listVerifications?: (issueId?: string) => Promise<Array<Record<string, unknown>>>;
       createSolutionIssue: (input: { sourceIssueId: string; contextPackageId: string; title: string; projectId?: string }) => Promise<{ id: string; identifier: string; name: string }>;
     };
   }

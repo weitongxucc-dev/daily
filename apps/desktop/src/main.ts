@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { DailyRuntimeService, type DesktopRunInput, type GitHubConnectionInput, type GitHubReadRequest, type GitHubResearchInput, type ReaCliSettingsInput, type SolutionIssueInput, type SquadControlInput } from "./main/services/daily-runtime.ts";
+import { DailyRuntimeService, type DesktopRunInput, type GitHubConnectionInput, type GitHubDeliveryInput, type GitHubReadRequest, type GitHubResearchInput, type ReaCliSettingsInput, type SolutionIssueInput, type SquadControlInput } from "./main/services/daily-runtime.ts";
 import { assertTrustedIpcSender } from "./main/ipc-security.ts";
 import type { AgentCreateInput, AgentUpdateInput } from "../../../packages/runtime/src/agent-store.ts";
 
@@ -104,6 +104,18 @@ app.whenReady().then(() => {
   ipcMain.handle("github:research", async (event, input: GitHubResearchInput) => {
     assertTrustedSender(event);
     return runtimeService.startGitHubResearch(input);
+  });
+  ipcMain.handle("github:deliver", async (event, input: GitHubDeliveryInput) => {
+    assertTrustedSender(event);
+    return runtimeService.startGitHubDelivery(input);
+  });
+  ipcMain.handle("artifacts:list", (event, issueId?: string) => {
+    assertTrustedSender(event);
+    return runtimeService.listArtifacts(issueId);
+  });
+  ipcMain.handle("verifications:list", (event, issueId?: string) => {
+    assertTrustedSender(event);
+    return runtimeService.listVerifications(issueId);
   });
   ipcMain.handle("run:start", async (event, input: DesktopRunInput) => {
     assertTrustedSender(event);
