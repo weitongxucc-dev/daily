@@ -40,6 +40,7 @@ contextBridge.exposeInMainWorld("dailyDesktop", {
   listLocalIssues: () => ipcRenderer.invoke("issue:list-local"),
   getWorkspace: () => ipcRenderer.invoke("workspace:get"),
   chooseWorkspace: () => ipcRenderer.invoke("workspace:choose"),
+  selectProject: (projectId: string) => ipcRenderer.invoke("workspace:select-project", projectId),
   listIssueTypes: (projectId?: string) => ipcRenderer.invoke("issue-types:list", projectId),
   createIssueType: (input: string | { name: string; projectId?: string }) => ipcRenderer.invoke("issue-types:create", input),
   transitionIssue: (input: { issueId: string; status: "backlog" | "todo" | "in_progress" | "in_review" | "awaiting_approval" | "awaiting_client" | "blocked" | "failed" | "done" | "cancelled" | "superseded" }) => ipcRenderer.invoke("issue:transition", input),

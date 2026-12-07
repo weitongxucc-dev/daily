@@ -196,6 +196,10 @@ app.whenReady().then(() => {
     runtimeService.setWorkspaceRoot(result.filePaths[0]);
     return runtimeService.getWorkspace();
   });
+  ipcMain.handle("workspace:select-project", (event, projectId: string) => {
+    assertTrustedSender(event);
+    return runtimeService.setProject(projectId);
+  });
   ipcMain.handle("issue-types:list", (event, projectId?: string) => {
     assertTrustedSender(event);
     return runtimeService.listIssueTypes(projectId);

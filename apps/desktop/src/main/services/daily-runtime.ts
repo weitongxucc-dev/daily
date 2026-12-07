@@ -275,6 +275,7 @@ export class DailyRuntimeService {
   private readonly coordinator: SingleAgentRunCoordinator;
   private readonly squadCoordinator: SquadRunCoordinator;
   private workspaceRoot?: string;
+  private selectedProjectId?: string;
   private reaCliConfig?: ReaCliTransportOptions;
   private readonly githubHttpClient: GitHubHttpClient | GitHubFetch;
   private githubInjectedTokenProvider?: GitHubTokenProvider | GitHubTokenResolver;
@@ -569,7 +570,7 @@ export class DailyRuntimeService {
   }
 
   getWorkspace() {
-    return { ...this.workspace.get(), workspaceRoot: this.workspaceRoot };
+    return { ...this.workspace.get(), workspaceRoot: this.workspaceRoot, selectedProjectId: this.selectedProjectId };
   }
 
   listIssueTypes(projectId?: string) {
@@ -620,8 +621,16 @@ export class DailyRuntimeService {
     const resolved = path.resolve(root);
     if (!existsSync(resolved) || !lstatSync(resolved).isDirectory()) throw new Error("Workspace path must be a folder");
     this.workspaceRoot = resolved;
-    writeFileSync(this.workspaceConfigPath, JSON.stringify({ version: 1, workspaceRoot: resolved }, null, 2), "utf8");
+    this.persistWorkspaceConfig();
     return resolved;
+  }
+
+  setProject(projectId: string) {
+    const project = this.workspace.get().projects.find((item) => item.id === projectId);
+    if (!project) throw new Error(`Project not found: ${projectId}`);
+    this.selectedProjectId = project.id;
+    this.persistWorkspaceConfig();
+    return this.getWorkspace();
   }
 
   async startRun(input: DesktopRunInput) {
@@ -1344,8 +1353,15 @@ export class DailyRuntimeService {
 
   private restoreWorkspaceConfig(): void {
     if (this.workspaceRoot || !existsSync(this.workspaceConfigPath)) return;
-    const stored = JSON.parse(readFileSync(this.workspaceConfigPath, "utf8")) as { version?: number; workspaceRoot?: string };
-    if (stored.version === 1) this.workspaceRoot = stored.workspaceRoot;
+    const stored = JSON.parse(readFileSync(this.workspaceConfigPath, "utf8")) as { version?: number; workspaceRoot?: string; selectedProjectId?: string };
+    if (stored.version === 1) {
+      this.workspaceRoot = stored.workspaceRoot;
+      if (stored.selectedProjectId && this.workspace.get().projects.some((project) => project.id === stored.selectedProjectId)) this.selectedProjectId = stored.selectedProjectId;
+    }
+  }
+
+  private persistWorkspaceConfig(): void {
+    writeFileSync(this.workspaceConfigPath, JSON.stringify({ version: 1, workspaceRoot: this.workspaceRoot, selectedProjectId: this.selectedProjectId }, null, 2), "utf8");
   }
 }
 

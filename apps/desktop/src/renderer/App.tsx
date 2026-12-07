@@ -163,7 +163,7 @@ function App() {
     void desktop.getWorkspace().then((workspace) => {
       setWorkspaceRoot(workspace.workspaceRoot);
       setWorkspaceMeta({ workspace: workspace.workspace, projects: workspace.projects, stages: workspace.stages });
-      setSelectedProjectId((current) => current ?? workspace.projects[0]?.id);
+      setSelectedProjectId(workspace.selectedProjectId ?? workspace.projects[0]?.id);
     });
     void desktop.listAgents().then((items) => setAgents(items)).catch(() => undefined);
     void desktop.listDeliverables().then((items) => setDeliverables(items)).catch(() => undefined);
@@ -473,7 +473,14 @@ function App() {
     const workspace = await window.dailyDesktop.chooseWorkspace();
     setWorkspaceRoot(workspace.workspaceRoot);
     setWorkspaceMeta({ workspace: workspace.workspace, projects: workspace.projects, stages: workspace.stages });
-    setSelectedProjectId(workspace.projects[0]?.id);
+    setSelectedProjectId(workspace.selectedProjectId ?? workspace.projects[0]?.id);
+  }
+
+  async function selectProject(projectId: string) {
+    if (!window.dailyDesktop) return;
+    const workspace = await window.dailyDesktop.selectProject(projectId);
+    setWorkspaceMeta({ workspace: workspace.workspace, projects: workspace.projects, stages: workspace.stages });
+    setSelectedProjectId(workspace.selectedProjectId ?? projectId);
   }
 
   async function createIssue(input: { title: string; description: string; typeId: string; agentId?: string }) {
@@ -698,7 +705,7 @@ function App() {
 
           <div className="sidebar-section-label project-label">Project</div>
           <div className="project-tree">
-            <div className="tree-row tree-root"><span>⌄</span><select aria-label="Current project" value={currentProject?.id ?? ""} onChange={(event) => setSelectedProjectId(event.target.value)}><option value="" disabled>Select project</option>{workspaceMeta?.projects.map((project) => <option value={project.id} key={project.id}>{project.name}</option>)}</select></div>
+            <div className="tree-row tree-root"><span>⌄</span><select aria-label="Current project" value={currentProject?.id ?? ""} onChange={(event) => void selectProject(event.target.value)}><option value="" disabled>Select project</option>{workspaceMeta?.projects.map((project) => <option value={project.id} key={project.id}>{project.name}</option>)}</select></div>
             {visibleStages.map((stage) => <div className="tree-row" key={stage.id}><span className="tree-line" /><span className={`stage-dot ${stage.name.toLowerCase()}`} /><span>{stage.name}</span><span className="count">{workspaceIssues.filter((issue) => issue.stageId === stage.id).length}</span></div>)}
           </div>
 
