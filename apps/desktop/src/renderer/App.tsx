@@ -4,6 +4,11 @@ type View = "overview" | "issue" | "evidence" | "deliverable";
 
 type Issue = {
   id: string;
+  projectId?: string;
+  parentIssueId?: string;
+  outputContextPackageIds?: string[];
+  inputContextPackageIds?: string[];
+  artifactIds?: string[];
   stageId?: string;
   rawStatus?: string;
   agentId?: string;
@@ -141,6 +146,7 @@ function App() {
   const [showSquadConfig, setShowSquadConfig] = useState(false);
   const [githubSource, setGithubSource] = useState<GitHubSourceConfig>({ configured: false });
   const [showGithubSource, setShowGithubSource] = useState(false);
+  const [showGithubDelivery, setShowGithubDelivery] = useState(false);
   const [contextPackage, setContextPackage] = useState<ContextPackageState | undefined>();
   const [issueConflicts, setIssueConflicts] = useState<IssueContextConflictRecord[]>([]);
   const [squadControlBusy, setSquadControlBusy] = useState(false);
@@ -662,7 +668,7 @@ function App() {
           </div>
 
           {activeView === "overview" && <Overview items={workspaceIssues} onSelectIssue={selectIssue} projectName={currentProject?.name} />}
-          {activeView === "issue" && selectedIssue && <IssueWorkspace issue={selectedIssue} agents={agents} selectedRunId={selectedRunId} onSelectRun={setSelectedRunId} onRun={runIssue} onApproveRun={approveCurrentRun} onRunGitHubResearch={runGitHubResearch} onRunGitHubDelivery={runGitHubDelivery} deliveryArtifacts={deliveryArtifacts} deliveryVerifications={deliveryVerifications} onRunSquad={runSquad} onHandoff={createSolutionIssue} onReviewContext={reviewContext} onReviewConflict={reviewContextConflict} onCreateDeliverable={createDeliverable} onStatusChange={transitionIssue} contextStatus={runState?.contextStatus} contextPackage={contextPackage} githubSource={githubSource} onConfigureGithub={() => setShowGithubSource(true)} canHandoff={Boolean(runState?.contextPackageId)} squadState={squadState} squadControlBusy={squadControlBusy} onControlSquad={(action) => void controlSquadRun(action)} onConfigureSquad={() => setShowSquadConfig(true)} />}
+          {activeView === "issue" && selectedIssue && <IssueWorkspace issue={selectedIssue} agents={agents} selectedRunId={selectedRunId} onSelectRun={setSelectedRunId} onRun={runIssue} onApproveRun={approveCurrentRun} onRunGitHubResearch={runGitHubResearch} onRunGitHubDelivery={runGitHubDelivery} deliveryArtifacts={deliveryArtifacts} deliveryVerifications={deliveryVerifications} onRunSquad={runSquad} onHandoff={createSolutionIssue} onReviewContext={reviewContext} onReviewConflict={reviewContextConflict} onCreateDeliverable={createDeliverable} onStatusChange={transitionIssue} contextStatus={runState?.contextStatus} contextPackage={contextPackage} githubSource={githubSource} onConfigureGithub={() => setShowGithubSource(true)} onConfigureGithubDelivery={() => setShowGithubDelivery(true)} canHandoff={Boolean(runState?.contextPackageId)} squadState={squadState} squadControlBusy={squadControlBusy} onControlSquad={(action) => void controlSquadRun(action)} onConfigureSquad={() => setShowSquadConfig(true)} />}
           {activeView === "evidence" && selectedIssue && <EvidenceViewer issue={selectedIssue} onReviewEvidence={reviewEvidence} />}
           {activeView === "deliverable" && selectedIssue && <DeliverablePreview deliverables={deliverables} selectedIssueId={selectedIssue.id} onExport={exportDeliverable} />}
           {!selectedIssue && <section className="panel empty-state">Create or select a local Issue to begin a Run.</section>}
@@ -703,6 +709,7 @@ function App() {
       {showSettings && <SettingsModal settings={reaSettings} health={reaHealth} onClose={() => setShowSettings(false)} onSave={saveReaSettings} onHealthCheck={checkReaHealth} />}
       {showSquadConfig && selectedIssue && <SquadConfigModal issue={selectedIssue} agents={agents} onClose={() => setShowSquadConfig(false)} onRun={runSquad} />}
       {showGithubSource && <GitHubSourceModal source={githubSource} onClose={() => setShowGithubSource(false)} onSave={saveGithubSource} />}
+      {showGithubDelivery && selectedIssue && <GitHubDeliveryModal issue={selectedIssue} source={githubSource} onClose={() => setShowGithubDelivery(false)} onSubmit={async (input) => { await runGitHubDelivery(selectedIssue, input); setShowGithubDelivery(false); }} />}
     </div>
   );
 }
@@ -744,10 +751,15 @@ function displayIssueStatus(status: string): string {
   return labels[status] ?? status;
 }
 
-function mapLocalIssue(issue: { id: string; stageId?: string; typeId: string; title: string; description?: string; status: string; agentId?: string; agentIds?: string[]; squadId?: string; customFields?: Record<string, unknown>; outputContextPackageIds: string[] }, agents: Array<{ id: string; name: string }> = []): Issue {
+function mapLocalIssue(issue: { id: string; projectId?: string; parentIssueId?: string; inputContextPackageIds?: string[]; artifactIds?: string[]; stageId?: string; typeId: string; title: string; description?: string; status: string; agentId?: string; agentIds?: string[]; squadId?: string; customFields?: Record<string, unknown>; outputContextPackageIds: string[] }, agents: Array<{ id: string; name: string }> = []): Issue {
   const assignedAgent = issue.agentId ? agents.find((agent) => agent.id === issue.agentId) : undefined;
   return {
     id: issue.id,
+    projectId: issue.projectId,
+    parentIssueId: issue.parentIssueId,
+    inputContextPackageIds: issue.inputContextPackageIds,
+    outputContextPackageIds: issue.outputContextPackageIds,
+    artifactIds: issue.artifactIds,
     stageId: issue.stageId,
     rawStatus: issue.status,
     agentId: issue.agentId,
@@ -815,7 +827,7 @@ function runConnectorName(run: RunRecord, agents: Array<{ id: string; name: stri
   return connectorIds?.length ? connectorIds.join(", ") : "—";
 }
 
-function IssueWorkspace({ issue, agents, selectedRunId, onSelectRun, onRun, onApproveRun, onRunGitHubResearch, onRunGitHubDelivery, deliveryArtifacts, deliveryVerifications, onRunSquad, onHandoff, onReviewContext, onReviewConflict, onCreateDeliverable, onStatusChange, contextStatus, contextPackage, githubSource, onConfigureGithub, canHandoff, squadState, squadControlBusy, onControlSquad, onConfigureSquad }: { issue: Issue; agents: DailyAgent[]; selectedRunId?: string; onSelectRun: (runId: string) => void; onRun: (issue: Issue) => void; onApproveRun: () => Promise<void>; onRunGitHubResearch: (issue: Issue) => Promise<void>; onRunGitHubDelivery: (issue: Issue, input: GitHubDeliveryInput) => Promise<void>; deliveryArtifacts: DeliveryArtifact[]; deliveryVerifications: DeliveryVerification[]; onRunSquad: (issue: Issue, members: SquadMemberConfig[], strategy: "sequential" | "parallel") => Promise<void>; onHandoff: (issue: Issue) => void; onReviewContext: (status: "in_review" | "approved" | "superseded") => Promise<void>; onReviewConflict: (input: { conflictId: string; status: "in_review" | "resolved" | "accepted_uncertainty"; resolution?: string; selectedViewId?: string; confidenceAfter?: number }) => Promise<void>; onCreateDeliverable: (issue: Issue) => Promise<void>; onStatusChange: (issue: Issue, status: NonNullable<Issue["rawStatus"]>) => Promise<void>; contextStatus?: string; contextPackage?: ContextPackageState; githubSource: GitHubSourceConfig; onConfigureGithub: () => void; canHandoff: boolean; squadState?: SquadState; squadControlBusy: boolean; onControlSquad: (action: "resume" | "retry" | "cancel") => void; onConfigureSquad: () => void }) {
+function IssueWorkspace({ issue, agents, selectedRunId, onSelectRun, onRun, onApproveRun, onRunGitHubResearch, onRunGitHubDelivery, deliveryArtifacts, deliveryVerifications, onRunSquad, onHandoff, onReviewContext, onReviewConflict, onCreateDeliverable, onStatusChange, contextStatus, contextPackage, githubSource, onConfigureGithub, onConfigureGithubDelivery, canHandoff, squadState, squadControlBusy, onControlSquad, onConfigureSquad }: { issue: Issue; agents: DailyAgent[]; selectedRunId?: string; onSelectRun: (runId: string) => void; onRun: (issue: Issue) => void; onApproveRun: () => Promise<void>; onRunGitHubResearch: (issue: Issue) => Promise<void>; onRunGitHubDelivery: (issue: Issue, input: GitHubDeliveryInput) => Promise<void>; deliveryArtifacts: DeliveryArtifact[]; deliveryVerifications: DeliveryVerification[]; onRunSquad: (issue: Issue, members: SquadMemberConfig[], strategy: "sequential" | "parallel") => Promise<void>; onHandoff: (issue: Issue) => void; onReviewContext: (status: "in_review" | "approved" | "superseded") => Promise<void>; onReviewConflict: (input: { conflictId: string; status: "in_review" | "resolved" | "accepted_uncertainty"; resolution?: string; selectedViewId?: string; confidenceAfter?: number }) => Promise<void>; onCreateDeliverable: (issue: Issue) => Promise<void>; onStatusChange: (issue: Issue, status: NonNullable<Issue["rawStatus"]>) => Promise<void>; contextStatus?: string; contextPackage?: ContextPackageState; githubSource: GitHubSourceConfig; onConfigureGithub: () => void; onConfigureGithubDelivery: () => void; canHandoff: boolean; squadState?: SquadState; squadControlBusy: boolean; onControlSquad: (action: "resume" | "retry" | "cancel") => void; onConfigureSquad: () => void }) {
   const evidence = issue.evidence ?? [];
   const runs = issue.runs ?? [];
   const selectedRun = runs.find((run) => run.id === selectedRunId) ?? runs.at(-1);
@@ -823,8 +835,9 @@ function IssueWorkspace({ issue, agents, selectedRunId, onSelectRun, onRun, onAp
   const contextApproved = contextStatus === "approved";
   return <div className="detail-page">
     <section className="panel issue-detail"><div className="detail-title-row"><div><span className="issue-key large">{issue.id}</span><span className="type-chip">{issue.type}</span><h2>{issue.title}</h2></div><div className="detail-actions"><select aria-label="Issue status" value={issue.rawStatus ?? "todo"} onChange={(event) => void onStatusChange(issue, event.target.value)}><option value="backlog">Backlog</option><option value="todo">Todo</option><option value="in_progress">In progress</option><option value="in_review">In review</option><option value="awaiting_approval">Awaiting approval</option><option value="awaiting_client">Awaiting client</option><option value="blocked">Blocked</option><option value="failed">Failed</option><option value="done">Done</option><option value="cancelled">Cancelled</option><option value="superseded">Superseded</option></select>{selectedRun?.status === "awaiting_approval" && <button className="primary-button" type="button" onClick={() => void onApproveRun()}>Approve and resume</button>}<button className="secondary-button" type="button" disabled={!contextApproved} onClick={() => onHandoff(issue)}>Create solution Issue</button><button className="secondary-button" type="button" onClick={onConfigureSquad}>Configure Squad</button><button className="primary-button" type="button" onClick={() => onRun(issue)}>Run analysis</button></div></div><p className="detail-description">{issue.description}</p><div className="acceptance-box"><div className="inspector-title">Completion criteria</div><div className="criterion"><span>○</span>Defined by the selected Issue Type</div><div className="criterion"><span>○</span>Review the generated Evidence</div><div className="criterion"><span>○</span>Approve the Context Package before handoff</div></div></section>
+    <IssueTraceabilityPanel issue={issue} artifacts={deliveryArtifacts} verifications={deliveryVerifications} />
     <section className="panel github-source-panel"><div className="panel-heading"><div><h3>GitHub research source</h3><p>{githubSource.configured && githubSource.repository ? `${githubSource.repository}${githubSource.ref ? ` · ${githubSource.ref}` : ""}` : "Configure a read-only repository before starting research."}</p></div><span className={`source-status ${githubSource.configured ? "ready" : "unconfigured"}`}>{githubSource.configured ? "Ready" : "Not configured"}</span></div>{githubSource.error && <div className="inline-error">{githubSource.error}</div>}<div className="detail-actions source-actions"><button className="secondary-button" type="button" onClick={onConfigureGithub}>Configure source</button><button className="secondary-button" type="button" disabled={!githubSource.configured} onClick={() => void onRunGitHubResearch(issue)}>Start GitHub research</button></div></section>
-    <GitHubDeliveryPanel issue={issue} source={githubSource} artifacts={deliveryArtifacts} verifications={deliveryVerifications} onRun={onRunGitHubDelivery} />
+    <GitHubDeliveryPanel issue={issue} source={githubSource} artifacts={deliveryArtifacts} verifications={deliveryVerifications} onRun={onRunGitHubDelivery} onConfigure={onConfigureGithubDelivery} />
     {squadState && <SquadRunPanel state={squadState} agents={agents} busy={squadControlBusy} onControl={onControlSquad} />}
     <RunHistory runs={runs} agents={agents} selectedRunId={selectedRun?.id} onSelectRun={onSelectRun} evidence={selectedEvidence} />
     <section className="panel"><div className="panel-heading"><div><h3>Evidence produced</h3><p>{issue.evidenceCount} sources connected to this Issue · {issue.runCount ?? 0} Run(s)</p></div></div><div className="evidence-list">{evidence.length > 0 ? evidence.map((item) => <EvidenceRow key={item.id} title={item.title} source={item.source} kind={item.kind} />) : <div className="empty-state">No Evidence has been produced for this Issue.</div>}</div></section>
@@ -832,10 +845,40 @@ function IssueWorkspace({ issue, agents, selectedRunId, onSelectRun, onRun, onAp
   </div>;
 }
 
-function GitHubDeliveryPanel({ issue, source, artifacts, verifications, onRun }: { issue: Issue; source: GitHubSourceConfig; artifacts: DeliveryArtifact[]; verifications: DeliveryVerification[]; onRun: (issue: Issue, input: GitHubDeliveryInput) => Promise<void> }) {
+function IssueTraceabilityPanel({ issue, artifacts, verifications }: { issue: Issue; artifacts: DeliveryArtifact[]; verifications: DeliveryVerification[] }) {
+  const inputContexts = issue.inputContextPackageIds ?? [];
+  const outputContexts = issue.outputContextPackageIds ?? [];
+  const artifactIds = new Set(issue.artifactIds ?? []);
+  const linkedArtifacts = artifacts.filter((artifact) => artifactIds.has(artifact.id) || !artifactIds.size);
+  return <section className="panel traceability-panel"><div className="panel-heading"><div><h3>Issue traceability</h3><p>Relations connecting this Issue to research context and delivery results.</p></div><span className="type-chip">{inputContexts.length + outputContexts.length} context link(s)</span></div><div className="traceability-grid"><div><span className="context-key">Parent Issue</span><strong>{issue.parentIssueId ?? "—"}</strong></div><div><span className="context-key">Input Context</span><strong>{inputContexts.length ? inputContexts.join(", ") : "—"}</strong></div><div><span className="context-key">Output Context</span><strong>{outputContexts.length ? outputContexts.join(", ") : "—"}</strong></div><div><span className="context-key">Artifacts</span><strong>{linkedArtifacts.length ? linkedArtifacts.map((artifact) => artifact.name).join(", ") : "—"}</strong></div><div><span className="context-key">Verifications</span><strong>{verifications.length ? verifications.map((verification) => `${verification.kind} · ${verification.status}`).join(", ") : "—"}</strong></div></div></section>;
+}
+
+function GitHubDeliveryPanel({ issue, source, artifacts, verifications, onRun, onConfigure }: { issue: Issue; source: GitHubSourceConfig; artifacts: DeliveryArtifact[]; verifications: DeliveryVerification[]; onRun: (issue: Issue, input: GitHubDeliveryInput) => Promise<void>; onConfigure: () => void }) {
   const repository = source.repository;
   const branch = `daily/${issue.id.toLowerCase()}`;
-  return <section className="panel github-delivery-panel"><div className="panel-heading"><div><h3>GitHub delivery</h3><p>{repository ? "Write actions require approval and create local delivery records." : "Configure a repository before starting delivery."}</p></div><span className="type-chip">{artifacts.length} artifact(s)</span></div><div className="detail-actions source-actions"><button className="secondary-button" type="button" disabled={!repository} onClick={() => repository && void onRun(issue, { capability: "create_branch", repository, branch, baseRef: source.ref ?? "main" })}>Create branch</button><button className="secondary-button" type="button" disabled={!repository} onClick={() => repository && void onRun(issue, { capability: "create_pull_request", repository, title: issue.title, body: issue.description, head: branch, base: source.ref ?? "main" })}>Create Pull Request</button><button className="secondary-button" type="button" disabled={!repository} onClick={() => repository && void onRun(issue, { capability: "get_checks", repository, ref: source.ref ?? "main" })}>Read CI checks</button></div>{artifacts.length > 0 && <div className="delivery-record-list">{artifacts.map((artifact) => <div className="delivery-record" key={artifact.id}><strong>{artifact.name}</strong><span>{artifact.kind}{artifact.uri ? ` · ${artifact.uri}` : ""}</span></div>)}</div>}{verifications.length > 0 && <div className="delivery-record-list">{verifications.map((verification) => <div className="delivery-record" key={verification.id}><strong>Verification · {verification.status}</strong><span>{verification.summary}</span></div>)}</div>}</section>;
+  return <section className="panel github-delivery-panel"><div className="panel-heading"><div><h3>GitHub delivery</h3><p>{repository ? "Write actions require approval and create local delivery records." : "Configure a repository before starting delivery."}</p></div><span className="type-chip">{artifacts.length} artifact(s)</span></div><div className="detail-actions source-actions"><button className="primary-button" type="button" disabled={!repository} onClick={onConfigure}>Configure delivery</button><button className="secondary-button" type="button" disabled={!repository} onClick={() => repository && void onRun(issue, { capability: "create_branch", repository, branch, baseRef: source.ref ?? "main" })}>Quick branch</button><button className="secondary-button" type="button" disabled={!repository} onClick={() => repository && void onRun(issue, { capability: "get_checks", repository, ref: source.ref ?? "main" })}>Read CI checks</button></div>{artifacts.length > 0 && <div className="delivery-record-list">{artifacts.map((artifact) => <div className="delivery-record" key={artifact.id}><strong>{artifact.name}</strong><span>{artifact.kind}{artifact.uri ? ` · ${artifact.uri}` : ""}</span></div>)}</div>}{verifications.length > 0 && <div className="delivery-record-list">{verifications.map((verification) => <div className="delivery-record" key={verification.id}><strong>Verification · {verification.status}</strong><span>{verification.summary}</span></div>)}</div>}</section>;
+}
+
+function GitHubDeliveryModal({ issue, source, onClose, onSubmit }: { issue: Issue; source: GitHubSourceConfig; onClose: () => void; onSubmit: (input: GitHubDeliveryInput) => Promise<void> }) {
+  const repository = source.repository ?? "";
+  const branch = `daily/${issue.id.toLowerCase()}`;
+  const [capability, setCapability] = useState<GitHubDeliveryInput["capability"]>("create_pull_request");
+  const [branchName, setBranchName] = useState(branch);
+  const [baseRef, setBaseRef] = useState(source.ref ?? "main");
+  const [title, setTitle] = useState(issue.title);
+  const [body, setBody] = useState(issue.description);
+  const [head, setHead] = useState(branch);
+  const [ref, setRef] = useState(source.ref ?? "main");
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const input: GitHubDeliveryInput = capability === "create_branch"
+      ? { capability, repository, branch: branchName.trim(), baseRef: baseRef.trim() }
+      : capability === "create_pull_request"
+        ? { capability, repository, title: title.trim(), body, head: head.trim(), base: baseRef.trim() }
+        : { capability, repository, ref: ref.trim() };
+    await onSubmit(input);
+  }
+  return <div className="modal-backdrop"><form className="connect-modal" onSubmit={(event) => void submit(event)}><div className="modal-header"><div><div className="eyebrow">GitHub delivery</div><h2>Configure delivery</h2></div><button className="icon-button small" type="button" onClick={onClose} aria-label="Close">×</button></div><p className="modal-copy">Write actions are held for human approval before GitHub is changed.</p><label>Repository<input value={repository} readOnly /></label><label>Action<select value={capability} onChange={(event) => setCapability(event.target.value as GitHubDeliveryInput["capability"])}><option value="create_branch">Create branch</option><option value="create_pull_request">Create Pull Request</option><option value="get_checks">Read CI checks</option></select></label>{capability === "create_branch" && <><label>Branch<input value={branchName} onChange={(event) => setBranchName(event.target.value)} required /></label><label>Base ref<input value={baseRef} onChange={(event) => setBaseRef(event.target.value)} required /></label></>}{capability === "create_pull_request" && <><label>Title<input value={title} onChange={(event) => setTitle(event.target.value)} required /></label><label>Body<textarea value={body} onChange={(event) => setBody(event.target.value)} rows={4} /></label><label>Head<input value={head} onChange={(event) => setHead(event.target.value)} required /></label><label>Base ref<input value={baseRef} onChange={(event) => setBaseRef(event.target.value)} required /></label></>}{capability === "get_checks" && <label>Ref<input value={ref} onChange={(event) => setRef(event.target.value)} required /></label>}<div className="modal-actions"><button className="secondary-button" type="button" onClick={onClose}>Cancel</button><button className="primary-button" type="submit">Start and request approval</button></div></form></div>;
 }
 
 function SquadRunPanel({ state, agents, busy, onControl }: { state: SquadState; agents: DailyAgent[]; busy: boolean; onControl: (action: "resume" | "retry" | "cancel") => void }) {
