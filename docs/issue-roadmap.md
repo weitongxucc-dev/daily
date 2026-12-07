@@ -24,7 +24,7 @@
 | [DAILY-007](https://github.com/weitongxucc-dev/daily/issues/7) | 待开始 | MCP Connector Gateway | 支持连接器注册、能力发现、凭据边界、健康检查、超时、取消和 Evidence 映射。桌面端能配置并查看 MCP Connector。 |
 | [DAILY-008](https://github.com/weitongxucc-dev/daily/issues/8) | 待开始 | 研究资料连接器 | 在 Local Files 基础上补齐访谈转录、文档、行业研究和企业知识库的输入路径。每种来源都保存原始引用、覆盖范围、限制和未知项。 |
 | [DAILY-009](https://github.com/weitongxucc-dev/daily/issues/9) | 进行中 | 软件开发交付连接器 | GitHub 从只读研究扩展到分支、PR、CI 和测试结果。写入动作经过审批，结果形成 Artifact、Verification 和 Audit。 |
-| [DAILY-010](https://github.com/weitongxucc-dev/daily/issues/10) | 待开始 | 多项目与桌面工作区管理 | 支持选择 Workspace、Project 和 Stage，不再固定使用第一个项目。路径授权、配置恢复和迁移覆盖多个项目。 |
+| [DAILY-010](https://github.com/weitongxucc-dev/daily/issues/10) | 进行中 | 多项目与桌面工作区管理 | 支持选择 Workspace、Project 和 Stage，不再固定使用第一个项目。路径授权、配置恢复和迁移覆盖多个项目。 |
 | [DAILY-011](https://github.com/weitongxucc-dev/daily/issues/11) | 进行中 | 桌面真实验收和回归套件 | 增加 Electron 主进程、Preload、Renderer 和本地文件边界的最小 smoke 测试，覆盖新建 Issue、Run、审核、交付导出和失败状态。 |
 | [DAILY-012](https://github.com/weitongxucc-dev/daily/issues/12) | 待开始 | 交付物扩展 | 在 Markdown 稳定后再增加 Docx、PDF 或 PPTX，并保持 Evidence、Context Package、版本和审计关系。 |
 
@@ -69,7 +69,7 @@ DAILY-009 当前已补齐 GitHub 写入连接器的真实 HTTP Transport，支�
 
 DAILY-011 当前已抽取主进程 IPC sender 校验函数，新增可信窗口、未知 WebContents 和窗口未建立三种 Node 回归检查，并接入 `npm test`。该检查验证 sender 比较规则，真实 Electron 第二窗口调用仍待目标设备验收，因此保持“进行中”。
 
-DAILY-010 当前已支持在桌面端选择当前 Project，Issue、Issue Type、Stage 统计和新建 Issue 会按当前 Project 过滤或写入。Workspace 数据仍保持本地 JSON 结构，跨项目路径迁移和完整配置恢复仍待补齐，因此保持“进行中”。
+DAILY-010 当前已支持在桌面端选择当前 Project，Issue、Issue Type、Stage 统计和新建 Issue 会按当前 Project 过滤或写入。提交 `5004d34` 完成项目选择，提交 `2d47191` 将当前 Project 写入 `workspace-config.json` 并在重启后恢复。跨项目路径授权、数据迁移和更完整的项目隔离验收仍待补齐，因此保持“进行中”。
 
 DAILY-004 和 DAILY-005 已新增独立回归测试 `packages/runtime/src/issue-lifecycle-traceability.test.ts`，覆盖自定义字段、状态转换、父 Issue、Context Package、Solution Issue、Audit 和重启持久化。提交 `0f96375` 已推送，`npm test` 已包含该测试。
 
