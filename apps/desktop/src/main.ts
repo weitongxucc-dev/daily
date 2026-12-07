@@ -64,6 +64,10 @@ app.whenReady().then(() => {
     assertTrustedSender(event);
     return runtimeService.checkReaHealth();
   });
+  ipcMain.handle("connectors:list", async (event) => {
+    assertTrustedSender(event);
+    return runtimeService.listConnectorStatuses();
+  });
   ipcMain.handle("github:get-connection", (event) => {
     assertTrustedSender(event);
     return runtimeService.getGitHubConnection();

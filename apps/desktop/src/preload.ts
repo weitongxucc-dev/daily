@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld("dailyDesktop", {
   getReaCliConfig: () => ipcRenderer.invoke("rea:get-config"),
   configureReaCli: (input: { command: string; args?: string[]; cwd?: string; timeoutMs?: number; maxOutputBytes?: number; env?: Record<string, string> }) => ipcRenderer.invoke("rea:configure", input),
   checkReaHealth: () => ipcRenderer.invoke("rea:health-check"),
+  listConnectors: () => ipcRenderer.invoke("connectors:list"),
   getGitHubConnection: () => ipcRenderer.invoke("github:get-connection"),
   getGitHubConfig: () => ipcRenderer.invoke("github:get-config"),
   configureGitHub: (input: { repository: string; branch?: string; baseUrl?: string; token?: string; tokenProvider?: { type?: "safe-storage" | "injected" | "none"; kind?: "safe-storage" | "injected" | "none"; id?: string } | "safe-storage" | "injected" | "none" }) => ipcRenderer.invoke("github:configure", input),

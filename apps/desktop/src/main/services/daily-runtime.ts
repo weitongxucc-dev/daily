@@ -573,6 +573,15 @@ export class DailyRuntimeService {
     return { ...this.workspace.get(), workspaceRoot: this.workspaceRoot, selectedProjectId: this.selectedProjectId };
   }
 
+  async listConnectorStatuses() {
+    const entries = await Promise.all([...this.connectors.entries()].map(async ([id, connector]) => {
+      const definition = connector.describe();
+      const health = await connector.health();
+      return { id, name: definition.name, kind: definition.kind, capabilities: definition.capabilities.map((capability) => ({ name: capability.name, access: capability.access, requiresApproval: capability.requiresApproval })), ok: health.ok, message: health.message };
+    }));
+    return entries;
+  }
+
   listIssueTypes(projectId?: string) {
     return this.workspace.listIssueTypes(projectId ?? this.workspace.get().projects[0]?.id);
   }
