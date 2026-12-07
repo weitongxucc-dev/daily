@@ -53,7 +53,7 @@ export interface LocalIssueUpdateInput {
   title?: string;
   description?: string;
   customFields?: Record<string, JsonValue>;
-  parentIssueId?: string;
+  parentIssueId?: string | null;
   completionCriteria?: CompletionCriterion[];
 }
 
@@ -891,6 +891,28 @@ export class DailyRuntimeService {
     return this.runs.get(runId);
   }
 
+  cancelRun(runId: string, reason?: string) {
+    return this.runs.cancel(runId, reason);
+  }
+
+  async retryRun(runId: string, reason?: string) {
+    const pending = this.pendingExecutions.get(runId);
+    if (!pending) throw new Error(`Pending execution not found for Run: ${runId}`);
+    const run = this.runs.retry(runId, reason);
+    const result = await this.coordinator.execute({
+      run,
+      connectorId: pending.connectorId,
+      capability: pending.capability,
+      input: pending.input,
+      context: pending.context,
+      agentId: pending.agentId,
+    });
+    if (pending.connectorId === "github" && result.run.status === "completed") {
+      return { ...result, ...this.recordGitHubDelivery(result.run, pending.capability as GitHubDeliveryInput["capability"], result.connectorCall.output, "desktop-user") };
+    }
+    return result;
+  }
+
   getContextPackage(contextPackageId: string) {
     return this.contextPackages.get(contextPackageId);
   }
@@ -1121,7 +1143,7 @@ export class DailyRuntimeService {
       const stage = workspace.stages.find((item) => item.id === input.stageId);
       if (!stage || stage.projectId !== issue.projectId) throw new Error(`Stage not found in Issue project: ${input.stageId}`);
     }
-    if (input.parentIssueId !== undefined) {
+    if (input.parentIssueId !== undefined && input.parentIssueId !== null) {
       if (input.parentIssueId === issue.id) throw new Error("An Issue cannot be its own parent");
       const parent = this.issues.get(input.parentIssueId);
       if (!parent || parent.projectId !== issue.projectId) throw new Error("Parent Issue must belong to the same project");
@@ -1134,7 +1156,7 @@ export class DailyRuntimeService {
       ...(input.title === undefined ? {} : { title: input.title.trim() }),
       ...(input.description === undefined ? {} : { description: input.description.trim() }),
       ...(input.customFields === undefined ? {} : { customFields }),
-      ...(input.parentIssueId === undefined ? {} : { parentIssueId: input.parentIssueId }),
+      ...(input.parentIssueId === undefined ? {} : { parentIssueId: input.parentIssueId ?? undefined }),
       ...(input.completionCriteria === undefined ? {} : { completionCriteria: input.completionCriteria.map((criterion) => ({ ...criterion })) }),
     });
   }

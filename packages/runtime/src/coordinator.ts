@@ -153,15 +153,16 @@ export class SingleAgentRunCoordinator {
       startedAt: approvalRequired ? undefined : this.clock.now(),
     };
 
+    this.pendingExecutions.save({
+      runId: input.run.id,
+      connectorId: input.connectorId,
+      capability: input.capability,
+      input: toJsonValue(input.input),
+      context: JSON.parse(JSON.stringify({ ...input.context, signal: undefined })),
+      agentId: input.agentId,
+    });
+
     if (approvalRequired) {
-      this.pendingExecutions.save({
-        runId: input.run.id,
-        connectorId: input.connectorId,
-        capability: input.capability,
-        input: toJsonValue(input.input),
-        context: JSON.parse(JSON.stringify({ ...input.context, signal: undefined })),
-        agentId: input.agentId,
-      });
       this.runs.setApproval?.(input.run.id, connectorCall.approval);
       this.runs.transition(input.run.id, "awaiting_approval");
       this.runs.appendEvent({ type: "run.awaiting_approval", eventId: `${input.run.id}:awaiting_approval`, entityId: input.run.id, payload: { runId: input.run.id, reason: "Connector capability requires human approval" } });
@@ -187,6 +188,7 @@ export class SingleAgentRunCoordinator {
       }
       const completed = this.runs.transition(input.run.id, "completed");
       this.runs.appendEvent({ type: "run.completed", eventId: `${input.run.id}:completed`, entityId: input.run.id, payload: { runId: input.run.id } });
+      this.pendingExecutions.delete(input.run.id);
       return { run: completed, connectorCall, evidence: savedEvidence };
     } catch (error) {
       const cancelled = this.runs.get(input.run.id);

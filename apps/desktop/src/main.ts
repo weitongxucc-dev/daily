@@ -129,6 +129,14 @@ app.whenReady().then(() => {
     assertTrustedSender(event);
     return runtimeService.getRun(runId);
   });
+  ipcMain.handle("run:cancel", (event, input: { runId: string; reason?: string }) => {
+    assertTrustedSender(event);
+    return runtimeService.cancelRun(input.runId, input.reason);
+  });
+  ipcMain.handle("run:retry", async (event, input: { runId: string; reason?: string }) => {
+    assertTrustedSender(event);
+    return runtimeService.retryRun(input.runId, input.reason);
+  });
   ipcMain.handle("squad:create-run", (event, input: { issueId: string; strategy?: "sequential" | "parallel"; squadRunId?: string; parentRunId?: string; idempotencyKey?: string }) => {
     assertTrustedSender(event);
     return runtimeService.createSquadRun(input);
