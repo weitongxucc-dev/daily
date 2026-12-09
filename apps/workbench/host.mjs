@@ -39,6 +39,7 @@ import {
   now,
 } from "./model.mjs";
 import { execute, availability } from "./engines.mjs";
+import { budgetUsed, DiagnosticBudgetStop, reserveDiagnostic, runDiagnostic } from "./diagnostic-provider.mjs";
 import { failureNotice } from "./public/agent-turn.js";
 import { effectiveFieldActions } from "./public/assistant-profile.js";
 import {
@@ -165,6 +166,7 @@ async function run(sid, tid, pendingItem, reviewId) {
       const t = pendingItem ? beginDelegation(space, find(space.items, pendingItem), makeTask, reviewId) : find(space.tasks, tid);
       epoch = ++t.epoch;
       t.status = "running";
+      if (t.budgetStop) delete t.budgetStop;
       log(t, "宿主已开始执行 · " + t.engine, "event", epoch);
       return t.id;
     });
@@ -190,7 +192,7 @@ async function run(sid, tid, pendingItem, reviewId) {
     const permitted = effectiveFieldActions(s, t);
     t.collectionAllowed = !t.privateOwner && !t.comparisonOf && permitted.includes("collect");
     t.graphProposalsAllowed = !t.privateOwner && !t.comparisonOf && permitted.includes("propose");
-    await augmentTask(t, controller.signal);
+    if (!t.diagnostic) await augmentTask(t, controller.signal);
     const evidenceBot = s.assistants.some((a) => a.id === t.assistant && a.marketRole === "fde-evidence");
     if ((loop || evidenceBot || t.delegatedItem) && t.engine !== "local")
       await hydrateEvidenceInputs(folder, s, t, controller.signal);
@@ -225,19 +227,26 @@ async function run(sid, tid, pendingItem, reviewId) {
         }, 400);
     }
     if (!executionAvailable()) return;
-    let body,
+    let body, budgetStopped = false,
       measured = false,
       engineCompleted = false;
     const rates = find(state.spaces, sid).usageRates || [];
     function metering(f) {
-      change((next) => f(find(find(next.spaces, sid).tasks, tid)));
+      return change((next) => f(find(find(next.spaces, sid).tasks, tid)));
     }
     try {
       if (t.engine !== "local") {
         metering((current) => startMeasurement(current, rates));
         measured = true;
       }
-      body = await execute(
+      if (t.diagnostic && budgetUsed(t) >= t.diagnostic.maxTokens)
+        throw new DiagnosticBudgetStop("预算停止 · 本次审查累计 token 已用完或已预留。");
+      body = t.diagnostic ? await runDiagnostic(t, previous, controller.signal,
+        (input) => metering((current) => reserveDiagnostic(current, epoch, input)),
+        (reading) => metering((current) => {
+          Object.assign(current.diagnosticRuns.find((r) => r.epoch === epoch), reading);
+          updateMeasurement(current, epoch, reading, rates);
+        })) : await execute(
         t,
         previous,
         cwd,
@@ -256,6 +265,13 @@ async function run(sid, tid, pendingItem, reviewId) {
       engineCompleted = true;
       controller.steer = null;
       await controller.sending;
+    } catch (error) {
+      budgetStopped = error instanceof DiagnosticBudgetStop;
+      if (budgetStopped) metering((current) => {
+        if (!current.diagnosticRuns?.some((run) => run.epoch === epoch))
+          updateMeasurement(current, epoch, { model: t.model, input: 0, output: 0 }, rates);
+      });
+      throw error;
     } finally {
       if (measured)
         metering((current) =>
@@ -264,7 +280,7 @@ async function run(sid, tid, pendingItem, reviewId) {
             epoch,
             engineCompleted
               ? "completed"
-              : controller.signal.aborted
+              : budgetStopped || controller.signal.aborted
                 ? "interrupted"
                 : "failed",
           ),
@@ -275,7 +291,7 @@ async function run(sid, tid, pendingItem, reviewId) {
     if (!executionAvailable()) return;
     const usedModel = { model: t.model || "", effort: t.effort || "" };
     let decision;
-    if (t.engine !== "local") {
+    if (!t.diagnostic && t.engine !== "local") {
       try {
         decision = JSON.parse(
           body
@@ -314,7 +330,7 @@ async function run(sid, tid, pendingItem, reviewId) {
         return;
       }
       const delivery =
-        t.engine === "local" ? { body, files: [] }
+        t.diagnostic || t.engine === "local" ? { body, files: [] }
           : actionText ? readDelivery(JSON.stringify({
               delivery: [decision.delivery, actionText].filter((text) => typeof text === "string" && text).join("\n\n"),
               files: decision.files ?? [],
@@ -328,6 +344,9 @@ async function run(sid, tid, pendingItem, reviewId) {
       );
       complete(s, t, delivery.body, delivery.files);
       Object.assign(find(s.docs, t.versions.at(-1)), { commit, runEpoch: epoch, ...usedModel });
+      if (t.diagnostic) Object.assign(find(s.docs, t.versions.at(-1)), {
+        diagnostic: { ...t.diagnostic }, measurement: { ...t.diagnosticRuns.find((r) => r.epoch === epoch) }
+      });
       advanceFollowup(t);
     });
   } catch (e) {
@@ -342,9 +361,12 @@ async function run(sid, tid, pendingItem, reviewId) {
       return;
     }
     finishRun(sid, tid, epoch, (s, t) => {
-      t.status = "failed";
-      reportDelegatedRun(s, t, failureNotice(e.message));
-      log(t, failureNotice(e.message), "error");
+      const stopped = e instanceof DiagnosticBudgetStop;
+      const notice = stopped || (t.diagnostic && /^诊断/.test(e.message)) ? e.message : failureNotice(e.message);
+      t.status = stopped ? "paused" : "failed";
+      if (stopped) t.budgetStop = notice;
+      reportDelegatedRun(s, t, notice);
+      log(t, notice, stopped ? "event" : "error");
     });
   } finally {
     running.delete(tid);

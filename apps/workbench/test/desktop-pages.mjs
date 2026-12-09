@@ -384,6 +384,14 @@ try {
   await page.locator(".session-items").getByRole("button", { name: /汇总工单样本/ }).waitFor();
   stage = "负责人核对 I-01 与 W-17 后定案";
   const engine = process.env.DAILY_TEST_REVIEW_ENGINE || "local";
+  const providerModel = process.env.DAILY_TEST_DIAGNOSIS_MODEL;
+  async function selectDiagnostic(temperature, budget) {
+    await form.getByLabel("诊断方式").selectOption("llamacpp");
+    await form.getByLabel("模型标识").fill(providerModel);
+    await form.getByLabel("温度", { exact: true }).fill(String(temperature));
+    await form.getByLabel("审查总预算（token）").fill(String(budget));
+  }
+  let lastInput;
   await command("assistant.save", { name: "响应时限审查员", role: "用提供的日志和访谈核对首次人工响应时限。", engine });
   const upload = async (name, bytes) => {
     const response = await fetch(base + "/api/upload?" + new URLSearchParams({ space: s.id, name }), {
@@ -414,6 +422,7 @@ try {
     await form.getByRole("button", { name: "发表", exact: true }).click();
     await form.getByLabel("主管访谈 I-01.wav · v2").check();
     if (index) await form.getByLabel("工单日志 W-17.xlsx · v1").check();
+    if (providerModel) await selectDiagnostic(index ? 0.6 : 0.2, 2048);
     await form.getByRole("button", { name: "确认邀请" }).click();
     await form.getByRole("heading", { name: "协助审查" }).waitFor();
     const reviewId = (await snapshot()).items.find((row) => row.id === key).reviews[index].id;
@@ -426,11 +435,30 @@ try {
       await new Promise((resolve) => setTimeout(resolve, 250));
     } while (Date.now() < deadline);
     assert.ok(reviewedTask?.versions.length, "等待审查稿超时");
+    if (providerModel) {
+      assert.equal(reviewedTask.engine, "llamacpp");
+      const receipt = reviewedTask.diagnosticRuns.at(-1);
+      assert.equal(receipt.model, providerModel);
+      assert.ok(Math.abs(receipt.temperature - (index ? 0.6 : 0.2)) < 0.00001);
+      assert.ok(receipt.input > 0 && receipt.output > 0 && receipt.input + receipt.output <= 2048);
+      await form.getByText("实际输入 " + receipt.input + "、输出 " + receipt.output + " token", { exact: false }).last().waitFor();
+      lastInput = receipt.input;
+      console.log("审查回执", index + 1, JSON.stringify(receipt));
+    }
     await form.locator('[data-act="plan.decision"][data-id="' + key + ':' + reviewId + '"]').click();
     await form.getByText("查看所选稿原文").click();
     const draftBody = await form.locator("[data-draft-body]").innerText();
     assert.match(draftBody, /I[-‑–]?01/i);
-    if (index && engine !== "local") assert.match(draftBody, /12\s*分|十二分钟/);
+    if (providerModel) assert.ok(draftBody.startsWith("对原判断 · " + (index ? "有反证" : "证据不足")), draftBody);
+    if (index && (providerModel || engine !== "local")) {
+      const diagnosis = draftBody.split("追问 · ")[0].split("引文 · ")[0];
+      assert.match(diagnosis, /12\s*分|十二分钟/);
+      if (providerModel) {
+        assert.match(diagnosis, /并非|推翻|反例|反驳|不支持|未超|没有超|不成立|不超|不全|不准确|不符合|否定|相矛盾|时限内|之内/);
+        console.log("反证审查", diagnosis);
+        if (shots) await page.screenshot({ path: join(shots, "diagnostic-review.png"), animations: "disabled" });
+      }
+    }
     await form.getByLabel("主管访谈 I-01.wav · v2").selectOption({ label: "00:03 · " + spoken });
     if (index) await form.getByLabel("工单日志 W-17.xlsx · v1").selectOption([
       { label: "记录!B2 · 09:00" }, { label: "记录!C2 · 09:12" }]);
@@ -469,6 +497,44 @@ try {
       await form.getByRole("heading", { name: /审查 T-/ }).waitFor();
     }
     await form.getByRole("button", { name: "关闭", exact: true }).click();
+  }
+  if (providerModel) {
+    for (const budget of [1, lastInput + 1]) {
+      stage = "同工单预算停止 · " + budget;
+      await openItem(key);
+      await form.getByRole("button", { name: "评论", exact: true }).click();
+      await form.getByLabel("评论", { exact: true }).fill("@响应时限审查员 " + reviewQuestions[1]);
+      await form.getByRole("button", { name: "发表", exact: true }).click();
+      await form.getByLabel("主管访谈 I-01.wav · v2").check();
+      await form.getByLabel("工单日志 W-17.xlsx · v1").check();
+      await selectDiagnostic(0.6, budget);
+      await form.getByRole("button", { name: "确认邀请" }).click();
+      await form.getByText(budget === 1 ? /预算停止 · 输入需要/ : /预算停止 · 模型达到输出上限/).last().waitFor({ timeout: 180000 });
+      const space = await snapshot(), item = space.items.find((i) => i.id === key);
+      const stopped = space.tasks.find((t) => t.reviewId === item.reviews.at(-1).id);
+      assert.equal(stopped.status, "paused");
+      assert.equal(stopped.versions.length, 0);
+      assert.equal(item.decisions.length, 2);
+      if (budget === 1) {
+        assert.equal(stopped.diagnosticRuns?.length || 0, 0);
+        assert.deepEqual(stopped.usage.at(-1).counts, { input: 0, output: 0 });
+      }
+      else {
+        const receipt = stopped.diagnosticRuns.at(-1);
+        assert.equal(receipt.input + receipt.output, budget);
+        assert.equal(receipt.output, 1);
+        await form.getByText(stopped.budgetStop, { exact: true }).last().scrollIntoViewIfNeeded();
+        if (shots) await page.screenshot({ path: join(shots, "diagnostic-budget.png"), animations: "disabled" });
+        await command("task.resume", { id: stopped.id });
+        await form.getByText(/本次审查累计 token 已用完或已预留/).last().waitFor();
+        const retried = (await snapshot()).tasks.find((t) => t.id === stopped.id);
+        assert.equal(retried.status, "paused");
+        assert.equal(retried.versions.length, 0);
+        assert.deepEqual(retried.diagnosticRuns, stopped.diagnosticRuns);
+      }
+      console.log("预算回执", budget, stopped.budgetStop);
+      await form.getByRole("button", { name: "关闭", exact: true }).click();
+    }
   }
   stage = "窄屏";
   await page.setViewportSize({ width: 390, height: 844 });

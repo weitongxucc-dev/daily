@@ -1,7 +1,7 @@
 // The adapters publish lifecycle descriptions. CLI arguments, transcripts and
 // exception messages can contain customer data and are not presentation text.
 const engineStep = /^(?:(?:Codex|Claude|Kimi) 完成本轮(?: · 输入 \d+、输出 \d+ token)?|Codex (?:开始本轮|已读取已提交的仓库文本|已查看仓库文件清单|已查询企业流程图谱)|Claude (?:已建立会话|已生成回复)|Kimi (?:开始生成回复|ACP 已连接|已建立会话|工具权限请求已拒绝)|(?:开始|完成 · |失败 · )(?:本地命令|搜索|工具调用|文件变更|任务清单))$/;
-const started = /^宿主已开始执行 · (local|codex|claude|kimi)$/;
+const started = /^宿主已开始执行 · (local|codex|claude|kimi|llamacpp)$/;
 const delivered = /^已交付第 (\d+) 稿，等待验收$/;
 
 export function publicEventText(event) {
@@ -16,6 +16,8 @@ export function publicEventText(event) {
 }
 
 export function failureNotice(error = "") {
+  if (error === "诊断服务未加载所选模型" || error === "诊断服务连接失败，请检查宿主上的 llama-server 和端口")
+    return error;
   if (/本机未找到.*CLI/.test(error)) return "本机未找到所选引擎的 CLI，请安装并登录后继续执行。";
   if (/登录状态|authentication|unauthorized/i.test(error)) return "请检查引擎的登录状态与可用额度，再继续执行。";
   if (/超时|timed? ?out/i.test(error)) return "引擎响应超时，请确认连接后继续执行。";

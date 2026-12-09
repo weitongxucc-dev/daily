@@ -45,6 +45,27 @@ macOS 和 Windows 均可使用 `npm run desktop`。用 `node host.mjs` 启动宿
 4. 观察期结束后，在闭环录入观察结果、样本数和客户反馈，再由交付人员决定观察、迭代或消项。全部事项完成后，业务决定仍等待交付人员记录。
 5. 在「企业图谱」核对待确认提案、编辑企业事实和查看上下游。已确认的图谱可以导出 JSON 或 Markdown。Agent 用 `daily_graph_query`、`daily_graph_process_trace` 和 `daily_graph_glossary` 读取本空间的确认快照。
 
+### 工单诊断 Provider
+
+在宿主机器启动加载了指令模型的 `llama-server`。例如使用以下命令将自己的 GGUF 模型命名为 `daily-review`。
+
+```powershell
+llama-server -m "C:\models\review.gguf" -a daily-review --host 127.0.0.1 --port 8080 -c 4096
+```
+
+在工单评论里点名审查助手，选择本轮授权材料，将「诊断方式」切换到「本机 llama.cpp」。填入服务加载的模型标识、温度和本次审查的 token 总额后确认邀请。宿主默认访问 `http://127.0.0.1:8080`，其他本机端口可在启动 Daily 前通过 `DAILY_DIAGNOSIS_URL` 指定。已验证 llama.cpp b13099。
+
+预算按模型模板渲染后的输入和模型输出累计。输入占满剩余额度时，Daily 在推理前暂停；生成达到额度时，Daily 保留用量并暂停交稿。重试继续使用本次邀请的余额。若推理已经发出但服务断开，宿主保留预留额度，避免重复支出。工单「协助审查」可核对配置、输入输出计数和停止原因。负责人仍需核对引文与诊断结论后定案。
+
+从仓库根目录复跑 Windows 工单验收时，先启动上述服务，再运行以下命令。测试用临时空间创建 I-01 合成访谈与 W-17 表格，核对两轮回复、预算停止和重试。
+
+```powershell
+npm.cmd --prefix apps/workbench run build:win
+$env:MIRADESK_TEST_EXE = (Resolve-Path 'apps/workbench/release/Daily-0.4.0-win-x64/Daily.exe').Path
+$env:DAILY_TEST_DIAGNOSIS_MODEL = 'daily-review'
+node apps/workbench/test/desktop-pages.mjs
+```
+
 ## 本机对话导入
 
 打开会话侧栏的「扫描并导入本机对话」，选中 Claude Code 或 Codex 的项目与会话，再导入当前空间。在会话详情中可查看首句摘要和近期对话预览，或通过事项的「关联会话」把它加入闭环。导入会话按原项目目录分组，续聊时在 Daily 的独立工作目录中携带脱敏摘要和近期片段运行。发送续聊仍需有效邀请码和对应引擎的可用账号。
