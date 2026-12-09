@@ -442,13 +442,6 @@ body.collapsed #shell,
   line-height: 1.72;
   overflow-wrap: anywhere;
 }
-.message .msgtools {
-  opacity: 0;
-}
-.message:hover .msgtools,
-.message:focus-within .msgtools {
-  opacity: 1;
-}
 .desk-resizer {
   position: absolute;
   right: 0;
@@ -527,9 +520,6 @@ body.collapsed #shell,
   #main .composer {
     margin: 5px 8px 10px;
     padding: 10px;
-  }
-  .message .msgtools {
-    opacity: 1;
   }
   .desk-resizer {
     display: none;

@@ -493,6 +493,14 @@ function message(m) {
     "</time>" +
     (m.editedAt ? "<small>已编辑</small>" : "") +
     (m.resolved ? '<small class="msgresolved">已解决</small>' : "") +
+    (!m.withdrawn ? '<div class="msgtools" role="group" aria-label="消息快捷操作">' +
+      (state.actorRole !== "viewer"
+        ? button("👍 赞", "mail.react", m.id + ":👍", "textbtn") +
+          ib("reply", "引用回复", "reply", m.id)
+        : "") +
+      ib("chat", "在话题中回复", "thread", m.id) +
+      ib("more", "更多", "mail.message", m.id) +
+      "</div>" : "") +
     "</div>" +
     (parent
       ? button(
@@ -536,14 +544,6 @@ function message(m) {
         ),
       )
       .join("") +
-    (!m.withdrawn ? '<div class="msgtools" role="group" aria-label="消息快捷操作">' +
-      (state.actorRole !== "viewer"
-        ? button("👍 赞", "mail.react", m.id + ":👍", "textbtn") +
-          ib("reply", "引用回复", "reply", m.id)
-        : "") +
-      ib("chat", "在话题中回复", "thread", m.id) +
-      ib("more", "更多", "mail.message", m.id) +
-      "</div>" : "") +
     "</div></article>"
   );
 }

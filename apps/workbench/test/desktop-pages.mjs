@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { _electron } from "playwright-core";
+import { workbenchWindow } from "./main-window.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const binary = process.env.MIRADESK_TEST_EXE;
@@ -87,15 +88,7 @@ try {
     ],
     env: { ...env, MIRADESK_PORT: new URL(base).port },
   });
-  await app.firstWindow();
-  const waitForMain = async (candidate) => {
-    await candidate.waitForURL(base + "/", { timeout: 15000 });
-    return candidate;
-  };
-  const page = await Promise.any([
-    ...app.windows().map(waitForMain),
-    app.context().waitForEvent("page", { timeout: 15000 }).then(waitForMain),
-  ]);
+  const page = await workbenchWindow(app, base);
   page.setDefaultTimeout(12000);
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));

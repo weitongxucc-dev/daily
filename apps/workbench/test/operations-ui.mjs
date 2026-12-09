@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { _electron } from "playwright-core";
+import { workbenchWindow } from "./main-window.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const dir = mkdtempSync(join(tmpdir(), "miradesk-operations-"));
@@ -36,7 +37,7 @@ try {
     args: [".", "--disable-gpu", "--user-data-dir=" + join(dir, "profile")],
     env: { ...process.env, MIRADESK_PORT: new URL(base).port },
   });
-  const page = await app.firstWindow(),
+  const page = await workbenchWindow(app, base),
     errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.setDefaultTimeout(10000);
@@ -80,7 +81,7 @@ try {
     .getByRole("dialog")
     .getByRole("button", { name: "立即执行" })
     .click();
-  await heading("汇总已审材料");
+  await page.getByRole("heading", { level: 1, name: "汇总已审材料", exact: true }).waitFor();
   await btn("通过验收").waitFor();
   await btn("转交本人操作").click();
   await page

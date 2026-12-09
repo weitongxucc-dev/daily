@@ -593,14 +593,6 @@ textarea {
 .quote svg {
   width: 12px;
 }
-.msgtools {
-  display: flex;
-  gap: 4px;
-  opacity: 0.62;
-}
-.message:hover .msgtools {
-  opacity: 1;
-}
 .taskcard {
   display: grid;
   gap: 8px;

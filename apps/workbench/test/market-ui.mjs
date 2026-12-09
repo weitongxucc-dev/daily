@@ -6,6 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { _electron } from "playwright-core";
+import { roles, teams } from "../public/market-catalog.js";
+import { workbenchWindow } from "./main-window.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const data = mkdtempSync(join(tmpdir(), "miradesk-markets-"));
@@ -43,7 +45,7 @@ try {
     args: [".", "--disable-gpu", "--user-data-dir=" + join(data, "electron")],
     env: { ...env, MIRADESK_PORT: new URL(base).port },
   });
-  const page = await app.firstWindow();
+  const page = await workbenchWindow(app, base);
   page.setDefaultTimeout(8500);
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -57,22 +59,27 @@ try {
   await act("tab", "members").click();
   const source = async () =>
     (await (await fetch(base + "/api/state")).json()).spaces[0];
-  assert.equal(await page.locator("#mkOffers .mk-team").count(), 8);
+  assert.equal(await page.locator("#mkOffers .mk-team").count(), teams.length);
+  await act("market.team", "fde").waitFor();
   await page.getByRole("tab", { name: /助手团/ }).focus();
   await page.keyboard.press("ArrowRight");
-  assert.equal(await page.locator("#mkOffers .mk-role-card").count(), 19);
+  assert.equal(await page.locator("#mkOffers .mk-role-card").count(), roles.length);
   await page.keyboard.press("ArrowLeft");
   await page
     .getByRole("searchbox", { name: "搜索助手、团队", exact: true })
     .fill("出海");
   assert.equal(await page.locator("#mkOffers .mk-team").count(), 1);
+  const before = await source();
   await act("market.install", "team:global").click();
   await page.getByLabel("助手引擎").selectOption("codex");
   await page.getByRole("button", { name: "添加到空间", exact: true }).click();
   const added = page.locator("#mkOffers .mk-installed");
   await added.waitFor();
   const initial = await source();
-  assert.equal(initial.assistants.filter((a) => a.marketRole).length, 4);
+  const newMembers = initial.assistants.filter((a) => !before.assistants.some((member) => member.id === a.id));
+  const overseasTeam = teams.find((team) => team.id === "global");
+  assert.deepEqual(newMembers.map((a) => a.marketRole).sort(), [...overseasTeam.roleIds].sort());
+  assert.ok(newMembers.every((a) => a.engine === "codex"));
   const probe = page.getByRole("searchbox", {
     name: "搜索助手和成员",
     exact: true,
