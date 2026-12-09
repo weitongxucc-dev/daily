@@ -3,14 +3,14 @@
 ## 状态
 
 - 决策状态：已确认
-- 生效日期：2026-12-06
+- 最近更新：2026-12-09
 - 适用范围：产品、架构、代码、测试、Issue 拆分和开发任务
 
 ## 产品关系
 
 Daily、Plane 和 Multica 是三个独立产品。
 
-- Daily 是独立的 local-first Electron 桌面客户端。
+- Daily 是独立的本地优先 Electron 工作台。目标用户、FDE 与自由工作两种模式、商业规则和实施分期由[产品蓝图 v1](product-blueprint-v1.md)定义。
 - Plane 只提供项目管理、Work Item、状态流和协作交互方面的参考。
 - Multica 只提供 Issue、Agent、Run、Squad 和工作流方面的参考。
 - Daily 的运行、数据存储、Agent、Connector、Evidence、Context Package 和 Deliverable 都由 Daily 自己负责。
@@ -44,6 +44,8 @@ Plane 不出现在这条核心链路中。`packages/plane-adapter`、`packages/p
 
 ## 现有代码的过渡状态
 
+Wave 1 将统一桌面壳和回环宿主放在 [`apps/workbench/`](../apps/workbench/README.md)。现有 FDE Electron 入口位于 `apps/desktop/`，领域契约、本地 Runtime 和连接器仍分别由 `packages/contracts`、`packages/runtime` 和 `packages/connectors` 管理。两套入口目前各自读写自己的本地存储。工作台对 FDE 流程及连接器的融合属于[产品蓝图](product-blueprint-v1.md)中的 T4。
+
 仓库保留 Plane adapter、Plane 类型复用和上游源码作为参考或隔离的可选兼容层。Daily 核心的 contracts、Runtime、Electron Main、Preload 和默认 Renderer 已不再包含 Plane 连接、配置、Issue 查询或评论回写入口。后续代码任务不得把这些隔离包重新接入默认工作流，核心测试也不得要求 Plane 配置。
 
 ## 决策冲突处理
@@ -52,8 +54,9 @@ Plane 不出现在这条核心链路中。`packages/plane-adapter`、`packages/p
 
 1. 用户最新确认的产品决策。
 2. 本文件的产品边界。
-3. `consulting-problem-delivery-prd.md` 的当前需求和验收。
-4. `docs/architecture/` 下的架构说明。
-5. 调研材料、历史方案和参考产品观察。
+3. [产品蓝图 v1](product-blueprint-v1.md)定义的产品定位、产品规则和实施分期。
+4. [FDE 需求文档](../consulting-problem-delivery-prd.md)的场景需求和验收。
+5. `docs/architecture/` 下的架构说明。
+6. 调研材料、历史方案和参考产品观察。
 
 历史文档中的 Plane 集成设计只表示曾经考虑过的可选方案。它不能覆盖本文件的独立产品决策。

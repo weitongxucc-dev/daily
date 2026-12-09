@@ -1,0 +1,375 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { spawn, execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { setTimeout as sleep } from "node:timers/promises";
+import { once } from "node:events";
+import { randomUUID } from "node:crypto";
+import { initial, runCommand } from "../model.mjs";
+import { readDelivery } from "../deliveries.mjs";
+import { checkout, checkpoint, importRepository } from "../worktrees.mjs";
+const root = new URL("../", import.meta.url);
+const hostFile = new URL("../host.mjs", import.meta.url);
+import { fileURLToPath } from "node:url";
+
+async function start(data) {
+  const child = spawn(process.execPath, [fileURLToPath(hostFile)], {
+    cwd: root,
+    env: {
+      ...process.env,
+      DAILY_WORKBENCH_DATA: data,
+      DAILY_WORKBENCH_PORT: "0",
+      MIRADESK_DATA: join(data, "legacy"),
+      MIRADESK_PORT: "invalid",
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+    windowsHide: true,
+  });
+  let err = "";
+  child.stderr.on("data", (b) => (err += b));
+  const base = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      child.kill();
+      reject(new Error("host startup timeout " + err));
+    }, 12000);
+    child.once("exit", () => {
+      clearTimeout(timer);
+      reject(new Error(err));
+    });
+    child.stdout.on("data", (b) => {
+      const m = String(b).match(/http:\/\/127.0.0.1:\d+/);
+      if (m) {
+        clearTimeout(timer);
+        resolve(m[0]);
+      }
+    });
+  });
+  return {
+    base,
+    stop: async () => {
+      if (child.exitCode !== null || child.signalCode) return;
+      const done = once(child, "exit");
+      child.kill();
+      await done;
+    },
+  };
+}
+test("二进制附件按内容去重，支持范围读取、原文件下载和宿主重启", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "miradesk-media-"));
+  let host = await start(dir);
+  try {
+    const health = await fetch(host.base + "/api/health");
+    assert.equal(health.status, 200);
+    assert.equal((await health.json()).app, "daily-workbench");
+    const page = await fetch(host.base + "/");
+    assert.equal(page.status, 200);
+    assert.match(await page.text(), /<title>Daily<\/title>/);
+    const state = await (await fetch(host.base + "/api/state")).json();
+    const query = new URLSearchParams({
+      space: state.spaces[0].id,
+      name: "像素.png",
+    });
+    const png = Buffer.from("89504e470d0a1a0a00000000", "hex");
+    const upload = () =>
+      fetch(host.base + "/api/upload?" + query, {
+        method: "POST",
+        headers: { "content-type": "application/octet-stream" },
+        body: png,
+      });
+    const first = await upload();
+    assert.equal(first.status, 201);
+    const { id } = await first.json();
+    assert.equal((await upload()).status, 201);
+    assert.equal(readdirSync(join(dir, "blobs")).length, 1);
+    await host.stop();
+    host = await start(dir);
+    const part = await fetch(host.base + "/media/" + id, {
+      headers: { range: "bytes=1-3" },
+    });
+    assert.equal(part.status, 206);
+    assert.equal(part.headers.get("content-range"), "bytes 1-3/12");
+    assert.deepEqual(Buffer.from(await part.arrayBuffer()), png.subarray(1, 4));
+    assert.equal(
+      (
+        await fetch(host.base + "/media/" + id, {
+          headers: { range: "bytes=99-" },
+        })
+      ).status,
+      416,
+    );
+    const full = await fetch(host.base + "/media/" + id + "?download");
+    assert.equal(full.headers.get("content-type"), "image/png");
+    assert.match(full.headers.get("content-disposition"), /^attachment/);
+    assert.deepEqual(Buffer.from(await full.arrayBuffer()), png);
+  } finally {
+    await host.stop();
+    rmSync(dir, {
+      recursive: true,
+      force: true,
+      maxRetries: 4,
+      retryDelay: 200,
+    });
+  }
+});
+test("派单、回传、返工、归档、定时、版本派生、重启与请求去重", async () => {
+  const data = mkdtempSync(join(tmpdir(), "miradesk-test-"));
+  let host = await start(data);
+  const state = async () => (await fetch(host.base + "/api/state")).json();
+  const raw = (op, params, requestId = randomUUID()) =>
+    fetch(host.base + "/api/command", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ op, params, requestId }),
+    });
+  const cmd = async (op, p) => {
+    const r = await raw(op, p);
+    const j = await r.json();
+    assert.ok(r.ok, j.error);
+    return j.id;
+  };
+  try {
+    const s = (await state()).spaces[0],
+      space = s.id,
+      channel = s.channels[0].id,
+      assistant = s.assistants.find((a) => a.engine === "local").id;
+    const params = { space, channel, text: "请整理两份资料" },
+      key = randomUUID();
+    const responses = await Promise.all([
+      raw("message.send", params, key),
+      raw("message.send", params, key),
+    ]);
+    const [a, b] = await Promise.all(responses.map((r) => r.json()));
+    assert.equal(a.id, b.id);
+    assert.equal(
+      (await raw("message.send", { ...params, text: "其他内容" }, key)).status,
+      400,
+    );
+    const doc = await cmd("doc.save", {
+      space,
+      title: "材料",
+      body: "成本有两项，测试与交付。",
+    });
+    const tid = await cmd("task.create", {
+      space,
+      channel,
+      assistant,
+      origin: a.id,
+      docs: [doc],
+    });
+    async function waitFor(id, status, versions = 0) {
+      for (let i = 0; i < 120; i++) {
+        const s = (await state()).spaces[0],
+          t = s.tasks.find((t) => t.id === id);
+        if (t?.status === "failed") assert.fail(t.events.at(-1).body);
+        if (t?.status === status && t.versions.length >= versions)
+          return { s, t };
+        await sleep(100);
+      }
+      assert.fail("task wait timed out");
+    }
+    let result = await waitFor(tid, "review", 1);
+    const first = result.t.versions[0],
+      draft = result.s.docs.find((d) => d.id === first);
+    assert.match(draft.body, /测试与交付/);
+    assert.match(draft.commit, /^[0-9a-f]{40,64}$/);
+    assert.ok(
+      result.s.channels[0].messages.some(
+        (m) => m.reply === a.id && m.artifact === first,
+      ),
+    );
+    await cmd("task.revise", { space, id: tid, text: "补充验收时间" });
+    result = await waitFor(tid, "review", 2);
+    const latest = result.t.versions[1];
+    const output = await fetch(host.base + "/files/" + latest);
+    assert.match(await output.text(), /补充验收时间/);
+    const zip = await fetch(host.base + "/bundles/" + latest);
+    assert.equal(zip.status, 200);
+    assert.equal(Buffer.from(await zip.arrayBuffer()).readUInt16LE(), 0x4b50);
+    const pub = await cmd("publish.create", { space, id: latest });
+    assert.equal((await fetch(host.base + "/p/" + pub)).status, 200);
+    await cmd("publish.revoke", { space, id: pub });
+    assert.equal((await fetch(host.base + "/p/" + pub)).status, 404);
+    const fork = await cmd("task.fork", {
+      space,
+      id: tid,
+      version: first,
+      text: "新分支整理",
+    });
+    const forked = await waitFor(fork, "review", 1);
+    assert.equal(forked.t.baseCommit, draft.commit);
+    await cmd("task.accept", { space, id: tid });
+    await cmd("task.archive", { space, id: tid });
+    await cmd("task.restore", {
+      space,
+      id: tid,
+      version: first,
+      expectedVersion: latest,
+    });
+    result = await waitFor(tid, "review", 3);
+    assert.equal(
+      result.s.docs.find((d) => d.id === result.t.versions.at(-1)).body,
+      draft.body,
+    );
+    assert.equal(
+      (await raw("task.accept", { space, id: tid, expectedVersion: latest }))
+        .status,
+      400,
+    );
+    await cmd("task.accept", { space, id: tid });
+    await cmd("task.archive", { space, id: tid });
+    await cmd("schedule.create", {
+      space,
+      channel,
+      assistant,
+      prompt: "定期简报",
+      minutes: 0,
+      at: new Date(Date.now() + 250).toISOString(),
+    });
+    for (
+      let i = 0;
+      i < 55 && !(await state()).spaces[0].schedules[0].lastTask;
+      i++
+    )
+      await sleep(100);
+    const job = (await state()).spaces[0].schedules[0];
+    assert.ok(job.lastTask);
+    assert.equal(job.active, false);
+    await waitFor(job.lastTask, "review");
+    const other = await cmd("space.create", { name: "另一个空间" });
+    assert.equal(
+      (await raw("task.accept", { space: other, id: tid })).status,
+      400,
+    );
+    const listed = JSON.parse(
+      execFileSync(process.execPath, ["cli.mjs", "tasks", space], {
+        cwd: root,
+        env: { ...process.env, DAILY_WORKBENCH_PORT: new URL(host.base).port },
+        encoding: "utf8",
+      }),
+    );
+    assert.ok(listed.find((t) => t.id === tid && t.status === "archived"));
+    const ctrl = new AbortController();
+    const events = await fetch(host.base + "/api/events", {
+      signal: ctrl.signal,
+    });
+    assert.match(
+      new TextDecoder().decode((await events.body.getReader().read()).value),
+      /data: \d+/,
+    );
+    ctrl.abort();
+    assert.equal(
+      (
+        await fetch(host.base + "/api/state", {
+          headers: { Origin: "https://unrelated.invalid" },
+        })
+      ).status,
+      403,
+    );
+    const bad = await fetch(host.base + "/api/command", {
+      method: "POST",
+      body: "hi",
+    });
+    assert.equal(bad.status, 400);
+    await host.stop();
+    host = await start(data);
+    assert.ok(
+      (await state()).spaces[0].tasks.some(
+        (t) => t.id === tid && t.status === "archived",
+      ),
+    );
+    assert.ok(
+      JSON.parse(readFileSync(join(data, "workspace.json"))).revision > 5,
+    );
+  } finally {
+    await host.stop();
+    rmSync(data, {
+      recursive: true,
+      force: true,
+      maxRetries: 5,
+      retryDelay: 250,
+    });
+  }
+});
+test("多文件交付保存在 Git 中并拒绝冲突路径", () => {
+  const data = mkdtempSync(join(tmpdir(), "miradesk-files-")),
+    tid = randomUUID();
+  try {
+    const cwd = checkout(data, randomUUID(), { id: tid });
+    const bundle = (files) =>
+      readDelivery(
+        JSON.stringify({
+          delivery: "交付两份文件",
+          files: files.map((path) => ({ path, text: "验收内容" })),
+        }),
+      );
+    const result = bundle(["src/main.js", "README.md"]);
+    const commit = checkpoint(cwd, tid, 1, result.body, result.files);
+    assert.equal(
+      execFileSync(
+        "git",
+        ["-C", cwd, "show", commit + ":" + tid + "-v1/src/main.js"],
+        { encoding: "utf8" },
+      ),
+      "验收内容",
+    );
+    const repo = importRepository(data, cwd),
+      copy = checkout(data, randomUUID(), {
+        id: randomUUID(),
+        repository: repo,
+      });
+    assert.equal(
+      readFileSync(join(copy, tid + "-v1", "README.md"), "utf8"),
+      "验收内容",
+    );
+    assert.equal(repo.head, commit);
+    for (const paths of [
+      ["../out.txt"],
+      [".git/config"],
+      ["C:/x"],
+      ["a", "A/b"],
+      ["aux.txt"],
+    ])
+      assert.throws(() => bundle(paths));
+  } finally {
+    rmSync(data, {
+      recursive: true,
+      force: true,
+      maxRetries: 4,
+      retryDelay: 150,
+    });
+  }
+});
+test("运行中插话保留原有轮次，决策卡只接受一次有效回答", () => {
+  const db = initial(),
+    s = db.spaces[0],
+    space = s.id;
+  const id = runCommand(db, "task.create", {
+    space,
+    channel: s.channels[0].id,
+    assistant: s.assistants[0].id,
+    text: "分析材料",
+  });
+  const t = s.tasks[0];
+  t.status = "running";
+  t.epoch = 3;
+  runCommand(db, "task.note", { space, id, text: "只保留成本" });
+  assert.equal(t.status, "running");
+  assert.equal(t.epoch, 3);
+  assert.equal(t.followups[0].text,"只保留成本");
+  runCommand(db, "task.pause", { space, id });
+  assert.equal(t.status, "paused");
+  runCommand(db, "task.resume", { space, id });
+  t.status = "waiting";
+  t.question = { text: "选择版本", options: ["简版", "详版"] };
+  assert.throws(() =>
+    runCommand(db, "task.answer", { space, id, text: "其他" }),
+  );
+  runCommand(db, "task.answer", { space, id, text: "简版" });
+  assert.equal(t.status, "queued");
+  assert.match(t.notes.at(-1), /简版/);
+  assert.throws(() =>
+    runCommand(db, "task.answer", { space, id, text: "简版" }),
+  );
+});
