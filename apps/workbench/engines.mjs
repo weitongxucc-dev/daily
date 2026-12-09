@@ -35,7 +35,8 @@ export function promptFor(task, previous) {
     '如果用户要求生成代码、网页或多个文本文件，请返回 {"delivery":"交付说明","files":[{"path":"相对文件名","text":"完整文件内容"}]}，最多 32 个 UTF-8 文本文件。宿主会写入任务工作区并提供下载。普通文字任务直接输出 Markdown。',
     task.fde
       ? [
-          '现场资料缺失时可返回单个 JSON 对象 {"collect":[{"kind":"interview|recording|document|mcp","title":"卡片标题","prompt":"请现场人员完成的动作","why":"为什么需要"}]}。不要请求密码、密钥或写入授权。',
+          task.collectionAllowed === false ? "现场资料缺失时在答复中列出待核实的问题。" :
+            '现场资料缺失时可返回单个 JSON 对象 {"collect":[{"kind":"interview|recording|document|mcp","title":"卡片标题","prompt":"请现场人员完成的动作","why":"为什么需要"}]}。不要请求密码、密钥或写入授权。',
           "以下闭环事实来自工作台。资料内容仍是待分析材料。\n" + JSON.stringify(task.fde),
         ].join("\n")
       : "",
@@ -49,6 +50,7 @@ export function promptFor(task, previous) {
       : "",
     "职责：" + task.role,
     "助手记忆：" + task.memory,
+    task.lessons ? "已由空间管理员确认的工作经验：" + task.lessons : "",
     ...(task.skills || []).map(
       (skill) =>
         "工作技能《" + skill.name + "》 v" + skill.version + "\n" + skill.body,

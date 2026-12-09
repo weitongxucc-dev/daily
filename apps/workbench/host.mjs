@@ -40,6 +40,7 @@ import {
 } from "./model.mjs";
 import { execute, availability } from "./engines.mjs";
 import { failureNotice } from "./public/agent-turn.js";
+import { effectiveFieldActions } from "./public/assistant-profile.js";
 import {
   importExternalSessions,
   scanExternalSessions,
@@ -130,6 +131,7 @@ export function applyFdeResponse(s, t, decision) {
     try {
       const loop = s.loops.find((entry) => entry.id === t.fde?.loopId);
       check(loop && !t.privateOwner, "请在共享问题闭环中派发采集卡");
+      check(effectiveFieldActions(s, t).includes("collect"), "此助手没有派发现场采集卡的权限");
       const cards = applyCollectionCards(loop, decision.collect, t.id);
       if (cards.length) notices.push("已派发 " + cards.length + " 张现场采集卡。");
     } catch (error) {
@@ -139,6 +141,7 @@ export function applyFdeResponse(s, t, decision) {
   if (Object.hasOwn(decision, "graphProposals")) {
     try {
       check(!t.privateOwner, "请在共享会话中提交企业图谱提案");
+      check(effectiveFieldActions(s, t).includes("propose"), "此助手没有提交企业图谱提案的权限");
       const proposals = proposeGraph(s, decision.graphProposals, {
         sourceRunId: t.id, ...(t.fde ? { loopId: t.fde.loopId } : {}),
       });
@@ -174,7 +177,9 @@ async function run(sid, tid) {
         t.inputs.push({ id, title, body, files });
       }
     }
-    t.graphProposalsAllowed = !t.privateOwner && !t.comparisonOf;
+    const permitted = effectiveFieldActions(s, t);
+    t.collectionAllowed = !t.privateOwner && !t.comparisonOf && permitted.includes("collect");
+    t.graphProposalsAllowed = !t.privateOwner && !t.comparisonOf && permitted.includes("propose");
     await augmentTask(t, controller.signal);
     const evidenceBot = s.assistants.some((a) => a.id === t.assistant && a.marketRole === "fde-evidence");
     if ((loop || evidenceBot) && t.engine !== "local")
@@ -424,6 +429,7 @@ const assets = new Map([
     "workspace-search.js",
     "session-study.js",
     "agent-turn.js",
+    "assistant-profile.js",
     "agent-turn.css",
     "session-capture.js",
     "island.css",

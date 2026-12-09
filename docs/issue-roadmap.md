@@ -31,6 +31,12 @@
 
 前三项在独立分支开发。真实模型的现场诊断仍由 #16 验收，macOS 的系统字体、窗口行为和发行签名分别由 #20、#21 验收。#27 的内部观察和 #29 的客户签收是两条独立记录。
 
+| Issue | 优先级 | 状态 | 成员页验收 |
+| --- | --- | --- | --- |
+| [#31 助手档案、现场权限与动态](https://github.com/weitongxucc-dev/daily/issues/31) | P0 | 进行中 | 管理员保存模型、经验和现场权限，成员从可见工作回原会话。收回采集卡或图谱提案权限后，宿主在写入前重查。配置记录可核对修改者、版本和授权变化。 |
+
+从 Windows 便携包的「成员」可复跑[助手设置](screenshots/assistant-settings.png)和[配置变更记录](screenshots/assistant-activity.png)。目前「学到的」由管理员确认并写入；按助手控制可委派对象与回传来源属于 [#16](https://github.com/weitongxucc-dev/daily/issues/16) 的协同验收。后台提醒预算和独立收件箱仍待设计。
+
 ## 核心包与早期桌面原型任务索引（`packages/` & `apps/desktop/`）
 
 > 以下任务维护 `packages/contracts`、`packages/runtime`、`packages/connectors` 与早期 `apps/desktop/` 原型；其中已合并至统一工作台路线或在 `main` 上达标的项已同步更新状态。

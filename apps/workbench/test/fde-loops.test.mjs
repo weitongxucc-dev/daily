@@ -75,7 +75,7 @@ test("同空间并行闭环、阶段跳转、采集卡派发与回填、反证�
     collect: [{ kind: "interview", title: "交接访谈", prompt: "询问谁核验分母", why: "核对统计口径" }],
     graphProposals: [{ kind: "term", title: "分母", evidenceRefs: [{ sourceDocId: document, location: "L4" }] }],
   };
-  const task = { id: "agent-run", fde: { loopId: id } };
+  const task = { id: "agent-run", assistant: space.assistants[0].id, fde: { loopId: id } };
   assert.match(applyFdeResponse(space, { ...task, comparisonOf: "baseline" }, response).join(" "), /对照稿/);
   assert.equal(loop.collectionCards.length, 0);
   assert.equal(space.pendingProposals.length, 0);

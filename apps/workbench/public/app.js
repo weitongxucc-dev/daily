@@ -2,6 +2,7 @@ import { places, glyphs, createShell } from "./desk-shell.js";
 import { searchWorkspace } from "./workspace-search.js";
 import { createFilesPages } from "./desk-files.js";
 import { createMarketPages } from "./desk-market.js";
+import { allowedFieldActions, fieldPermissions } from "./assistant-profile.js";
 import { createPlanPages, parsePlan } from "./desk-plans.js";
 import { bridgesUI } from "./bridges.js";
 import { toolboxUI } from "./tools-ui.js";
@@ -2022,18 +2023,36 @@ async function act(name, id) {
             ? ""
             : modelFields(a?.engine || "codex", a)) +
           "</div>" +
-          '<label>长期记忆<textarea name="memory" rows="3">' +
+          '<fieldset><legend>现场操作权限</legend>' + Object.entries(fieldPermissions).map(([key, label]) =>
+            '<label class="mk-permission"><input type="checkbox" name="fieldAction" value="' + key + '"' +
+            (allowedFieldActions(a).includes(key) ? " checked" : "") + '>' + label + '</label>').join("") +
+          '<small>新任务按此授权。收回权限后，正在运行的任务也会在写入前重新检查。图谱提案仍需人工确认。</small></fieldset>' +
+          '<label>空间背景（长期记忆）<textarea name="memory" maxlength="8000" rows="3">' +
           esc(a?.memory) +
           "</textarea></label>" +
-          rulesSelection(a),
+          '<label>工作经验（已确认的纠正）<textarea name="lessons" maxlength="8000" rows="3">' +
+          esc(a?.lessons) + '</textarea></label><small>背景和经验对空间成员可见，供新任务使用。</small>' +
+          rulesSelection(a) +
+          '<button type="button" class="btn" id="agentDefaults">恢复模型和现场权限默认值</button>' +
+          '<p data-dirty role="status"></p><p data-form-error role="alert"></p>',
         async (f) => {
-          await cmd("assistant.save", {
+          const saved = await cmd("assistant.save", {
             id,
             ...Object.fromEntries(f),
+            expectedRevision: a?.profileRevision || 0,
+            fieldActions: f.getAll("fieldAction"),
             skillIds: f.getAll("selectedSkill"),
           });
+          if (tab === "members") await marketPages.act("market.assistant", saved);
         },
       );
+      $("#modalForm").addEventListener("input", () => { $("#modalForm [data-dirty]").textContent = "改动还没保存"; }, { once: true });
+      $("#agentDefaults").onclick = () => {
+        const form = $("#modalForm");
+        for (const input of form.querySelectorAll('[name="fieldAction"]')) input.checked = true;
+        for (const input of form.querySelectorAll('[name="model"],[name="effort"]')) input.value = "";
+        form.querySelector("[data-dirty]").textContent = "已恢复默认值，保存后生效";
+      };
       $('#modalForm select[name="engine"]').onchange = (e) => {
         $("#assistantModelFields").innerHTML =
           e.target.value === "local" ? "" : modelFields(e.target.value);

@@ -773,3 +773,17 @@
     font-size: 1.1875rem;
   }
 }
+.mk-notetext { white-space: pre-wrap; overflow-wrap: anywhere; }
+#modalForm .mk-permission { display: flex; align-items: center; gap: .6rem; }
+#modalForm .mk-permission input { width: auto; margin: 0; }
+#mkProfilePanel { max-width: 60rem; }
+#mkProfilePanel ul { padding-inline-start: 1.25rem; }
+#mkNotebook { margin-block-start: 1rem; }
+.mk-bot .mk-profile { flex-wrap: wrap; border-block-end: 1px solid var(--border); margin-block-end: 1.4rem; }
+.mk-bot .mk-controls { margin-inline-start: auto; }
+.mk-bot .mk-switch { width: fit-content; flex-wrap: wrap; }
+.mk-bot-settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 1.4rem; }
+.mk-bot-settings dl { margin: 0; border: 1px solid var(--border); border-radius: .65rem; }
+.mk-bot-settings dl > div { display: flex; justify-content: space-between; gap: 1rem; padding: .75rem 1rem; }
+.mk-bot-settings dl > div + div { border-block-start: 1px solid var(--border); }
+.mk-bot-settings dd { margin: 0; text-align: end; overflow-wrap: anywhere; }

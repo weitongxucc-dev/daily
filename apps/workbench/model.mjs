@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { chatPlan, lookupSources, progressBody } from "./chat-dispatch.mjs";
 import { taskTools } from "./toolbox.mjs";
+import { allowedFieldActions, effectiveFieldActions, fieldPermissions, profileFields, recordProfileChange } from "./public/assistant-profile.js";
 import { catalogRoles, installedRole } from "./public/market-catalog.js";
 import {
   addLoopIntake, fdeContext, findFde, initializeLoops, linkLoopSession, loopCommand,
@@ -168,6 +169,9 @@ export function makeTask(
     prompt,
     role: a.role,
     memory: a.memory,
+    lessons: a.lessons || "",
+    fieldActions: [...allowedFieldActions(a)],
+    profileRevision: a.profileRevision || 0,
     skills: snapshotSkills(s, a),
     tools: taskTools(s, a.id),
     engine: a.engine,
@@ -244,12 +248,13 @@ function prioritizeFollowup(t, item) {
       : "已保留当前执行，补充要求将在下一轮优先处理",
   );
 }
-function installTemplates(space, kind, templateId, runner) {
+function installTemplates(space, kind, templateId, runner, actor) {
   const templates = catalogRoles(kind, templateId);
   for (const template of templates) {
     if (installedRole(space, template)) continue;
     const a = assistant(template.name, template.role, runner);
     a.marketRole = template.id;
+    if (actor) recordProfileChange(a, ["从助手市场添加"], actor);
     space.assistants.push(a);
     space.channels.push(channel(a.name, a.id));
   }
@@ -429,6 +434,13 @@ export function runCommand(state, op, p, requireExecution) {
     return mailboxCommand(s, op, p);
   if (["message.edit", "message.withdraw", "message.delete", "message.resolve"].includes(op))
     return changeMessage(s, op, p);
+  if (op === "skill.assign") {
+    const a = find(s.assistants, p.assistant);
+    const wasEnabled = (a.skillIds || []).includes(p.id);
+    const result = skillCommand(s, op, p);
+    if (wasEnabled !== p.enabled) recordProfileChange(a, ["技能"], p);
+    return result;
+  }
   if (op.startsWith("skill.")) return skillCommand(s, op, p);
   if (op === "message.forwardBatch") {
     const actor = p.actorId || "owner";
@@ -468,14 +480,20 @@ export function runCommand(state, op, p, requireExecution) {
     }).id;
   }
   if (op === "assistant.installMarket") {
-    return installTemplates(s, p.kind, p.id, engine(p.engine));
+    return installTemplates(s, p.kind, p.id, engine(p.engine), p);
   }
   if (op === "assistant.save") {
     const name = string(p.name, "助手名", 48),
       role = string(p.role, "职责", 3000),
       runner = engine(p.engine);
     const a = p.id ? find(s.assistants, p.id) : assistant(name, role, runner);
-    Object.assign(a, {
+    if (p.expectedRevision !== undefined)
+      check(p.expectedRevision === (a.profileRevision || 0), "助手配置已更新，请重新打开后核对修改");
+    const permissions = p.fieldActions === undefined ? allowedFieldActions(a) : p.fieldActions;
+    check(Array.isArray(permissions) && permissions.every((key) => Object.hasOwn(fieldPermissions, key)), "现场权限无效");
+    const memory = p.memory ?? a.memory ?? "", lessons = p.lessons ?? a.lessons ?? "";
+    check(typeof memory === "string" && memory.length <= 8000 && typeof lessons === "string" && lessons.length <= 8000, "背景和工作经验各限 8000 字");
+    const settings = {
       name,
       role,
       engine: runner,
@@ -487,8 +505,19 @@ export function runCommand(state, op, p, requireExecution) {
         p.model ?? (runner === a.engine ? a.model : ""),
         p.effort ?? (runner === a.engine ? a.effort : ""),
       ),
-      memory: String(p.memory ?? "").slice(0, 8000),
-    });
+      memory, lessons, fieldActions: Object.keys(fieldPermissions).filter((key) => permissions.includes(key)),
+    };
+    const previous = { model: "", effort: "", skillIds: [], lessons: "", ...a, fieldActions: allowedFieldActions(a) };
+    const fields = Object.keys(settings).filter((key) => JSON.stringify(previous[key]) !== JSON.stringify(settings[key]));
+    Object.assign(a, settings);
+    if (!p.id || fields.length) {
+      const changed = p.id ? fields.filter((key) => key !== "fieldActions").map((key) => profileFields[key]) : ["新建助手"];
+      for (const [key, label] of Object.entries(fieldPermissions)) {
+        const enabled = permissions.includes(key);
+        if (!p.id || enabled !== previous.fieldActions.includes(key)) changed.push((enabled ? "允许" : "关闭") + label);
+      }
+      recordProfileChange(a, changed, p);
+    }
     if (!p.id) {
       s.assistants.push(a);
       s.channels.push(channel(name, a.id));
@@ -842,6 +871,9 @@ export function runCommand(state, op, p, requireExecution) {
       next.parent = t.id;
       next.role = t.role;
       next.memory = t.memory;
+      next.lessons = t.lessons || "";
+      next.fieldActions = effectiveFieldActions(s, t);
+      next.profileRevision = t.profileRevision || 0;
       next.skills = structuredClone(t.skills || []);
       next.tools = [...(t.tools || [])];
       next.engine = runner;

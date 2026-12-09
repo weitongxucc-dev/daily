@@ -274,6 +274,41 @@ try {
     await app.evaluate(() => globalThis.testOpenedUrl),
     "https://example.invalid/desk-browser-test",
   );
+  stage = "助手新建、取消编辑、授权和动态";
+  await nav("members").click();
+  await page.locator('#side [data-act="agent"]').click();
+  const form = page.locator("#modalForm");
+  await form.getByLabel("名字").fill("回执核查助手");
+  await form.getByLabel("职责").fill("核对交付回执与现场签收人。");
+  await form.getByLabel("执行引擎").selectOption("codex");
+  await form.getByLabel("工作经验", { exact: false }).fill("以现场签收日期为准。");
+  await form.getByLabel("提交企业图谱提案").uncheck();
+  await form.getByRole("button", { name: "保存", exact: true }).click();
+  await page.locator("#main").getByRole("heading", { name: "回执核查助手", exact: true }).waitFor();
+  await page.getByRole("button", { name: "编辑助手" }).click();
+  await form.getByRole("button", { name: "恢复模型和现场权限默认值" }).click();
+  assert.ok(await form.getByLabel("提交企业图谱提案").isChecked());
+  await form.getByRole("button", { name: "取消" }).click();
+  assert.match(await page.locator("#mkProfilePanel dl").last().innerText(), /提交企业图谱提案\s+关闭/);
+  if (shots) {
+    await page.waitForFunction(() => !document.querySelector("#toast").classList.contains("visible"));
+    await page.screenshot({ path: join(shots, "assistant-settings.png"), animations: "disabled" });
+  }
+  await page.getByRole("button", { name: "编辑助手" }).click();
+  await form.getByLabel("空间背景", { exact: false }).fill("每周五在现场核对签收单。");
+  await form.getByRole("button", { name: "保存", exact: true }).click();
+  await form.waitFor({ state: "hidden" });
+  await page.getByRole("tab", { name: "动态" }).click();
+  await page.getByRole("tab", { name: /学到的/ }).click();
+  assert.match(await page.locator("#mkNotebook").innerText(), /现场签收日期/);
+  await page.getByRole("tab", { name: /配置记录/ }).click();
+  assert.match(await page.locator("#mkNotebook").innerText(), /关闭提交企业图谱提案/);
+  assert.match(await page.locator("#mkNotebook").innerText(), /v2 · 空间背景/);
+  if (shots) await page.screenshot({ path: join(shots, "assistant-activity.png"), animations: "disabled" });
+  await page.locator('#side [data-act="market.assistant"][data-id="' + local.id + '"]').click();
+  await page.getByRole("tab", { name: "动态" }).click();
+  await page.locator('#mkNotebook [data-act="task"][data-id="' + task + '"]').click();
+  await page.locator("#session-prompt").waitFor();
   stage = "窄屏";
   await page.setViewportSize({ width: 390, height: 844 });
   for (const view of Object.keys(pages)) {
