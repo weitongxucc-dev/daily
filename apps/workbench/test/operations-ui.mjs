@@ -9,7 +9,7 @@ import { _electron } from "playwright-core";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const dir = mkdtempSync(join(tmpdir(), "miradesk-operations-"));
-const host = spawn(process.execPath, ["host.mjs"], {
+const host = spawn(process.execPath, ["test/host-fixture.mjs", "--regression-license"], {
   cwd: root,
   env: { ...process.env, MIRADESK_DATA: dir, MIRADESK_PORT: "0" },
   windowsHide: true,

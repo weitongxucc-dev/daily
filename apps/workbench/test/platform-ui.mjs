@@ -18,7 +18,7 @@ const env = {
   MIRADESK_STRIPE_SECRET: "",
   MIRADESK_LAN_IP: "",
 };
-const host = spawn(process.execPath, ["host.mjs"], {
+const host = spawn(process.execPath, ["test/host-fixture.mjs", "--regression-license"], {
   cwd,
   env,
   windowsHide: true,

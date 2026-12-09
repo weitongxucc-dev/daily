@@ -63,6 +63,7 @@ export function operationsUI({
         btn("跨空间连接", "cross.settings") +
         btn("MCP 工具目录","tool.catalog") +
         (local() ? btn("配对与设备", "ops.devices") : "") +
+        btn("邀请码与有效期", "license.open") +
         btn("外观与引擎", "appearance") +
         "</div>",
     );

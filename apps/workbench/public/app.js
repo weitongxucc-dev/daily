@@ -20,6 +20,7 @@ import { createPublisher } from "./publish.js";
 import { createLibrary } from "./library.js";
 import { planningUI } from "./planning.js";
 import { pollsUI } from "./polls.js";
+import { createLicenseUI } from "./license-ui.js";
 const $ = (q) => document.querySelector(q);
 const esc = (v) =>
   String(v ?? "").replace(
@@ -238,7 +239,10 @@ async function cmd(op, p = {}) {
     res = await send();
   }
   const result = await res.json();
-  if (!res.ok) throw new Error(result.error);
+  if (!res.ok) {
+    if (result.license) licenseUI.update(result.license);
+    throw new Error(result.error);
+  }
   await load();
   return result.id;
 }
@@ -265,12 +269,15 @@ function modal(title, body, submit, label = "保存") {
       btn = form.querySelector("footer .primary");
     if (btn.disabled) return;
     btn.disabled = true;
+    const error = form.querySelector("[data-form-error]");
+    if (error) error.textContent = "";
     try {
       await submit(new FormData(form));
       if (d.open && document.getElementById("modalForm") === form) d.close();
       render();
     } catch (err) {
-      toast(err.message);
+      if (error) error.textContent = err.message;
+      else toast(err.message);
     } finally {
       btn.disabled = false;
     }
@@ -540,6 +547,7 @@ function chatView() {
         )) +
     "</section>" +
     '<form class="composer" id="composer">' +
+    licenseUI.banner() +
     (parent
       ? '<div class="contextchip">回复 ' +
         esc(parent.body.slice(0, 45)) +
@@ -564,7 +572,8 @@ function chatView() {
       ? button("投票", "poll.create", "", "textbtn")
       : "") +
     button(icon("tasks") + " 派任务", "assign", "", "textbtn") +
-    '<small>Enter 发送 · Shift Enter 换行</small><button class="send" aria-label="发送">' +
+    '<small>Enter 发送 · Shift Enter 换行</small><button class="send" aria-label="发送"' +
+    (a && !replyId && licenseUI.blocked() ? " disabled" : "") + ">" +
     icon("send") +
     "</button></div></form>"
   );
@@ -1093,7 +1102,8 @@ function taskView() {
       : "") +
     "</div>" +
     (!["accepted", "archived"].includes(t.status)
-      ? '<form id="noteform" class="composer"><textarea id="note" aria-label="补充要求" rows="2" placeholder="给这个任务补充要求…">' +
+      ? '<form id="noteform" class="composer">' + licenseUI.banner() +
+        '<textarea id="note" aria-label="补充要求" rows="2" placeholder="给这个任务补充要求…">' +
         esc(drafts.get(t.id) || "") +
         '</textarea><div class="composefoot"><select id="turnMode" aria-label="发送方式"><option value="queue">排队发送</option><option value="steer" ' +
         (turnModes.get(t.id) === "steer" ? "selected" : "") +
@@ -1103,7 +1113,8 @@ function taskView() {
             ? "插入当前轮次，已结束则优先跟进"
             : "保留当前轮次，优先跟进"
           : "本轮结束后按顺序执行") +
-        '</small><button class="send" aria-label="提交补充">' +
+        '</small><button class="send" aria-label="提交补充"' +
+        (licenseUI.blocked() ? " disabled" : "") + ">" +
         icon("send") +
         "</button></div></form>"
       : "")
@@ -1177,6 +1188,11 @@ function render() {
         : pages[tab]
           ? pages[tab].main(tab)
           : listView();
+  if (!$("#main .composer") && (task() || ["automation", "items", "tasks"].includes(tab))) {
+    const notice = licenseUI.banner();
+    if (notice)
+      $("#main .scrollarea")?.insertAdjacentHTML("beforebegin", notice);
+  }
   $("#inspect").innerHTML = desk.panel(tab);
   if (task() && panel === "files")
     reviewDock.mount($("#reviewDockSlot"), S(), task());
@@ -1368,6 +1384,11 @@ function openDoc(id) {
   $("#documentPreview").append(markdownPreview(d.body));
 }
 function assign(origin) {
+  if (licenseUI.blocked()) {
+    if (state.localClient) return licenseUI.open();
+    toast(licenseUI.notice());
+    return;
+  }
   const r = room(),
     keyOfDraft = attachmentKey(),
     inputDocs = selectedDocs(keyOfDraft),
@@ -1467,6 +1488,12 @@ function search() {
   update();
 }
 async function act(name, id) {
+  if (name === "license.open") return licenseUI.open();
+  if (licenseUI.blocked() && ["plan.dispatch", "ops.run"].includes(name)) {
+    if (state.localClient) return licenseUI.open();
+    toast(licenseUI.notice());
+    return;
+  }
   if (name.startsWith("desk.")) return desk.act(name, id, tab);
   if (name.startsWith("market.")) return marketPages.act(name, id);
   if (name.startsWith("files.")) return filePages.act(name, id);
@@ -1868,11 +1895,9 @@ async function act(name, id) {
       return;
     }
     case "assign":
-      assign();
-      return;
+      return assign();
     case "convert":
-      assign(id);
-      return;
+      return assign(id);
     case "search":
       search();
       return;
@@ -2843,6 +2868,7 @@ document.addEventListener("submit", async (e) => {
     inputDocs = selectedDocs(key),
     text = (t ? $("#note") : $("#draft"))?.value.trim();
   if (!text && (t || !inputDocs.length)) return;
+  if (licenseUI.blocked() && (t || (r.assistantId && !replyId))) return;
   sending = true;
   try {
     if (t) {
@@ -3084,6 +3110,20 @@ window.addEventListener("popstate", () => {
     render();
   }
 });
+const licenseUI = createLicenseUI({
+  local: () => state?.localClient,
+  esc,
+  button,
+  modal,
+  render,
+  toast,
+});
+const refreshLicense = () => licenseUI.refresh().catch(() => {});
+window.addEventListener("focus", refreshLicense);
+setInterval(() => {
+  if (!document.hidden) refreshLicense();
+}, 15_000);
+refreshLicense();
 const stream = new EventSource("/api/events");
 const usage = usageUI({
   state: () => state,

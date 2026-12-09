@@ -11,11 +11,11 @@ import { initial, runCommand } from "../model.mjs";
 import { readDelivery } from "../deliveries.mjs";
 import { checkout, checkpoint, importRepository } from "../worktrees.mjs";
 const root = new URL("../", import.meta.url);
-const hostFile = new URL("../host.mjs", import.meta.url);
+const hostFile = new URL("./host-fixture.mjs", import.meta.url);
 import { fileURLToPath } from "node:url";
 
 async function start(data) {
-  const child = spawn(process.execPath, [fileURLToPath(hostFile)], {
+  const child = spawn(process.execPath, [fileURLToPath(hostFile), "--regression-license"], {
     cwd: root,
     env: {
       ...process.env,

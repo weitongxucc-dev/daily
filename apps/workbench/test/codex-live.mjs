@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 const profile=mkdtempSync(join(tmpdir(),"miradesk-live-steer-"));
-const child=spawn(process.execPath,["host.mjs"],{cwd:new URL("../",import.meta.url),env:{...process.env,MIRADESK_DATA:profile,MIRADESK_PORT:"0"},
+const child=spawn(process.execPath,["test/host-fixture.mjs", "--regression-license"],{cwd:new URL("../",import.meta.url),env:{...process.env,MIRADESK_DATA:profile,MIRADESK_PORT:"0"},
   windowsHide:true,stdio:["ignore","pipe","pipe"]});
 const marker="MIRA_"+randomUUID().slice(0,8);
 const stream=new AbortController();

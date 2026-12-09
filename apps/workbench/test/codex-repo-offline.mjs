@@ -13,7 +13,7 @@ import {setTimeout as delay} from "node:timers/promises";
 
 if(process.argv[2]==="client"){
   const data=mkdtempSync(join(tmpdir(),"miradesk-offline-host-"));
-  const host=spawn(process.execPath,["host.mjs"],{cwd:new URL("../",import.meta.url),env:{...process.env,MIRADESK_DATA:data,MIRADESK_PORT:"0"},
+  const host=spawn(process.execPath,["test/host-fixture.mjs", "--regression-license"],{cwd:new URL("../",import.meta.url),env:{...process.env,MIRADESK_DATA:data,MIRADESK_PORT:"0"},
     windowsHide:true,stdio:["ignore","pipe","pipe"]});
   try{
     const base=await new Promise((resolve,reject)=>{

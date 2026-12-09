@@ -1431,3 +1431,45 @@ dialog label[hidden] {
 .usage-list{list-style:none;margin:12px 0;padding:0;max-height:45dvh;overflow:auto}
 .usage-list li{display:grid;gap:4px;border-bottom:1px solid var(--border);padding:8px 0}
 .usage-list small{color:var(--mute)}.usage-list .recordlink{text-align:start;white-space:normal;overflow-wrap:anywhere}
+
+.license-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--panel);
+  color: var(--mute);
+  font-size: 12px;
+}
+.composer .license-notice {
+  margin-bottom: 8px;
+}
+#main > .license-notice {
+  margin: 8px clamp(14px, 2.6vw, 36px);
+}
+.license-notice .textbtn {
+  color: var(--accent);
+}
+.license-details {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 8px 16px;
+  margin: 0;
+}
+.license-details dt {
+  color: var(--mute);
+}
+.license-details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.license-error {
+  margin: 0;
+  color: var(--ink);
+  font-size: 12px;
+}

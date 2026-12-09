@@ -33,7 +33,7 @@ const history=space.tasks.find(t=>t.id===legacyTask);
 history.status="archived";
 history.events.push({id:"meter",at:new Date().toISOString(),kind:"engine",body:"Codex 完成本轮 · 输入 23、输出 7 token"});
 writeFileSync(join(data, "workspace.json"), JSON.stringify(db));
-const host = spawn(process.execPath, ["host.mjs"], {
+const host = spawn(process.execPath, ["test/host-fixture.mjs", "--regression-license"], {
   cwd: root,
   env: { ...process.env, MIRADESK_PORT: "0", MIRADESK_DATA: data },
   windowsHide: true,

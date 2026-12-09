@@ -39,6 +39,8 @@ const files = [
   "mcp-http.mjs",
   "toolbox.mjs",
   "host.mjs",
+  "license.mjs",
+  "license-public-key.pem",
   "cli.mjs",
   "model.mjs",
   "engines.mjs",

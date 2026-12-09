@@ -7,6 +7,7 @@ function readEnv(name, env = process.env) {
 
 module.exports = {
   appId: "daily-workbench",
+  hostVersion: 2,
   port: Number(readEnv("PORT") || 43821),
   data: readEnv("DATA") || join(homedir(), ".daily-workbench"),
   readEnv,

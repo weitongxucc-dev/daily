@@ -11,7 +11,9 @@ async function healthy() {
     });
     const info = await r.json();
     if (info.app !== defaults.appId) return false;
-    return info.build === build ? "ready" : "older";
+    return info.build === build && info.version === defaults.hostVersion
+      ? "ready"
+      : "older";
   } catch {
     return false;
   }

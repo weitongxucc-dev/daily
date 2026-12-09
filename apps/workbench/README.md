@@ -49,6 +49,22 @@ macOS 和 Windows 均可使用 `npm run desktop`。用 `node host.mjs` 启动宿
 - `/p/<发布ID>/` 为当前版本，`/pv/<发布ID>/<版本号>/` 为版本预览。本机和授权设备可访问。静态页面允许 HTML 和 CSS，脚本禁用。
 - 执行 `node cli.mjs help` 查看命令，便携版包含 `daily-cli.cmd`。例如 `daily-cli.cmd spaces` 列出空间，`daily-cli.cmd watch` 监听更新。`cmd` 支持 JSON 或 `@参数文件.json`。
 
+## 邀请码与有效期
+
+在「工作空间设置 → 邀请码与有效期」查看或兑换。宿主使用随应用分发的 Ed25519 公钥离线验签，通过 `GET /api/license` 返回授权状态，`POST /api/license/activate` 接受本机提交的 `{ "code": "DAILY-…" }`。到期后暂停正在执行的 Agent，冻结待运行队列与自动化触发。会话记录、资料和交付仍可查阅、下载和导出。续期后，队列及定时触发恢复，已暂停的会话可手动继续。
+
+在发码机运行下列命令。PEM 私钥应由发行方保管，客户端安装包只携带 `license-public-key.pem`。
+
+```bash
+node tools/issue-invite.mjs --private-key /path/to/issuer.pem --plan monthly-1m --days 30
+node tools/issue-invite.mjs --private-key /path/to/issuer.pem --plan bimonthly-2m --tier team --days 60
+node tools/issue-invite.mjs --private-key /path/to/issuer.pem --plan fixed-term --expires-at 2027-01-31T23:59:59Z --not-after 2027-01-15T23:59:59Z
+```
+
+时长码从兑换时刻与当前到期时间中的较晚者开始累计，30 天为 30 个 24 小时。固定期限码按签名指定的到期时间生效，必须延长现有授权。`--not-after` 仅限制码的兑换时间。每个码在同一宿主数据目录只能兑换一次。
+
+授权状态与完整性校验分别保存在 `license.json` 和 `.license-integrity`，两者应随完整数据目录备份。离线校验的防重放和时钟检测以本地记录为基础。跨设备重复兑换、完整目录回滚及操作系统管理员修改客户端需要在线核销或平台信任机制才能约束。模型用量仍由用户自己的 API Plan 或本机 CLI 订阅承担。
+
 ## 手机浏览器接入
 
 默认仅监听本机回环。局域网接入需配置手机信任、SAN 含具体局域网 IP 的 TLS 证书。启动宿主前在 PowerShell 中设置以下变量，按自己的网络替换示例的地址、证书与端口。

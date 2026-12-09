@@ -10,6 +10,7 @@ import { createHash } from "node:crypto";
 import {
   existsSync,
   readFileSync,
+  realpathSync,
   writeFileSync,
   renameSync,
   mkdirSync,
@@ -63,6 +64,7 @@ import {
 import { workspaceChanges, deliveryChanges } from "./review.mjs";
 import { readLibrary, editLibrary, librarySummary } from "./library.mjs";
 import { execFileSync } from "node:child_process";
+import { createLicense } from "./license.mjs";
 
 const root = dirname(fileURLToPath(import.meta.url));
 const build = JSON.parse(
@@ -71,58 +73,7 @@ const build = JSON.parse(
 const folder = resolve(defaults.data);
 const port = defaults.port;
 const file = join(folder, "workspace.json");
-const lockName =
-  "daily-workbench-" +
-  createHash("sha256")
-    .update(process.platform === "win32" ? folder.toLowerCase() : folder)
-    .digest("hex")
-    .slice(0, 24);
-const lock = net.createServer((socket) => socket.end());
-const lockAddress =
-  process.platform === "win32"
-    ? "\\\\.\\pipe\\" + lockName
-    : join(tmpdir(), lockName + ".sock");
-if (process.platform !== "win32" && existsSync(lockAddress)) {
-  const live = await new Promise((resolve) => {
-    const probe = net.createConnection(lockAddress);
-    probe.once("connect", () => {
-      probe.destroy();
-      resolve(true);
-    });
-    probe.once("error", () => {
-      probe.destroy();
-      resolve(false);
-    });
-  });
-  if (!live) rmSync(lockAddress, { force: true });
-}
-await new Promise((resolve, reject) =>
-  lock.once("error", reject).listen(lockAddress, resolve),
-);
-const cleanupLock = () => {
-  try {
-    lock.close();
-  } catch {}
-  if (process.platform !== "win32") {
-    try {
-      rmSync(lockAddress, { force: true });
-    } catch {}
-  }
-};
-process.once("exit", cleanupLock);
-process.once("SIGTERM", () => {
-  cleanupLock();
-  process.exit(0);
-});
-process.once("SIGINT", () => {
-  cleanupLock();
-  process.exit(0);
-});
-mkdirSync(folder, { recursive: true });
-let state = existsSync(file)
-  ? JSON.parse(readFileSync(file, "utf8"))
-  : initial();
-check(state.format === 1, "不支持的数据版本");
+let state, license, site, pairing;
 const clients = new Set();
 const running = new Map();
 function persist(next) {
@@ -144,17 +95,6 @@ function change(fn) {
   persist(next);
   return result;
 }
-change((next) => {
-  for (const s of next.spaces)
-    for (const t of s.tasks) {
-      recoverMeasurements(t);
-      if (t.status === "running") {
-        t.status = "paused";
-        t.epoch++;
-        log(t, "上次宿主在执行中退出，可从已有记录继续");
-      }
-    }
-});
 function finishRun(sid, tid, epoch, fn) {
   const s = find(state.spaces, sid),
     t = find(s.tasks, tid);
@@ -178,6 +118,7 @@ async function run(sid, tid) {
     });
     const t = structuredClone(find(find(state.spaces, sid).tasks, tid));
     await augmentTask(t, controller.signal);
+    if (!executionAvailable()) return;
     const current = find(find(state.spaces, sid).tasks, tid);
     if (current.status !== "running" || current.epoch !== epoch) return;
     const cwd = checkout(folder, sid, t);
@@ -207,6 +148,7 @@ async function run(sid, tid) {
           flush();
         }, 400);
     }
+    if (!executionAvailable()) return;
     let body,
       measured = false,
       engineCompleted = false;
@@ -253,6 +195,7 @@ async function run(sid, tid) {
       clearTimeout(flushTimer);
       flush();
     }
+    if (!executionAvailable()) return;
     const usedModel = { model: t.model || "", effort: t.effort || "" };
     let decision;
     if (t.engine !== "local") {
@@ -309,7 +252,25 @@ async function run(sid, tid) {
     setImmediate(pump);
   }
 }
+function executionAvailable() {
+  if (license.status().canExecute) return true;
+  const isRunning = (task) => task.status === "running" && running.has(task.id);
+  if (running.size && state.spaces.some((s) => s.tasks.some(isRunning))) {
+    change((next) => {
+      for (const s of next.spaces)
+        for (const t of s.tasks)
+          if (isRunning(t)) {
+            t.status = "paused";
+            t.epoch++;
+            log(t, "授权失效，已暂停执行。续期后可继续此会话。");
+          }
+    });
+  }
+  for (const runner of running.values()) runner.abort();
+  return false;
+}
 function pump() {
+  if (!executionAvailable()) return;
   for (const s of state.spaces)
     for (const t of s.tasks) {
       if (running.has(t.id) && t.status !== "running")
@@ -369,6 +330,7 @@ function pump() {
   for (const { s, t } of queue.slice(0, 2 - running.size)) void run(s.id, t.id);
 }
 function tick() {
+  if (!executionAvailable()) return;
   const time = Date.now();
   if (
     state.spaces.some((s) => s.schedules.some((j) => j.active && j.at <= time))
@@ -385,6 +347,7 @@ function tick() {
 const assets = new Map([
   ["/", ["index.html", "text/html"]],
   ...[
+    "license-ui.js",
     "desk-layout.css",
     "desk-files.css",
     "desk-market.css",
@@ -414,6 +377,25 @@ const assets = new Map([
   ["/review.css", ["review.css", "text/css"]],
   ["/style.css", ["style.css", "text/css"]],
 ]);
+const executionCommands = new Set([
+  "task.create",
+  "task.fork",
+  "task.resume",
+  "task.revise",
+  "task.note",
+  "task.answer",
+  "session.enqueue",
+  "session.jump",
+  "item.dispatch",
+  "schedule.run",
+]);
+function startsExecution(op, params) {
+  return (
+    executionCommands.has(op) ||
+    (op === "session.holdQueue" && params.hold === false) ||
+    (op === "task.handback" && params.outcome === "done")
+  );
+}
 const available = availability();
 function json(res, status, value) {
   res.writeHead(status, { "content-type": "application/json; charset=utf-8" });
@@ -439,6 +421,21 @@ async function handle(req, res, paired = false) {
     );
     const path = new URL(req.url, "http://localhost").pathname;
     const actor = identity(state, paired);
+    if (req.method === "GET" && path === "/api/license")
+      return json(res, 200, license.status());
+    if (req.method === "POST" && path === "/api/license/activate") {
+      if (!actor.local)
+        return json(res, 403, { error: "请在宿主电脑上兑换邀请码" });
+      check(
+        req.headers["content-type"]?.split(";")[0] === "application/json",
+        "需要 JSON 请求",
+      );
+      const { code } = await readJson(req, 8192);
+      const current = license.activate(code);
+      json(res, 200, current);
+      setImmediate(tick);
+      return;
+    }
     const actorSpaces = paired
       ? state.spaces.filter((s) => s.id === actor.space)
       : state.spaces;
@@ -451,6 +448,7 @@ async function handle(req, res, paired = false) {
       const p = await readJson(req, 120000),
         s = find(state.spaces, p.space),
         conn = find(s.connectors || [], p.id);
+      license.requireExecution();
       return json(res, 200, { result: await useConnector(conn, p.action, p) });
     }
     if (req.method === "POST" && path === "/api/tool-preview") {
@@ -462,6 +460,7 @@ async function handle(req, res, paired = false) {
       const space = find(state.spaces, p.space);
       if (!Object.hasOwn(space.toolbox || {}, p.tool))
         throw Error("此空间未安装工具");
+      license.requireExecution();
       return json(res, 200, { text: await invokeTool(p.tool, p.text) });
     }
     if (req.method === "POST" && path === "/api/upload") {
@@ -546,7 +545,7 @@ async function handle(req, res, paired = false) {
     if (req.method === "GET" && path === "/api/health")
       return json(res, 200, {
         app: defaults.appId,
-        version: 1,
+        version: defaults.hostVersion,
         build,
         port: bound,
       });
@@ -711,6 +710,7 @@ async function handle(req, res, paired = false) {
       typeof requestId === "string" && /^[a-zA-Z0-9-]{8,80}$/.test(requestId),
       "缺少有效请求编号",
     );
+    if (startsExecution(op, params)) license.requireExecution();
     const signature = createHash("sha256")
       .update(
         JSON.stringify(
@@ -806,7 +806,12 @@ async function handle(req, res, paired = false) {
     json(res, 200, { id: result, revision: state.revision });
     setImmediate(pump);
   } catch (e) {
-    if (!res.headersSent) json(res, e.httpStatus || 400, { error: e.message });
+    if (!res.headersSent)
+      json(res, e.httpStatus || 400, {
+        error: e.message,
+        ...(e.httpStatus && e.code ? { code: e.code } : {}),
+        ...(e.httpStatus === 402 ? { license: license.status() } : {}),
+      });
     else res.end();
   }
 }
@@ -821,16 +826,83 @@ async function readJson(req, maxSize) {
   return JSON.parse(Buffer.concat(chunks).toString() || "{}");
 }
 const server = http.createServer((req, res) => handle(req, res, false));
-const site = siteListener(() => state.spaces);
-delete process.env.DAILY_WORKBENCH_STRIPE_SECRET;
-delete process.env.MIRADESK_STRIPE_SECRET;
-const pairing = pairedListener(handle);
-server.on("error", (err) => {
-  console.error(err.message);
-  process.exit(1);
-});
-server.listen(port, "127.0.0.1", () => {
-  console.log("Daily http://127.0.0.1:" + server.address().port);
-  tick();
-  setInterval(tick, 1000).unref();
-});
+export async function startHost({ publicKey, clock } = {}) {
+  const lockName =
+    "daily-workbench-" +
+    createHash("sha256")
+      .update(process.platform === "win32" ? folder.toLowerCase() : folder)
+      .digest("hex")
+      .slice(0, 24);
+  const lock = net.createServer((socket) => socket.end());
+  const lockAddress =
+    process.platform === "win32"
+      ? "\\\\.\\pipe\\" + lockName
+      : join(tmpdir(), lockName + ".sock");
+  if (process.platform !== "win32" && existsSync(lockAddress)) {
+    const live = await new Promise((resolve) => {
+      const probe = net.createConnection(lockAddress);
+      probe.once("connect", () => {
+        probe.destroy();
+        resolve(true);
+      });
+      probe.once("error", () => {
+        probe.destroy();
+        resolve(false);
+      });
+    });
+    if (!live) rmSync(lockAddress, { force: true });
+  }
+  await new Promise((resolve, reject) =>
+    lock.once("error", reject).listen(lockAddress, resolve),
+  );
+  const cleanupLock = () => {
+    try {
+      lock.close();
+    } catch {}
+    if (process.platform !== "win32") {
+      try {
+        rmSync(lockAddress, { force: true });
+      } catch {}
+    }
+  };
+  process.once("exit", cleanupLock);
+  process.once("SIGTERM", () => {
+    cleanupLock();
+    process.exit(0);
+  });
+  process.once("SIGINT", () => {
+    cleanupLock();
+    process.exit(0);
+  });
+  mkdirSync(folder, { recursive: true });
+  state = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : initial();
+  check(state.format === 1, "不支持的数据版本");
+  license = createLicense({ folder, publicKey, clock });
+  change((next) => {
+    for (const s of next.spaces)
+      for (const t of s.tasks) {
+        recoverMeasurements(t);
+        if (t.status === "running") {
+          t.status = "paused";
+          t.epoch++;
+          log(t, "上次宿主在执行中退出，可从已有记录继续");
+        }
+      }
+  });
+  site = siteListener(() => state.spaces);
+  delete process.env.DAILY_WORKBENCH_STRIPE_SECRET;
+  delete process.env.MIRADESK_STRIPE_SECRET;
+  pairing = pairedListener(handle);
+  server.on("error", (err) => {
+    console.error(err.message);
+    process.exit(1);
+  });
+  server.listen(port, "127.0.0.1", () => {
+    console.log("Daily http://127.0.0.1:" + server.address().port);
+    tick();
+    setInterval(tick, 1000).unref();
+  });
+}
+
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))
+  await startHost();

@@ -51,7 +51,7 @@ test("HTTPS 配对、一次性码、同源读写及远程权限", async (t) => {
     const port = sock.address().port;
     sock.close();
     await once(sock, "close");
-    child = spawn(process.execPath, ["host.mjs"], {
+    child = spawn(process.execPath, ["test/host-fixture.mjs", "--regression-license"], {
       cwd: new URL("../", import.meta.url),
       windowsHide: true,
       env: {

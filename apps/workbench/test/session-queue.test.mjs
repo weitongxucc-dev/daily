@@ -107,7 +107,7 @@ test("实际宿主重启后保留未发送队列，继续当前轮次后逐条�
   const first = run("session.enqueue", { text: "先查编号" });
   run("session.enqueue", { text: "再整理清单" });
   writeFileSync(join(data, "workspace.json"), JSON.stringify(db));
-  const child = spawn(process.execPath, ["host.mjs"], {
+  const child = spawn(process.execPath, ["test/host-fixture.mjs", "--regression-license"], {
     cwd: new URL("../", import.meta.url),
     env: { ...process.env, MIRADESK_PORT: "0", MIRADESK_DATA: data },
     windowsHide: true,

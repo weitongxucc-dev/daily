@@ -24,7 +24,8 @@ delete env.ELECTRON_RUN_AS_NODE;
 const hostPath = binary
   ? join(resolve(binary, ".."), "resources/app/host.mjs")
   : join(root, "host.mjs");
-const host = spawn(binary || process.execPath, [hostPath], {
+const fixture = fileURLToPath(new URL("./host-fixture.mjs", import.meta.url));
+const host = spawn(binary || process.execPath, [fixture, "--regression-license", hostPath], {
   env: { ...env, ELECTRON_RUN_AS_NODE: "1" },
   windowsHide: true,
   stdio: ["ignore", "pipe", "pipe"],
