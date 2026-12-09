@@ -59,7 +59,7 @@ import {
   inspectTree,
 } from "./worktrees.mjs";
 import { pairedListener } from "./pairing.mjs";
-import { beginDelegation, delegationReason, reportDelegationBlock, reportDelegatedRun } from "./delegation.mjs";
+import { assignmentFor, beginDelegation, delegationReason, reportDelegationBlock, reportDelegatedRun } from "./delegation.mjs";
 import { fireSchedule } from "./schedules.mjs";
 import { maxUpload, mediaName, receiveMedia, saveMedia, streamMedia } from "./media.mjs";
 import { identity, authorize, manageSpace, publicSpace } from "./access.mjs";
@@ -126,6 +126,7 @@ function finishRun(sid, tid, epoch, fn) {
   });
 }
 export function applyFdeResponse(s, t, decision) {
+  if (t.reviewId) return ["审查意见已保留，现场采集与图谱变更由负责人确认。"];
   if (t.comparisonOf) return ["对照稿已保留，现场采集卡与图谱提案需在正式会话确认。"];
   const notices = [];
   if (Object.hasOwn(decision, "collect")) {
@@ -154,14 +155,14 @@ export function applyFdeResponse(s, t, decision) {
   return notices;
 }
 
-async function run(sid, tid, pendingItem) {
+async function run(sid, tid, pendingItem, reviewId) {
   const controller = new AbortController();
   let epoch;
   try {
     const s = find(state.spaces, sid);
     tid = change((next) => {
       const space = find(next.spaces, sid);
-      const t = pendingItem ? beginDelegation(space, find(space.items, pendingItem), makeTask) : find(space.tasks, tid);
+      const t = pendingItem ? beginDelegation(space, find(space.items, pendingItem), makeTask, reviewId) : find(space.tasks, tid);
       epoch = ++t.epoch;
       t.status = "running";
       log(t, "宿主已开始执行 · " + t.engine, "event", epoch);
@@ -328,8 +329,9 @@ async function run(sid, tid, pendingItem) {
       change((next) => {
         const space = find(next.spaces, sid), item = find(space.items, pendingItem);
         const reason = "开工失败，请核对助手配置后重新委派";
-        item.delegation.state = "failed";
-        reportDelegationBlock(space, item, reason);
+        const d = assignmentFor(item, reviewId);
+        d.state = "failed";
+        reportDelegationBlock(space, item, reason, d);
       });
       return;
     }
@@ -410,13 +412,15 @@ function pump() {
   const pending = [];
   for (const s of state.spaces) {
     for (const item of s.items || []) {
-      if (item.delegation?.state !== "pending") continue;
-      const reason = delegationReason(s, item);
-      if (!reason) pending.push({ sid: s.id, item: item.id, created: item.delegation.created, priority: 0 });
-      else if (reason !== item.delegation.reason) change((next) => {
-        const space = find(next.spaces, s.id);
-        reportDelegationBlock(space, find(space.items, item.id), reason);
-      });
+      for (const d of [item.delegation, ...(item.reviews || [])]) {
+        if (d?.state !== "pending") continue;
+        const reason = delegationReason(s, item, d);
+        if (!reason) pending.push({ sid: s.id, item: item.id, reviewId: d.id, created: d.created, priority: 0 });
+        else if (reason !== d.reason) change((next) => {
+          const space = find(next.spaces, s.id), current = find(space.items, item.id);
+          reportDelegationBlock(space, current, reason, assignmentFor(current, d.id));
+        });
+      }
     }
   }
   if (running.size >= 2) return;
@@ -427,7 +431,7 @@ function pump() {
   );
   queue.push(...pending);
   queue.sort((a, b) => b.priority - a.priority || a.created.localeCompare(b.created));
-  for (const job of queue.slice(0, 2 - running.size)) void run(job.sid, job.tid, job.item);
+  for (const job of queue.slice(0, 2 - running.size)) void run(job.sid, job.tid, job.item, job.reviewId);
 }
 function tick() {
   if (!executionAvailable()) return;
@@ -505,6 +509,7 @@ const executionCommands = new Set([
   "session.jump",
   "item.dispatch",
   "item.delegate",
+  "item.inviteReviewer",
   "schedule.run",
 ]);
 function startsExecution(op, params) {

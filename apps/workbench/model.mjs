@@ -7,7 +7,7 @@ import {
   addLoopIntake, fdeContext, findFde, initializeLoops, linkLoopSession, loopCommand,
 } from "./fde-loops.mjs";
 import { initializeGraph, graphCommand } from "./enterprise-graph.mjs";
-import { delegateCommand } from "./delegation.mjs";
+import { assignmentFor, delegateCommand, recordReviewDelivery } from "./delegation.mjs";
 import { itemCommand, linkReferencedItem } from "./planning.mjs";
 import { pollCommand } from "./polls.mjs";
 import { configureRate } from "./usage.mjs";
@@ -119,7 +119,7 @@ export function log(task, body, kind = "event", runEpoch) {
 export function requestHandoff(s, t, step) {
   const instruction = string(step, "需要本人操作的步骤", 900);
   const room = find(s.channels, t.channel);
-  const delegation = t.delegatedItem && s.items?.find((i) => i.id === t.delegatedItem)?.delegation;
+  const delegation = t.delegatedItem && assignmentFor(s.items?.find((i) => i.id === t.delegatedItem), t.reviewId);
   const author = delegation?.task === t.id ? delegation.actor : room.messages.find((m) => m.id === t.origin)?.authorId;
   t.question = {
     id: id(),
@@ -153,6 +153,7 @@ export function makeTask(
   docIds = [],
   origin = null,
   actor = {},
+  { linkOrigin = true } = {},
 ) {
   const docs = [...new Set(docIds)].map((key) => find(s.docs, key));
   const prompt = string(input, "任务");
@@ -198,7 +199,7 @@ export function makeTask(
   };
   // Older clients show this single link. Each task also records its origin,
   // so newer clients can show every assignee of a shared request.
-  source.task ??= task.id;
+  if (linkOrigin) source.task ??= task.id;
   log(task, "已派给" + a.name + "，等待宿主执行");
   s.tasks.unshift(task);
   return task;
@@ -218,10 +219,12 @@ export function complete(s, t, body, files = []) {
   s.docs.unshift(doc);
   t.versions.push(doc.id);
   t.status = "review";
+  if (t.reviewId) recordReviewDelivery(s, t, a.name, doc.version);
   log(t, "已交付第 " + doc.version + " 稿，等待验收");
   message(
     find(s.channels, t.channel),
-    "第 " + doc.version + " 稿已提交，请过目。",
+    t.reviewId ? "审查意见 · 第 " + doc.version + " 稿\n\n" + doc.body.slice(0, 1200) + (doc.body.length > 1200 ? "…" : "") :
+      "第 " + doc.version + " 稿已提交，请过目。",
     a.name,
     { reply: t.origin, artifact: doc.id, relatedTask: t.id },
   );
@@ -377,7 +380,7 @@ export function runCommand(state, op, p, requireExecution) {
   }
   if (op === "usage.rate") return configureRate(s, p);
   if (op.startsWith("poll.")) return pollCommand(s, op, p, message);
-  if (["item.delegate", "item.revokeEvidence", "item.cancelDelegation"].includes(op)) return delegateCommand(s, op, p);
+  if (["item.inviteReviewer", "item.delegate", "item.revokeEvidence", "item.cancelDelegation"].includes(op)) return delegateCommand(s, op, p);
   if (op.startsWith("item.")) {
     const result = itemCommand(s, op, p, makeTask);
     if (op === "item.dispatch") {

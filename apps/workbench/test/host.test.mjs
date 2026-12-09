@@ -404,6 +404,76 @@ test("本机委派在等待与重启后复查授权，一次开工并回到原�
   }
 });
 
+// Set DAILY_TEST_REVIEW_ENGINE=codex or claude to exercise two real, synthetic turns.
+test("独立审查在原话题交付两次意见，重启重送保留负责人和原稿", async () => {
+  const data = mkdtempSync(join(tmpdir(), "daily-reviewer-"));
+  let host = await start(data);
+  const space = async () => (await (await fetch(host.base + "/api/state")).json()).spaces[0];
+  try {
+    const s = await space(), channel = s.channels[0].id;
+    const engine = process.env.DAILY_TEST_REVIEW_ENGINE || "local";
+    assert.ok(["local", "codex", "claude"].includes(engine));
+    const cmd = async (op, p, requestId = randomUUID()) => {
+      const r = await fetch(host.base + "/api/command", { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ op, params: { ...p, space: s.id }, requestId }) });
+      const out = await r.json();
+      assert.ok(r.ok, out.error);
+      return out.id;
+    };
+    const owner = s.assistants.find((a) => a.engine === "local").id;
+    const assistant = await cmd("assistant.save", { name: "工单审查员", role: "用提供的样本核对首次人工响应时限。", engine });
+    const message = await cmd("message.send", { channel, text: "工单首次响应是否全部超时？" });
+    const id = await cmd("item.create", { title: "核对首次响应", channel, message, owner });
+    const primary = await cmd("item.dispatch", { id, assistant: owner });
+    const interview = await cmd("doc.save", { title: "访谈记录", body: "I-01 第1段：主管回忆，昨日每条工单的首次人工响应都超过了30分钟。访谈未附工单日志。" });
+    const sample = await cmd("doc.save", { title: "工单摘录", body: "W-17 第2行：提交09:00，首次人工响应09:12。当日时限为30分钟。" });
+    const rounds = [
+      { docs: [interview], text: "根据访谈写出待验证假设，并列出一个区分性追问。标明访谈编号和段落。请直接出审查意见。" },
+      { docs: [interview, sample], text: "核对全部超时的说法。说明新样本支持还是推翻这个判断，计算响应耗时，指出样本的局限。引用访谈编号、工单编号和原文位置。直接出审查意见。" },
+    ];
+    const versions = [];
+    for (const round of rounds) {
+      const request = randomUUID();
+      const params = { id, assistant, ...round, revisions: Object.fromEntries(round.docs.map((d) => [d, 1])) };
+      const reviewId = await cmd("item.inviteReviewer", params, request);
+      assert.equal(await cmd("item.inviteReviewer", params, request), reviewId);
+      let result;
+      const deadline = Date.now() + (engine === "local" ? 15000 : 100000);
+      while (Date.now() < deadline) {
+        const current = await space(), t = current.tasks.find((row) => row.reviewId === reviewId);
+        if (t && ["waiting", "paused", "failed"].includes(t.status)) assert.fail(t.events.at(-1).body);
+        if (t?.status === "review") {
+          assert.deepEqual(t.inputs.map((d) => d.id), round.docs);
+          assert.equal(t.versions.length, 1);
+          result = current.docs.find((d) => d.id === t.versions[0]);
+          assert.ok(current.channels[0].messages.some((m) => m.reply === message && m.artifact === result.id && m.relatedTask === t.id));
+          break;
+        }
+        await sleep(160);
+      }
+      assert.ok(result, "等待审查意见超时");
+      assert.match(result.body, /I[-‑–]?01/i);
+      if (round.docs.length === 2) {
+        assert.match(result.body, /W[-‑–]?17/i);
+        if (engine !== "local") assert.match(result.body, /12\s*(?:分|分钟)|十二分钟/);
+      }
+      if (engine !== "local") console.log("合成审查意见 · " + engine + "\n" + result.body.slice(0, 1400));
+      versions.push(result.id);
+      await host.stop();
+      host = await start(data);
+      assert.equal(await cmd("item.inviteReviewer", params, request), reviewId);
+    }
+    const current = await space(), item = current.items.find((i) => i.id === id);
+    assert.deepEqual([item.owner, item.task, item.status], [owner, primary, "doing"]);
+    assert.equal(current.channels[0].messages.find((m) => m.id === message).task, primary);
+    assert.equal(current.tasks.filter((t) => t.reviewId).length, 2);
+    assert.equal(new Set(versions).size, 2);
+  } finally {
+    await host.stop();
+    rmSync(data, { recursive: true, force: true, maxRetries: 4, retryDelay: 150 });
+  }
+});
+
 test("运行中插话保留原有轮次，决策卡只接受一次有效回答", () => {
   const db = initial(),
     s = db.spaces[0],

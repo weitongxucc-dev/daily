@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { initial, runCommand } from "../model.mjs";
+import { beginDelegation, delegationReason } from "../delegation.mjs";
+import { initial, makeTask, runCommand } from "../model.mjs";
 
 function fixture() {
   const db = initial(),
@@ -86,6 +87,40 @@ test("委派限本话题受众，拒绝私有证据、陈旧版本、循环依�
   run("item.cancelDelegation", { id: a });
   run("item.resolve", { id: b });
   assert.equal(s.tasks.length, 0);
+});
+
+test("独立审查按版本授权，开工前复查撤权与受众，普通评论不派单", () => {
+  const { s, channel, run } = fixture();
+  s.members = [{ id: "member-1", role: "member", name: "小陆" }];
+  const owner = s.assistants[0].id, assistant = s.assistants[1].id;
+  const id = run("item.create", { channel: channel.id, title: "抽样复核", owner });
+  const item = s.items[0];
+  const doc = run("doc.save", { title: "共享样本", body: "工单第 2 行" });
+  const p = { id, assistant, text: "核对第 2 行", docs: [doc], revisions: { [doc]: 1 } };
+  run("item.comment", { id, text: "知悉" });
+  assert.equal(item.reviews, undefined);
+  assert.throws(() => run("item.inviteReviewer", { ...p, assistant: owner }), /负责人以外/);
+  assert.throws(() => run("item.inviteReviewer", { ...p, revisions: { [doc]: 0 } }), /版本/);
+  s.docs[0].privateOwner = "member-1";
+  assert.throws(() => run("item.inviteReviewer", p), /不可授权/);
+  delete s.docs[0].privateOwner;
+  const a = run("item.inviteReviewer", p), b = run("item.inviteReviewer", p);
+  run("item.revokeEvidence", { id, reviewId: a, doc });
+  assert.match(delegationReason(s, item, item.reviews[0]), /撤回/);
+  assert.throws(() => beginDelegation(s, item, makeTask, a), /开工条件/);
+  assert.throws(() => run("item.cancelDelegation", { id, reviewId: b, actorId: "stranger" }), /发起人/);
+  s.docs[0].revision = 2;
+  assert.match(delegationReason(s, item, item.reviews[1]), /版本/);
+  s.docs[0].revision = 1;
+  const t = beginDelegation(s, item, makeTask, b);
+  assert.equal(item.owner, owner);
+  assert.equal(item.task, null);
+  assert.equal(channel.messages.find((m) => m.id === item.message).task, undefined);
+  assert.equal(t.reviewId, b);
+  assert.equal(t.repository, null);
+  assert.deepEqual(t.fieldActions, []);
+  assert.deepEqual(t.inputs.map((d) => d.id), [doc]);
+  assert.throws(() => beginDelegation(s, item, makeTask, b), /开工条件/);
 });
 
 test("事项状态与实际会话独立流转，分派沿用来源消息，已经结束的事项可重开", () => {

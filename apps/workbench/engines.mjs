@@ -48,6 +48,7 @@ export function promptFor(task, previous) {
         nodeKinds.join("、") + "。关系可使用 entity=edge、from、to（已确认节点 ID）及类别 " +
         edgeKinds.join("、") + "。节点 detail 可使用 responsibilities、operator、system、actualDuration、classification（official/implicit）、conflictsWithOfficialRule、form、definition、baseline，按类别填写。提案由人确认。collect、graphProposals 可与 delivery、files 放在同一对象中。"
       : "",
+    task.reviewId ? "你是此事项的独立审查助手。围绕评论中的问题给出复核意见，标注所授权资料的名称和原文位置。指出相反证据或仍缺的材料，把是否采纳留给负责人。" : "",
     "职责：" + task.role,
     "助手记忆：" + task.memory,
     task.lessons ? "已由空间管理员确认的工作经验：" + task.lessons : "",

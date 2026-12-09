@@ -119,7 +119,7 @@ export function itemCommand(space, op, p, makeTask) {
     const task = find(space.tasks, p.task, "会话");
     const existing = items.find(
       (i) =>
-        i.task === task.id &&
+        (i.task === task.id || i.reviews?.some((r) => r.task === task.id)) &&
         (!i.privateOwner || i.privateOwner === (p.actorId || "owner")),
     );
     if (existing) return existing.id;
