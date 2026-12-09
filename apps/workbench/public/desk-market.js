@@ -1,0 +1,981 @@
+import { roles, teams, catalogRoles, installedRole } from "./market-catalog.js";
+import { directoryRows } from "./market-connectors.js";
+import { toolCatalog } from "./tool-catalog.js";
+
+const engines = {
+  codex: "Codex",
+  claude: "Claude Code",
+  kimi: "Kimi Code",
+  local: "本地归档",
+};
+const categories = [
+  [
+    "communication",
+    "沟通与会议",
+    "slack-official feishu zoom ms365-work dingtalk wecom",
+  ],
+  [
+    "email",
+    "邮箱与日历",
+    "gmail ms365 qq-mail email-imap google-calendar netease-mail",
+  ],
+  [
+    "docs",
+    "文档与网盘",
+    "notion google-drive dropbox deepl tencent-docs airtable",
+  ],
+  [
+    "project",
+    "项目管理",
+    "atlassian linear asana clickup feishu-project monday",
+  ],
+  [
+    "engineering",
+    "开发与运维",
+    "github playwright context7 chrome-devtools gitlab sentry",
+  ],
+  ["design", "设计", "figma canva adobe excalidraw webflow miro"],
+  [
+    "search",
+    "搜索与网页",
+    "exa baidu-search tavily firecrawl-oauth fetch zhihu",
+  ],
+  ["data", "数据库", "supabase neon sqlite prisma planetscale clickhouse"],
+  ["crm", "销售与客服", "salesforce hubspot apollo pipedrive clay intercom"],
+  [
+    "marketing",
+    "营销与分析",
+    "semrush dataforseo amplitude mixpanel buffer klaviyo",
+  ],
+  ["payments", "支付与电商", "stripe shopify alipay paypal airwallex square"],
+  [
+    "finance",
+    "财务与行情",
+    "akshare alpha-vantage crypto-com ramp brex expensify",
+  ],
+  ["research", "论文与研究", "consensus alphaxiv elicit scite dovetail"],
+  [
+    "travel",
+    "地图与出行",
+    "amap baidu-maps caiyun-weather tencent-maps kiwi 12306",
+  ],
+  [
+    "utilities",
+    "实用工具",
+    "memory filesystem zapier make minimax sequential-thinking",
+  ],
+];
+const recategorize = {
+  shopify: "payments",
+  fetch: "search",
+  git: "engineering",
+  calendly: "email",
+  producthunt: "search",
+};
+const directory = directoryRows.map(
+  ([id, name, group, description, auth, url]) => ({
+    id,
+    name,
+    group:
+      recategorize[id] ||
+      { files: "docs", "cn-ecosystem": "travel" }[group] ||
+      group,
+    description,
+    auth,
+    url,
+  }),
+);
+const findRole = (id) => roles.find((r) => r.id === id);
+const isMatch = (query, ...fields) =>
+  fields
+    .join(" ")
+    .toLocaleLowerCase()
+    .includes(query.trim().toLocaleLowerCase());
+const builtin = [
+  {
+    id: "computer-use",
+    name: "Computer Use",
+    sub: "Windows 系统审稿",
+    summary: "在桌面打开文本资料，用系统记事本编辑和比对草稿。",
+    foot: "浏览器和应用权限",
+    glyph: "out",
+  },
+  {
+    id: "web-data",
+    name: "全网数据",
+    sub: "未接入",
+    summary: "社媒、电商和地图查询需要相应平台的账户与额度。",
+    foot: "用量和价格",
+    glyph: "globe",
+  },
+];
+const shortNames = {
+  "slack-official": "Slack",
+  ms365: "Outlook",
+  "ms365-work": "Microsoft Teams 与 SharePoint",
+  feishu: "飞书 Feishu",
+  dingtalk: "钉钉 DingTalk",
+  wecom: "企业微信 WeCom",
+};
+const glyphs = {
+  "slack-official": "✣",
+  feishu: "◢",
+  zoom: "▰",
+  "ms365-work": "T",
+  dingtalk: "ϟ",
+  wecom: "◎",
+  gmail: "M",
+  ms365: "O",
+  "qq-mail": "✉",
+  "google-drive": "△",
+  notion: "N",
+  github: "GH",
+  figma: "F",
+};
+const skillDefaults = [
+  ["资料审校", "核对资料中的事实、日期和数字，标记来源与待确认的问题。"],
+  ["会议纪要", "从会议资料提取决定、负责人和下一步，保留不同意见。"],
+  ["多语言审校", "核对译文与原文的含义、术语和语气，列出需要确认的差异。"],
+];
+
+export function createMarketPages(ctx) {
+  const { S, state, esc, icon, button, modal, cmd, render, toast } = ctx;
+  const pages = new Map();
+  function viewState() {
+    const key = S().id + ":" + state().actorId;
+    if (!pages.has(key))
+      pages.set(key, {
+        members: "teams",
+        memberQuery: "",
+        teamQuery: "",
+        fold: false,
+        pluginTab: "connectors",
+        pluginQuery: "",
+        expanded: new Set(),
+      });
+    return pages.get(key);
+  }
+  const manage = () => ["owner", "admin"].includes(state().actorRole);
+  const labelFor = (c) => shortNames[c.id] || c.name;
+  const b = (label, op, id = "", cls = "mk-button") =>
+    button(label, op, id, cls);
+  const gl = (key) => icon(key);
+  function tabButton(op, key, name, count, active, panel) {
+    return (
+      '<button type="button" role="tab" id="mk-tab-' +
+      key +
+      '" aria-controls="' +
+      panel +
+      '" aria-selected="' +
+      active +
+      '" tabindex="' +
+      (active ? "0" : "-1") +
+      '" data-act="' +
+      op +
+      '" data-id="' +
+      key +
+      '" class="' +
+      (active ? "selected" : "") +
+      '">' +
+      esc(name) +
+      " <small>" +
+      count +
+      "</small></button>"
+    );
+  }
+  document.addEventListener("keydown", (event) => {
+    const current = event.target.closest?.(".mk-page [role=tab]");
+    if (
+      !current ||
+      !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)
+    )
+      return;
+    event.preventDefault();
+    const tabs = [...current.parentNode.querySelectorAll("[role=tab]")];
+    const offset = event.key === "ArrowLeft" ? -1 : 1;
+    const index =
+      event.key === "Home"
+        ? 0
+        : event.key === "End"
+          ? tabs.length - 1
+          : (tabs.indexOf(current) + offset + tabs.length) % tabs.length;
+    const next = tabs[index];
+    next.click();
+    document.getElementById(next.id)?.focus();
+  });
+  function avatar(role, size = "") {
+    const index = Math.max(
+      0,
+      roles.findIndex((r) => r.id === role?.id),
+    );
+    return (
+      '<span aria-hidden="true" class="mk-face mk-face-' +
+      index +
+      " " +
+      size +
+      '"><i></i><i></i></span>'
+    );
+  }
+  function search(id, value, label, hint = label) {
+    return (
+      '<search class="mk-search" aria-label="' +
+      esc(label) +
+      '">' +
+      gl("search") +
+      '<input type="search" id="' +
+      id +
+      '" name="' +
+      id +
+      '" aria-label="' +
+      esc(label) +
+      '" placeholder="' +
+      esc(hint) +
+      '" value="' +
+      esc(value) +
+      '" autocomplete="off" autocapitalize="none" spellcheck="false"></search>'
+    );
+  }
+  function sideRow(title, desc, glyph, op, id = "", selected = false) {
+    return b(
+      '<span class="mk-side-glyph">' +
+        gl(glyph) +
+        '</span><span class="mk-copy"><strong>' +
+        esc(title) +
+        "</strong><small>" +
+        esc(desc) +
+        "</small></span>",
+      op,
+      id,
+      "mk-side-row" + (selected ? " selected" : ""),
+    );
+  }
+  function roster() {
+    const v = viewState(),
+      s = S();
+    const agents = s.assistants.filter((a) =>
+      isMatch(v.memberQuery, a.name, a.role),
+    );
+    const people = (s.members || []).filter((m) =>
+      isMatch(v.memberQuery, m.name),
+    );
+    return (
+      '<button class="mk-fold" type="button" data-act="market.fold" aria-expanded="' +
+      !v.fold +
+      '">' +
+      (v.fold ? "›" : "⌄") +
+      " 助手 " +
+      agents.length +
+      "</button>" +
+      (!v.fold
+        ? agents
+            .map((a) =>
+              b(
+                avatar(
+                  roles.find((r) => r.id === a.marketRole || r.name === a.name),
+                  "big",
+                ) +
+                  '<span class="mk-copy"><strong>' +
+                  esc(a.name) +
+                  "</strong><small>" +
+                  esc(a.role) +
+                  "</small></span>",
+                "market.assistant",
+                a.id,
+                "mk-side-row" + (v.members === a.id ? " selected" : ""),
+              ),
+            )
+            .join("")
+        : "") +
+      (people.length
+        ? '<h3 class="mk-roster-label">成员 ' +
+          people.length +
+          "</h3>" +
+          people
+            .map((m) =>
+              sideRow(
+                m.name,
+                { admin: "管理员", member: "协作者", viewer: "访客" }[m.role] ||
+                  "",
+                "user",
+                "market.person",
+                m.id,
+              ),
+            )
+            .join("")
+        : "")
+    );
+  }
+  function side(view) {
+    if (view !== "members") return "";
+    const v = viewState();
+    return (
+      ctx.sideHead("成员", "") +
+      '<div class="mk-sidebar">' +
+      search("mkMemberSearch", v.memberQuery, "搜索助手和成员") +
+      sideRow(
+        "现在",
+        "谁在做什么",
+        "bolt",
+        "market.members",
+        "now",
+        v.members === "now",
+      ) +
+      sideRow(
+        "助手市场",
+        teams.length + " 个助手团 · " + roles.length + " 个助手",
+        "grid",
+        "market.members",
+        "teams",
+        ["teams", "roles"].includes(v.members),
+      ) +
+      (manage()
+        ? sideRow("新建助手", "自定义模型与能力", "plus", "agent")
+        : "") +
+      (state().localClient
+        ? sideRow("邀请同事", "设置成员身份并配对设备", "agents", "ops.members")
+        : "") +
+      '<div id="mkRoster">' +
+      roster() +
+      "</div></div>"
+    );
+  }
+  function installButton(kind, id) {
+    const list = catalogRoles(kind, id);
+    if (list.every((r) => installedRole(S(), r)))
+      return '<span class="mk-installed">' + gl("check") + "已添加</span>";
+    return manage()
+      ? b("添加", "market.install", kind + ":" + id, "mk-add")
+      : "";
+  }
+  function teamCard(team) {
+    return (
+      '<article class="mk-team"><header>' +
+      b(esc(team.name), "market.team", team.id, "mk-title-link") +
+      "<small>" +
+      team.roleIds.length +
+      " 个助手</small></header><p>" +
+      esc(team.description) +
+      '</p><div class="mk-team-roles">' +
+      team.roleIds
+        .map((key) => {
+          const role = findRole(key);
+          return b(
+            avatar(role) +
+              "<strong>" +
+              esc(role.name) +
+              "</strong><span>" +
+              esc(role.role) +
+              "</span>" +
+              (installedRole(S(), role) ? "<small>已有</small>" : ""),
+            "market.role",
+            key,
+            "mk-role-line",
+          );
+        })
+        .join("") +
+      "</div><footer><small>空间助手团</small>" +
+      installButton("team", team.id) +
+      "</footer></article>"
+    );
+  }
+  function roleCard(role) {
+    return (
+      '<article class="mk-team mk-role-card"><header>' +
+      avatar(role) +
+      " " +
+      b(esc(role.name), "market.role", role.id, "mk-title-link") +
+      "</header><p>" +
+      esc(role.role) +
+      "</p><footer>" +
+      installButton("role", role.id) +
+      "</footer></article>"
+    );
+  }
+  function offers() {
+    const v = viewState();
+    const cards =
+      v.members === "roles"
+        ? roles
+            .filter((r) => isMatch(v.teamQuery, r.name, r.role))
+            .map(roleCard)
+        : teams
+            .filter((t) =>
+              isMatch(
+                v.teamQuery,
+                t.name,
+                t.description,
+                ...t.roleIds.map((k) => findRole(k).name),
+              ),
+            )
+            .map(teamCard);
+    return cards.join("") || '<p class="mk-empty">没有匹配的助手或团队</p>';
+  }
+  function memberMain() {
+    const v = viewState();
+    if (v.members === "now") {
+      const tasks = S().tasks.filter((t) =>
+        ["queued", "running", "waiting", "review", "paused"].includes(t.status),
+      );
+      return (
+        '<section class="mk-page scrollarea"><h1>现在</h1><h2>谁在做什么</h2>' +
+        (tasks.length
+          ? tasks
+              .map((t) =>
+                sideRow(
+                  t.title,
+                  S().assistants.find((a) => a.id === t.assistant)?.name || "",
+                  "tasks",
+                  "task",
+                  t.id,
+                ),
+              )
+              .join("")
+          : '<p class="mk-empty">还没有正在跟进的工作</p>') +
+        "</section>"
+      );
+    }
+    const a = S().assistants.find((a) => a.id === v.members);
+    if (a) {
+      const room = S().channels.find((c) => c.assistantId === a.id);
+      return (
+        '<section class="mk-page scrollarea"><header class="mk-profile">' +
+        avatar(
+          roles.find((r) => r.id === a.marketRole || a.name === r.name),
+          "big",
+        ) +
+        "<h1>" +
+        esc(a.name) +
+        "</h1></header><h2>职责</h2><p>" +
+        esc(a.role) +
+        "</p><h2>模型与能力</h2><p>" +
+        esc(
+          [engines[a.engine], a.model, a.effort].filter(Boolean).join(" · "),
+        ) +
+        "</p>" +
+        (a.memory ? "<h2>记忆</h2><p>" + esc(a.memory) + "</p>" : "") +
+        '<div class="mk-controls">' +
+        (room ? b("发私信", "room", room.id) : "") +
+        (manage() ? b("编辑助手", "agent", a.id) : "") +
+        "</div></section>"
+      );
+    }
+    return (
+      '<section class="mk-page scrollarea"><h1>助手市场</h1><div class="mk-topbar"><div class="mk-switch" role="tablist" aria-label="助手市场">' +
+      tabButton(
+        "market.members",
+        "teams",
+        "助手团",
+        teams.length,
+        v.members !== "roles",
+        "mkOffers",
+      ) +
+      tabButton(
+        "market.members",
+        "roles",
+        "单个助手",
+        roles.length,
+        v.members === "roles",
+        "mkOffers",
+      ) +
+      "</div>" +
+      search("mkTeamSearch", v.teamQuery, "搜索助手、团队") +
+      "</div>" +
+      (manage()
+        ? '<div class="mk-build">没有找到想要的助手吗？ ' +
+          b("自己建一个", "agent", "", "mk-link") +
+          "</div>"
+        : "") +
+      '<div class="mk-team-grid" role="tabpanel" aria-labelledby="mk-tab-' +
+      (v.members === "roles" ? "roles" : "teams") +
+      '" id="mkOffers">' +
+      offers() +
+      "</div></section>"
+    );
+  }
+  function brand(c) {
+    const text =
+      glyphs[c.id] ||
+      Array.from(labelFor(c))
+        .slice(0, /^[A-Za-z]/.test(labelFor(c)) ? 2 : 1)
+        .join("");
+    return (
+      '<span aria-hidden="true" class="mk-brand mk-brand-' +
+      esc(c.id) +
+      '">' +
+      esc(text) +
+      "</span>"
+    );
+  }
+  function connectorCard(c) {
+    const linked = (S().connectors || []).find(
+      (x) => (x.url === c.url && c.url) || x.name === labelFor(c),
+    );
+    return (
+      '<article class="mk-connector">' +
+      brand(c) +
+      b(
+        "<strong>" +
+          esc(labelFor(c)) +
+          "</strong><small>" +
+          esc(c.description) +
+          "</small>",
+        "market.connector",
+        c.id,
+        "mk-copy mk-card-link",
+      ) +
+      (linked && state().localClient
+        ? b("浏览工具", "ext.list", linked.id)
+        : b(state().localClient ? "配置" : "详情", "market.connector", c.id)) +
+      "</article>"
+    );
+  }
+  function section(title, items, count = items.length, extra = "") {
+    return (
+      '<section class="mk-group"><header><h3>' +
+      esc(title) +
+      " <small>" +
+      count +
+      "</small></h3>" +
+      extra +
+      '</header><div class="mk-plugin-grid">' +
+      items.join("") +
+      "</div></section>"
+    );
+  }
+  function connectors(v) {
+    const q = v.pluginQuery;
+    const built = builtin
+      .filter((x) => isMatch(q, x.name, x.summary))
+      .map(
+        (x) =>
+          '<article class="mk-built"><div><span class="mk-brand">' +
+          gl(x.glyph) +
+          '</span><div class="mk-copy"><strong>' +
+          x.name +
+          " <small>内置</small></strong><small>" +
+          x.sub +
+          "</small><small>" +
+          x.summary +
+          "</small></div></div>" +
+          b(x.foot + "　›", "market.builtin", x.id, "mk-foot") +
+          "</article>",
+      );
+    const saved = (state().localClient ? S().connectors || [] : [])
+      .filter((x) => isMatch(q, x.name, x.url))
+      .map(
+        (x) =>
+          '<article class="mk-connector"><div class="mk-copy"><strong>' +
+          esc(x.name) +
+          "</strong><small>" +
+          esc(x.url) +
+          "</small></div>" +
+          b("浏览工具", "ext.list", x.id) +
+          b("移除", "ext.remove", x.id) +
+          "</article>",
+      );
+    const groups = categories
+      .map(([group, label, order]) => {
+        const ids = order.split(" ");
+        const list = directory
+          .filter(
+            (c) =>
+              c.group === group &&
+              isMatch(q, label, labelFor(c), c.description, c.name),
+          )
+          .sort((a, b) => {
+            const rank = (c) => (ids.includes(c.id) ? ids.indexOf(c.id) : 100);
+            return (
+              rank(a) - rank(b) ||
+              labelFor(a).localeCompare(labelFor(b), "zh-CN")
+            );
+          });
+        if (!list.length) return "";
+        const expanded = v.expanded.has(group);
+        const more =
+          !q && list.length > 6
+            ? b(
+                expanded ? "收起" : "全部 " + list.length + " ›",
+                "market.expand",
+                group,
+                "mk-link",
+              )
+            : "";
+        return section(
+          label,
+          (q || expanded ? list : list.slice(0, 6)).map(connectorCard),
+          list.length,
+          more,
+        );
+      })
+      .join("");
+    return (
+      (saved.length ? section("已配置的服务", saved) : "") +
+        (built.length ? section("内置", built) : "") +
+        (groups
+          ? '<div class="mk-dir-heading"><h2>可以添加 <small>' +
+            directory.filter((c) =>
+              isMatch(
+                q,
+                c.name,
+                labelFor(c),
+                c.description,
+                categories.find(([g]) => g === c.group)?.[1],
+              ),
+            ).length +
+            "</small></h2></div>" +
+            groups
+          : "") || '<p class="mk-empty">没有匹配的连接器</p>'
+    );
+  }
+  function otherPlugins(v) {
+    const q = v.pluginQuery;
+    if (v.pluginTab === "skills") {
+      const skills = (S().skills || [])
+        .map((s) => ({ id: s.id, ...s.versions.at(-1) }))
+        .filter((s) => isMatch(q, s.name, s.body));
+      const presets = skillDefaults.filter(
+        ([name, body]) =>
+          isMatch(q, name, body) &&
+          !(S().skills || []).some((s) => s.versions.at(-1).name === name),
+      );
+      return (
+        (manage()
+          ? '<div class="mk-controls">' +
+            b("新建或导入技能", "rules.edit") +
+            "</div>"
+          : "") +
+        section(
+          "空间技能",
+          skills.map(
+            (s) =>
+              '<article class="mk-connector"><div class="mk-copy"><strong>' +
+              esc(s.name) +
+              "</strong><small>v" +
+              s.version +
+              "</small></div>" +
+              b("详情", "rules.detail", s.id) +
+              (manage() ? b("分配助手", "rules.bind", s.id) : "") +
+              "</article>",
+          ),
+        ) +
+        (presets.length
+          ? section(
+              "可以添加",
+              presets.map(
+                ([name, body]) =>
+                  '<article class="mk-connector"><div class="mk-copy"><strong>' +
+                  esc(name) +
+                  "</strong><small>" +
+                  esc(body) +
+                  "</small></div>" +
+                  (manage() ? b("添加", "market.skill", name) : "") +
+                  "</article>",
+              ),
+            )
+          : "")
+      );
+    }
+    if (v.pluginTab === "cli") {
+      const list = Object.entries(engines).filter(
+        ([key, name]) => key !== "local" && isMatch(q, key, name),
+      );
+      return section(
+        "本机引擎",
+        list.map(
+          ([id, name]) =>
+            '<article class="mk-connector"><span class="mk-brand">›_</span><div class="mk-copy"><strong>' +
+            name +
+            "</strong><small>" +
+            (state().engines[id] ? "已检测到客户端" : "未检测到客户端") +
+            "</small></div>" +
+            b("详情", "market.engine", id) +
+            "</article>",
+        ),
+      );
+    }
+    const tools = toolCatalog.filter((t) =>
+      isMatch(q, t.name, t.description, "文档处理"),
+    );
+    const canInstallPack =
+      manage() && toolCatalog.some((t) => !S().toolbox?.[t.id]);
+    return tools.length
+      ? section(
+          "文档处理工具包",
+          tools.map((t) => {
+            const installed = S().toolbox?.[t.id];
+            return (
+              '<article class="mk-connector"><span class="mk-brand">' +
+              gl("docs") +
+              '</span><div class="mk-copy"><strong>' +
+              esc(t.name) +
+              "</strong><small>" +
+              esc(t.description) +
+              "</small></div>" +
+              (manage()
+                ? b(installed ? "管理" : "安装", "market.tool", t.id)
+                : "") +
+              "</article>"
+            );
+          }),
+          tools.length,
+          canInstallPack ? b("安装整包", "market.pack") : "",
+        )
+      : '<p class="mk-empty">没有匹配的工具</p>';
+  }
+  function pluginMain() {
+    const v = viewState(),
+      skillNames = new Set([
+        ...(S().skills || []).map((s) => s.versions.at(-1).name),
+        ...skillDefaults.map(([name]) => name),
+      ]);
+    return (
+      '<section class="mk-page mk-plugins scrollarea"><div class="mk-plugin-body"><h1>插件</h1><div class="mk-topbar">' +
+      search(
+        "mkPluginSearch",
+        v.pluginQuery,
+        "搜索插件",
+        "搜索，例如 Zoom、邮箱、日历、飞书",
+      ) +
+      (state().localClient ? b("手动添加　⌄", "market.manual") : "") +
+      '</div><div class="mk-tabs" role="tablist" aria-label="插件的种类">' +
+      [
+        ["connectors", "连接器", directory.length + builtin.length],
+        ["skills", "技能", skillNames.size],
+        ["cli", "命令行", 3],
+        ["packs", "插件包", 1],
+      ]
+        .map(([key, name, n]) =>
+          tabButton(
+            "market.pluginTab",
+            key,
+            name,
+            n,
+            key === v.pluginTab,
+            "mkDirectory",
+          ),
+        )
+        .join("") +
+      '</div><div role="tabpanel" aria-labelledby="mk-tab-' +
+      v.pluginTab +
+      '" id="mkDirectory">' +
+      (v.pluginTab === "connectors" ? connectors(v) : otherPlugins(v)) +
+      "</div></div></section>"
+    );
+  }
+  function main(view) {
+    return view === "members"
+      ? memberMain()
+      : view === "plugins"
+        ? pluginMain()
+        : "";
+  }
+  function setupConnector(c) {
+    const authNote =
+      {
+        oauth: "原服务使用 OAuth 授权。",
+        apikey: "原服务要求 API 凭据。",
+        local: "需要本地提供方。",
+      }[c.auth] || "";
+    const canConnect = state().localClient;
+    const value = c.auth === "open" ? c.url : "";
+    const notes =
+      authNote +
+      (authNote
+        ? " 本版支持已配置的匿名只读 MCP 网关。"
+        : " 可连接兼容的只读 MCP 服务。");
+    modal(
+      labelFor(c),
+      "<p>" +
+        esc(c.description) +
+        "</p><p>" +
+        esc(notes) +
+        "</p>" +
+        (canConnect
+          ? '<label for="mkEndpoint">Streamable HTTP 地址</label><input id="mkEndpoint" name="url" type="url" autocomplete="off" autocapitalize="none" spellcheck="false" required value="' +
+            esc(value) +
+            '" placeholder="https://…/mcp">'
+          : ""),
+      canConnect
+        ? async (f) => {
+            await cmd("connector.add", {
+              name: labelFor(c),
+              url: f.get("url"),
+            });
+            toast("已保存 MCP 服务配置");
+          }
+        : null,
+      "保存配置",
+    );
+  }
+  async function act(op, id) {
+    if (!op.startsWith("market.")) return;
+    const v = viewState();
+    switch (op) {
+      case "market.members":
+      case "market.assistant":
+        v.members = id;
+        render();
+        return;
+      case "market.person": {
+        const m = S().members?.find((x) => x.id === id);
+        if (m)
+          modal(
+            m.name,
+            "<p>" +
+              esc(
+                { member: "协作者", viewer: "访客", admin: "管理员" }[m.role] ||
+                  m.role,
+              ) +
+              "</p>",
+          );
+        return;
+      }
+      case "market.fold":
+        v.fold = !v.fold;
+        render();
+        return;
+      case "market.team": {
+        const team = teams.find((t) => t.id === id);
+        if (team) modal(team.name, teamCard(team));
+        return;
+      }
+      case "market.role": {
+        const role = findRole(id);
+        if (role) modal(role.name, roleCard(role));
+        return;
+      }
+      case "market.install": {
+        const [kind, key] = id.split(":"),
+          list = catalogRoles(kind, key),
+          pending = list.filter((r) => !installedRole(S(), r));
+        if (!manage() || !pending.length) return;
+        const title = (kind === "team" ? teams : roles).find(
+          (x) => x.id === key,
+        ).name;
+        const space = S().id;
+        const available = Object.entries(engines).filter(
+          ([key]) => state().engines[key],
+        );
+        modal(
+          "添加" + title,
+          "<p>将加入此空间：" +
+            pending.map((r) => esc(r.name)).join("、") +
+            '</p><label for="mkEngine">助手引擎</label><select name="engine" id="mkEngine">' +
+            available
+              .map(([k, n]) => '<option value="' + k + '">' + n + "</option>")
+              .join("") +
+            "</select>",
+          async (f) => {
+            await cmd("assistant.installMarket", {
+              space,
+              kind,
+              id: key,
+              engine: f.get("engine"),
+            });
+            toast("助手已加入空间");
+          },
+          "添加到空间",
+        );
+        return;
+      }
+      case "market.pluginTab":
+        v.pluginTab = id;
+        render();
+        return;
+      case "market.expand":
+        if (v.expanded.has(id)) v.expanded.delete(id);
+        else v.expanded.add(id);
+        render();
+        return;
+      case "market.connector": {
+        const c = directory.find((c) => c.id === id);
+        if (c) setupConnector(c);
+        return;
+      }
+      case "market.builtin": {
+        const x = builtin.find((x) => x.id === id);
+        if (x)
+          modal(
+            x.name,
+            "<p>" +
+              x.summary +
+              "</p><p>" +
+              (id === "web-data"
+                ? "此版本没有该平台的授权和计费服务。"
+                : "在 Windows 桌面资料库打开文本，选择系统记事本审稿，保存后可比对与提交新版本。通用浏览器和系统控制尚未接入。") +
+              "</p>",
+          );
+        return;
+      }
+      case "market.manual":
+        modal(
+          "手动添加",
+          '<div class="mk-controls">' +
+            b("添加 MCP 服务", "ext.add") +
+            b("新建或导入技能", "rules.edit") +
+            "</div>",
+        );
+        return;
+      case "market.engine":
+        modal(
+          engines[id],
+          "<p>" +
+            (state().engines[id]
+              ? "宿主已检测到该客户端。"
+              : "宿主尚未检测到该客户端。") +
+            " 选择或编辑助手时可设置引擎、模型与推理档位。登录由相应的本机客户端处理。</p>",
+        );
+        return;
+      case "market.pack":
+        if (manage()) {
+          await cmd("tool.installPack", { pack: "documents" });
+          toast("文档处理工具包已安装");
+        }
+        return;
+      case "market.tool":
+        if (!S().toolbox?.[id]) {
+          await cmd("tool.install", { tool: id });
+          toast("已安装");
+          return;
+        }
+        modal(
+          toolCatalog.find((t) => t.id === id).name,
+          '<div class="mk-controls">' +
+            b("试用", "tool.try", id) +
+            b("配置助手", "tool.bind", id) +
+            b("卸载", "tool.remove", id) +
+            "</div>",
+        );
+        return;
+      case "market.skill": {
+        const preset = skillDefaults.find(([name]) => name === id);
+        if (preset && manage()) {
+          await cmd("skill.create", { name: preset[0], body: preset[1] });
+          toast("已添加工作技能");
+        }
+        return;
+      }
+    }
+  }
+  function input(target) {
+    const v = viewState();
+    if (target.id === "mkTeamSearch") {
+      v.teamQuery = target.value;
+      document.getElementById("mkOffers").innerHTML = offers();
+      return true;
+    }
+    if (target.id === "mkMemberSearch") {
+      v.memberQuery = target.value;
+      document.getElementById("mkRoster").innerHTML = roster();
+      return true;
+    }
+    if (target.id === "mkPluginSearch") {
+      v.pluginQuery = target.value;
+      document.getElementById("mkDirectory").innerHTML =
+        v.pluginTab === "connectors" ? connectors(v) : otherPlugins(v);
+      return true;
+    }
+    return false;
+  }
+  return { side, main, act, input };
+}

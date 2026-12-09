@@ -1,0 +1,48 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { engineEvents } from "../engine-events.mjs";
+
+test("Codex 分块 JSONL 可见进度与用量，忽略命令内容和推理文本", () => {
+  const log = [],
+    events = engineEvents("codex", (s) => log.push(s));
+  const data = [
+    { type: "turn.started" },
+    {
+      type: "item.started",
+      item: { type: "command_execution", command: "private input" },
+    },
+    {
+      type: "item.completed",
+      item: { type: "reasoning", text: "private reasoning" },
+    },
+    { type: "turn.completed", usage: { input_tokens: 32, output_tokens: 4 } },
+  ]
+    .map((e) => JSON.stringify(e))
+    .join("\n");
+  for (let n = 0; n < data.length; n += 9) events.push(data.slice(n, n + 9));
+  events.finish();
+  assert.deepEqual(log, [
+    "Codex 开始本轮",
+    "开始本地命令",
+    "Codex 完成本轮 · 输入 32、输出 4 token",
+  ]);
+});
+test("Claude 跳过无效或过长的记录，从独立 result 取完整交付并识别失败", () => {
+  const log = [],
+    events = engineEvents("claude", (s) => log.push(s));
+  events.push("x".repeat(2_000_001));
+  events.push("\n{}\nnull\n");
+  events.push(
+    '{"type":"system","subtype":"init"}\n{"type":"assistant","message":{"content":[{"type":"text","text":"raw"}]}}\n',
+  );
+  events.push(
+    '{"type":"result","subtype":"success","result":"确认稿","usage":{"input_tokens":1,"output_tokens":2}}',
+  );
+  assert.equal(events.finish(), "确认稿");
+  assert.equal(log.length, 3);
+  const fail = engineEvents("claude", () => {});
+  fail.push(
+    '{"type":"result","subtype":"error_during_execution","is_error":true}',
+  );
+  assert.throws(() => fail.finish(), /未完成/);
+});

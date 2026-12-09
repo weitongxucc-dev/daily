@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Daily 灵动岛</title>
+  <link rel="stylesheet" href="/island.css">
+  <script type="module" src="/island.js"></script>
+</head>
+<body>
+  <main id="island" aria-label="Daily 灵动岛">
+    <div id="capsule" data-state="idle" role="status">
+      <span class="signal" aria-hidden="true"></span>
+      <span id="headline">正在连接 Daily…</span>
+      <span id="pending" hidden></span>
+    </div>
+    <section id="panel" aria-label="后台任务与资料" hidden>
+      <header>
+        <h1>后台任务</h1>
+        <button type="button" id="hide">隐藏灵动岛</button>
+      </header>
+      <div id="items"></div>
+      <form id="material">
+        <label for="destination">接收位置</label>
+        <select id="destination" required></select>
+        <div id="drop-zone">将本地文件拖到这里</div>
+        <div class="controls">
+          <input name="text" aria-label="备忘内容" placeholder="写条备忘…" maxlength="4000" required>
+          <button class="action" type="submit">保存</button>
+        </div>
+      </form>
+      <p id="feedback" role="status" hidden></p>
+    </section>
+  </main>
+</body>
+</html>

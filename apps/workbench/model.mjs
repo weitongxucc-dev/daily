@@ -1,0 +1,715 @@
+import { randomUUID } from "node:crypto";
+import { taskTools } from "./toolbox.mjs";
+import { catalogRoles, installedRole } from "./public/market-catalog.js";
+import {
+  addLoopIntake, fdeContext, findFde, initializeLoops, linkLoopSession, loopCommand,
+} from "./fde-loops.mjs";
+import { initializeGraph, graphCommand } from "./enterprise-graph.mjs";
+import { itemCommand } from "./planning.mjs";
+import { pollCommand } from "./polls.mjs";
+import { configureRate } from "./usage.mjs";
+import { destinationOwner } from "./privacy.mjs";
+import { configureSchedule, fireSchedule } from "./schedules.mjs";
+import { mailboxCommand, changeMessage } from "./public/messages.js";
+import {
+  skillCommand,
+  skillSelection,
+  snapshotSkills,
+} from "./public/skill-rules.js";
+
+export const id = () => randomUUID();
+export const now = () => new Date().toISOString();
+export const engines = ["codex", "claude", "kimi", "local"];
+export function check(value, message) {
+  if (!value) throw new Error(message);
+}
+function string(value, label, max = 16000) {
+  check(
+    typeof value === "string" && value.trim() && value.length <= max,
+    label + "为空或超过长度限制",
+  );
+  return value.trim();
+}
+export function find(items, key) {
+  const item = items.find((row) => row.id === key);
+  check(item, "记录不存在，请刷新当前空间");
+  return item;
+}
+function engine(value) {
+  check(engines.includes(value), "未知引擎");
+  return value;
+}
+export function sessionModel(
+  runner,
+  requestedModel = "",
+  requestedEffort = "",
+) {
+  if (runner === "local") return { model: "", effort: "" };
+  const model = String(requestedModel ?? "").trim();
+  const effort = String(requestedEffort ?? "");
+  check(
+    !model || /^[a-zA-Z0-9][a-zA-Z0-9_./:-]{0,119}$/.test(model),
+    "模型名称无效",
+  );
+  const levels =
+    runner === "kimi"
+      ? [""]
+      : runner === "claude"
+        ? ["", "low", "medium", "high", "xhigh", "max"]
+        : ["", "low", "medium", "high", "xhigh"];
+  check(levels.includes(effort), "当前引擎不支持此推理档位");
+  return { model, effort };
+}
+function assistant(name, role, runner) {
+  return { id: id(), name, role, engine: runner, memory: "" };
+}
+function channel(name, assistantId = null) {
+  return { id: id(), name, assistantId, messages: [] };
+}
+export function space(name) {
+  const assistants = [
+    assistant(
+      "研究助手",
+      "对照资料，区分证据与推断，交付可核查的分析。",
+      "codex",
+    ),
+    assistant(
+      "写作助手",
+      "根据目标读者组织材料，写出清晰的中文初稿。",
+      "claude",
+    ),
+    assistant(
+      "资料归档员",
+      "离线整理所选文本和补充要求，生成带来源的 Markdown 文档。",
+      "local",
+    ),
+  ];
+  const result = {
+    id: id(),
+    name,
+    assistants,
+    channels: [
+      channel("工作频道"),
+      ...assistants.map((a) => channel(a.name, a.id)),
+    ],
+    tasks: [],
+    docs: [],
+    schedules: [],
+  };
+  initializeLoops(result);
+  initializeGraph(result);
+  installTemplates(result, "team", "fde", "codex");
+  return result;
+}
+export function initial() {
+  return {
+    format: 1,
+    revision: 0,
+    spaces: [space("我的工作空间")],
+    requests: {},
+  };
+}
+export function log(task, body, kind = "event") {
+  task.events.push({ id: id(), at: now(), body, kind });
+  task.updated = now();
+}
+export function requestHandoff(s, t, step) {
+  const instruction = string(step, "需要本人操作的步骤", 900);
+  const room = find(s.channels, t.channel);
+  const author = room.messages.find((m) => m.id === t.origin)?.authorId;
+  t.question = {
+    id: id(),
+    kind: "handoff",
+    text: instruction,
+    options: [],
+    assignee:
+      t.privateOwner ||
+      room.privateOwner ||
+      (s.members?.some((m) => m.id === author) ? author : "owner"),
+  };
+  t.epoch++;
+  t.status = "waiting";
+  log(t, instruction, "question");
+  message(room, "等待本人操作：" + instruction, "工作台", {
+    reply: t.origin,
+    relatedTask: t.id,
+    handoff: t.question.id,
+  });
+}
+function message(room, body, author = "我", extra = {}) {
+  const entry = { id: id(), at: now(), body, author, ...extra };
+  room.messages.push(entry);
+  return entry;
+}
+export function makeTask(
+  s,
+  room,
+  a,
+  input,
+  docIds = [],
+  origin = null,
+  actor = {},
+) {
+  const docs = [...new Set(docIds)].map((key) => find(s.docs, key));
+  const prompt = string(input, "任务");
+  const source =
+    origin ||
+    message(room, prompt, actor.actorName || "我", {
+      authorId: actor.actorId || "owner",
+      docs: docs.map((d) => d.id),
+    });
+  const task = {
+    id: id(),
+    channel: room.id,
+    origin: source.id,
+    assistant: a.id,
+    title: prompt.split("\n")[0].slice(0, 84),
+    prompt,
+    role: a.role,
+    memory: a.memory,
+    skills: snapshotSkills(s, a),
+    tools: taskTools(s, a.id),
+    engine: a.engine,
+    ...sessionModel(a.engine, a.model, a.effort),
+    followups: [],
+    queueHeld: false,
+    inputs: docs.map((d) => ({
+      id: d.id,
+      title: d.title,
+      body: d.body,
+      files: d.files || [],
+    })),
+    created: now(),
+    updated: now(),
+    status: "queued",
+    notes: [],
+    events: [],
+    versions: [],
+    epoch: 0,
+    repository: s.repository || null,
+  };
+  source.task = task.id;
+  log(task, "已派给" + a.name + "，等待宿主执行");
+  s.tasks.unshift(task);
+  return task;
+}
+export function complete(s, t, body, files = []) {
+  const a = find(s.assistants, t.assistant);
+  const doc = {
+    id: id(),
+    title: t.title,
+    body: string(body, "交付内容", 200000),
+    files,
+    created: now(),
+    task: t.id,
+    version: t.versions.length + 1,
+    notes: [...t.notes],
+  };
+  s.docs.unshift(doc);
+  t.versions.push(doc.id);
+  t.status = "review";
+  log(t, "已交付第 " + doc.version + " 稿，等待验收");
+  message(
+    find(s.channels, t.channel),
+    "第 " + doc.version + " 稿已提交，请过目。",
+    a.name,
+    { reply: t.origin, artifact: doc.id, relatedTask: t.id },
+  );
+}
+// Reserve one next turn in the same transaction as the preceding delivery.
+// An interrupted worker only ever sees its own inputs and epoch.
+export function advanceFollowup(t) {
+  if (!["ready", "review"].includes(t.status) || t.queueHeld || !t.followups?.length)
+    return;
+  const item = t.followups.shift();
+  t.notes.push(item.text);
+  log(t, item.text, "user");
+  t.status = "queued";
+}
+function prioritizeFollowup(t, item) {
+  const queue = (t.followups ??= []);
+  check(queue.length < 100, "队列已满，请先处理现有消息");
+  item.priority = true;
+  if (t.engine === "codex") item.steerEpoch = t.epoch;
+  const after = queue.findIndex((x) => !x.priority);
+  queue.splice(after < 0 ? queue.length : after, 0, item);
+  log(
+    t,
+    t.engine === "codex"
+      ? "已收到插话，正在尝试传给本轮"
+      : "已保留当前执行，补充要求将在下一轮优先处理",
+  );
+}
+function installTemplates(space, kind, templateId, runner) {
+  const templates = catalogRoles(kind, templateId);
+  for (const template of templates) {
+    if (installedRole(space, template)) continue;
+    const a = assistant(template.name, template.role, runner);
+    a.marketRole = template.id;
+    space.assistants.push(a);
+    space.channels.push(channel(a.name, a.id));
+  }
+  return installedRole(space, templates[0]).id;
+}
+
+export function messageSource(space, input) {
+  const room = find(space.channels, input.channel);
+  const message = find(room.messages, input.id);
+  check(!message.withdrawn, "消息已撤回或删除");
+  return {
+    source: { channel: room.id, id: message.id, author: message.author, at: message.at },
+    body: message.body,
+    docIds: [...new Set([...(message.docs || []), message.artifact].filter(Boolean))],
+    privateOwner: message.privateOwner || room.privateOwner || null,
+  };
+}
+
+export function runCommand(state, op, p) {
+  if (op === "space.create") {
+    const value = space(string(p.name, "空间名", 64));
+    state.spaces.push(value);
+    return value.id;
+  }
+  const s = find(state.spaces, p.space);
+  if (op === "usage.rate") return configureRate(s, p);
+  if (op.startsWith("poll.")) return pollCommand(s, op, p, message);
+  if (op.startsWith("item.")) {
+    const result = itemCommand(s, op, p, makeTask);
+    if (op === "item.dispatch") {
+      const item = find(s.items, p.id);
+      if (item.fdeSnapshot) {
+        const loop = findFde(s.loops, item.fdeSnapshot.loopId, "问题闭环");
+        const t = find(s.tasks, result);
+        const { context, docIds } = fdeContext(s, loop, item.fdeSnapshot);
+        t.fde = context;
+        t.inputs.push(...docIds.map((id) => {
+          const { title, body, files = [] } = find(s.docs, id);
+          return { id, title, body, files };
+        }));
+      }
+    }
+    return result;
+  }
+  if (op === "loop.startSession") {
+    const loop = findFde(s.loops, p.id, "问题闭环");
+    check(!loop.deletedAt, "问题闭环已删除");
+    check(loop.stage !== "closed", "请先重开已消项的闭环");
+    const room = find(s.channels, p.channel);
+    check(!room.privateOwner, "请选择空间共享频道");
+    const { context, docIds } = fdeContext(s, loop);
+    const t = makeTask(s, room, find(s.assistants, p.assistant), p.text, docIds, null, p);
+    t.fde = context;
+    linkLoopSession(loop, t.id);
+    return t.id;
+  }
+  if (op.startsWith("loop.")) return loopCommand(s, op, p);
+  if (op.startsWith("graph.")) return graphCommand(s, op, p);
+  if (op === "message.toLoop")
+    return addLoopIntake(findFde(s.loops, p.to, "问题闭环"), messageSource(s, p));
+  if (op === "message.toSession") {
+    const entry = messageSource(s, p);
+    return runCommand(state, "session.enqueue", {
+      ...p, id: p.to, text: entry.body, sourceMessage: entry.source,
+    });
+  }
+  if (op.startsWith("mailbox.") || op === "message.react")
+    return mailboxCommand(s, op, p);
+  if (["message.edit", "message.withdraw", "message.delete", "message.resolve"].includes(op))
+    return changeMessage(s, op, p);
+  if (op.startsWith("skill.")) return skillCommand(s, op, p);
+  if (op === "message.forward") {
+    const from = find(s.channels, p.channel),
+      source = find(from.messages, p.id),
+      to = find(s.channels, p.to);
+    check(!source.withdrawn, "消息已经撤回");
+    check(from.id !== to.id, "请选择另一个对话");
+    return message(to, source.body, p.actorName || "我", {
+      authorId: p.actorId || "owner",
+      forward: { channel: from.id, id: source.id, author: source.author },
+      docs: [
+        ...new Set([
+          ...(source.docs || []),
+          ...(source.artifact ? [source.artifact] : []),
+        ]),
+      ],
+    }).id;
+  }
+  if (op === "assistant.installMarket") {
+    return installTemplates(s, p.kind, p.id, engine(p.engine));
+  }
+  if (op === "assistant.save") {
+    const name = string(p.name, "助手名", 48),
+      role = string(p.role, "职责", 3000),
+      runner = engine(p.engine);
+    const a = p.id ? find(s.assistants, p.id) : assistant(name, role, runner);
+    Object.assign(a, {
+      name,
+      role,
+      engine: runner,
+      ...(p.skillIds === undefined
+        ? {}
+        : { skillIds: skillSelection(s, p.skillIds) }),
+      ...sessionModel(
+        runner,
+        p.model ?? (runner === a.engine ? a.model : ""),
+        p.effort ?? (runner === a.engine ? a.effort : ""),
+      ),
+      memory: String(p.memory ?? "").slice(0, 8000),
+    });
+    if (!p.id) {
+      s.assistants.push(a);
+      s.channels.push(channel(name, a.id));
+    } else {
+      const dm = s.channels.find((r) => r.assistantId === a.id);
+      if (dm) dm.name = name;
+    }
+    return a.id;
+  }
+  if (op === "channel.create") {
+    const r = channel(string(p.name, "频道名", 48));
+    s.channels.push(r);
+    return r.id;
+  }
+  if (op === "doc.save") {
+    check(
+      typeof p.body === "string" && p.body.trim() && p.body.length <= 200000,
+      "正文为空或超过长度限制",
+    );
+    const d = {
+      id: id(),
+      title: string(p.title, "标题", 120),
+      body: p.body,
+      created: now(),
+      editor: p.actorName,
+      creatorId: p.actorId || "owner",
+      editorId: p.actorId || "owner",
+    };
+    const owner = destinationOwner(s, p.channel, p.actorId || "owner");
+    if (owner) d.privateOwner = owner;
+    s.docs.unshift(d);
+    return d.id;
+  }
+  if (op === "schedule.create" || op === "schedule.edit") {
+    const job =
+      op === "schedule.edit"
+        ? find(s.schedules, p.id)
+        : { id: id(), runs: [], active: true, createdById: p.actorId || "owner" };
+    check(!job.archived, "请先恢复已归档的自动化");
+    Object.assign(job, {
+      prompt: string(p.prompt, "任务"),
+      channel: find(s.channels, p.channel).id,
+      assistant: find(s.assistants, p.assistant).id,
+      ...configureSchedule(p),
+    });
+    if (op === "schedule.create") s.schedules.push(job);
+    return job.id;
+  }
+  if (op === "schedule.stop") {
+    find(s.schedules, p.id).active = false;
+    return p.id;
+  }
+  if (op === "schedule.archive" || op === "schedule.restore") {
+    const job = find(s.schedules, p.id);
+    job.archived = op === "schedule.archive";
+    job.active = false;
+    return job.id;
+  }
+  if (op === "schedule.run") {
+    const job = find(s.schedules, p.id);
+    check(!job.archived, "请先恢复已归档的自动化");
+    const note = String(p.note || "").trim();
+    check(note.length <= 200, "触发原因最多 200 字");
+    return fireSchedule(s, job, makeTask, { manual: true, note }).id;
+  }
+  if (op === "schedule.resume") {
+    const job = find(s.schedules, p.id);
+    check(!job.archived, "请先恢复已归档的自动化");
+    if (job.at <= Date.now()) {
+      if (job.cron || job.minutes)
+        job.at = configureSchedule({
+          ...job,
+          at: new Date(Date.now() + job.minutes * 60000).toISOString(),
+        }).at;
+      else job.at = configureSchedule({ at: p.at }).at;
+    }
+    job.active = true;
+    return job.id;
+  }
+  if (op === "schedule.delete") {
+    find(s.schedules, p.id);
+    s.schedules = s.schedules.filter((j) => j.id !== p.id);
+    return p.id;
+  }
+  if (op === "message.pin") {
+    const m = find(find(s.channels, p.channel).messages, p.id);
+    check(!m.withdrawn, "消息已经撤回");
+    m.pinned = Boolean(p.pinned);
+    return m.id;
+  }
+  if (op === "message.send" || op === "task.create") {
+    const room = find(s.channels, p.channel),
+      reply = p.reply ? find(room.messages, p.reply) : null;
+    if (op === "message.send")
+      return message(
+        room,
+        string(p.text || (p.docs?.length ? "分享资料" : ""), "消息"),
+        p.actorName || "我",
+        {
+          authorId: p.actorId || "owner",
+          docs: [...new Set(p.docs || [])].map((key) => find(s.docs, key).id),
+          ...(reply ? { reply: reply.id } : {}),
+        },
+      ).id;
+    const origin = p.origin ? find(room.messages, p.origin) : null;
+    check(!origin?.withdrawn, "消息已经撤回");
+    check(!origin?.task, "消息已经关联任务");
+    return makeTask(
+      s,
+      room,
+      find(s.assistants, p.assistant || room.assistantId),
+      p.text ?? origin?.body,
+      p.docs || origin?.docs || [],
+      origin,
+      p,
+    ).id;
+  }
+  const t = find(s.tasks, p.id);
+  if (p.expectedVersion !== undefined)
+    check(
+      t.versions.at(-1) === p.expectedVersion,
+      "交付物已有新版，请查看后再操作",
+    );
+  switch (op) {
+    case "session.rename":
+      t.title = string(p.title, "会话名称", 120);
+      t.updated = now();
+      break;
+    case "session.pin":
+      check(typeof p.pinned === "boolean", "置顶开关无效");
+      t.pinned = p.pinned;
+      break;
+    case "session.model": {
+      check(!["accepted", "archived"].includes(t.status), "任务已经验收");
+      Object.assign(t, sessionModel(t.engine, p.model, p.effort));
+      log(
+        t,
+        "已设置后续轮次模型 · " +
+          (t.model || "引擎默认") +
+          (t.effort ? " · " + t.effort : ""),
+      );
+      break;
+    }
+    case "session.enqueue": {
+      check(!["accepted", "archived"].includes(t.status), "任务已经验收");
+      const text = string(p.text, "排队消息");
+      const queue = (t.followups ??= []);
+      check(queue.length < 100, "队列已满，请先处理现有消息");
+      const item = { id: id(), text, at: now() };
+      if (p.sourceMessage) {
+        item.sourceMessage = p.sourceMessage;
+        (t.messageSources ??= []).push({ ...p.sourceMessage, queueId: item.id, at: item.at });
+      }
+      queue.push(item);
+      advanceFollowup(t);
+      return item.id;
+    }
+    case "session.move":
+    case "session.recall":
+    case "session.jump": {
+      const queue = t.followups || [];
+      const index = queue.findIndex((x) => x.id === p.item);
+      check(index !== -1, "该条消息已开始运行或已被撤回");
+      check(
+        t.status !== "running" || queue[index].sendingEpoch !== t.epoch,
+        "这条消息正在传给当前轮次",
+      );
+      if (op === "session.move") {
+        check(p.delta === -1 || p.delta === 1, "移动方向无效");
+        const target = index + p.delta;
+        check(target >= 0 && target < queue.length, "消息已经位于队列边界");
+        queue.splice(target, 0, queue.splice(index, 1)[0]);
+      } else {
+        if (op === "session.jump")
+          check(
+            ["running", "queued", "ready", "review"].includes(t.status),
+            "请先继续会话或答复当前问题",
+          );
+        const [item] = queue.splice(index, 1);
+        if (op === "session.jump") {
+          if (t.status === "running") {
+            prioritizeFollowup(t, item);
+            break;
+          }
+          t.status = "queued";
+          t.notes.push(item.text);
+          log(t, item.text, "user");
+          log(t, "已跳队，此条要求将优先执行");
+        }
+      }
+      break;
+    }
+    case "session.holdQueue":
+      check(!["accepted", "archived"].includes(t.status), "任务已经验收");
+      check(typeof p.hold === "boolean", "队列开关无效");
+      t.queueHeld = p.hold;
+      advanceFollowup(t);
+      break;
+    case "task.note": {
+      check(!["accepted", "archived"].includes(t.status), "任务已经验收");
+      const note = string(p.text, "补充要求");
+      if (t.status === "running") {
+        prioritizeFollowup(t, { id: id(), text: note, at: now() });
+        break;
+      }
+      t.notes.push(note);
+      log(t, note, "user");
+      if (["ready", "review"].includes(t.status)) {
+        const message = t.status === "ready" ? "已加入执行队列" : "已加入修订队列";
+        t.status = "queued";
+        log(t, message);
+      }
+      break;
+    }
+    case "task.pause":
+      check(["queued", "running"].includes(t.status), "当前不能暂停");
+      t.epoch++;
+      t.status = "paused";
+      log(t, "已暂停，可从已保存的上下文重新执行");
+      break;
+    case "task.answer": {
+      check(t.status === "waiting" && t.question, "此问题已经处理");
+      check(t.question.kind !== "handoff", "请在本人操作卡上确认完成");
+      check(!p.question || p.question === t.question.id, "此决策卡已经更新");
+      const choice = string(p.text, "答复", 4000);
+      check(
+        !t.question.options.length || t.question.options.includes(choice),
+        "请选择卡片中的选项",
+      );
+      t.notes.push(t.question.text + " → " + choice);
+      log(t, choice, "user");
+      t.question = null;
+      t.status = "queued";
+      break;
+    }
+    case "session.handoff":
+      check(
+        ["running", "queued", "paused", "review", "failed"].includes(t.status),
+        "当前会话不能交接",
+      );
+      check(t.question?.kind !== "handoff", "此会话已有待完成的本人操作");
+      requestHandoff(s, t, p.step);
+      break;
+    case "task.handback": {
+      const q = t.question;
+      check(
+        t.status === "waiting" && q?.kind === "handoff" && q.id === p.question,
+        "此交接已被处理",
+      );
+      check(
+        (p.actorId || "owner") === q.assignee ||
+          (p.actorId || "owner") === "owner",
+        "请由任务发起人或空间所有者确认",
+      );
+      check(p.outcome === "done" || p.outcome === "pause", "请选择继续或暂缓");
+      const done = p.outcome === "done";
+      if (done) t.notes.push("本人已在工作台外完成此步骤：" + q.text);
+      if (done) t.question = null;
+      t.status = done ? "queued" : "paused";
+      log(
+        t,
+        (p.actorName || "我") +
+          (done ? "已完成本人操作，交还给助手" : "已暂缓本人操作"),
+        "user",
+      );
+      break;
+    }
+    case "task.resume":
+      check(["paused", "failed"].includes(t.status), "当前不能继续");
+      if (t.question?.kind === "handoff") {
+        t.status = "waiting";
+        log(t, "继续等待本人确认");
+        break;
+      }
+      t.status = "queued";
+      log(t, "已重新排队");
+      break;
+    case "task.prioritize":
+      check(t.status === "queued", "只有队列中的任务可以提前");
+      t.priority = Date.now();
+      log(t, "已移到队首");
+      break;
+    case "task.revise": {
+      check(t.status === "review", "当前没有待验收稿件");
+      const note = string(p.text, "修改意见");
+      t.notes.push(note);
+      log(t, note, "user");
+      t.status = "queued";
+      break;
+    }
+    case "task.accept":
+      check(t.status === "review", "当前没有待验收稿件");
+      check(!t.followups?.length, "请先执行或撤回排队中的要求，再验收任务");
+      t.status = "accepted";
+      log(t, "已通过验收");
+      message(
+        find(s.channels, t.channel),
+        "已验收第 " + t.versions.length + " 稿。",
+        p.actorName || "我",
+        { reply: t.origin, relatedTask: t.id, authorId: p.actorId || "owner" },
+      );
+      break;
+    case "task.archive":
+      check(t.status === "accepted", "请先验收");
+      t.status = "archived";
+      log(t, "任务已归档");
+      break;
+    case "task.fork": {
+      const baseVersion = p.version || t.versions.at(-1);
+      const base = baseVersion
+        ? find(
+            t.versions.map((key) => find(s.docs, key)),
+            baseVersion,
+          )
+        : null;
+      const next = makeTask(
+        s,
+        find(s.channels, t.channel),
+        find(s.assistants, t.assistant),
+        string(p.text ?? t.prompt, "任务"),
+        [],
+        null,
+        p,
+      );
+      next.inputs = structuredClone(t.inputs);
+      if (base)
+        next.inputs.push({
+          id: base.id,
+          title: base.title,
+          body: base.body,
+          files: base.files || [],
+        });
+      next.parent = t.id;
+      next.role = t.role;
+      next.memory = t.memory;
+      next.skills = structuredClone(t.skills || []);
+      next.tools = [...(t.tools || [])];
+      next.engine = t.engine;
+      Object.assign(
+        next,
+        sessionModel(
+          t.engine,
+          p.version ? (base?.model ?? t.model) : t.model,
+          p.version ? (base?.effort ?? t.effort) : t.effort,
+        ),
+      );
+      next.repository = t.repository || null;
+      next.baseCommit = base?.commit || null;
+      next.notes = [...(p.version ? base?.notes || t.notes : t.notes)];
+      log(next, "从任务「" + t.title + "」派生");
+      return next.id;
+    }
+    default:
+      throw new Error("未知操作");
+  }
+  return t.id;
+}

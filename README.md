@@ -1,25 +1,40 @@
 # Daily
 
-Daily 是面向内部 FDE 团队的 Agent 工作台。在同一次企业交付中，它先协助调研与问题诊断，再协助软件开发；是否消项取决于现场效果，而不是开发任务是否关闭。
+Daily 是面向个人、一人公司（OPC 创业者）和小团队的本地优先多 Bot 协作工作台，Mac 优先并兼顾 Windows。产品深度优化 FDE 从现场采集、证据溯源、方案共创、审批执行到业务验收的全流程（是否消项取决于现场效果，而非开发任务是否关闭），也支持用自由会话和自定义 Bot 处理日常工作。
 
 ## 当前文档
 
+- [产品蓝图 v1](docs/product-blueprint-v1.md)
 - [产品边界与权威决策](docs/product-boundary.md)
+- [工作台启动与使用](apps/workbench/README.md)
 - [实现 Issue 清单](docs/issue-roadmap.md)
 - [产品需求文档](consulting-problem-delivery-prd.md)
 - [桌面客户端实施计划](desktop-client-implementation-plan.md)
 - [Plane 源码基础与复用边界](docs/architecture/plane-base.md)
 
-## 产品方向
+## 运行 Daily 工作台
 
-首版目标是 Electron 客户端、Supabase 权威数据、本地与独立托管的云端 Runtime。Plane 和 Multica 提供设计参考，不是运行依赖。下列命令与测试对应仓库现有的本地原型，并非云端产品的验收证明。
-
-## 运行桌面原型
+`apps/workbench/` 是 Daily 统一桌面工作台（已合入 Wave 1–2：本地优先宿主、时效激活码门禁、本机 Agent/对话扫描、FDE 问题闭环、企业流程图谱内置 MCP、macOS Turn Island）。工作台宿主使用 Node.js 22.15+，默认监听 `127.0.0.1:43821`，数据保存在 `~/.daily-workbench`。可以用 `DAILY_WORKBENCH_PORT` 与 `DAILY_WORKBENCH_DATA` 指定端口和目录。
 
 ```bash
-cd apps/desktop
-npm install
-npm run web
+npm run workbench:host
+npm run test:workbench
+```
+
+宿主可从浏览器打开。启动 Electron 窗口前先安装桌面依赖，再执行桌面入口。Electron 窗口可连接同端口上已经启动的同版宿主，也可按需启动宿主。
+
+```bash
+npm --prefix apps/workbench ci --workspaces=false
+npm run workbench:desktop
+```
+
+## 运行现有 FDE 桌面入口
+
+`apps/desktop/` 保留早期 FDE 桌面原型，使用 Daily 自有领域模型、Runtime 和连接器；统一工作台与分期进展见[产品蓝图](docs/product-blueprint-v1.md)和[实现 Issue 清单](docs/issue-roadmap.md)。Plane 与 Multica 的关系见[产品边界](docs/product-boundary.md)。
+
+```bash
+npm --prefix apps/desktop install --workspaces=false
+npm --prefix apps/desktop run web
 ```
 
 `npm run web` 用浏览器预览渲染层。运行 Electron 桌面窗口使用 `npm run dev`。

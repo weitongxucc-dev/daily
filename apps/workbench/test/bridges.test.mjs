@@ -1,0 +1,27 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { initial,runCommand } from "../model.mjs";
+import { bridgeCommand } from "../bridges.mjs";
+test("两个频道须被宿主授权，文本分享后回复回原话题，解除连接即失效",()=>{
+ const db=initial(),a=db.spaces[0],owner={id:"owner",local:true,role:"owner",name:"我"};
+ const otherId=runCommand(db,"space.create",{name:"文案"});
+ const b=db.spaces.find(s=>s.id===otherId);
+ const from=a.channels[0],to=b.channels[0],cmd=(actor,op,p)=>bridgeCommand(db,actor,"cross."+op,p);
+ const params={space:a.id,channel:from.id,targetSpace:b.id,targetChannel:to.id};
+ const acl={id:"a",role:"member",space:a.id,name:"甲"}, peer={id:"b",role:"member",space:b.id,name:"乙"};
+ assert.throws(()=>cmd(acl,"connect",params));
+ assert.throws(()=>cmd(owner,"connect",{...params,targetChannel:b.channels[1].id}));
+ const link=cmd(owner,"connect",params);assert.equal(cmd(owner,"connect",params),link);
+ const doc=runCommand(db,"doc.save",{space:a.id,title:"本地材料",body:"内容不外发"});
+ const message=runCommand(db,"message.send",{space:a.id,channel:from.id,text:"需要核对",docs:[doc]});
+ const mid=cmd(acl,"share",{space:a.id,message,link});assert.equal(to.messages.length,1);
+ assert.equal(to.messages[0].body,"需要核对");assert.equal(to.messages[0].docs,undefined);
+ assert.equal(cmd(acl,"share",{space:a.id,message,link}),mid);
+ assert.throws(()=>cmd({...peer,role:"viewer"},"reply",{space:b.id,link,message:mid,text:"已核对"}));
+ cmd(peer,"reply",{space:b.id,link,message:mid,text:"已核对"});
+ assert.equal(from.messages.at(-1).reply,message);assert.equal(from.messages.at(-1).body,"已核对");
+ assert.equal(to.messages.at(-1).reply,mid);
+ from.messages[0].privateOwner="owner";assert.throws(()=>cmd(acl,"share",{space:a.id,message,link}));
+ cmd(owner,"disconnect",{space:a.id,link});
+ assert.throws(()=>cmd(peer,"reply",{space:b.id,link,message:mid,text:"关闭后"}));assert.equal(b.bridges.length,0);
+});

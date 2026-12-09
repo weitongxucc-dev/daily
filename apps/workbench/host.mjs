@@ -1,0 +1,1220 @@
+import { fileDeskCommand, workspaceSnapshot } from "./file-desk.mjs";
+import http from "node:http";
+import net from "node:net";
+import defaults from "./local-defaults.cjs";
+import { bridgeCommand } from "./bridges.mjs";
+import { augmentTask, invokeTool, manageTool } from "./toolbox.mjs";
+import { connectorCommand, useConnector } from "./mcp-http.mjs";
+import { allowSiteVersion, siteListener } from "./site-listener.mjs";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import {
+  existsSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+  renameSync,
+  mkdirSync,
+  rmSync,
+  constants,
+  openSync,
+  closeSync,
+  lstatSync,
+  fstatSync,
+  readSync,
+} from "node:fs";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { homedir, tmpdir } from "node:os";
+import {
+  initial,
+  runCommand,
+  complete,
+  advanceFollowup,
+  log,
+  find,
+  makeTask,
+  requestHandoff,
+  check,
+  id,
+  now,
+} from "./model.mjs";
+import { execute, availability } from "./engines.mjs";
+import {
+  importExternalSessions,
+  scanExternalSessions,
+  scanLocalAgents,
+} from "./scanner.mjs";
+import {
+  startMeasurement,
+  updateMeasurement,
+  endMeasurement,
+  recoverMeasurements,
+} from "./usage.mjs";
+import {
+  checkout,
+  checkpoint,
+  importRepository,
+  inspectTree,
+} from "./worktrees.mjs";
+import { pairedListener } from "./pairing.mjs";
+import { fireSchedule } from "./schedules.mjs";
+import { maxUpload, mediaName, receiveMedia, saveMedia, streamMedia } from "./media.mjs";
+import { identity, authorize, manageSpace, publicSpace } from "./access.mjs";
+import {
+  synchronizePrivacy,
+  scopedSpace,
+  authorizeContent,
+  destinationOwner,
+} from "./privacy.mjs";
+import { readDelivery } from "./deliveries.mjs";
+import {
+  managePublication,
+  publicationSummary,
+  servePublication,
+} from "./publications.mjs";
+import { workspaceChanges, deliveryChanges } from "./review.mjs";
+import { readLibrary, editLibrary, librarySummary } from "./library.mjs";
+import { execFileSync } from "node:child_process";
+import { addLoopIntake, applyCollectionCards, fdeContext, initializeLoops } from "./fde-loops.mjs";
+import {
+  exportGraph, graphSnapshot, initializeGraph,
+  proposeGraph, queryGraph, traceProcess,
+} from "./enterprise-graph.mjs";
+import { hydrateEvidenceInputs } from "./fde-inputs.mjs";
+import { createLicense } from "./license.mjs";
+import { turnIslandState, validQuickAnswer } from "./turn-island-state.mjs";
+
+const root = dirname(fileURLToPath(import.meta.url));
+const build = JSON.parse(
+  readFileSync(join(root, "package.json"), "utf8"),
+).version;
+const folder = resolve(defaults.data);
+const port = defaults.port;
+const file = join(folder, "workspace.json");
+let state, license, site, pairing, islandDropKey;
+const clients = new Set();
+const running = new Map();
+function persist(next) {
+  next.revision++;
+  const temp = file + ".tmp";
+  writeFileSync(temp, JSON.stringify(next), {
+    encoding: "utf8",
+    mode: 0o600,
+    flush: true,
+  });
+  renameSync(temp, file);
+  state = next;
+  for (const res of clients) res.write("data: " + next.revision + "\n\n");
+}
+function change(fn) {
+  const next = structuredClone(state);
+  const result = fn(next);
+  for (const s of next.spaces) synchronizePrivacy(s);
+  persist(next);
+  return result;
+}
+function finishRun(sid, tid, epoch, fn) {
+  const s = find(state.spaces, sid),
+    t = find(s.tasks, tid);
+  if (t.status !== "running" || t.epoch !== epoch) return;
+  change((next) => {
+    const s = find(next.spaces, sid);
+    fn(s, find(s.tasks, tid));
+  });
+}
+export function applyFdeResponse(s, t, decision) {
+  const notices = [];
+  if (Object.hasOwn(decision, "collect")) {
+    try {
+      const loop = s.loops.find((entry) => entry.id === t.fde?.loopId);
+      check(loop && !t.privateOwner, "请在共享问题闭环中派发采集卡");
+      const cards = applyCollectionCards(loop, decision.collect, t.id);
+      if (cards.length) notices.push("已派发 " + cards.length + " 张现场采集卡。");
+    } catch (error) {
+      notices.push("采集卡未建立 · " + error.message);
+    }
+  }
+  if (Object.hasOwn(decision, "graphProposals")) {
+    try {
+      check(!t.privateOwner, "请在共享会话中提交企业图谱提案");
+      const proposals = proposeGraph(s, decision.graphProposals, {
+        sourceRunId: t.id, ...(t.fde ? { loopId: t.fde.loopId } : {}),
+      });
+      if (proposals.length) notices.push("已提交 " + proposals.length + " 项图谱提案，等待确认。");
+    } catch (error) {
+      notices.push("图谱提案未建立 · " + error.message);
+    }
+  }
+  return notices;
+}
+
+async function run(sid, tid) {
+  const controller = new AbortController();
+  running.set(tid, controller);
+  let epoch;
+  try {
+    const s = find(state.spaces, sid);
+    change((next) => {
+      const t = find(find(next.spaces, sid).tasks, tid);
+      epoch = ++t.epoch;
+      t.status = "running";
+      log(t, "宿主已开始执行 · " + t.engine);
+    });
+    const t = structuredClone(find(find(state.spaces, sid).tasks, tid));
+    const loop = s.loops?.find((loop) => loop.id === t.fde?.loopId);
+    if (loop && !loop.deletedAt && !t.fde.diagnosis.diagnosisVersion) {
+      const latest = fdeContext(s, loop);
+      t.fde = latest.context;
+      const known = new Set(t.inputs.map((d) => d.id));
+      for (const id of latest.docIds) {
+        if (known.has(id)) continue;
+        const { title, body, files = [] } = find(s.docs, id);
+        t.inputs.push({ id, title, body, files });
+      }
+    }
+    t.graphProposalsAllowed = !t.privateOwner;
+    await augmentTask(t, controller.signal);
+    const evidenceBot = s.assistants.some((a) => a.id === t.assistant && a.marketRole === "fde-evidence");
+    if ((loop || evidenceBot) && t.engine !== "local")
+      await hydrateEvidenceInputs(folder, s, t, controller.signal);
+    if (!executionAvailable()) return;
+    const current = find(find(state.spaces, sid).tasks, tid);
+    if (current.status !== "running" || current.epoch !== epoch) return;
+    const cwd = checkout(folder, sid, t);
+    const prior = t.versions.length ? find(s.docs, t.versions.at(-1)) : null;
+    const previous = prior
+      ? prior.body +
+        (prior.files?.length ? "\n" + JSON.stringify(prior.files) : "")
+      : "";
+    let lines = 0,
+      pending = [],
+      flushTimer;
+    function flush() {
+      const batch = pending;
+      pending = [];
+      if (batch.length)
+        finishRun(sid, tid, epoch, (_, current) => {
+          for (const entry of batch) log(current, entry, "engine");
+        });
+    }
+    function report(entry) {
+      if (lines >= 60 && !entry.includes("完成本轮")) return;
+      lines++;
+      pending.push(entry);
+      if (!flushTimer)
+        flushTimer = setTimeout(() => {
+          flushTimer = null;
+          flush();
+        }, 400);
+    }
+    if (!executionAvailable()) return;
+    let body,
+      measured = false,
+      engineCompleted = false;
+    const rates = find(state.spaces, sid).usageRates || [];
+    function metering(f) {
+      change((next) => f(find(find(next.spaces, sid).tasks, tid)));
+    }
+    try {
+      if (t.engine !== "local") {
+        metering((current) => startMeasurement(current, rates));
+        measured = true;
+      }
+      body = await execute(
+        t,
+        previous,
+        cwd,
+        controller.signal,
+        report,
+        (steer) => {
+          controller.steer = steer;
+          setImmediate(pump);
+        },
+        (reading) =>
+          metering((current) =>
+            updateMeasurement(current, epoch, reading, rates),
+          ),
+        graphSnapshot(s),
+      );
+      engineCompleted = true;
+      controller.steer = null;
+      await controller.sending;
+    } finally {
+      if (measured)
+        metering((current) =>
+          endMeasurement(
+            current,
+            epoch,
+            engineCompleted
+              ? "completed"
+              : controller.signal.aborted
+                ? "interrupted"
+                : "failed",
+          ),
+        );
+      clearTimeout(flushTimer);
+      flush();
+    }
+    if (!executionAvailable()) return;
+    const usedModel = { model: t.model || "", effort: t.effort || "" };
+    let decision;
+    if (t.engine !== "local") {
+      try {
+        decision = JSON.parse(
+          body
+            .trim()
+            .replace(/^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$/g, ""),
+        );
+      } catch {}
+    }
+    finishRun(sid, tid, epoch, (s, t) => {
+      let actionText = "";
+      if (decision && (Object.hasOwn(decision, "collect") || Object.hasOwn(decision, "graphProposals"))) {
+        const notices = applyFdeResponse(s, t, decision);
+        for (const note of notices) log(t, note);
+        actionText = notices.join("\n") || "本轮没有新增采集卡或图谱提案。";
+      }
+      if (typeof decision?.handoff === "string" && decision.handoff.trim()) {
+        requestHandoff(s, t, decision.handoff.trim().slice(0, 900));
+        return;
+      }
+      if (
+        typeof decision?.ask === "string" &&
+        decision.ask.trim() &&
+        Array.isArray(decision.options)
+      ) {
+        t.question = {
+          id: id(),
+          text: decision.ask.slice(0, 900),
+          options: decision.options
+            .filter((o) => typeof o === "string" && o.trim())
+            .slice(0, 8)
+            .map((o) => o.slice(0, 160)),
+        };
+        t.status = "waiting";
+        log(t, t.question.text, "question");
+        return;
+      }
+      const delivery =
+        t.engine === "local" ? { body, files: [] }
+          : actionText ? readDelivery(JSON.stringify({
+              delivery: [decision.delivery, actionText].filter((text) => typeof text === "string" && text).join("\n\n"),
+              files: decision.files ?? [],
+            })) : readDelivery(body);
+      const commit = checkpoint(
+        cwd,
+        t.id,
+        t.versions.length + 1,
+        delivery.body,
+        delivery.files,
+      );
+      complete(s, t, delivery.body, delivery.files);
+      Object.assign(find(s.docs, t.versions.at(-1)), { commit, ...usedModel });
+      advanceFollowup(t);
+    });
+  } catch (e) {
+    finishRun(sid, tid, epoch, (_, t) => {
+      t.status = "failed";
+      log(t, e.message, "error");
+    });
+  } finally {
+    running.delete(tid);
+    setImmediate(pump);
+  }
+}
+function executionAvailable() {
+  if (license.status().canExecute) return true;
+  const isRunning = (task) => task.status === "running" && running.has(task.id);
+  if (running.size && state.spaces.some((s) => s.tasks.some(isRunning))) {
+    change((next) => {
+      for (const s of next.spaces)
+        for (const t of s.tasks)
+          if (isRunning(t)) {
+            t.status = "paused";
+            t.epoch++;
+            log(t, "授权失效，已暂停执行。续期后可继续此会话。");
+          }
+    });
+  }
+  for (const runner of running.values()) runner.abort();
+  return false;
+}
+function pump() {
+  if (!executionAvailable()) return;
+  for (const s of state.spaces)
+    for (const t of s.tasks) {
+      if (running.has(t.id) && t.status !== "running")
+        running.get(t.id).abort();
+      const runner = running.get(t.id);
+      if (t.status === "running" && runner?.steer && !runner.sending) {
+        const item = t.followups?.find((row) => row.steerEpoch === t.epoch);
+        if (item) {
+          const epoch = t.epoch;
+          const update = (f) =>
+            finishRun(s.id, t.id, epoch, (_, current) => {
+              const row = current.followups.find((q) => q.id === item.id);
+              if (row) f(current, row);
+            });
+          update((_, row) => {
+            row.sendingEpoch = epoch;
+          });
+          runner.sending = runner
+            .steer(item.text)
+            .then(
+              () => {
+                update((current, row) => {
+                  current.followups = current.followups.filter(
+                    (q) => q.id !== row.id,
+                  );
+                  current.notes.push(row.text);
+                  log(current, row.text, "user");
+                  log(current, "Codex 已在同一轮接收补充要求");
+                });
+              },
+              () => {
+                update((current, row) => {
+                  delete row.sendingEpoch;
+                  delete row.steerEpoch;
+                  log(current, "本轮未接收插话，已保留在优先跟进队列");
+                });
+              },
+            )
+            .finally(() => {
+              runner.sending = null;
+              setImmediate(pump);
+            });
+        }
+      }
+    }
+  if (running.size >= 2) return;
+  const queue = state.spaces.flatMap((s) =>
+    s.tasks
+      .filter((t) => t.status === "queued" && !running.has(t.id))
+      .map((t) => ({ s, t })),
+  );
+  queue.sort(
+    (a, b) =>
+      (b.t.priority || 0) - (a.t.priority || 0) ||
+      a.t.created.localeCompare(b.t.created),
+  );
+  for (const { s, t } of queue.slice(0, 2 - running.size)) void run(s.id, t.id);
+}
+function tick() {
+  if (!executionAvailable()) return;
+  const time = Date.now();
+  if (
+    state.spaces.some((s) => s.schedules.some((j) => j.active && j.at <= time))
+  )
+    change((next) => {
+      for (const s of next.spaces)
+        for (const j of s.schedules)
+          if (j.active && j.at <= time) {
+            fireSchedule(s, j, makeTask, { time });
+          }
+    });
+  pump();
+}
+const assets = new Map([
+  ["/", ["index.html", "text/html"]],
+  ["/island.html", ["island.html", "text/html"]],
+  ...[
+    "island.js",
+    "island.css",
+    "license-ui.js",
+    "discovery.js",
+    "desk-layout.css",
+    "desk-files.css",
+    "desk-market.css",
+    "desk-plans.css",
+    "desk-shell.js",
+    "desk-files.js",
+    "desk-market.js",
+    "market-catalog.js",
+    "market-connectors.js",
+    "desk-plans.js",
+    "fde-loops.js",
+    "enterprise-graph.js",
+    "fde.css",
+  ].map((file) => [
+    "/" + file,
+    [file, file.endsWith(".js") ? "text/javascript" : "text/css"],
+  ]),
+  ["/app.js", ["app.js", "text/javascript"]],
+  ["/bridges.js", ["bridges.js", "text/javascript"]],
+  ["/tool-catalog.js", ["tool-catalog.js", "text/javascript"]],
+  ["/tools-ui.js", ["tools-ui.js", "text/javascript"]],
+  ["/messages.js", ["messages.js", "text/javascript"]],
+  ["/operations.js", ["operations.js", "text/javascript"]],
+  ["/planning.js", ["planning.js", "text/javascript"]],
+  ["/polls.js", ["polls.js", "text/javascript"]],
+  ["/usage.js", ["usage.js", "text/javascript"]],
+  ["/review.js", ["review.js", "text/javascript"]],
+  ["/publish.js", ["publish.js", "text/javascript"]],
+  ["/library.js", ["library.js", "text/javascript"]],
+  ["/review.css", ["review.css", "text/css"]],
+  ["/style.css", ["style.css", "text/css"]],
+]);
+const executionCommands = new Set([
+  "task.create",
+  "loop.startSession",
+  "message.toSession",
+  "task.fork",
+  "task.resume",
+  "task.revise",
+  "task.note",
+  "task.answer",
+  "session.enqueue",
+  "session.jump",
+  "item.dispatch",
+  "schedule.run",
+]);
+function startsExecution(op, params) {
+  return (
+    executionCommands.has(op) ||
+    (op === "session.holdQueue" && params.hold === false) ||
+    (op === "task.handback" && params.outcome === "done")
+  );
+}
+const available = availability();
+let agentDiscovery;
+const sessionScans = new Map();
+function discoverAgents() {
+  agentDiscovery ??= scanLocalAgents()
+    .then((agents) => {
+      for (const { id, installed } of agents)
+        if (Object.hasOwn(available, id)) available[id] = installed;
+      return agents;
+    })
+    .finally(() => { agentDiscovery = undefined; });
+  return agentDiscovery;
+}
+function discoverSessions(days) {
+  if (!sessionScans.has(days))
+    sessionScans.set(
+      days,
+      scanExternalSessions({ days }).finally(() => sessionScans.delete(days)),
+    );
+  return sessionScans.get(days);
+}
+function discoveryDays(value = 30) {
+  const days = Number(value);
+  check(
+    Number.isInteger(days) && days >= 1 && days <= 365,
+    "扫描天数须在 1 到 365 之间",
+  );
+  return days;
+}
+function sessionReferenceForPeer(task) {
+  if (!task.externalSession) return task;
+  const { cwd, sourceFile, ...externalSession } = task.externalSession;
+  return { ...task, externalSession };
+}
+function json(res, status, value) {
+  res.writeHead(status, { "content-type": "application/json; charset=utf-8" });
+  res.end(JSON.stringify(value));
+}
+function applyHostCommand(currentActor, op, params, requestId, guard) {
+  check(
+    typeof op === "string" &&
+      params &&
+      typeof params === "object" &&
+      !Array.isArray(params),
+    "命令格式无效",
+  );
+  authorize(currentActor, op, params);
+  if (op !== "space.create")
+    authorizeContent(
+      find(state.spaces, params.space),
+      currentActor.id,
+      op,
+      params,
+    );
+  delete params.actorId;
+  delete params.actorName;
+  delete params.sourceMessage;
+  check(
+    typeof requestId === "string" && /^[a-zA-Z0-9-]{8,80}$/.test(requestId),
+    "缺少有效请求编号",
+  );
+  if (startsExecution(op, params)) license.requireExecution();
+  const signature = createHash("sha256")
+    .update(
+      JSON.stringify(
+        currentActor.id === "owner"
+          ? [op, params]
+          : [currentActor.id, op, params],
+      ),
+    )
+    .digest("hex");
+  const cached =
+    Object.hasOwn(state.requests, requestId) && state.requests[requestId];
+  if (cached) {
+    check(cached.signature === signature, "请求编号已用于其他操作");
+    return { id: cached.result, revision: state.revision };
+  }
+  guard?.();
+  params.actorId = currentActor.id;
+  params.actorName = currentActor.name;
+  const result = change((next) => {
+    let key;
+    if (op.startsWith("filedesk.")) {
+      key = fileDeskCommand(
+        find(next.spaces, params.space),
+        currentActor,
+        op,
+        params,
+      );
+    } else if (op.startsWith("cross.")) {
+      key = bridgeCommand(next, currentActor, op, params);
+    } else if (op.startsWith("connector.")) {
+      if (!currentActor.local) throw Error("请在宿主电脑上配置外部连接");
+      key = connectorCommand(find(next.spaces, params.space), op, params);
+    } else if (op.startsWith("tool.")) {
+      key = manageTool(find(next.spaces, params.space), op, params);
+    } else if (op === "publish.visibility") {
+      if (!currentActor.local || !site?.origin)
+        throw Error("需在已配置独立站点入口的宿主上操作");
+      if (params.enabled && params.price && !site.checkout)
+        throw Error("尚未配置支付提供方及公开 HTTPS 地址");
+      key = allowSiteVersion(
+        find(next.spaces, params.space),
+        params.id,
+        params,
+      );
+    } else if (op === "doc.edit" || op === "doc.restore") {
+      key = editLibrary(find(next.spaces, params.space), op, params);
+    } else if (op.startsWith("publish.")) {
+      key = managePublication(find(next.spaces, params.space), op, params);
+    } else if (op === "workspace.attach" || op === "workspace.detach") {
+      check(currentActor.local, "请在宿主电脑上选择代码仓库");
+      const s = find(next.spaces, params.space);
+      s.repository =
+        op === "workspace.attach"
+          ? importRepository(folder, params.path)
+          : null;
+      key = s.id;
+    } else if (op === "task.restore") {
+      const s = find(next.spaces, params.space),
+        t = find(s.tasks, params.id);
+      check(
+        ["review", "accepted", "archived"].includes(t.status),
+        "请等本轮结束后再恢复版本",
+      );
+      check(
+        t.versions.at(-1) === params.expectedVersion,
+        "当前版本已改变，请重新查看",
+      );
+      check(t.versions.includes(params.version), "版本不属于本任务");
+      const source = find(s.docs, params.version),
+        cwd = checkout(folder, s.id, t);
+      const commit = checkpoint(
+        cwd,
+        t.id,
+        t.versions.length + 1,
+        source.body,
+        source.files || [],
+      );
+      t.notes = [...(source.notes || [])];
+      log(t, "从第 " + source.version + " 稿恢复，保留原版本");
+      complete(s, t, source.body, source.files || []);
+      find(s.docs, t.versions.at(-1)).commit = commit;
+      key = t.id;
+    } else if (
+      ["member.save", "member.remove", "space.profile"].includes(op)
+    ) {
+      key = manageSpace(find(next.spaces, params.space), op, params);
+    } else key = runCommand(next, op, params);
+    next.requests[requestId] = { signature, result: key };
+    const keys = Object.keys(next.requests);
+    if (keys.length > 4000) delete next.requests[keys[0]];
+    return key;
+  });
+  if (op === "member.remove") pairing?.removeMember(params.space, params.id);
+  setImmediate(pump);
+  return { id: result, revision: state.revision };
+}
+
+function respondFromIsland(actor, { space, kind, id, taskId, response, requestId }) {
+  const current = find(state.spaces, space);
+  if (kind === "question") {
+    return applyHostCommand(actor, "task.answer", {
+      space, id: taskId, question: id, text: response,
+    }, requestId, () => {
+      const task = find(current.tasks, taskId);
+      check(task.status === "waiting" && id && task.question?.id === id,
+        "此决策卡已处理或更新");
+      check(validQuickAnswer(task.question, response), "请在主窗口回答，或填写有效的单行答复");
+    });
+  }
+  check(kind === "approval" && ["allow", "deny"].includes(response), "灵动岛操作无效");
+  const allow = response === "allow";
+  return applyHostCommand(actor, allow ? "graph.confirm" : "graph.reject", { space, id }, requestId, () => {
+    if (allow) license.requireExecution();
+    const proposal = find(current.pendingProposals, id);
+    authorizeContent(current, actor.id, "graph.confirm", { task: proposal.sourceRunId });
+  });
+}
+
+function readDroppedFile(path, remaining) {
+  const pathError = "拖入项必须是可读取的本地普通文件";
+  check(typeof path === "string" && isAbsolute(path) && path.length <= 4096 && !path.includes("\0"), pathError);
+  const name = mediaName(basename(path));
+  let fd;
+  try {
+    const entry = lstatSync(path);
+    check(entry.isFile(), pathError);
+    fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+    const file = fstatSync(fd);
+    check(file.isFile() && file.ino === entry.ino && file.dev === entry.dev, pathError);
+    check(file.size > 0 && file.size <= remaining, "附件不能为空，单次拖入总量最多 24 MiB");
+    const bytes = Buffer.alloc(file.size + 1);
+    let offset = 0;
+    while (offset < bytes.length) {
+      const read = readSync(fd, bytes, offset, bytes.length - offset, null);
+      if (!read) break;
+      offset += read;
+    }
+    check(offset === file.size, "拖入的文件已改变，请重试");
+    return { bytes: bytes.subarray(0, offset), name };
+  } catch (error) {
+    if (error.code) throw Error(pathError);
+    throw error;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
+function receiveIslandDrop(actor, { space, loop, card, paths, text }, token) {
+  const current = find(state.spaces, space);
+  authorize(actor, "doc.save", { space });
+  const hasFiles = paths !== undefined;
+  if (hasFiles) {
+    const valid = typeof token === "string" && /^[a-f0-9]{64}$/.test(token) &&
+      timingSafeEqual(Buffer.from(token, "hex"), islandDropKey);
+    if (!valid) throw Object.assign(Error("本地文件须从系统拖入灵动岛"), { httpStatus: 403 });
+    check(text === undefined && Array.isArray(paths) && paths.length > 0 && paths.length <= 8,
+      "一次可拖入 1–8 个文件");
+  } else {
+    check(typeof text === "string" && text.trim() && text.length <= 4000, "请输入 1–4000 字的备忘");
+    text = text.trim();
+  }
+  const target = loop === undefined ? null : find(current.loops, loop);
+  check(!target || (!target.deletedAt && target.stage !== "closed"), "闭环已关闭或删除，请重新选择");
+  if (card !== undefined) {
+    check(target, "请选择采集卡所属的闭环");
+    authorize(actor, "loop.cardRespond", { space });
+    check(find(target.collectionCards, card).status === "pending", "采集卡已处理，请重新选择");
+  }
+  const dropped = [];
+  let remaining = maxUpload;
+  for (const path of hasFiles ? [...new Set(paths)] : []) {
+    const file = readDroppedFile(path, remaining);
+    remaining -= file.bytes.length;
+    dropped.push(file);
+  }
+  return change((next) => {
+    const s = find(next.spaces, space);
+    const docIds = dropped.map(({ bytes, name }) => {
+      const doc = saveMedia(folder, bytes, name);
+      s.docs.unshift({ ...doc, creatorId: actor.id, editorId: actor.id, editor: actor.name });
+      return doc.id;
+    });
+    if (text && !card) docIds.push(runCommand(next, "doc.save", {
+      space, title: text.split(/\r?\n/)[0].slice(0, 120).trim() || "灵动岛备忘",
+      body: text, actorId: actor.id, actorName: actor.name,
+    }));
+    if (card) {
+      const currentCard = find(target.collectionCards, card);
+      runCommand(next, "loop.cardRespond", {
+        space, id: loop, cardId: card, status: "fulfilled",
+        responseText: text ?? currentCard.responseText,
+        attachmentDocIds: [...currentCard.attachmentDocIds, ...docIds],
+        actorId: actor.id, actorName: actor.name,
+      });
+    } else if (target) {
+      addLoopIntake(find(s.loops, loop), {
+        source: { id: id(), channel: null, at: now(), author: actor.name },
+        body: text ?? "通过灵动岛添加了附件",
+        docIds,
+      });
+    }
+    return { docIds, ...(card ? { cardId: card } : {}) };
+  });
+}
+
+async function handle(req, res, paired = false) {
+  try {
+    const host = req.headers.host || "";
+    const bound = server.address().port;
+    if (!paired && !["127.0.0.1:" + bound, "localhost:" + bound].includes(host))
+      return json(res, 403, { error: "本地宿主名称无效" });
+    if (
+      !paired &&
+      req.headers.origin &&
+      req.headers.origin !== "http://" + host
+    )
+      return json(res, 403, { error: "请求来源无效" });
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader(
+      "Content-Security-Policy",
+      "default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    );
+    const url = new URL(req.url, "http://localhost");
+    const path = url.pathname;
+    const actor = identity(state, paired);
+    if (path === "/api/island" || path.startsWith("/api/island/") || path === "/island.html") {
+      if (!actor.local)
+        return json(res, 403, { error: "灵动岛仅限本机" });
+      if (req.method === "GET" && path === "/api/island")
+        return json(res, 200, turnIslandState(state.spaces, { actorId: actor.id }));
+      if (req.method === "POST" && ["/api/island/respond", "/api/island/drop"].includes(path)) {
+        check(req.headers["content-type"]?.split(";")[0] === "application/json", "需要 JSON 请求");
+        const data = await readJson(req, 65_536);
+        check(data && typeof data === "object" && !Array.isArray(data), "灵动岛请求无效");
+        return path === "/api/island/respond"
+          ? json(res, 200, respondFromIsland(identity(state, paired), data))
+          : json(res, 201, receiveIslandDrop(identity(state, paired), data, req.headers["x-daily-island-drop"]));
+      }
+    }
+    if (path.startsWith("/api/discovery/")) {
+      if (!actor.local)
+        return json(res, 403, { error: "请在宿主电脑上扫描和导入本机对话" });
+      if (req.method === "GET" && path === "/api/discovery/agents")
+        return json(res, 200, { agents: await discoverAgents() });
+      if (req.method === "GET" && path === "/api/discovery/sessions") {
+        const days = discoveryDays(url.searchParams.get("days") ?? undefined);
+        return json(res, 200, { days, projects: await discoverSessions(days) });
+      }
+      if (req.method === "POST" && path === "/api/discovery/import") {
+        check(
+          req.headers["content-type"]?.split(";")[0] === "application/json",
+          "需要 JSON 请求",
+        );
+        const input = await readJson(req, 50_000).catch(() => {
+          throw Error("导入请求格式无效");
+        });
+        check(input && typeof input === "object", "导入请求格式无效");
+        const { space, selection } = input;
+        check(
+          Array.isArray(selection) && selection.length > 0 && selection.length <= 500 &&
+            selection.every((id) => typeof id === "string" && /^[a-f0-9]{64}$/.test(id)),
+          "请选择有效的本机会话",
+        );
+        find(state.spaces, space);
+        const projects = await discoverSessions(discoveryDays(input.days));
+        const result = change((next) =>
+          importExternalSessions(next, selection, { space, projects }),
+        );
+        return json(res, 200, { ...result, revision: state.revision });
+      }
+      return json(res, 404, { error: "发现接口不存在" });
+    }
+    if (req.method === "GET" && path === "/api/license")
+      return json(res, 200, license.status());
+    if (req.method === "POST" && path === "/api/license/activate") {
+      if (!actor.local)
+        return json(res, 403, { error: "请在宿主电脑上兑换邀请码" });
+      check(
+        req.headers["content-type"]?.split(";")[0] === "application/json",
+        "需要 JSON 请求",
+      );
+      const { code } = await readJson(req, 8192);
+      const current = license.activate(code);
+      json(res, 200, current);
+      setImmediate(tick);
+      return;
+    }
+    const actorSpaces = paired
+      ? state.spaces.filter((s) => s.id === actor.space)
+      : state.spaces;
+    const visibleSpaces = actorSpaces.map((s) => scopedSpace(s, actor.id));
+    if (req.method === "POST" && path === "/api/connector") {
+      if (!actor.local)
+        return json(res, 403, { error: "外部工具仅在宿主电脑上使用" });
+      if (req.headers["content-type"]?.split(";")[0] !== "application/json")
+        throw Error("需要 JSON 输入");
+      const p = await readJson(req, 120000),
+        s = find(state.spaces, p.space),
+        conn = find(s.connectors || [], p.id);
+      license.requireExecution();
+      return json(res, 200, { result: await useConnector(conn, p.action, p) });
+    }
+    if (req.method === "POST" && path === "/api/tool-preview") {
+      if (!req.headers["content-type"]?.startsWith("application/json"))
+        throw Error("需要 JSON 输入");
+      const p = await readJson(req, 410000),
+        who = identity(state, paired);
+      authorize(who, "tool.preview", p);
+      const space = find(state.spaces, p.space);
+      if (!Object.hasOwn(space.toolbox || {}, p.tool))
+        throw Error("此空间未安装工具");
+      license.requireExecution();
+      return json(res, 200, { text: await invokeTool(p.tool, p.text) });
+    }
+    if (req.method === "POST" && path === "/api/upload") {
+      check(
+        req.headers["content-type"] === "application/octet-stream",
+        "需要二进制文件",
+      );
+      const q = new URL(req.url, "http://localhost").searchParams;
+      const s = find(visibleSpaces, q.get("space"));
+      authorize(actor, "doc.save", { space: s.id });
+      const bytes = await receiveMedia(req);
+      const currentActor = identity(state, paired);
+      authorize(currentActor, "doc.save", { space: s.id });
+      const owner = destinationOwner(
+        find(state.spaces, s.id),
+        q.get("channel"),
+        currentActor.id,
+      );
+      const d = saveMedia(folder, bytes, q.get("name"));
+      Object.assign(d, {
+        creatorId: currentActor.id,
+        editorId: currentActor.id,
+        editor: currentActor.name,
+      });
+      if (owner) d.privateOwner = owner;
+      change((next) => find(next.spaces, s.id).docs.unshift(d));
+      return json(res, 201, { id: d.id });
+    }
+    if (req.method === "GET" && path.startsWith("/media/")) {
+      const d = visibleSpaces
+        .flatMap((s) => s.docs)
+        .find((d) => d.id === path.slice(7));
+      if (!d?.blob) return json(res, 404, { error: "附件不存在" });
+      return streamMedia(
+        folder,
+        req,
+        res,
+        d,
+        new URL(req.url, "http://localhost").searchParams.has("download"),
+      );
+    }
+    if (path === "/api/devices" && req.method === "GET") {
+      if (paired) return json(res, 403, { error: "设备管理仅限宿主电脑" });
+      const space = find(
+        state.spaces,
+        new URL(req.url, "http://localhost").searchParams.get("space"),
+      );
+      return json(res, 200, {
+        enabled: Boolean(pairing),
+        devices: pairing?.list(space.id) || [],
+      });
+    }
+    if (!paired && path === "/api/pairing" && req.method === "POST") {
+      check(
+        req.headers["content-type"] === "application/json",
+        "需要 JSON 请求",
+      );
+      check(pairing, "尚未启用手机接入，请配置局域网地址和 TLS 证书");
+      const options = await readJson(req, 4096);
+      const s = find(state.spaces, options.space || state.spaces[0].id);
+      const member = options.member || "owner";
+      if (member !== "owner") find(s.members || [], member);
+      const label = String(options.label || "配对设备").trim();
+      check(label && label.length <= 60, "设备名需要 1–60 个字");
+      return json(res, 200, pairing.issue({ space: s.id, member, label }));
+    }
+    if (path === "/api/devices/revoke" && req.method === "POST") {
+      if (paired) return json(res, 403, { error: "设备管理仅限宿主电脑" });
+      check(
+        req.headers["content-type"]?.split(";")[0] === "application/json",
+        "需要 JSON 请求",
+      );
+      const options = await readJson(req, 4096);
+      check(pairing?.revoke(options.space, options.id), "设备已断开或不存在");
+      return json(res, 200, { revoked: true });
+    }
+    if (req.method === "GET" && assets.has(path)) {
+      const [filename, mime] = assets.get(path);
+      res.writeHead(200, { "content-type": mime + "; charset=utf-8" });
+      return res.end(readFileSync(join(root, "public", filename)));
+    }
+    if (req.method === "GET" && path === "/api/health")
+      return json(res, 200, {
+        app: defaults.appId,
+        version: defaults.hostVersion,
+        build,
+        port: bound,
+      });
+    if (req.method === "GET" && path === "/api/workspace-snapshot") {
+      if (!actor.local) return json(res, 403, { error: "请在本机浏览工作区" });
+      const q = new URL(req.url, "http://localhost").searchParams;
+      return json(
+        res,
+        200,
+        workspaceSnapshot(folder, find(visibleSpaces, q.get("space")), q),
+      );
+    }
+    if (req.method === "GET" && path === "/api/tree") {
+      const q = new URL(req.url, "http://localhost").searchParams;
+      const t = find(find(visibleSpaces, q.get("space")).tasks, q.get("task"));
+      return json(
+        res,
+        200,
+        inspectTree(
+          join(folder, "sessions", t.id),
+          q.get("blob"),
+          q.get("q") || "",
+          q.has("dir") ? q.get("dir") : undefined,
+        ),
+      );
+    }
+    if (req.method === "GET" && path === "/api/loops") {
+      const s = find(visibleSpaces, url.searchParams.get("space"));
+      const key = url.searchParams.get("id");
+      return json(res, 200, key ? { loop: find(s.loops, key) } : { loops: s.loops });
+    }
+    if (req.method === "GET" && path.startsWith("/api/graph")) {
+      const s = find(visibleSpaces, url.searchParams.get("space"));
+      const graph = graphSnapshot(s);
+      const q = url.searchParams;
+      if (path === "/api/graph")
+        return json(res, 200, queryGraph(graph, {
+          query: q.get("q") || "", kind: q.get("kind") || "", nodeId: q.get("node") || "",
+          offset: Number(q.get("offset") || 0),
+        }));
+      if (path === "/api/graph/trace")
+        return json(res, 200, traceProcess(graph, {
+          nodeId: q.get("node"), direction: q.get("direction") || "both",
+          depth: Number(q.get("depth") ?? 4),
+        }));
+      if (path === "/api/graph/export") {
+        const format = q.get("format") ?? "json";
+        const body = exportGraph(graph, format);
+        res.writeHead(200, {
+          "Content-Type": format === "json" ? "application/json; charset=utf-8" : "text/markdown; charset=utf-8",
+          "Content-Disposition": 'attachment; filename="daily-enterprise-graph.' +
+            (format === "json" ? "json" : "md") + '"',
+        });
+        return res.end(body);
+      }
+    }
+    if (req.method === "GET" && path === "/api/library") {
+      const q = new URL(req.url, "http://localhost").searchParams;
+      return json(
+        res,
+        200,
+        readLibrary(find(visibleSpaces, q.get("space")), q),
+      );
+    }
+    if (req.method === "GET" && path === "/api/review") {
+      const params = new URL(req.url, "http://localhost").searchParams;
+      const space = find(visibleSpaces, params.get("space"));
+      const task = find(space.tasks, params.get("task"));
+      const changes =
+        params.get("mode") === "delivery"
+          ? deliveryChanges(space, task, params)
+          : workspaceChanges(join(folder, "sessions", task.id), params);
+      return json(res, 200, changes);
+    }
+    if (req.method === "GET" && path === "/api/state")
+      return json(res, 200, {
+        ...state,
+        spaces: visibleSpaces.map((s) => ({
+          ...publicSpace(s, actor),
+          ...(paired ? { tasks: s.tasks.map(sessionReferenceForPeer) } : {}),
+          connectors: actor.local ? s.connectors || [] : [],
+          docs: s.docs.map(librarySummary),
+          publications: (s.publications || []).map(publicationSummary),
+        })),
+        actorId: actor.id,
+        siteOrigin: site?.origin || null,
+        siteCheckout: Boolean(site?.checkout),
+        actorName: actor.name,
+        actorRole: actor.role,
+        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        requests: undefined,
+        engines: available,
+        localClient: !paired,
+      });
+    if (req.method === "GET" && path === "/api/events") {
+      res.writeHead(200, {
+        "content-type": "text/event-stream",
+        connection: "keep-alive",
+      });
+      clients.add(res);
+      res.write("data: " + state.revision + "\n\n");
+      const heartbeat = setInterval(() => res.write(": heartbeat\n\n"), 20000);
+      res.on("close", () => {
+        clearInterval(heartbeat);
+        clients.delete(res);
+      });
+      return;
+    }
+    if (req.method === "GET" && path.startsWith("/bundles/")) {
+      const s = visibleSpaces.find((s) =>
+        s.docs.some((d) => d.id === path.slice(9)),
+      );
+      const d = s?.docs.find((d) => d.id === path.slice(9));
+      if (!d?.commit)
+        return json(res, 404, { error: "没有可下载的工作区版本" });
+      const prefix = d.task + "-v" + d.version;
+      const zip = execFileSync(
+        "git",
+        [
+          "-C",
+          join(folder, "sessions", d.task),
+          "archive",
+          "--format=zip",
+          d.commit,
+          "--",
+          prefix + ".md",
+          ...(d.files?.length ? [prefix] : []),
+        ],
+        { windowsHide: true, maxBuffer: 4000000 },
+      );
+      res.writeHead(200, {
+        "content-type": "application/zip",
+        "Content-Disposition":
+          'attachment; filename="delivery-v' + d.version + '.zip"',
+      });
+      return res.end(zip);
+    }
+    if (req.method === "GET" && path.startsWith("/files/")) {
+      const [, , key, index] = path.split("/");
+      const d = visibleSpaces.flatMap((s) => s.docs).find((d) => d.id === key);
+      if (!d) return json(res, 404, { error: "资料不存在" });
+      if (index !== undefined) {
+        const f = /^\d+$/.test(index) && d.files?.[Number(index)];
+        if (!f) return json(res, 404, { error: "没有此文件" });
+        res.writeHead(200, {
+          "content-type": "application/octet-stream",
+          "Content-Disposition":
+            "attachment; filename*=UTF-8''" +
+            encodeURIComponent(f.path.split("/").at(-1)),
+        });
+        return res.end(f.text);
+      }
+      res.writeHead(200, {
+        "Content-Type": "text/markdown; charset=utf-8",
+        "Content-Disposition":
+          "attachment; filename*=UTF-8''" +
+          encodeURIComponent(d.title.slice(0, 70) + ".md"),
+      });
+      return res.end(d.body);
+    }
+    if (
+      req.method === "GET" &&
+      (path.startsWith("/p/") || path.startsWith("/pv/"))
+    ) {
+      return servePublication(path, visibleSpaces, res);
+    }
+    if (req.method !== "POST" || path !== "/api/command")
+      return json(res, 404, { error: "未知地址" });
+    check(
+      req.headers["content-type"]?.split(";")[0] === "application/json",
+      "需要 JSON 请求",
+    );
+    const { op, params = {}, requestId } = await readJson(req, 1800000);
+    return json(res, 200, applyHostCommand(identity(state, paired), op, params, requestId));
+  } catch (e) {
+    if (!res.headersSent)
+      json(res, e.httpStatus || 400, {
+        error: e.message,
+        ...(e.httpStatus && e.code ? { code: e.code } : {}),
+        ...(e.httpStatus === 402 ? { license: license.status() } : {}),
+      });
+    else res.end();
+  }
+}
+async function readJson(req, maxSize) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    check(size <= maxSize, "请求过大");
+    chunks.push(chunk);
+  }
+  return JSON.parse(Buffer.concat(chunks).toString() || "{}");
+}
+const server = http.createServer((req, res) => handle(req, res, false));
+export async function startHost({ publicKey, clock } = {}) {
+  const lockName =
+    "daily-workbench-" +
+    createHash("sha256")
+      .update(process.platform === "win32" ? folder.toLowerCase() : folder)
+      .digest("hex")
+      .slice(0, 24);
+  const lock = net.createServer((socket) => socket.end());
+  const lockAddress =
+    process.platform === "win32"
+      ? "\\\\.\\pipe\\" + lockName
+      : join(tmpdir(), lockName + ".sock");
+  if (process.platform !== "win32" && existsSync(lockAddress)) {
+    const live = await new Promise((resolve) => {
+      const probe = net.createConnection(lockAddress);
+      probe.once("connect", () => {
+        probe.destroy();
+        resolve(true);
+      });
+      probe.once("error", () => {
+        probe.destroy();
+        resolve(false);
+      });
+    });
+    if (!live) rmSync(lockAddress, { force: true });
+  }
+  await new Promise((resolve, reject) =>
+    lock.once("error", reject).listen(lockAddress, resolve),
+  );
+  const cleanupLock = () => {
+    try {
+      lock.close();
+    } catch {}
+    if (process.platform !== "win32") {
+      try {
+        rmSync(lockAddress, { force: true });
+      } catch {}
+    }
+  };
+  process.once("exit", cleanupLock);
+  process.once("SIGTERM", () => {
+    cleanupLock();
+    process.exit(0);
+  });
+  process.once("SIGINT", () => {
+    cleanupLock();
+    process.exit(0);
+  });
+  mkdirSync(folder, { recursive: true });
+  state = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : initial();
+  check(state.format === 1, "不支持的数据版本");
+  license = createLicense({ folder, publicKey, clock });
+  islandDropKey = randomBytes(32);
+  const keyFile = join(folder, defaults.islandDropKeyFile);
+  const tempKey = keyFile + "." + id();
+  writeFileSync(tempKey, islandDropKey.toString("hex"), { mode: 0o600, flag: "wx" });
+  renameSync(tempKey, keyFile);
+  change((next) => {
+    for (const s of next.spaces) {
+      initializeLoops(s);
+      initializeGraph(s);
+      for (const t of s.tasks) {
+        recoverMeasurements(t);
+        if (t.status === "running") {
+          t.status = "paused";
+          t.epoch++;
+          log(t, "上次宿主在执行中退出，可从已有记录继续");
+        }
+      }
+    }
+  });
+  site = siteListener(() => state.spaces);
+  delete process.env.DAILY_WORKBENCH_STRIPE_SECRET;
+  delete process.env.MIRADESK_STRIPE_SECRET;
+  pairing = pairedListener(handle);
+  server.on("error", (err) => {
+    console.error(err.message);
+    process.exit(1);
+  });
+  server.listen(port, "127.0.0.1", () => {
+    console.log("Daily http://127.0.0.1:" + server.address().port);
+    tick();
+    setInterval(tick, 1000).unref();
+  });
+}
+
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))
+  await startHost();

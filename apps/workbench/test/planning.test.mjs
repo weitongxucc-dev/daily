@@ -1,0 +1,112 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { initial, runCommand } from "../model.mjs";
+
+function fixture() {
+  const db = initial(),
+    s = db.spaces[0],
+    channel = s.channels[0];
+  const run = (op, p) =>
+    runCommand(db, op, {
+      space: s.id,
+      actorId: "member-1",
+      actorName: "小陆",
+      ...p,
+    });
+  return { db, s, channel, run };
+}
+
+test("消息转事项重复操作复用编号，事项校验空间、日期与编辑版本", () => {
+  const { db, s, channel, run } = fixture();
+  const message = run("message.send", {
+    channel: channel.id,
+    text: "整理规格",
+  });
+  const params = {
+    channel: channel.id,
+    title: "整理规格",
+    message,
+    due: "2028-02-29",
+    labels: ["规格", "规格"],
+    priority: "high",
+  };
+  const id = run("item.create", params),
+    i = s.items[0];
+  assert.equal(run("item.create", params), id);
+  assert.equal(i.seq, 1);
+  assert.deepEqual(i.labels, ["规格"]);
+  assert.throws(
+    () => run("item.update", { ...params, id, due: "2027-02-29" }),
+    /日期/,
+  );
+  assert.throws(
+    () => run("item.update", { ...params, id, owner: "wrong-space" }),
+    /负责人/,
+  );
+  assert.throws(
+    () => run("item.update", { ...params, id, expectedRevision: 0 }),
+    /被更新/,
+  );
+  run("item.update", {
+    ...params,
+    id,
+    expectedRevision: 1,
+    title: "按日期整理",
+  });
+  run("item.comment", { id, text: "以交付日期排序" });
+  assert.equal(i.log.at(-1).author, "小陆");
+  assert.equal(i.log.at(-1).type, "comment");
+  const other = runCommand(db, "space.create", { name: "第二空间" });
+  assert.throws(
+    () => runCommand(db, "item.comment", { space: other, id, text: "评论" }),
+    /事项/,
+  );
+  const second = run("item.create", { ...params, message: null });
+  assert.equal(s.items.find((x) => x.id === second).seq, 2);
+});
+
+test("事项状态与实际会话独立流转，分派沿用来源消息，已经结束的事项可重开", () => {
+  const { s, channel, run } = fixture();
+  const assistant = s.assistants[0].id;
+  const message = run("message.send", {
+    channel: channel.id,
+    text: "准备素材",
+  });
+  const id = run("item.create", {
+    channel: channel.id,
+    title: "素材处理",
+    body: "整理原图",
+    message,
+  });
+  const task = run("item.dispatch", { id, assistant }),
+    i = s.items[0],
+    t = s.tasks[0];
+  assert.equal(t.id, task);
+  assert.equal(t.origin, message);
+  assert.equal(i.task, task);
+  assert.equal(i.owner, assistant);
+  assert.equal(i.status, "doing");
+  assert.throws(() => run("item.dispatch", { id, assistant }), /已有会话/);
+  run("item.move", { id, status: "review" });
+  run("item.resolve", { id });
+  assert.equal(i.status, "done");
+  assert.equal(t.status, "queued");
+  assert.throws(() => run("item.move", { id, status: "doing" }), /重新打开/);
+  run("item.reopen", { id });
+  run("item.resolve", { id, canceled: true });
+  assert.equal(i.status, "canceled");
+  run("item.reopen", { id });
+  run("item.link", { id, task: "" });
+  assert.equal(i.task, null);
+  run("item.link", { id, task });
+  assert.equal(i.task, task);
+  const large = "a".repeat(16000),
+    another = run("item.create", {
+      channel: channel.id,
+      title: "长说明",
+      body: large,
+    });
+  run("item.dispatch", { id: another, assistant });
+  assert.equal(s.tasks[0].notes[0], large);
+  assert.equal(channel.messages.at(-1).authorId, "member-1");
+});
