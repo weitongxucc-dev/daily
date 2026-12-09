@@ -58,7 +58,7 @@ export function operationsUI({
         "</small><p>" +
         esc(s.description || "") +
         "</p></div>" +
-        '<div class="op-nav">' +
+        '<label>搜索设置<input type="search" id="settingsQuery" placeholder="例如：配对、用量、引擎" autofocus></label><div class="op-nav" id="settingsLinks">' +
         (manages() ? btn("空间名称与说明", "ops.profile") : "") +
         btn("空间成员", "ops.members") +
         btn("用量与费用估算","usage.open") +
@@ -67,11 +67,21 @@ export function operationsUI({
         (local() ? btn("配对与设备", "ops.devices") : "") +
         btn("邀请码与有效期", "license.open") +
         btn("外观与引擎", "appearance") +
+        btn("键盘快捷键", "key-help") +
         (typeof islandEnabled === "boolean"
           ? btn(islandEnabled ? "隐藏灵动岛" : "显示灵动岛", "ops.island-toggle", islandEnabled ? "off" : "on")
           : "") +
-        "</div>",
+        '</div><p id="settingsEmpty" hidden>没有匹配的设置</p>',
     );
+    const input = document.getElementById("settingsQuery");
+    const controls = [...document.querySelectorAll("#settingsLinks button")];
+    input.oninput = () => {
+      const term = input.value.trim().toLowerCase();
+      for (const control of controls) {
+        control.hidden = !control.textContent.toLowerCase().includes(term);
+      }
+      document.getElementById("settingsEmpty").hidden = controls.some((control) => !control.hidden);
+    };
   }
   function reflectPermissions(container) {
     if (!state() || state().localClient) return;
@@ -306,6 +316,10 @@ export function operationsUI({
     modal(
       existing ? "编辑自动化" : "创建自动化",
       field("任务要求", "prompt", job?.prompt || "", true) +
+        select("运行条件", "condition", [
+          ["always", "每次到点执行"],
+          ["pending-evidence", "仅当空间有待补的现场证据"],
+        ], job?.condition || "always") +
         select(
           "执行助手",
           "assistant",
@@ -346,6 +360,7 @@ export function operationsUI({
           channel: f.get("channel"),
           assistant: f.get("assistant"),
           prompt: f.get("prompt"),
+          condition: f.get("condition"),
           cron: mode === "cron" ? f.get("cron") : "",
           minutes: mode === "interval" ? Number(f.get("minutes")) : 0,
           at: mode === "cron" ? undefined : new Date(f.get("at")).toISOString(),
@@ -451,7 +466,10 @@ export function operationsUI({
             : [];
         return modal(
           "运行记录",
-          runs.length
+          (job.condition === "pending-evidence" && job.lastCheck
+            ? "<p>最近检查 " + esc(date(job.lastCheck.at)) + " · 待采集 " +
+              esc(job.lastCheck.count) + " 张" + (job.lastCheck.count ? "" : "，已静默跳过") + "</p>"
+            : "") + (runs.length
             ? runs
                 .map((run) => {
                   const t = s.tasks.find((t) => t.id === run.task);
@@ -468,7 +486,7 @@ export function operationsUI({
                   );
                 })
                 .join("")
-            : "此自动化尚未执行。",
+            : "尚无执行会话。"),
         );
       }
       case "ops.run":
@@ -477,7 +495,8 @@ export function operationsUI({
           '<label>触发原因（可选）<textarea name="note" maxlength="200"></textarea></label>',
           async (f) => {
             const key = await cmd("schedule.run", { id, note: f.get("note") });
-            goTask(key);
+            if (key) goTask(key);
+            else toast("当前没有待采集卡，本次未启动助手");
           },
           "立即执行",
         );

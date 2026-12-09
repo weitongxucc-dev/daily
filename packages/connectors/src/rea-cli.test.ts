@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,9 +19,8 @@ const agent = {
 };
 
 function script(name: string, body: string): string {
-  const filePath = join(directory, name);
-  writeFileSync(filePath, `#!/bin/sh\nset -eu\n${body}\n`, "utf8");
-  chmodSync(filePath, 0o700);
+  const filePath = join(directory, name + ".mjs");
+  writeFileSync(filePath, body, "utf8");
   return filePath;
 }
 
@@ -35,13 +34,15 @@ function context(signal?: AbortSignal) {
 }
 
 try {
-  const successCommand = script("success.sh", `input=$(cat)
-case "$input" in
-  *'"targetPath":"/tmp/target"'*'"question":"What is this?"'*'"agent":{"id":"agent-test"'*'"instructions":"Inspect the selected workspace and cite evidence."'*'"model":{"provider":"ollama","model":"qwen2.5","temperature":0.2}'*'"budget":{"maxTokens":1200}'*'"approvalPolicy":{"default":"human"'*) ;;
-  *) exit 9 ;;
-esac
-printf '%s' '{"evidenceId":"ev-cli-1","normalizedResult":{"finding":"ok"},"coverage":{"status":"complete","exhausted":true},"limitations":[],"unknowns":[],"provider":"rea-test","providerVersion":"1.2.3"}'`);
-  const connector = new ReaConnector(new ReaCliTransport({ command: successCommand, args: ["analyze", "--json"], timeoutMs: 10_000 }));
+  const successCommand = script("success", `import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+const input = JSON.parse(readFileSync(0, "utf8"));
+assert.equal(input.targetPath, "/tmp/target");
+assert.equal(input.question, "What is this?");
+assert.deepEqual(input.agent, ${JSON.stringify(agent)});
+process.stdout.write(JSON.stringify({ evidenceId: "ev-cli-1", normalizedResult: { finding: "ok" },
+  coverage: { status: "complete", exhausted: true }, limitations: [], unknowns: [], provider: "rea-test", providerVersion: "1.2.3" }));`);
+  const connector = new ReaConnector(new ReaCliTransport({ command: process.execPath, args: [successCommand, "analyze", "--json"], timeoutMs: 10_000 }));
   const result = await connector.call<ReaAnalyzeInput, ReaAnalyzeOutput>({
     capability: "analyze",
     input: { targetPath: "/tmp/target", question: "What is this?" },
@@ -50,29 +51,26 @@ printf '%s' '{"evidenceId":"ev-cli-1","normalizedResult":{"finding":"ok"},"cover
   assert.equal(result.output.evidenceId, "ev-cli-1");
   assert.equal(result.evidence?.[0]?.sourceRef, "ev-cli-1");
 
-  const wrappedCommand = script("wrapped.sh", `cat >/dev/null
-printf '%s' '{"output":{"evidenceId":"ev-wrapped","normalizedResult":null,"coverage":{},"limitations":[],"unknowns":[],"provider":"rea-test"}}'`);
-  const wrapped = await new ReaCliTransport({ command: wrappedCommand }).analyze({ targetPath: "/tmp/target", question: "wrapped" }, context());
+  const wrappedCommand = script("wrapped", `process.stdin.resume(); process.stdout.write('{"output":{"evidenceId":"ev-wrapped","normalizedResult":null,"coverage":{},"limitations":[],"unknowns":[],"provider":"rea-test"}}');`);
+  const wrapped = await new ReaCliTransport({ command: process.execPath, args: [wrappedCommand] }).analyze({ targetPath: "/tmp/target", question: "wrapped" }, context());
   assert.equal(wrapped.evidenceId, "ev-wrapped");
 
-  const realProtocolCommand = script("real-protocol.sh", `printf '%s\\n' '{"rea_progress":{"phase":"parse_javascript_sources"}}' '{"summary":{"evidence_id":"ev-real-protocol","normalized_result":{"coverage":{"status":"complete"},"limitations":[],"unknowns":[],"finding":"ok"},"provider":{"name":"rea-analysis-view","version":"1"}}}'`);
-  const progressProtocol = await new ReaCliTransport({ command: realProtocolCommand, protocol: "rea-cli-json", args: ["analyze-javascript-application", "{targetPath}", "--json"] }).analyze({ targetPath: "/tmp/target", question: "real protocol" }, context());
+  const realProtocolCommand = script("real-protocol", `console.log(JSON.stringify({ rea_progress: { phase: "parse_javascript_sources" } }));
+console.log(JSON.stringify({ summary: { evidence_id: "ev-real-protocol", normalized_result: { coverage: { status: "complete" }, limitations: [], unknowns: [], finding: "ok" }, provider: { name: "rea-analysis-view", version: "1" } } }));`);
+  const progressProtocol = await new ReaCliTransport({ command: process.execPath, protocol: "rea-cli-json", args: [realProtocolCommand, "analyze-javascript-application", "{targetPath}", "--json"] }).analyze({ targetPath: "/tmp/target", question: "real protocol" }, context());
   assert.equal(progressProtocol.evidenceId, "ev-real-protocol");
   assert.equal(progressProtocol.provider, "rea-analysis-view");
   assert.deepEqual(progressProtocol.coverage, { status: "complete" });
 
-  const invalidJsonCommand = script("invalid-json.sh", `cat >/dev/null
-printf '%s' 'not-json'`);
+  const invalidJsonCommand = script("invalid-json", `process.stdin.resume(); process.stdout.write('not-json');`);
   await assert.rejects(
-    () => new ReaCliTransport({ command: invalidJsonCommand }).analyze({ targetPath: "/tmp/target", question: "invalid" }, context()),
+    () => new ReaCliTransport({ command: process.execPath, args: [invalidJsonCommand] }).analyze({ targetPath: "/tmp/target", question: "invalid" }, context()),
     (error: unknown) => error instanceof ConnectorError && error.shape.code === "rea_cli_invalid_json",
   );
 
-  const nonZeroCommand = script("non-zero.sh", `cat >/dev/null
-printf '%s' 'sensitive-stderr-value' >&2
-exit 7`);
+  const nonZeroCommand = script("non-zero", `process.stdin.resume(); process.stderr.write("sensitive-stderr-value"); process.exitCode = 7;`);
   await assert.rejects(
-    () => new ReaCliTransport({ command: nonZeroCommand }).analyze({ targetPath: "/tmp/target", question: "non-zero" }, context()),
+    () => new ReaCliTransport({ command: process.execPath, args: [nonZeroCommand] }).analyze({ targetPath: "/tmp/target", question: "non-zero" }, context()),
     (error: unknown) => error instanceof ConnectorError
       && error.shape.code === "rea_cli_failed"
       && !error.shape.message.includes("sensitive-stderr-value")
@@ -84,23 +82,22 @@ exit 7`);
     (error: unknown) => error instanceof ConnectorError && error.shape.code === "rea_cli_timeout",
   );
 
-  const malformedResultCommand = script("malformed-result.sh", `cat >/dev/null
-printf '%s' '{"evidenceId":"missing-fields"}'`);
+  const malformedResultCommand = script("malformed-result", `process.stdin.resume(); process.stdout.write('{"evidenceId":"missing-fields"}');`);
   await assert.rejects(
-    () => new ReaCliTransport({ command: malformedResultCommand }).analyze({ targetPath: "/tmp/target", question: "malformed" }, context()),
+    () => new ReaCliTransport({ command: process.execPath, args: [malformedResultCommand] }).analyze({ targetPath: "/tmp/target", question: "malformed" }, context()),
     (error: unknown) => error instanceof ConnectorError && error.shape.code === "rea_cli_invalid_result",
   );
 
-  const compatibility = await checkReaCliCompatibility({ command: protocolFixture });
+  const compatibility = await checkReaCliCompatibility({ command: process.execPath, versionArgs: [protocolFixture, "--version", "--json"] });
   assert.equal(compatibility.available, true);
   assert.equal(compatibility.analysisProtocol, "unverified");
   assert.equal(compatibility.version?.name, "rea-agents");
   assert.equal(compatibility.version?.version, "7.0.0-fixture");
 
   const realProtocol = new ReaCliTransport({
-    command: protocolFixture,
+    command: process.execPath,
     protocol: "rea-cli-json",
-    args: ["analyze-javascript-application", "{targetPath}", "--json"],
+    args: [protocolFixture, "analyze-javascript-application", "{targetPath}", "--json"],
   });
   const realResult = await realProtocol.analyze(
     { targetPath: "/tmp/fixture-target", question: "How does this work?", detail: "complete" },
@@ -112,9 +109,9 @@ printf '%s' '{"evidenceId":"missing-fields"}'`);
   assert.deepEqual(realResult.coverage, { status: "complete", scope: "root", exhausted: true });
 
   const failedProtocol = new ReaCliTransport({
-    command: protocolFixture,
+    command: process.execPath,
     protocol: "rea-cli-json",
-    args: ["--fail", "{targetPath}"],
+    args: [protocolFixture, "--fail", "{targetPath}"],
   });
   await assert.rejects(
     () => failedProtocol.analyze({ targetPath: "/tmp/fixture-target", question: "fail" }, context()),

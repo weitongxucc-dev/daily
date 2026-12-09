@@ -144,6 +144,8 @@ export function planningUI({
         "</div>" +
         '<div class="actionrow">' +
         (item.message ? textBtn("查看来源消息", "source") : "") +
+        (item.sourceDelivery ? btn("查看第 " + item.sourceDelivery.version + " 稿 · 第 " +
+          (item.sourceDelivery.line + 1) + " 行", "doc", item.sourceDelivery.doc) : "") +
         (item.externalUrl ? textBtn("查看工单来源", "externalSource") : "") +
         (item.fdeSnapshot
           ? space().loops.some((loop) => loop.id === item.fdeSnapshot.loopId)
@@ -269,6 +271,23 @@ export function planningUI({
   async function act(name, id) {
     const item = itemBy((id || "").split(":")[0]);
     switch (name) {
+      case "plan.fromDelivery": {
+        const delivery = space().docs.find((row) => row.id === id);
+        if (!delivery?.task || !canWrite()) return;
+        const choices = delivery.body.split(/\r?\n/).map((line, index) => line.trim() ?
+          '<label><input type="checkbox" name="line" value="' + index + '"> ' +
+          (index + 1) + " · " + esc(line.slice(0, 220)) + "</label>" : "").join("");
+        modal("将本轮待办记为事项",
+          select("负责人", "owner", [["", "未分配"], ...allOwners()]) +
+          select("目标", "goal", [["", "无目标"], ...(space().itemGoals || []).map((g) => [g.id, g.title])]) +
+          '<label>截止日期<input type="date" name="due"></label><fieldset class="checks"><legend>选择要跟进的原文行</legend>' +
+          choices + '</fieldset><p role="alert" data-form-error></p>', async (form) => {
+            const ids = await cmd("item.fromDelivery", { doc: id, version: delivery.version, owner: form.get("owner"),
+              due: form.get("due"), goal: form.get("goal"), lines: form.getAll("line").map(Number) });
+            toast("已记录 " + ids.length + " 条事项");
+          }, "创建所选事项");
+        return;
+      }
       case "plan.create":
         edit();
         return;

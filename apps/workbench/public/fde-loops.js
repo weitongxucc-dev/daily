@@ -45,6 +45,51 @@ export function loopPages({
     const text = (doc?.title || "原资料") + (location ? " · " + location : "");
     return doc ? btn(esc(text), "doc", id, "quote") : '<small>' + esc(text) + "</small>";
   };
+  const evidenceButton = (entry) => {
+    const doc = S().docs.find((row) => row.id === entry.sourceDocId);
+    return btn(esc((doc?.title || "原资料") + " · " + entry.location), "fde.locate", entry.id, "quote");
+  };
+  async function locateEvidence(loop, id) {
+    const entry = loop.evidence.find((row) => row.id === id);
+    const doc = S().docs.find((row) => row.id === entry?.sourceDocId);
+    if (!doc) throw Error("原资料不可用");
+    let source = doc;
+    if (!doc.task && entry.sourceRevision && entry.sourceRevision !== (doc.revision || 1)) {
+      const space = S().id;
+      const query = new URLSearchParams({ space, id: doc.id, to: String(entry.sourceRevision) });
+      const res = await fetch("/api/library?" + query);
+      if (!res.ok) throw Error("引用的历史版本当前不可用");
+      source = await res.json();
+      if (S().id !== space || current()?.id !== loop.id) return;
+    }
+    const range = /^L(\d+)(?:\s*[-–]\s*L?(\d+))?$/i.exec(entry.location.trim());
+    const lines = !doc.blob && source?.body?.split(/\r?\n/);
+    let content = note(entry.observation);
+    const first = Number(range?.[1]), last = Number(range?.[2] || first);
+    const normalized = source?.body?.replace(/\r\n?/g, "\n");
+    if (entry.sourceCommentId && typeof normalized === "string" &&
+      normalized.slice(entry.start, entry.end) === entry.quote) {
+      content += '<pre class="docbody">' + esc(normalized.slice(Math.max(0, entry.start - 110), entry.start)) +
+        "<mark>" + esc(entry.quote) + "</mark>" + esc(normalized.slice(entry.end, entry.end + 110)) + "</pre>";
+    } else if (lines && range && first >= 1 && last >= first && last <= lines.length) {
+      const start = Math.max(0, first - 3), end = Math.min(lines.length, last + 2, first + 80);
+      content += '<pre class="docbody">' + lines.slice(start, end).map((line, index) => {
+        const n = start + index + 1, value = "L" + n + "  " + esc(line);
+        return n >= first && n <= last ? "<mark>" + value + "</mark>" : value;
+      }).join("\n") + "</pre>";
+      if (last > end) content += note("所选范围较长，打开原资料可查看其余行。");
+    } else if (doc.blob?.mime?.startsWith("audio/") || doc.blob?.mime?.startsWith("video/")) {
+      const time = /^(?:(\d+):)?(\d+):([0-5]\d)$/.exec(entry.location.trim());
+      if (time) {
+        const tag = doc.blob.mime.startsWith("audio/") ? "audio" : "video";
+        const seconds = Number(time[1] || 0) * 3600 + Number(time[2]) * 60 + Number(time[3]);
+        content += "<" + tag + ' controls preload="metadata" src="/media/' + encodeURIComponent(doc.id) +
+          '#t=' + seconds + '"></' + tag + ">";
+      }
+    }
+    modal("来源定位", note((source?.title || doc.title) + " · " + entry.location +
+      (entry.sourceRevision ? " · v" + entry.sourceRevision : "")) + content + btn("打开当前原资料", "doc", doc.id));
+  }
   function section(title, body, action = "") {
     return '<section class="fde-section"><header><h2>' + esc(title) + "</h2>" + action +
       "</header>" + body + "</section>";
@@ -74,7 +119,18 @@ export function loopPages({
   }
   function verification(loop, canEdit) {
     const v = loop.verification;
+    const plan = loop.acceptancePlan;
+    const memberName = (id) => id === "owner" ? "本机所有者" : S().members?.find((m) => m.id === id)?.name || "原空间成员";
+    const canAgree = canEdit && loop.diagnosisDoc.selectedOptionId &&
+      (!plan || [plan.reviewer, "owner"].includes(state().actorId || "owner"));
     return section("业务验收",
+      (plan ? note("方案 v" + plan.diagnosisVersion + " · " + memberName(plan.reviewer) + " 验收 · " +
+        (plan.mode === "quantitative" ? "指标 " + (plan.comparison === "lte" ? "≤ " : "≥ ") +
+          plan.targetValue + "，至少 " + plan.requiredSamples + " 个样本，观察至 " + date(plan.observeUntil) : "定性签收") +
+          " · " + plan.definition + " · 基线 " + plan.baseline)
+        : note("请在选定方案后约定由谁验收，以及怎样判断现场工作已完成。")) +
+      (canAgree ? '<div class="fde-row-actions">' + btn("约定定量验收", "fde.agreeQuant") +
+        btn("约定定性签收", "fde.agreeQual") + "</div>" : "") +
       '<div class="fde-verdict"><strong>' + esc(label(decisions, v.decision)) + "</strong>" +
       (v.decidedAt ? '<small>' + esc(v.decidedBy === "owner" ? "本机所有者" :
         S().members?.find((m) => m.id === v.decidedBy)?.name || "空间成员") +
@@ -87,8 +143,10 @@ export function loopPages({
         ? '<details><summary>历次验收决定</summary><ul class="fde-rows">' +
           loop.verificationHistory.slice(0, -1).reverse().map((entry) =>
             "<li><strong>" + esc(label(decisions, entry.decision)) + "</strong><small>" +
-            esc(date(entry.decidedAt)) + "</small>" + note(entry.observed) + "</li>").join("") + "</ul></details>"
-        : ""), canEdit ? btn("记录验收", "fde.verify") : "");
+            esc(date(entry.decidedAt)) + "</small>" + note(entry.observed) +
+            (entry.evidence ? evidenceButton(entry.evidence) : "") + "</li>").join("") + "</ul></details>"
+        : "") + (v.evidence ? evidenceButton(v.evidence) : "") +
+        (v.observedValue != null ? note("实测值 " + v.observedValue) : ""), canEdit ? btn("记录验收", "fde.verify") : "");
   }
   function inputs(loop, canEdit) {
     const intake = loop.intakeMessages.map((entry) => {
@@ -110,7 +168,7 @@ export function loopPages({
     const evidence = loop.evidence.map((entry) =>
       '<li><div class="fde-meta"><strong>' + esc(label(stances, entry.stance)) + "</strong><small>" +
       esc(label(observations, entry.observationType)) + "</small></div>" +
-      note(entry.observation) + docButton(entry.sourceDocId, entry.location) + "</li>").join("");
+      note(entry.observation) + evidenceButton(entry) + "</li>").join("");
     return (intake ? section("原始线索", '<ul class="fde-rows">' + intake + "</ul>") : "") +
       section("现场采集卡", cards ? '<ul class="fde-rows">' + cards + "</ul>" :
         '<p class="fde-muted">可以让助手梳理缺失信息，也可以直接派发采集卡。</p>',
@@ -251,6 +309,7 @@ export function loopPages({
   async function act(name, id) {
     const view = cursor();
     const loop = current();
+    if (name === "fde.locate") return locateEvidence(loop, id);
     if (name === "fde.open") {
       const target = allLoops().find((row) => row.id === id);
       if (!target) throw Error("问题闭环不存在");
@@ -360,21 +419,53 @@ export function loopPages({
           toast("已生成关联事项");
         }, "生成事项");
         break;
+      case "fde.agreeQuant":
+      case "fde.agreeQual": {
+        const quantitative = name === "fde.agreeQuant";
+        const prior = loop.acceptancePlan;
+        const metric = loop.diagnosisDoc.acceptanceMetric;
+        const reviewers = [["owner", "本机所有者"], ...(S().members || []).filter((m) => m.role !== "viewer").map((m) => [m.id, m.name])];
+        const number = (title, name, value, attrs) => '<label>' + title + '<input type="number" name="' + name +
+          '" value="' + esc(String(value)) + '" ' + attrs + ' required></label>';
+        const revision = loop.revision, version = loop.diagnosisDoc.version;
+        modal(quantitative ? "约定定量验收" : "约定定性签收",
+          note("方案 v" + version + " · " + metric.definition + " · 基线 " + metric.baseline) +
+          select("验收人", "reviewer", reviewers, prior?.reviewer || state().actorId || "owner") +
+          (quantitative ? select("达标方向", "comparison", [["lte", "不高于"], ["gte", "不低于"]], prior?.comparison) +
+            number("目标值（依约定指标单位）", "targetValue", prior?.targetValue ?? "", 'step="any"') +
+            number("最低样本数", "requiredSamples", prior?.requiredSamples || 1, 'min="1" step="1"') +
+            '<label>观察截止（本机时间）<input type="datetime-local" name="observeUntil" required></label>' :
+            note("签收时需记录验收意见并选择一条来源证据。")) + error,
+          async (f) => {
+            const params = { expectedVersion: version, expectedRevision: revision, reviewer: f.get("reviewer"),
+              mode: quantitative ? "quantitative" : "qualitative" };
+            if (quantitative) Object.assign(params, { comparison: f.get("comparison"), targetValue: Number(f.get("targetValue")),
+              requiredSamples: Number(f.get("requiredSamples")), observeUntil: new Date(f.get("observeUntil")).toISOString() });
+            await command("agreeAcceptance", params);
+          }, "确认约定");
+        break;
+      }
       case "fde.verify": {
         const v = loop.verification;
+        const plan = loop.acceptancePlan;
+        const options = decisions.filter(([id]) => id !== "closed" || (plan && plan.reviewer === (state().actorId || "owner")));
+        const revision = loop.revision;
         modal("记录业务验收",
-          text("业务基线", "baseline", v.baseline || loop.diagnosisDoc.acceptanceMetric.baseline, { lines: 2, max: 2000 }) +
+          (plan ? note("约定基线 · " + plan.baseline) :
+            text("业务基线", "baseline", v.baseline || loop.diagnosisDoc.acceptanceMetric.baseline, { lines: 2, max: 2000 })) +
           text("观察结果", "observed", v.observed, { lines: 3, max: 4000 }) +
-          '<div class="fde-form-pair"><label>观察样本数<input type="number" name="sampleCount" min="0" value="' +
-          v.sampleCount + '" required></label><label>要求样本数<input type="number" name="requiredSamples" min="0" value="' +
-          v.requiredSamples + '" required></label></div>' +
+          (plan?.mode === "quantitative" ? '<div class="fde-form-pair"><label>观察样本数（至少 ' + plan.requiredSamples +
+          '）<input type="number" name="sampleCount" min="0" value="' + v.sampleCount +
+          '" required></label><label>实测指标值<input type="number" step="any" name="observedValue"></label></div>' : "") +
           text("客户反馈", "clientFeedback", v.clientFeedback, { lines: 2, max: 4000 }) +
-          select("业务决定", "decision", decisions, v.decision) + error,
+          select("消项依据", "evidenceId", [["", "请选择已登记的来源证据"], ...loop.evidence.map((entry) =>
+            [entry.id, (S().docs.find((d) => d.id === entry.sourceDocId)?.title || "资料") + " · " + entry.location])]) +
+          select("业务决定", "decision", options, v.decision) + error,
         async (f) => {
           const values = Object.fromEntries(f);
           await command("verify", {
-            ...values, expectedRevision: loop.revision,
-            sampleCount: Number(values.sampleCount), requiredSamples: Number(values.requiredSamples),
+            ...values, expectedRevision: revision,
+            sampleCount: Number(values.sampleCount || 0), observedValue: values.observedValue ? Number(values.observedValue) : null,
           });
           if (values.decision === "closed") { view.filter = "verified"; view.selected = loop.id; }
         });
@@ -386,7 +477,7 @@ export function loopPages({
         modal("请助手参与闭环",
           select("助手", "assistant", assistants, lead?.id) +
           select("共享频道", "channel", sharedRooms().map((room) => [room.id, room.name])) +
-          text("本轮要求", "text", "", { required: true, lines: 4, max: 16000 }) + error,
+          text("本轮要求", "text", "请结合本问题的共享线索与证据，指出最需要补充的现场信息，并给出下一张采集卡。", { required: true, lines: 4, max: 16000 }) + error,
         async (f) => goTask(await command("startSession", Object.fromEntries(f))), "创建会话");
         break;
       }

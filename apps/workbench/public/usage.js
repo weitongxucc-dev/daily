@@ -19,6 +19,7 @@ export function filteredUsage(space, filter = {}) {
     for (const row of task.usage || []) {
       const at = day(row.started);
       if (
+        (filter.task && task.id !== filter.task) ||
         (filter.engine && row.engine !== filter.engine) ||
         (filter.model && row.model !== filter.model) ||
         (filter.from && at < filter.from) ||
@@ -53,6 +54,8 @@ export function usageCSV(rows) {
       "每百万输入费率",
       "每百万输出费率",
       "估算费用",
+      "缓存命中输入 token",
+      "缓存写入 token",
     ],
   ];
   for (const r of rows)
@@ -71,6 +74,8 @@ export function usageCSV(rows) {
       r.rate?.input,
       r.rate?.output,
       estimate(r),
+      r.counts?.cacheRead,
+      r.counts?.cacheWrite,
     ]);
   return (
     "\uFEFF" +
@@ -183,6 +188,8 @@ export function usageUI({
                       num(r.counts.input) +
                       " / 输出 " +
                       num(r.counts.output) +
+                      " · 缓存命中 " + (r.counts.cacheRead == null ? "未上报" : num(r.counts.cacheRead) + " token") +
+                      (r.counts.cacheWrite == null ? "" : " · 缓存写入 " + num(r.counts.cacheWrite) + " token") +
                       " · "
                     : "") +
                   esc(cost(r)) +
@@ -319,6 +326,8 @@ export function usageUI({
         ].sort();
       modal(
         "筛选用量",
+        select("会话", "task", [["", "全部"], ...space().tasks.filter((t) => t.usage?.length)
+          .map((t) => [t.id, t.title])], f.task || "") +
         select(
           "引擎",
           "engine",

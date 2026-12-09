@@ -43,6 +43,10 @@ export function changeMessage(space, op, params) {
       "docs",
       "artifact",
       "forward",
+      "bundle",
+      "lookup",
+      "consult",
+      "emote",
       "reactions",
       "pinned",
       "resolved",
@@ -191,6 +195,19 @@ export function mailboxCommand(space, op, params) {
     ];
     return space.id;
   }
+  if (op === "mailbox.sticker") {
+    if (typeof params.value !== "boolean") throw Error("无效的收藏状态");
+    const shelf = ownPrefs(space, reader);
+    const saved = (shelf.stickers || []).filter((id) => id !== params.doc);
+    if (params.value) {
+      const doc = space.docs.find((d) => d.id === params.doc);
+      if (!stickerImage(doc) || (doc.privateOwner && doc.privateOwner !== reader)) throw Error("图片不可用");
+      if (saved.length >= 64) throw Error("最多收藏 64 个表情，请先移除部分收藏");
+      saved.push(doc.id);
+    }
+    shelf.stickers = saved;
+    return space.id;
+  }
   const room = space.channels.find((c) => c.id === params.channel);
   if (!room) throw new Error("频道不存在");
   if (op === "mailbox.pref") {
@@ -255,4 +272,13 @@ export function mailboxCommand(space, op, params) {
       throw new Error("未知的消息操作");
   }
   return room.id;
+}
+export const fieldEmotes = Object.freeze({
+  reading: "👀 我来了解",
+  verify: "🔎 我来核实",
+  evidence: "📎 已补材料",
+  review: "📝 请一起复核",
+});
+export function stickerImage(doc) {
+  return /^image\/(png|jpeg|gif|webp)$/.test(doc?.blob?.mime || "");
 }

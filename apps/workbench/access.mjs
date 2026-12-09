@@ -11,6 +11,7 @@ const personal = new Set([
   "mailbox.keywords",
   "mailbox.seen",
   "mailbox.bookmark",
+  "mailbox.sticker",
 ]);
 const managedPrefixes = [
   "item.rule",

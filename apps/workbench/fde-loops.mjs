@@ -177,22 +177,79 @@ function sampleCount(value, label) {
   return value;
 }
 
+function finiteNumber(value, label) {
+  requireFde(typeof value === "number" && Number.isFinite(value), label + "须为有效数字");
+  return value;
+}
+
+function agreeAcceptance(space, loop, input) {
+  editable(loop);
+  const d = loop.diagnosisDoc;
+  requireFde(input.expectedRevision === loop.revision && input.expectedVersion === d.version,
+    "方案或闭环已更新，请重新打开");
+  requireFde(d.selectedOptionId && d.summary && d.acceptanceMetric.definition && d.acceptanceMetric.baseline,
+    "请先选定方案并填写验收口径与业务基线");
+  const actor = input.actorId || "owner";
+  const previous = loop.acceptancePlan;
+  requireFde(!previous || actor === previous.reviewer || actor === "owner", "请原验收人或空间所有者重新约定");
+  const reviewer = input.reviewer || actor;
+  requireFde(reviewer === "owner" || space.members?.some((m) => m.id === reviewer && m.role !== "viewer"),
+    "请选择有编辑权限的验收人");
+  requireFde(["quantitative", "qualitative"].includes(input.mode), "请选择验收方式");
+  const plan = {
+    ...structuredClone(d.acceptanceMetric), mode: input.mode, reviewer,
+    diagnosisVersion: d.version, agreedAt: now(), agreedBy: actor,
+  };
+  if (plan.mode === "quantitative") {
+    requireFde(["lte", "gte"].includes(input.comparison), "请选择指标的达标方向");
+    plan.comparison = input.comparison;
+    plan.targetValue = finiteNumber(input.targetValue, "指标目标值");
+    plan.requiredSamples = sampleCount(input.requiredSamples, "约定样本数");
+    requireFde(plan.requiredSamples > 0, "定量验收至少需要一个样本");
+    const end = Date.parse(input.observeUntil);
+    requireFde(typeof input.observeUntil === "string" && Number.isFinite(end), "请填写观察截止时间");
+    plan.observeUntil = new Date(end).toISOString();
+  }
+  (loop.acceptanceHistory ??= []).push(plan);
+  loop.acceptancePlan = plan;
+  touch(loop);
+}
+
 function verify(loop, input) {
   const decision = input.decision;
   requireFde(decisions.includes(decision), "验收决定无效");
   requireFde(input.expectedRevision === loop.revision, "闭环已更新，请重新打开");
   editable(loop);
+  const closing = decision === "closed";
+  const plan = loop.acceptancePlan;
+  if (closing) {
+    requireFde(plan, "请在定案后先约定业务验收条件");
+    requireFde((input.actorId || "owner") === plan.reviewer, "由约定的验收人签收");
+  }
   const record = {
-    baseline: fdeText(input.baseline ?? loop.diagnosisDoc.acceptanceMetric.baseline, "业务基线", 2000, decision !== "closed"),
+    baseline: fdeText(plan?.baseline ?? input.baseline ?? loop.diagnosisDoc.acceptanceMetric.baseline, "业务基线", 2000, !closing),
     observed: fdeText(input.observed ?? "", "观察结果", 4000, decision !== "closed"),
     sampleCount: sampleCount(input.sampleCount ?? 0, "观察样本数"),
-    requiredSamples: sampleCount(input.requiredSamples ?? 0, "要求样本数"),
+    requiredSamples: plan?.requiredSamples ?? 0,
     clientFeedback: fdeText(input.clientFeedback ?? "", "客户反馈", 4000, true),
     decision,
     decidedBy: input.actorId || "owner",
     decidedAt: now(),
   };
-  requireFde(decision !== "closed" || record.sampleCount >= record.requiredSamples, "样本数尚未达到业务验收口径");
+  if (plan) record.plan = structuredClone(plan);
+  if (closing) {
+    if (plan.mode === "quantitative") {
+      requireFde(Date.now() >= Date.parse(plan.observeUntil), "业务观察期尚未结束");
+      requireFde(record.sampleCount >= plan.requiredSamples, "样本数尚未达到业务验收口径");
+      record.observedValue = finiteNumber(input.observedValue, "实测指标值");
+      requireFde(plan.comparison === "lte" ? record.observedValue <= plan.targetValue : record.observedValue >= plan.targetValue,
+        "实测指标尚未达标，可记录继续观察或重开迭代");
+    } else {
+      requireFde(record.clientFeedback, "请记录定性签收意见");
+    }
+    const evidence = findFde(loop.evidence, input.evidenceId, "验收依据");
+    record.evidence = structuredClone(evidence);
+  }
   loop.verification = record;
   loop.verificationHistory.push(record);
   if (decision === "closed") loop.stage = "closed";
@@ -276,12 +333,21 @@ export function loopCommand(space, op, input) {
       editable(loop);
       requireFde(["supporting", "contradicting", "limitation"].includes(input.stance), "证据立场无效");
       requireFde(["statement", "record", "unknown"].includes(input.observationType), "观察类型无效");
+      const doc = sharedDoc(space, input.sourceDocId);
+      const comment = input.commentId ? findFde(doc.comments || [], input.commentId, "原文批注") : null;
+      if (comment) {
+        const existing = loop.evidence.find((row) => row.sourceDocId === doc.id && row.sourceCommentId === comment.id);
+        if (existing) return existing.id;
+      }
       const evidence = {
         id: randomUUID(),
-        ...evidenceRef(space, input),
+        sourceDocId: doc.id,
+        location: comment ? "原文选段 " + (comment.start + 1) + "–" + comment.end : fdeText(input.location, "原文位置", 200),
+        sourceRevision: comment?.revision ?? (doc.task ? doc.version : doc.revision || 1),
+        ...(comment && { sourceCommentId: comment.id, start: comment.start, end: comment.end, quote: comment.quote }),
         stance: input.stance,
         observationType: input.observationType,
-        observation: fdeText(input.observation ?? "", "观察记录", 8000, true),
+        observation: fdeText(comment?.note ?? input.observation ?? "", "观察记录", 8000, true),
         recordedAt: now(),
       };
       loop.evidence.push(evidence);
@@ -298,6 +364,9 @@ export function loopCommand(space, op, input) {
       break;
     case "loop.verify":
       verify(loop, input);
+      break;
+    case "loop.agreeAcceptance":
+      agreeAcceptance(space, loop, input);
       break;
     default:
       throw new Error("未知的问题闭环操作");

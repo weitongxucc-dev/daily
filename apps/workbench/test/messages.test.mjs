@@ -45,6 +45,123 @@ function fixture() {
       runCommand(db, op, { space: space.id, channel: room.id, actorId, ...p }),
   };
 }
+test("表情收藏按人保存，图片按受众发送，发送与撤回不会启动任务", () => {
+  const { room, space, cmd } = fixture();
+  const dm = space.channels[1];
+  dm.privateOwner = "alice";
+  const pub = { id: "pub", title: "收到", blob: { mime: "image/png" } };
+  const priv = { ...pub, id: "priv", privateOwner: "alice" };
+  space.docs.push(pub, priv, { ...pub, id: "svg", blob: { mime: "image/svg+xml" } });
+  for (const doc of ["pub", "priv", "pub"]) cmd("mailbox.sticker", { doc, value: true }, "alice");
+  assert.deepEqual(readerPrefs(space, "alice").stickers.sort(), ["priv", "pub"]);
+  assert.equal(readerPrefs(space, "owner").stickers, undefined);
+  assert.throws(() => cmd("mailbox.sticker", { doc: "priv", value: true }), /不可用/);
+  assert.throws(() => cmd("mailbox.sticker", { doc: "svg", value: true }), /不可用/);
+  assert.throws(() => cmd("message.emote", { doc: "pub" }), /请先收藏/);
+  assert.throws(() => cmd("message.emote", { doc: "priv" }, "alice"), /私信图片/);
+  cmd("message.emote", { channel: dm.id, doc: "priv" }, "alice");
+  const image = cmd("message.emote", { doc: "pub", reply: "1" }, "alice");
+  assert.deepEqual(room.messages.at(-1).docs, ["pub"]);
+  assert.equal(room.messages.at(-1).reply, "1");
+  cmd("message.withdraw", { id: image }, "alice");
+  assert.equal(room.messages.at(-1).emote, undefined);
+  assert.equal(room.messages.at(-1).docs, undefined);
+  cmd("mailbox.sticker", { doc: "pub", value: false }, "alice");
+  assert.throws(() => cmd("message.emote", { doc: "pub" }, "alice"), /请先收藏/);
+  cmd("message.emote", { channel: dm.id, kind: "verify" }, "alice");
+  assert.equal(dm.messages.at(-1).authorId, "alice");
+  assert.match(dm.messages.at(-1).body, /我来核实/);
+  cmd("message.post", { channel: dm.id, text: "👍🏽 ❤️" }, "alice");
+  assert.equal(space.tasks.length, 0);
+});
+
+test("频道点名只派给对应助手，按岗位拆开请求，共享同一条发起消息", () => {
+  const { space, room, cmd } = fixture();
+  const origin = cmd("message.post", { text: "@研究助手 核查三条反馈；@写作助手 起草回复" }, "alice");
+  assert.equal(space.tasks.length, 2);
+  const research = space.tasks.find((t) => t.assistant === space.assistants[0].id);
+  const writing = space.tasks.find((t) => t.assistant === space.assistants[1].id);
+  assert.equal(research.prompt, "核查三条反馈");
+  assert.equal(writing.prompt, "起草回复");
+  assert.ok(space.tasks.every((t) => t.origin === origin && t.channel === room.id));
+  assert.equal(room.messages.find((m) => m.id === origin).authorId, "alice");
+  cmd("message.post", { reply: origin, text: "请更新" });
+  assert.ok(room.messages.at(-1).body.includes("多位助手"));
+  cmd("message.post", { reply: origin, text: "@研究助手 只看本周" });
+  assert.deepEqual(research.notes, ["只看本周"]);
+  assert.deepEqual(writing.notes, []);
+  const acknowledgement = room.messages.at(-1).id;
+  cmd("message.post", { reply: acknowledgement, text: "再排除重复" });
+  assert.deepEqual(research.notes, ["只看本周", "再排除重复"]);
+  assert.equal(space.tasks.length, 2);
+  cmd("message.post", { text: "邮箱 demo@研究助手 或者 @研究助手二号" });
+  assert.equal(space.tasks.length, 2);
+});
+
+test("能力简介使用真实岗位，不产生交付；私信执行和原话题追问接受同一授权检查", () => {
+  const { db, space, room, cmd } = fixture();
+  const dm = space.channels[1];
+  const args = { space: space.id, channel: dm.id };
+  const rejectExecution = () => { throw Error("需先激活"); };
+  runCommand(db, "message.post", { ...args, text: "你能做什么？" }, rejectExecution);
+  assert.equal(dm.messages.at(-1).body, space.assistants[0].role);
+  assert.equal(space.docs.length, 0);
+  assert.equal(space.tasks.length, 0);
+  assert.throws(() => runCommand(db, "message.post", { ...args, text: "交付周报" }, rejectExecution), /激活/);
+  assert.equal(dm.messages.length, 2);
+  const origin = cmd("message.post", { text: "@研究助手 交付周报" });
+  const t = space.tasks[0];
+  t.status = "running";
+  cmd("message.post", { reply: origin, text: "加入新结论" });
+  assert.equal(t.followups[0].text, "加入新结论");
+  assert.equal(t.followups[0].steerEpoch, t.epoch);
+  assert.equal(t.status, "running");
+  assert.throws(() => runCommand(db, "message.post", { space: space.id, channel: room.id, reply: origin, text: "继续" }, rejectExecution), /激活/);
+  assert.equal(t.followups.length, 1);
+  const doc = cmd("doc.save", { title: "原始反馈", body: "本周访谈" });
+  cmd("message.post", { reply: origin, text: "加入附件", docs: [doc] });
+  assert.equal(t.inputs[0].body, "本周访谈");
+  assert.equal(t.followups.at(-1).steerEpoch, undefined);
+});
+test("找出处按时间、关键词和答复受众过滤，返回原消息或资料；查不到不会派活", () => {
+  const { space, room, cmd } = fixture();
+  const dm = space.channels[1];
+  dm.privateOwner = "owner";
+  const old = new Date();
+  old.setHours(12, 0, 0, 0);
+  old.setDate(old.getDate() - (old.getDay() + 6) % 7 - 2);
+  room.messages.push({ id: "shared", author: "客户", at: old.toISOString(), body: "方案需要先试点" });
+  const secret = cmd("doc.save", { title: "个人方案", body: "专属记录", channel: dm.id });
+  const localOnly = new Error("不应启动模型");
+  const blocked = () => { throw localOnly; };
+  cmd("message.post", { text: "@研究助手 找上周那份方案" });
+  assert.deepEqual(room.messages.at(-1).lookup.map((hit) => hit.id), ["shared"]);
+  cmd("message.post", { text: "@研究助手 找回方案" });
+  assert.ok(room.messages.at(-1).lookup.every((hit) => hit.doc !== secret));
+  cmd("message.post", { channel: dm.id, text: "找回个人方案" });
+  assert.deepEqual(dm.messages.at(-1).lookup.map((hit) => hit.doc), [secret]);
+  assert.doesNotThrow(() => runCommand({ spaces: [space] }, "message.post",
+    { space: space.id, channel: dm.id, text: "找回不存在的资料" }, blocked));
+  assert.deepEqual(dm.messages.at(-1).lookup, []);
+  assert.equal(space.tasks.length, 0);
+  cmd("message.post", { channel: dm.id, text: "找三家供应商并整理报价" });
+  assert.equal(space.tasks.length, 1);
+});
+
+test("共享问题只由指定同事确认一次，答案留在原话题，私信无法提交到公共频道", () => {
+  const { space, room, cmd } = fixture();
+  space.members = [{ id: "alice", name: "客户负责人", role: "member" }, { id: "bob", name: "只读", role: "viewer" }];
+  const ask = cmd("message.consult", { id: "1", recipient: "alice", text: "按含税口径吗？" });
+  const card = room.messages.find((m) => m.id === ask);
+  assert.equal(card.reply, "1");
+  assert.throws(() => cmd("message.consultAnswer", { id: ask, text: "我代答" }), /被请教/);
+  const answer = cmd("message.consultAnswer", { id: ask, text: "按含税口径" }, "alice");
+  assert.equal(card.consult.answer, answer);
+  assert.equal(roomThreads(room).rootOf.get(answer), "1");
+  assert.throws(() => cmd("message.consultAnswer", { id: ask, text: "重复答复" }, "alice"), /已有答复/);
+  assert.throws(() => cmd("message.consult", { id: "1", recipient: "bob", text: "请确认" }), /可答复成员/);
+  assert.throws(() => cmd("message.consult", { channel: space.channels[1].id, id: "1", recipient: "alice", text: "私信" }), /共享频道/);
+});
 test("每位读者独立的未读游标，乱序请求不覆盖手动标记", () => {
   const { room, cmd } = fixture();
   assert.equal(unreadCount(room, "owner"), 3);
@@ -99,6 +216,23 @@ test("置顶、归档与收藏按读者持久化，消息回应按成员合并",
   assert.deepEqual(room.messages[2].reactions["👍"], ["alice"]);
   cmd("mailbox.pref", { key: "archived", value: false });
   assert.equal(readerPrefs(room, "owner").archived, false);
+});
+test("合并转发按原顺序生成单条摘录，保留附件位置，限制受众与重复选择", () => {
+  const { space, room, cmd } = fixture();
+  const destination = cmd("channel.create", { name: "项目复盘" });
+  const doc = cmd("doc.save", { title: "验收记录", body: "签收" });
+  room.messages[0].docs = [doc];
+  const target = space.channels.find((c) => c.id === destination);
+  const value = cmd("message.forwardBatch", { ids: ["2", "1"], to: destination });
+  assert.equal(target.messages.length, 1);
+  assert.equal(target.messages[0].id, value);
+  assert.deepEqual(target.messages[0].bundle.ids, ["1", "2"]);
+  assert.deepEqual(target.messages[0].docs, [doc]);
+  assert.ok(target.messages[0].body.indexOf("初稿") < target.messages[0].body.indexOf("已完成"));
+  assert.throws(() => cmd("message.forwardBatch", { ids: ["1", "1"], to: destination }));
+  space.docs.find((d) => d.id === doc).privateOwner = "owner";
+  assert.throws(() => cmd("message.forwardBatch", { ids: ["1", "2"], to: destination }), /私信/);
+  assert.equal(target.messages.length, 1);
 });
 test("话题嵌套关联到原消息，转发保留源位置及资料", () => {
   const { space, room, cmd } = fixture();

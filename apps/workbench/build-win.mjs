@@ -45,6 +45,7 @@ const files = [
   "license-public-key.pem",
   "cli.mjs",
   "model.mjs",
+  "chat-dispatch.mjs",
   "engines.mjs",
   "scanner.mjs",
   "engine-events.mjs",

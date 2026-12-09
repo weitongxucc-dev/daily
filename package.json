@@ -17,6 +17,6 @@
     "test:runtime": "node --experimental-strip-types --test --test-concurrency=1 packages/connectors/src/*.test.ts packages/runtime/src/*.test.ts",
     "test:plane": "node --experimental-strip-types packages/plane-adapter/src/http.test.ts && node --experimental-strip-types packages/plane-reuse/src/resources.test.ts",
     "test": "npm run test:contracts && npm run test:runtime && npm run test:desktop-security && npm run test:plane",
-    "typecheck": "apps/desktop/node_modules/.bin/tsc --noEmit -p tsconfig.workspace.json"
+    "typecheck": "node apps/desktop/node_modules/typescript/bin/tsc --noEmit -p tsconfig.workspace.json"
   }
 }

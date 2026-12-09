@@ -6,18 +6,42 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { _electron } from "playwright-core";
+import { initial, makeTask, complete } from "../model.mjs";
+import { loopCommand } from "../fde-loops.mjs";
+import { scopedSpace, synchronizePrivacy } from "../privacy.mjs";
 
 const cwd = fileURLToPath(new URL("..", import.meta.url)),
   dir = mkdtempSync(join(tmpdir(), "desk-file-ui-"));
+const fixture = initial(), space = fixture.spaces[0];
+const bot = space.assistants[0];
+synchronizePrivacy(space);
+const report = makeTask(space, space.channels.find((r) => r.assistantId === bot.id), bot, "本周网页");
+complete(space, report, "第一次交付", [{ path: "index.html", text: "<h1>初稿现场</h1>" }]);
+complete(space, report, "第二次交付", [
+  { path: "details.htm", text: "<h1>明细页</h1>" },
+  { path: "index.html", text: '<!doctype html><html><body><h1>复核现场</h1><p>客户验收</p>' +
+    '<script type="application/json">{}</script><img src="/test-preview-image"><form><input></form></body></html>' },
+]);
+const other = makeTask(space, space.channels[0], bot, "另一份网页");
+complete(space, other, "另一份交付", [{ path: "elsewhere.html", text: "<p>其他会话</p>" }]);
+synchronizePrivacy(space);
+assert.ok(!scopedSpace(space, "other-member").docs.some((d) => d.task === report.id));
+const issue = loopCommand(space, "loop.create", { title: "复核现场问题" });
+writeFileSync(join(dir, "workspace.json"), JSON.stringify(fixture));
 const env = {
   ...process.env,
+  DAILY_WORKBENCH_DATA: dir,
+  DAILY_WORKBENCH_PORT: "0",
+  DAILY_WORKBENCH_LAN_IP: "",
+  DAILY_WORKBENCH_SITE_PORT: "",
+  DAILY_WORKBENCH_SITE_ORIGIN: "",
   MIRADESK_DATA: dir,
   MIRADESK_PORT: "0",
   MIRADESK_LAN_IP: "",
   MIRADESK_SITE_PORT: "",
   MIRADESK_SITE_ORIGIN: "",
 };
-const host = spawn(process.execPath, ["host.mjs"], {
+const host = spawn(process.execPath, ["test/host-fixture.mjs", "--regression-license"], {
   cwd,
   env,
   windowsHide: true,
@@ -41,10 +65,15 @@ try {
   });
   app = await _electron.launch({
     cwd,
-    env: { ...env, MIRADESK_PORT: new URL(base).port },
+    env: { ...env, DAILY_WORKBENCH_PORT: new URL(base).port, MIRADESK_PORT: new URL(base).port },
     args: [".", "--disable-gpu", "--user-data-dir=" + join(dir, "profile")],
   });
-  page = await app.firstWindow();
+  await app.firstWindow();
+  for (let n = 0; n < 100 && !page; n++) {
+    page = app.windows().find((w) => w.url() === base + "/");
+    if (!page) await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  assert.ok(page, "未找到当前隔离宿主的 Daily 主窗口");
   page.setDefaultTimeout(8000);
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -53,6 +82,25 @@ try {
     submit = (name) =>
       dialog.getByRole("button", { name, exact: true }).click();
   await page.locator("#rail [data-id=workspace]").waitFor();
+  await page.locator('#rail [data-id="tasks"]').click();
+  await page.locator('#side [data-act="task"][data-id="' + report.id + '"]').first().click();
+  const previewRequests = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/test-preview-image")) previewRequests.push(request.url());
+  });
+  await page.locator('#toolrail [data-id="browser"]').click();
+  const preview = page.frameLocator('iframe[title="交付网页预览"]');
+  await preview.getByRole("heading", { name: "复核现场" }).waitFor();
+  assert.equal(await preview.locator("script, form, input, img, [href], [src]").count(), 0);
+  assert.equal(await page.locator('iframe[title="交付网页预览"]').getAttribute("sandbox"), "");
+  const choices = page.getByLabel("交付网页", { exact: true });
+  assert.equal(await choices.locator("option").count(), 3);
+  await choices.selectOption({ label: "第 1 稿 · index.html" });
+  await preview.getByRole("heading", { name: "初稿现场" }).waitFor();
+  await choices.selectOption({ label: "第 2 稿 · details.htm" });
+  await preview.getByRole("heading", { name: "明细页" }).waitFor();
+  assert.deepEqual(previewRequests, []);
+  await btn("在系统浏览器打开").waitFor();
   await page.locator('#rail [data-id="docs"]').click();
   await btn("新建多维表格").click();
   await page.getByLabel("表格名称").fill("发布计划");
@@ -61,6 +109,31 @@ try {
   await dialog.getByLabel("事项", { exact: true }).fill("发布桌面版");
   await page.getByLabel("状态", { exact: true }).fill("已完成");
   await submit("保存记录");
+  await submit("查看明细 1");
+  await dialog.getByLabel("明细项目").fill("现场复核");
+  await dialog.getByLabel("明细说明").fill("确认可安装");
+  await submit("添加明细");
+  await dialog.getByRole("cell", { name: "现场复核" }).waitFor();
+  await submit("返回表格");
+  const download = async (button, extension) => {
+    await app.evaluate(({ session }, path) => {
+      globalThis.fileDeskDownload = new Promise((resolve) => {
+        const timeout = setTimeout(() => resolve({ state: "timeout" }), 8000);
+        session.defaultSession.once("will-download", (_event, item) => {
+          item.setSavePath(path);
+          item.once("done", (_event, state) => {
+            clearTimeout(timeout);
+            resolve({ name: item.getFilename(), state });
+          });
+        });
+      });
+    }, join(dir, "delivery" + extension));
+    await submit(button);
+    const saved = await app.evaluate(() => globalThis.fileDeskDownload);
+    assert.equal(saved.state, "completed");
+    assert.ok(saved.name.endsWith(extension));
+  };
+  await download("导出 Excel 工作簿", ".xlsx");
   await page.getByLabel("分组", { exact: true }).selectOption("1");
   await dialog.getByRole("heading", { name: "已完成" }).waitFor();
   await page.getByLabel("筛选表格记录").fill("不匹配");
@@ -99,6 +172,47 @@ try {
     .locator("#dfPreview")
     .getByText("从文件树预览这段文字", { exact: true })
     .waitFor();
+  await btn("打开文件详情").click();
+  await download("导出 Word 文档", ".docx");
+  await submit("专注模式");
+  await submit("退出专注");
+  await submit("审阅原文");
+  await page.locator("#dfSource").evaluate((el) => el.setSelectionRange(1, 4));
+  await dialog.getByLabel("审阅意见").fill("请核对这段证据");
+  await submit("保存选段意见");
+  await submit("定位批注原文");
+  assert.equal(await dialog.locator("mark").textContent(), "文件树");
+  await submit("关闭");
+  await btn("打开文件详情").click();
+  await submit("审阅原文");
+  await submit("用选段佐证问题");
+  await submit("加入证据");
+  await dialog.waitFor({ state: "hidden" });
+  await page.locator("#main").getByText("复核现场问题", { exact: true }).first().waitFor();
+  const afterReview = (await (await fetch(base + "/api/state")).json()).spaces[0];
+  const cited = afterReview.loops.find((row) => row.id === issue).evidence[0];
+  assert.equal(cited.sourceRevision, 1);
+  assert.equal(cited.sourceDocId, afterReview.docs.find((row) => row.title === "计划.md").id);
+  assert.equal(cited.quote, "文件树");
+  const edit = await fetch(base + "/api/command", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ requestId: crypto.randomUUID(), op: "doc.edit", params: {
+      space: space.id, id: cited.sourceDocId, expectedRevision: 1, title: "计划.md", body: "修订后的现场报告",
+    } }),
+  });
+  assert.equal(edit.status, 200);
+  await page.locator('#main [data-act="fde.locate"][data-id="' + cited.id + '"]').click();
+  assert.equal(await dialog.locator("mark").textContent(), "文件树");
+  await submit("关闭");
+  await page.locator('#rail [data-id="workspace"]').click();
+  await btn("打开文件详情").click();
+  await submit("交给助手");
+  await dialog.getByLabel("任务去向").selectOption({ label: "新任务 · 与资料归档员的私信" });
+  await dialog.getByLabel("工作要求").fill("归档这份现场报告");
+  await submit("确认派发");
+  await dialog.waitFor({ state: "hidden" });
+  await page.getByText("归档这份现场报告", { exact: false }).first().waitFor();
+  await page.locator('#rail [data-id="workspace"]').click();
   await btn("记忆").click();
   await btn("编辑记忆").click();
   await dialog.getByLabel("记忆", { exact: true }).fill("按周归档");
@@ -148,13 +262,11 @@ try {
     .waitFor();
   assert.deepEqual(errors, []);
   console.log(
-    "Electron 资料库表格、筛选分组、收藏、回收、工作区目录与预览、重载后记忆、Git 已提交快照通过。",
+    "Electron 会话静态网页按稿预览、问题证据回查旧版选段、Office 下载、表格明细、工作区及 Git 快照通过。",
   );
 } catch (err) {
-  console.error(
-    await page?.locator("#dialogContent").innerText(),
-    await page?.locator("#toast").innerText(),
-  );
+  console.error(await page?.locator("#dialogContent").textContent({ timeout: 500 }).catch(() => ""),
+    await page?.locator("#toast").textContent({ timeout: 500 }).catch(() => ""));
   throw err;
 } finally {
   try {

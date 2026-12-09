@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, screen, shell } = require("electron");
+const { app, BrowserWindow, desktopCapturer, dialog, globalShortcut, ipcMain, screen, shell } = require("electron");
 const { spawn } = require("node:child_process");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
@@ -347,6 +347,49 @@ async function open() {
   });
   win.webContents.on("will-navigate", (event, url) => {
     if (new URL(url).origin !== origin) event.preventDefault();
+  });
+  const toggleKey = process.platform === "darwin" ? "Control+Shift+D" : "Control+Alt+D";
+  const captureKey = "Control+Alt+Shift+D";
+  let capturing = false;
+  const trustedWorkbench = () => !win.isDestroyed() && win.webContents.getURL().split("#")[0] === origin + "/";
+  const captureRegistered = globalShortcut.register(captureKey, async () => {
+    if (capturing || !trustedWorkbench()) return;
+    capturing = true;
+    try {
+      const target = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+      const width = Math.round(target.size.width * target.scaleFactor);
+      const height = Math.round(target.size.height * target.scaleFactor);
+      const sources = await desktopCapturer.getSources({ types: ["screen"], thumbnailSize: { width, height } });
+      const source = sources.find((s) => s.display_id === String(target.id)) || (sources.length === 1 && sources[0]);
+      if (!source || source.thumbnail.isEmpty()) throw Error("无法读取当前显示器，请检查系统的屏幕录制权限");
+      if (!trustedWorkbench()) return;
+      const image = source.thumbnail.toPNG();
+      if (image.length > 32 * 1024 * 1024) throw Error("屏幕图像过大，请降低显示分辨率后重试");
+      if (win.isMinimized()) win.restore();
+      win.show(); win.focus();
+      win.webContents.send("daily:screen-frame", image);
+    } catch (error) {
+      if (trustedWorkbench()) dialog.showMessageBox(win, { type: "warning", title: "现场截图", message: error.message });
+    } finally { capturing = false; }
+  });
+  const toggleRegistered = globalShortcut.register(toggleKey, () => {
+    if (win.isDestroyed()) return;
+    if (win.isVisible() && win.isFocused()) win.hide();
+    else {
+      if (win.isMinimized()) win.restore();
+      win.show();
+      win.focus();
+    }
+  });
+  ipcMain.handle("daily:window-shortcut", (event) => {
+    if (event.sender === win.webContents && event.senderFrame === win.webContents.mainFrame &&
+        event.senderFrame.url.split("#")[0] === origin + "/")
+      return { key: toggleKey, registered: toggleRegistered, captureKey, captureRegistered };
+  });
+  win.once("closed", () => {
+    if (toggleRegistered) globalShortcut.unregister(toggleKey);
+    if (captureRegistered) globalShortcut.unregister(captureKey);
+    ipcMain.removeHandler("daily:window-shortcut");
   });
   const island = ["darwin", "win32"].includes(process.platform) ? createTurnIsland(win) : null;
   await win.loadURL(origin);

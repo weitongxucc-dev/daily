@@ -227,7 +227,14 @@ test("宿主门禁覆盖派活、继续、工具和定时执行，到期仍可�
     assert.fail("宿主未及时完成预期状态转换");
   }
   async function checkLocked(code) {
+    const before = await snapshot();
+    const dm = before.channels.find((room) => room.assistantId);
+    const about = await command("message.post", { channel: dm.id, text: "你能做什么？" });
+    assert.equal(about.status, 200);
+    assert.equal((await snapshot()).tasks.length, before.tasks.length);
     for (const [op, extra] of [
+      ["message.post", { channel: dm.id, text: "请整理本周现场记录" }],
+      ["message.post", { channel: before.channels[0].id, text: "@研究助手 请核实来源" }],
       ["task.create", { text: "不能派发" }],
       ["task.resume", { id: history }],
       ["session.enqueue", { id: history, text: "不能继续" }],

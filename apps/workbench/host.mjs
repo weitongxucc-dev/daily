@@ -123,6 +123,7 @@ function finishRun(sid, tid, epoch, fn) {
   });
 }
 export function applyFdeResponse(s, t, decision) {
+  if (t.comparisonOf) return ["对照稿已保留，现场采集卡与图谱提案需在正式会话确认。"];
   const notices = [];
   if (Object.hasOwn(decision, "collect")) {
     try {
@@ -162,7 +163,7 @@ async function run(sid, tid) {
     });
     const t = structuredClone(find(find(state.spaces, sid).tasks, tid));
     const loop = s.loops?.find((loop) => loop.id === t.fde?.loopId);
-    if (loop && !loop.deletedAt && !t.fde.diagnosis.diagnosisVersion) {
+    if (loop && !loop.deletedAt && !t.comparisonOf && !t.fde.diagnosis.diagnosisVersion) {
       const latest = fdeContext(s, loop);
       t.fde = latest.context;
       const known = new Set(t.inputs.map((d) => d.id));
@@ -172,7 +173,7 @@ async function run(sid, tid) {
         t.inputs.push({ id, title, body, files });
       }
     }
-    t.graphProposalsAllowed = !t.privateOwner;
+    t.graphProposalsAllowed = !t.privateOwner && !t.comparisonOf;
     await augmentTask(t, controller.signal);
     const evidenceBot = s.assistants.some((a) => a.id === t.assistant && a.marketRole === "fde-evidence");
     if ((loop || evidenceBot) && t.engine !== "local")
@@ -419,6 +420,9 @@ const assets = new Map([
   ["/island.html", ["island.html", "text/html"]],
   ...[
     "island.js",
+    "workspace-search.js",
+    "session-study.js",
+    "session-capture.js",
     "island.css",
     "license-ui.js",
     "discovery.js",
@@ -428,6 +432,7 @@ const assets = new Map([
     "desk-plans.css",
     "desk-shell.js",
     "desk-files.js",
+    "office-export.js",
     "desk-market.js",
     "market-catalog.js",
     "market-connectors.js",
@@ -623,7 +628,7 @@ function applyHostCommand(currentActor, op, params, requestId, guard) {
       ["member.save", "member.remove", "space.profile"].includes(op)
     ) {
       key = manageSpace(find(next.spaces, params.space), op, params);
-    } else key = runCommand(next, op, params);
+    } else key = runCommand(next, op, params, () => license.requireExecution());
     next.requests[requestId] = { signature, result: key };
     const keys = Object.keys(next.requests);
     if (keys.length > 4000) delete next.requests[keys[0]];

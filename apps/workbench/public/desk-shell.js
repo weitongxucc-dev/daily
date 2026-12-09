@@ -57,6 +57,7 @@ export function createShell({
 }) {
   const drawer = new Map();
   const addressBook = new Map();
+  const selectedPreview = new Map();
   const search = new Map();
   const folded = new Set();
   const openTabs = new Map();
@@ -357,6 +358,37 @@ export function createShell({
       "</div>"
     );
   }
+  function deliveryPreview(t) {
+    if (!t) return "";
+    const docs = new Map(S().docs.filter((d) => d.task === t.id).map((d) => [d.id, d]));
+    const choices = [...t.versions].reverse().flatMap((id) => {
+      const d = docs.get(id);
+      return (d?.files || []).flatMap((file, i) =>
+        /\.html?$/i.test(file.path) && typeof file.text === "string"
+          ? [{ id: id + ":" + i, file, version: d.version }] : [])
+        .sort((a, b) => Number(/(^|\/)index\.html?$/i.test(b.file.path)) - Number(/(^|\/)index\.html?$/i.test(a.file.path)));
+    });
+    if (!choices.length) return '<p class="dock-browser">本次会话还没有交付 HTML 网页。</p>';
+    const pick = choices.find((v) => v.id === selectedPreview.get(t.id)) || choices[0];
+    // A closed allowlist excludes links, forms, resources, CSS, event attributes and scripts.
+    // On older browsers show the literal source, without parsing the submitted markup.
+    const content = document.createElement("div");
+    const supported = typeof content.setHTML === "function";
+    if (supported) {
+      content.setHTML(pick.file.text, { sanitizer: {
+        elements: "main header footer nav section article aside div span h1 h2 h3 h4 h5 h6 p br hr blockquote pre code ul ol li dl dt dd table caption thead tbody tfoot tr th td b i strong em small sub sup mark figure figcaption".split(" "),
+        attributes: [], replaceWithChildrenElements: ["a", "button", "label"],
+      } });
+    }
+    const html = '<!doctype html><html lang="zh-CN"><meta charset="utf-8">' +
+      '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; base-uri \'none\'; form-action \'none\'">' +
+      '<body>' + (supported ? content.innerHTML : '<pre>' + esc(pick.file.text) + '</pre>') + '</body></html>';
+    return '<section class="dock-browser"><label>交付网页<select aria-label="交付网页" id="deskPreviewFile">' +
+      choices.map((v) => '<option value="' + esc(v.id) + '"' + (v.id === pick.id ? ' selected' : '') +
+        '>第 ' + esc(v.version) + ' 稿 · ' + esc(v.file.path) + '</option>').join("") +
+      '</select></label><small>' + (supported ? '静态预览仅显示正文、表格和排版结构。' : '当前浏览器显示网页源码。') +
+      '</small><iframe title="交付网页预览" sandbox="" referrerpolicy="no-referrer" srcdoc="' + esc(html) + '"></iframe></section>';
+  }
   function panel(view) {
     const key = picked(view);
     const title = {
@@ -377,6 +409,7 @@ export function createShell({
       const saved = addressBook.get(S().id) || { address: "", history: [] };
       return (
         header +
+        (view === "tasks" ? deliveryPreview(task()) : "") +
         '<form class="dock-browser" id="deskBrowserForm"><label>网址<input id="browserAddress" type="url" placeholder="https://" required value="' +
         esc(saved.address) +
         '"></label><button class="btn primary">在系统浏览器打开</button></form>' +
@@ -584,6 +617,12 @@ export function createShell({
     render();
   });
   function input(target) {
+    if (target.id === "deskPreviewFile" && task()) {
+      selectedPreview.set(task().id, target.value);
+      render();
+      document.getElementById("deskPreviewFile")?.focus();
+      return;
+    }
     if (target.id === "browserAddress") {
       target.setCustomValidity("");
       addressBook.set(S().id, {

@@ -631,6 +631,33 @@ body.collapsed #side {
 .desk-log summary {
   cursor: pointer;
 }
+.session-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(190px, 1fr);
+  flex: 1;
+  min-height: 0;
+}
+.session-primary {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+}
+.session-reference {
+  overflow: auto;
+  min-width: 0;
+  padding: 14px;
+  border-inline-start: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.session-reference header { display: flex; align-items: flex-start; gap: 8px; }
+.session-matches { display: grid; gap: 6px; max-height: 52vh; overflow: auto; }
+.session-matches button { text-align: start; white-space: normal; }
+@media (max-width: 780px) {
+  .session-split { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(190px, 2fr) minmax(120px, 1fr); }
+  .session-reference { border-inline-start: 0; border-block-start: 1px solid var(--border); }
+}
 
 .dock-browser {
   padding: 16px;
@@ -640,6 +667,15 @@ body.collapsed #side {
 .dock-browser label {
   display: grid;
   gap: 6px;
+}
+.dock-browser select { width: 100%; min-width: 0; }
+.dock-browser iframe {
+  width: 100%;
+  height: clamp(240px, 48vh, 640px);
+  background: white;
+  color-scheme: light;
+  border: 1px solid var(--border);
+  border-radius: 8px;
 }
 .dock-browser input {
   width: 100%;
@@ -692,3 +728,12 @@ body.collapsed #side {
 .discovery-history {
   margin-block: 12px;
 }
+
+#settingsLinks button[hidden] {
+  display: none;
+}
+
+.session-hint { margin: 2px 0 8px; color: var(--mute); font-size: 12px; }
+.session-hint .recordlink { text-align: left; font-size: inherit; }
+#capturePreview { max-width: 100%; height: auto; display: block; cursor: crosshair; touch-action: none; }
+.capture-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }

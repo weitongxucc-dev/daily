@@ -65,6 +65,25 @@ function personal(space, actor, p) {
 export function fileDeskCommand(space, actor, op, p) {
   if (op === "filedesk.personal") return personal(space, actor, p);
   if (actor.role === "viewer") throw Error("访客仅可查看");
+  if (op === "filedesk.comment") {
+    const doc = space.docs.find((row) => row.id === p.id && (!row.privateOwner || row.privateOwner === actor.id));
+    if (!doc || doc.blob || typeof doc.body !== "string") throw Error("文本资料不可用");
+    const revision = doc.task ? doc.version : doc.revision || 1;
+    if (p.revision !== revision) throw Error("资料版本已变化，请重新选择原文");
+    const { start, end, quote } = p;
+    const body = doc.body.replace(/\r\n?/g, "\n");
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) ||
+        start < 0 || end > body.length || end <= start || end - start > 4000 ||
+        body.slice(start, end) !== quote)
+      throw Error("请选择当前版本中 1 至 4000 字的原文");
+    if (typeof p.note !== "string" || !p.note.trim() || p.note.length > 2000)
+      throw Error("审阅意见须为 1 至 2000 字");
+    if ((doc.comments?.length || 0) >= 300) throw Error("本文件的审阅意见已达上限");
+    const comment = { id: randomUUID(), revision, start, end, quote, note: p.note.trim(),
+      actorId: actor.id, author: actor.name, at: new Date().toISOString() };
+    (doc.comments ??= []).push(comment);
+    return comment.id;
+  }
   const spaces = desk(space);
   if (op === "filedesk.workspace") {
     const title = name(p.title);

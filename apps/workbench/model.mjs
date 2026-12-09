@@ -1,16 +1,17 @@
 import { randomUUID } from "node:crypto";
+import { chatPlan, lookupSources } from "./chat-dispatch.mjs";
 import { taskTools } from "./toolbox.mjs";
 import { catalogRoles, installedRole } from "./public/market-catalog.js";
 import {
   addLoopIntake, fdeContext, findFde, initializeLoops, linkLoopSession, loopCommand,
 } from "./fde-loops.mjs";
 import { initializeGraph, graphCommand } from "./enterprise-graph.mjs";
-import { itemCommand } from "./planning.mjs";
+import { itemCommand, linkReferencedItem } from "./planning.mjs";
 import { pollCommand } from "./polls.mjs";
 import { configureRate } from "./usage.mjs";
 import { destinationOwner } from "./privacy.mjs";
 import { configureSchedule, fireSchedule } from "./schedules.mjs";
-import { mailboxCommand, changeMessage } from "./public/messages.js";
+import { mailboxCommand, changeMessage, fieldEmotes, readerPrefs, stickerImage } from "./public/messages.js";
 import {
   skillCommand,
   skillSelection,
@@ -173,6 +174,7 @@ export function makeTask(
     ...sessionModel(a.engine, a.model, a.effort),
     followups: [],
     queueHeld: false,
+    initialInputCount: docs.length,
     inputs: docs.map((d) => ({
       id: d.id,
       title: d.title,
@@ -188,7 +190,9 @@ export function makeTask(
     epoch: 0,
     repository: s.repository || null,
   };
-  source.task = task.id;
+  // Older clients show this single link. Each task also records its origin,
+  // so newer clients can show every assignee of a shared request.
+  source.task ??= task.id;
   log(task, "已派给" + a.name + "，等待宿主执行");
   s.tasks.unshift(task);
   return task;
@@ -264,13 +268,100 @@ export function messageSource(space, input) {
   };
 }
 
-export function runCommand(state, op, p) {
+export function runCommand(state, op, p, requireExecution) {
   if (op === "space.create") {
     const value = space(string(p.name, "空间名", 64));
     state.spaces.push(value);
     return value.id;
   }
   const s = find(state.spaces, p.space);
+  if (op === "message.emote") {
+    const actor = p.actorId || "owner", room = find(s.channels, p.channel);
+    const audience = destinationOwner(s, room.id, actor);
+    const reply = p.reply ? find(room.messages, p.reply) : null;
+    check(!reply?.withdrawn && (!reply?.privateOwner || reply.privateOwner === audience), "原消息不可用");
+    const detail = { authorId: actor, ...(reply && { reply: reply.id }) };
+    if (p.doc) {
+      const doc = find(s.docs, p.doc);
+      check(stickerImage(doc) && readerPrefs(s, actor).stickers?.includes(doc.id), "请先收藏这张图片");
+      check(!doc.privateOwner || (doc.privateOwner === actor && audience === actor), "私信图片不能发送到此对话");
+      return message(room, "图片表情 · " + doc.title, p.actorName || "我",
+        { ...detail, emote: "image", docs: [doc.id] }).id;
+    }
+    check(Object.hasOwn(fieldEmotes, p.kind), "未知协作表情");
+    return message(room, fieldEmotes[p.kind], p.actorName || "我", { ...detail, emote: p.kind }).id;
+  }
+  if (op === "message.post") {
+    const room = find(s.channels, p.channel);
+    const actor = p.actorId || "owner";
+    destinationOwner(s, room.id, actor);
+    const reply = p.reply ? find(room.messages, p.reply) : null;
+    check(!reply?.withdrawn, "原消息已经撤回");
+    const docs = [...new Set(p.docs || [])].map((key) => find(s.docs, key));
+    const text = string(p.text || (docs.length ? "整理所附资料" : ""), "消息");
+    const { actions, clarify } = chatPlan(s, room, reply, text, docs.length > 0, actor);
+    if (actions.some((a) => !a.profile && !a.lookup)) requireExecution?.();
+    const entry = message(room, text, p.actorName || "我", {
+      authorId: actor, docs: docs.map((d) => d.id), ...(reply && { reply: reply.id }),
+    });
+    if (clarify) {
+      message(room, "这条话题有多位助手在处理。请 @ 要补充要求的助手。", "工作台", { reply: entry.id });
+    }
+    for (const { assistant, profile, prompt, task, lookup } of actions) {
+      if (profile) {
+        message(room, assistant.role, assistant.name, { reply: entry.id });
+      } else if (lookup) {
+        entry.lookupRequest = true;
+        const hits = lookupSources(s, room, actor, lookup);
+        const scope = room.privateOwner ? "你可查看的记录" : "空间共享记录";
+        const time = lookup.period ? "（" + lookup.period + "）" : "";
+        const body = hits.length ? scope + "中与“" + lookup.keyword + "”有关的出处" + time + "：" :
+          scope + "中没有找到“" + lookup.keyword + "”" + time + "。可以换一个标题或原文关键词。";
+        message(room, body, assistant.name, { reply: entry.id, lookup: hits });
+      } else if (task) {
+        if (actions.length === 1) entry.relatedTask = task.id;
+        for (const doc of docs) {
+          if (!task.inputs.some((input) => input.id === doc.id))
+            task.inputs.push({ id: doc.id, title: doc.title, body: doc.body, files: doc.files || [] });
+        }
+        const attachedDuringRun = docs.length && task.status === "running";
+        runCommand(state, attachedDuringRun ? "session.enqueue" : "task.note", {
+          space: s.id, id: task.id, text: prompt,
+        });
+        message(room, attachedDuringRun ? "已收到资料和补充，排入下一轮。" : "已收到补充，请在原会话查看进度。",
+          assistant.name, { reply: entry.id, relatedTask: task.id });
+      } else {
+        const input = reply ? prompt + "\n\n引用原消息：" + reply.body : prompt;
+        const created = makeTask(s, room, assistant, input.slice(0, 16000), entry.docs, entry, p);
+        linkReferencedItem(s, created, prompt, p);
+        message(room, "已接单。", assistant.name, { reply: entry.id, relatedTask: created.id });
+      }
+    }
+    return entry.id;
+  }
+  if (op === "message.consult" || op === "message.consultAnswer") {
+    const room = find(s.channels, p.channel), actor = p.actorId || "owner";
+    check(!room.privateOwner && !room.assistantId, "请在共享频道请教同事");
+    const original = find(room.messages, p.id);
+    check(!original.withdrawn && !original.privateOwner, "仅能关联仍可见的共享消息");
+    if (op === "message.consult") {
+      const recipient = p.recipient === "owner" ? { id: "owner", name: "空间所有者" } : find(s.members || [], p.recipient);
+      check(recipient.role !== "viewer" && recipient.id !== actor, "请选择其他可答复成员");
+      const question = string(p.text, "请教问题", 2000);
+      return message(room, "@" + recipient.name + " " + question, p.actorName || "我", {
+        authorId: actor, reply: original.id, consult: { recipient: recipient.id, recipientName: recipient.name, status: "open" },
+      }).id;
+    }
+    const card = original.consult;
+    check(card && card.recipient === actor, "只允许被请教的成员答复");
+    check(card.status === "open", "此问题已有答复");
+    const answer = string(p.text, "答复", 4000);
+    const entry = message(room, answer, p.actorName || "我", {
+      authorId: actor, reply: original.id, consultReply: true,
+    });
+    Object.assign(card, { status: "answered", answer: entry.id, answeredAt: entry.at });
+    return entry.id;
+  }
   if (op === "usage.rate") return configureRate(s, p);
   if (op.startsWith("poll.")) return pollCommand(s, op, p, message);
   if (op.startsWith("item.")) {
@@ -286,6 +377,7 @@ export function runCommand(state, op, p) {
           const { title, body, files = [] } = find(s.docs, id);
           return { id, title, body, files };
         }));
+        t.initialInputCount = t.inputs.length;
       }
     }
     return result;
@@ -304,6 +396,21 @@ export function runCommand(state, op, p) {
   }
   if (op.startsWith("loop.")) return loopCommand(s, op, p);
   if (op.startsWith("graph.")) return graphCommand(s, op, p);
+  if (op === "message.createLoop") {
+    const entry = messageSource(s, p);
+    check(!entry.privateOwner || entry.privateOwner === (p.actorId || "owner"), "不能读取其他成员的私信");
+    const existing = s.loops?.find((loop) => !loop.deletedAt &&
+      loop.createdFromMessage?.id === entry.source.id && loop.createdFromMessage.channel === entry.source.channel);
+    if (existing) return existing.id;
+    if (entry.privateOwner) {
+      check(p.confirmSharedTitle === true && p.title?.trim(), "请填写可共享的问题名称并确认受众");
+    }
+    const title = p.title || entry.body.replace(/\s+/gu, " ").trim().slice(0, 120) || "跟进消息附件";
+    const id = loopCommand(s, "loop.create", { title });
+    const loop = findFde(s.loops, id, "问题闭环");
+    loop.createdFromMessage = { ...entry.source, privateOwner: entry.privateOwner };
+    return addLoopIntake(loop, entry);
+  }
   if (op === "message.toLoop")
     return addLoopIntake(findFde(s.loops, p.to, "问题闭环"), messageSource(s, p));
   if (op === "message.toSession") {
@@ -317,6 +424,26 @@ export function runCommand(state, op, p) {
   if (["message.edit", "message.withdraw", "message.delete", "message.resolve"].includes(op))
     return changeMessage(s, op, p);
   if (op.startsWith("skill.")) return skillCommand(s, op, p);
+  if (op === "message.forwardBatch") {
+    const actor = p.actorId || "owner";
+    const from = find(s.channels, p.channel), to = find(s.channels, p.to);
+    destinationOwner(s, from.id, actor);
+    const audience = destinationOwner(s, to.id, actor);
+    check(from.id !== to.id, "请选择另一个对话");
+    check(Array.isArray(p.ids) && p.ids.length >= 2 && p.ids.length <= 20, "请选择 2 至 20 条消息");
+    const picked = new Set(p.ids);
+    const rows = from.messages.filter((m) => picked.has(m.id));
+    check(rows.length === p.ids.length && rows.every((m) => !m.withdrawn), "选中消息有变动，请重新选择");
+    const docIds = [...new Set(rows.flatMap((m) => [...(m.docs || []), ...(m.artifact ? [m.artifact] : [])]))];
+    for (const owner of [from.privateOwner, ...rows.map((m) => m.privateOwner), ...docIds.map((key) => find(s.docs, key).privateOwner)])
+      check(!owner || (owner === actor && owner === audience), "私信内容不能分享到此位置");
+    const body = rows.map((m) => m.author + " · " + m.at + "\n" + m.body).join("\n\n");
+    check(body.length <= 48000, "转发内容过长，请减少消息条数");
+    return message(to, body, p.actorName || "我", {
+      authorId: actor, docs: docIds,
+      bundle: { channel: from.id, name: from.name, ids: rows.map((m) => m.id) },
+    }).id;
+  }
   if (op === "message.forward") {
     const from = find(s.channels, p.channel),
       source = find(from.messages, p.id),
@@ -399,7 +526,7 @@ export function runCommand(state, op, p) {
       prompt: string(p.prompt, "任务"),
       channel: find(s.channels, p.channel).id,
       assistant: find(s.assistants, p.assistant).id,
-      ...configureSchedule(p),
+      ...configureSchedule({ ...p, condition: p.condition ?? job.condition }),
     });
     if (op === "schedule.create") s.schedules.push(job);
     return job.id;
@@ -419,7 +546,7 @@ export function runCommand(state, op, p) {
     check(!job.archived, "请先恢复已归档的自动化");
     const note = String(p.note || "").trim();
     check(note.length <= 200, "触发原因最多 200 字");
-    return fireSchedule(s, job, makeTask, { manual: true, note }).id;
+    return fireSchedule(s, job, makeTask, { manual: true, note })?.id ?? null;
   }
   if (op === "schedule.resume") {
     const job = find(s.schedules, p.id);
@@ -460,10 +587,16 @@ export function runCommand(state, op, p) {
           ...(reply ? { reply: reply.id } : {}),
         },
       ).id;
+    if (p.sourceRevision) {
+      check(Array.isArray(p.docs) && p.docs.includes(p.sourceRevision.id), "请引用对应的资料版本");
+      const source = find(s.docs, p.sourceRevision.id);
+      check((source.task ? source.version : source.revision || 1) === p.sourceRevision.revision,
+        "资料版本已变化，请重新选择原文");
+    }
     const origin = p.origin ? find(room.messages, p.origin) : null;
     check(!origin?.withdrawn, "消息已经撤回");
     check(!origin?.task, "消息已经关联任务");
-    return makeTask(
+    const created = makeTask(
       s,
       room,
       find(s.assistants, p.assistant || room.assistantId),
@@ -471,7 +604,9 @@ export function runCommand(state, op, p) {
       p.docs || origin?.docs || [],
       origin,
       p,
-    ).id;
+    );
+    linkReferencedItem(s, created, created.prompt, p);
+    return created.id;
   }
   const t = find(s.tasks, p.id);
   if (p.expectedVersion !== undefined)
@@ -664,23 +799,31 @@ export function runCommand(state, op, p) {
       log(t, "任务已归档");
       break;
     case "task.fork": {
-      const baseVersion = p.version || t.versions.at(-1);
+      const comparison = p.compareModel === true;
+      const runner = comparison ? engine(p.engine) : t.engine;
+      const baseVersion = comparison ? null : p.version || t.versions.at(-1);
       const base = baseVersion
         ? find(
             t.versions.map((key) => find(s.docs, key)),
             baseVersion,
           )
         : null;
+      const settings = sessionModel(runner,
+        comparison ? p.model : p.version ? (base?.model ?? t.model) : t.model,
+        comparison ? "" : p.version ? (base?.effort ?? t.effort) : t.effort);
       const next = makeTask(
         s,
         find(s.channels, t.channel),
         find(s.assistants, t.assistant),
-        string(p.text ?? t.prompt, "任务"),
+        comparison ? t.prompt : string(p.text ?? t.prompt, "任务"),
         [],
         null,
         p,
       );
-      next.inputs = structuredClone(t.inputs);
+      const origin = find(s.channels, t.channel).messages.find((m) => m.id === t.origin);
+      const originalInputs = Number.isInteger(t.initialInputCount)
+        ? t.inputs.slice(0, t.initialInputCount) : t.inputs.filter((doc) => origin?.docs?.includes(doc.id));
+      next.inputs = structuredClone(comparison ? originalInputs : t.inputs);
       if (base)
         next.inputs.push({
           id: base.id,
@@ -688,23 +831,19 @@ export function runCommand(state, op, p) {
           body: base.body,
           files: base.files || [],
         });
+      next.initialInputCount = next.inputs.length;
+      if (comparison) next.comparisonOf = t.id;
       next.parent = t.id;
       next.role = t.role;
       next.memory = t.memory;
       next.skills = structuredClone(t.skills || []);
       next.tools = [...(t.tools || [])];
-      next.engine = t.engine;
-      Object.assign(
-        next,
-        sessionModel(
-          t.engine,
-          p.version ? (base?.model ?? t.model) : t.model,
-          p.version ? (base?.effort ?? t.effort) : t.effort,
-        ),
-      );
+      next.engine = runner;
+      Object.assign(next, settings);
       next.repository = t.repository || null;
-      next.baseCommit = base?.commit || null;
-      next.notes = [...(p.version ? base?.notes || t.notes : t.notes)];
+      next.baseCommit = comparison ? t.baseCommit || null : base?.commit || null;
+      next.notes = comparison ? [] : [...(p.version ? base?.notes || t.notes : t.notes)];
+      if (comparison && t.fde) next.fde = structuredClone(t.fde);
       log(next, "从任务「" + t.title + "」派生");
       return next.id;
     }

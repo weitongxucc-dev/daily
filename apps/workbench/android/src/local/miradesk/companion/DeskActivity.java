@@ -134,7 +134,7 @@ public final class DeskActivity extends Activity {
         }
         JSONObject c=find(list,selection);if(c==null){text(content,"频道已移除",16,SECONDARY);return;}
         title(content,c.optString("name"));
-        if(editable())button(content,"发消息",()->input("发消息","消息正文",s->command("message.send",params("channel",selection,"text",s))));
+        if(editable())button(content,"发消息",()->input("发消息","消息正文",s->command("message.post",params("channel",selection,"text",s))));
         JSONArray messages=rows(c,"messages");
         for(int i=messages.length()-1;i>=Math.max(0,messages.length()-100);i--){JSONObject m=messages.optJSONObject(i);if(m!=null)row(content,m.optString("author"),m.optString("body"),null);}
         if(messages.length()>100)text(content,"显示最近 100 条消息",13,SECONDARY);

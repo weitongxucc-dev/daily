@@ -58,7 +58,17 @@ export function configureSchedule(p, time = Date.now()) {
   const at = cron ? nextCron(cron, time) : Date.parse(p.at);
   if (!Number.isFinite(at) || at < time - 1000)
     throw new Error("请选择将来时间");
-  return { cron, minutes, at };
+  const condition = p.condition || "always";
+  if (!["always", "pending-evidence"].includes(condition)) throw new Error("未知的触发条件");
+  return { cron, minutes, at, condition };
+}
+
+function advanceSchedule(job, time) {
+  if (job.cron) job.at = nextCron(job.cron, time);
+  else if (job.minutes) {
+    const interval = job.minutes * 60000;
+    job.at += (Math.floor((time - job.at) / interval) + 1) * interval;
+  } else job.active = false;
 }
 export function fireSchedule(
   s,
@@ -69,7 +79,26 @@ export function fireSchedule(
   const channel = s.channels.find((c) => c.id === job.channel),
     assistant = s.assistants.find((a) => a.id === job.assistant);
   if (!channel || !assistant) throw new Error("定时任务的频道或助手不存在");
-  const task = makeTask(s, channel, assistant, job.prompt, [], null, {
+  let prompt = job.prompt;
+  if (job.condition === "pending-evidence") {
+    const lines = [];
+    let count = 0;
+    for (const loop of s.loops || []) {
+      if (loop.privateOwner || loop.deletedAt || loop.stage === "closed") continue;
+      for (const card of loop.collectionCards || []) {
+        if (card.status !== "pending" || card.privateOwner) continue;
+        count++;
+        if (lines.length < 20) lines.push(loop.title + " · " + (card.title || card.prompt).slice(0, 120));
+      }
+    }
+    job.lastCheck = { at: new Date(time).toISOString(), count };
+    if (!count) {
+      if (!manual) advanceSchedule(job, time);
+      return null;
+    }
+    prompt += "\n\n本次检查发现 " + count + " 张待采集卡（最多列出 20 张）\n" + lines.join("\n");
+  }
+  const task = makeTask(s, channel, assistant, prompt, [], null, {
     actorName: "自动化",
     actorId: "automation",
   });
@@ -85,14 +114,6 @@ export function fireSchedule(
     note,
   });
   job.lastTask = task.id;
-  if (!manual) {
-    if (job.cron) job.at = nextCron(job.cron, time);
-    else if (job.minutes)
-      job.at +=
-        (Math.floor((time - job.at) / (job.minutes * 60000)) + 1) *
-        job.minutes *
-        60000;
-    else job.active = false;
-  }
+  if (!manual) advanceSchedule(job, time);
   return task;
 }

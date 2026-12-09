@@ -86,7 +86,15 @@ try {
     ],
     env: { ...env, MIRADESK_PORT: new URL(base).port },
   });
-  const page = await app.firstWindow();
+  await app.firstWindow();
+  const waitForMain = async (candidate) => {
+    await candidate.waitForURL(base + "/", { timeout: 15000 });
+    return candidate;
+  };
+  const page = await Promise.any([
+    ...app.windows().map(waitForMain),
+    app.context().waitForEvent("page", { timeout: 15000 }).then(waitForMain),
+  ]);
   page.setDefaultTimeout(12000);
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -146,6 +154,45 @@ try {
         animations: "disabled",
       });
   }
+  stage = "全局检索和设置搜索";
+  await page.keyboard.press("Control+k");
+  await page.locator("#query").fill("工作空间设置");
+  await page.locator("#query").press("Enter");
+  await page.locator("#settingsQuery").fill("用量");
+  assert.deepEqual(await page.locator("#settingsLinks button:visible").allTextContents(), ["用量与费用估算"]);
+  await page.locator('#dialog [data-act="dismiss"]').first().click();
+  stage = "证据检查规则";
+  await nav("automation").click();
+  await page.getByRole("button", { name: /汇总待补的现场证据/ }).click();
+  const dialog = page.locator("#dialog");
+  assert.equal(await dialog.locator('[name="condition"]').inputValue(), "pending-evidence");
+  await dialog.locator('footer .primary').click();
+  await dialog.waitFor({ state: "hidden" });
+  await page.locator('#main [data-act="ops.run"]').click();
+  await dialog.locator('footer .primary').click();
+  await dialog.waitFor({ state: "hidden" });
+  const snapshot = async () => (await (await fetch(base + "/api/state")).json()).spaces[0];
+  assert.equal((await snapshot()).schedules[0].lastCheck.count, 0);
+  stage = "事项批量修改";
+  const selected = [];
+  for (const title of ["现场核对交接", "现场补充材料"]) {
+    selected.push(await command("item.create", { channel: s.channels[0].id, title }));
+  }
+  await nav("items").click();
+  await page.getByRole("button", { name: "批量修改", exact: true }).click();
+  for (const id of selected) await dialog.locator('input[value="' + id + '"]').check();
+  await dialog.locator('[name="status"]').selectOption("doing");
+  await dialog.getByRole("button", { name: "应用到所选事项" }).click();
+  await dialog.waitFor({ state: "hidden" });
+  assert.equal((await snapshot()).items.filter((item) => selected.includes(item.id) && item.status === "doing").length, 2);
+  stage = "本轮交付拆为待办";
+  await nav("tasks").click();
+  await page.locator('#side [data-act="task"][data-id="' + task + '"]').first().click();
+  await page.locator('[data-act="plan.fromDelivery"]').first().click();
+  await dialog.locator('input[name="line"]').first().check();
+  await dialog.getByRole("button", { name: "创建所选事项" }).click();
+  await dialog.waitFor({ state: "hidden" });
+  assert.ok((await snapshot()).items.some((item) => item.sourceDelivery?.version === 1));
   stage = "列表与话题";
   await nav("chat").click();
   await page.getByRole("button", { name: "私信", exact: true }).first().click();

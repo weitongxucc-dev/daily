@@ -485,6 +485,41 @@
 .df-note {
   padding: 14px;
 }
+.df-anchored, .df-comment blockquote, .df-comment p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.df-comment, .df-row-fields {
+  border-block-start: 1px solid var(--border);
+  padding-block: .75rem;
+}
+.df-row-fields {
+  display: grid;
+  grid-template-columns: minmax(5em, auto) 1fr;
+  gap: .35rem 1rem;
+}
+.df-row-fields dd {
+  margin: 0;
+  white-space: pre-wrap;
+}
+#dialog:has(.df-focus) {
+  width: min(96vw, 96rem);
+  max-width: 96vw;
+  height: 92vh;
+  max-height: 92vh;
+}
+.df-focus #documentPreview {
+  max-width: 76ch;
+  margin-inline: auto;
+}
+@media print {
+  body:has(#documentPreview) > :not(#dialog) { display: none !important; }
+  body:has(#documentPreview), #dialog:has(#documentPreview), #dialogContent:has(#documentPreview) {
+    position: static; height: auto; max-height: none; width: auto;
+    max-width: none; overflow: visible; margin: 0; border: 0; box-shadow: none;
+  }
+  #modalForm:has(#documentPreview) :is(button, footer, details, .actions) { display: none; }
+}
 .df-tree .df-navrow {
   font-size: 13px;
 }

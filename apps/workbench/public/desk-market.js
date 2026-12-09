@@ -518,6 +518,8 @@ export function createMarketPages(ctx) {
           esc(labelFor(c)) +
           "</strong><small>" +
           esc(c.description) +
+          "</small><small>" + esc(linked ? "已配置 · 可检查只读工具" :
+            c.auth === "open" && c.url ? "可配置只读服务" : "需自行提供只读 MCP 网关") +
           "</small>",
         "market.connector",
         c.id,
