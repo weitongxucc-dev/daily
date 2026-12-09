@@ -1,0 +1,95 @@
+// Keep only public lifecycle events. Raw CLI records can include file contents
+// and tool arguments that do not belong in the shared workspace log.
+export function engineEvents(engine, report,measure=()=>{}) {
+  let tail = "",
+    skipping = false,
+    result,
+    failed = false;
+  const maxLine = 2_000_000;
+  const steps = new Map([
+    ["command_execution", "本地命令"],
+    ["web_search", "搜索"],
+    ["mcp_tool_call", "工具调用"],
+    ["file_change", "文件变更"],
+    ["todo_list", "任务清单"],
+  ]);
+  function usage(value) {
+    const tokens = (key) =>
+      Number.isSafeInteger(value?.[key]) && value[key] >= 0
+        ? value[key]
+        : undefined;
+    const input = tokens("input_tokens"),
+      output = tokens("output_tokens");
+    return input !== undefined && output !== undefined
+      ? " · 输入 " + input + "、输出 " + output + " token"
+      : "";
+  }
+  function accept(line) {
+    let event;
+    try {
+      event = JSON.parse(line);
+    } catch {
+      return;
+    }
+    if (!event || typeof event !== "object") return;
+    if (engine === "codex") {
+      if (event.type === "turn.started") report("Codex 开始本轮");
+      const step = steps.get(event.item?.type);
+      if (step && event.type === "item.started") report("开始" + step);
+      if (step && event.type === "item.completed")
+        report((event.item.status === "failed" ? "失败 · " : "完成 · ") + step);
+      if (event.type === "turn.completed")
+        report("Codex 完成本轮" + usage(event.usage));
+    } else {
+      if (event.type === "system" && event.subtype === "init"){
+        if(typeof event.model==="string")measure({model:event.model});
+        report("Claude 已建立会话");
+      }
+      if (
+        event.type === "assistant" &&
+        event.message?.content?.some((part) => part.type === "text")
+      )
+        report("Claude 已生成回复");
+      if (event.type === "result") {
+        const u=event.usage,valid=n=>Number.isSafeInteger(n)&&n>=0;
+        if(valid(u?.input_tokens)&&valid(u?.output_tokens)){
+          const cached=u.cache_read_input_tokens??0,created=u.cache_creation_input_tokens??0;
+          if(valid(cached)&&valid(created))measure({input:u.input_tokens+cached+created,output:u.output_tokens});
+        }
+        failed = event.is_error === true || event.subtype !== "success";
+        if (!failed) {
+          result = event.result;
+          report("Claude 完成本轮" + usage(event.usage));
+        }
+      }
+    }
+  }
+  function push(chunk) {
+    const lines = chunk.split("\n");
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i],
+        complete = i < lines.length - 1;
+      if (!skipping) {
+        if (tail.length + line.length <= maxLine) tail += line;
+        else {
+          skipping = true;
+          tail = "";
+        }
+      }
+      if (complete) {
+        if (!skipping && tail) accept(tail);
+        tail = "";
+        skipping = false;
+      }
+    }
+  }
+  return {
+    push,
+    finish() {
+      if (!skipping && tail) accept(tail);
+      if (failed)
+        throw new Error("Claude 未完成本轮，请检查引擎登录状态、网络或额度。");
+      return result;
+    },
+  };
+}

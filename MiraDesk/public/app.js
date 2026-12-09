@@ -1,0 +1,3110 @@
+import { places, glyphs, createShell } from "./desk-shell.js";
+import { createFilesPages } from "./desk-files.js";
+import { createMarketPages } from "./desk-market.js";
+import { createPlanPages } from "./desk-plans.js";
+import { bridgesUI } from "./bridges.js";
+import { toolboxUI } from "./tools-ui.js";
+import { operationsUI } from "./operations.js";
+import { usageUI } from "./usage.js";
+import {
+  readerPrefs,
+  unreadCount,
+  inboxEntries,
+  reactionChoices,
+  isOwn,
+  roomThreads,
+  sharedContent,
+} from "./messages.js";
+import { createReview, markdownPreview } from "./review.js";
+import { createPublisher } from "./publish.js";
+import { createLibrary } from "./library.js";
+import { planningUI } from "./planning.js";
+import { pollsUI } from "./polls.js";
+const $ = (q) => document.querySelector(q);
+const esc = (v) =>
+  String(v ?? "").replace(
+    /[&<>"']/g,
+    (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        c
+      ],
+  );
+const art = {
+  brand: "M3 18V6l5 7 4-9 4 9 5-7v12",
+  chat: "M4 4h16v12H9l-5 4z",
+  tasks: "M4 5h16v14H4z M9 5v14 M15 5v14",
+  agents:
+    "M3 19c0-4 2-6 6-6s6 2 6 6 M9 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6 M16 6a3 3 0 0 1 0 6 M17 14c3 0 4 2 4 5",
+  docs: "M5 3h9l5 5v13H5z M14 3v6h5 M8 13h8 M8 17h6",
+  clock: "M12 3a9 9 0 1 0 .01 0 M12 7v5l3 2",
+  search: "M17 17l4 4 M10 17a7 7 0 1 0 0-14 7 7 0 1 0 0 14",
+  settings: "M4 6h16 M4 12h16 M4 18h16 M8 3v6 M16 9v6 M10 15v6",
+  plus: "M12 5v14 M5 12h14",
+  down: "m6 9 6 6 6-6",
+  arrow: "M5 12h14 m-6-6 6 6-6 6",
+  hash: "M10 3 7 21 M17 3l-3 18 M4 9h17 M3 15h17",
+  panel: "M3 4h18v16H3z M15 4v16",
+  send: "M12 19V5 m-6 6 6-6 6 6",
+  clip: "m8 14 7-7a2 2 0 0 1 3 3l-8 8a4 4 0 0 1-6-6l9-9",
+  grid: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
+  check: "m4 12 5 5L20 6",
+  close: "M5 5l14 14 M19 5 5 19",
+  menu: "M4 6h16 M4 12h16 M4 18h16",
+  pin: "M6 3h12l-2 5v4l3 3H5l3-3V8z M12 15v6",
+  folder: "M3 6h7l2 2h9v12H3z",
+  globe: "M12 3a9 9 0 1 0 .01 0 M3 12h18 M12 3q-8 9 0 18 8-9 0-18",
+  book: "M3 4h7l2 2 2-2h7v15h-7l-2 2-2-2H3z",
+  bolt: "M14 2 4 14h7l-1 8L21 9h-8z",
+  reply: "m9 6-6 6 6 6 M4 12h10q5 0 6 5",
+  out: "M13 4h7v7 M20 4l-9 9 M10 5H4v15h15v-6",
+  user: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M4 21c0-8 16-8 16 0",
+  dot: "M12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6",
+};
+function icon(key) {
+  return (
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' +
+    (glyphs[key] || art[key] || art.grid) +
+    '"/></svg>'
+  );
+}
+const tabNames = {
+  ...Object.fromEntries(places),
+  chat: "消息",
+  tasks: "会话",
+  agents: "助手",
+  docs: "资料库",
+  clock: "自动化",
+  globe: "发布",
+};
+const statusName = {
+  queued: "排队中",
+  running: "执行中",
+  waiting: "等你答复",
+  paused: "已暂停",
+  review: "待验收",
+  failed: "执行失败",
+  accepted: "已验收",
+  archived: "已归档",
+};
+const engineNames = {
+  codex: "Codex",
+  claude: "Claude Code",
+  kimi: "Kimi Code",
+  local: "本地归档",
+};
+function initialPlace() {
+  const place = location.hash.slice(1);
+  return places.some(([key]) => key === place) || place === "globe"
+    ? place
+    : "chat";
+}
+function recordPlace(view) {
+  if (location.hash.slice(1) !== view) history.pushState(null, "", "#" + view);
+}
+let state,
+  tab = initialPlace(),
+  sid = localStorage.space || "",
+  roomId = "",
+  tid = "",
+  docId = "",
+  replyId = "",
+  filter = "全部",
+  online = false,
+  showInspect = true;
+const drafts = new Map();
+const attachmentDrafts = new Map();
+const attachmentKey = () => sid + ":" + room().id;
+const selectedDocs = (key = attachmentKey()) => attachmentDrafts.get(key) || [];
+let skillShelf = false;
+const managesSkills = () =>
+  ["owner", "admin"].includes(state.actorRole || "owner");
+const messageViews = new Map();
+const messageReader = () => state.actorId || "owner";
+function messageView() {
+  if (!messageViews.has(sid))
+    messageViews.set(sid, { filter: "all", page: "room", onlyNew: false });
+  return messageViews.get(sid);
+}
+function personalInbox() {
+  const reader = messageReader();
+  const name = S().members?.find?.((m) => m.id === reader)?.name;
+  return inboxEntries(S(), reader, name);
+}
+function badge(n) {
+  return n
+    ? '<span class="unreadpill" aria-label="' +
+        n +
+        ' 条未读">' +
+        (n > 99 ? "99+" : n) +
+        "</span>"
+    : "";
+}
+function S() {
+  return state.spaces.find((s) => s.id === sid) || state.spaces[0];
+}
+function room() {
+  return S().channels.find((c) => c.id === roomId) || S().channels[0];
+}
+function assistant(id) {
+  return S().assistants.find((a) => a.id === id);
+}
+function task() {
+  return S().tasks.find((t) => t.id === tid);
+}
+function doc(id) {
+  return S().docs.find((d) => d.id === id);
+}
+const time = (v) =>
+  new Date(v).toLocaleTimeString("zh-CN", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+const date = (v) =>
+  new Date(v).toLocaleString("zh-CN", {
+    month: "numeric",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+const button = (text, act, id = "", cls = "btn") =>
+  '<button type="button" class="' +
+  cls +
+  '" data-act="' +
+  act +
+  '" data-id="' +
+  esc(id) +
+  '">' +
+  text +
+  "</button>";
+const ib = (key, label, act, id = "") =>
+  '<button type="button" class="iconbtn" aria-label="' +
+  esc(label) +
+  '" title="' +
+  esc(label) +
+  '" data-act="' +
+  act +
+  '" data-id="' +
+  esc(id) +
+  '">' +
+  icon(key) +
+  "</button>";
+const status = (t) =>
+  '<span class="status ' +
+  esc(t.status) +
+  '">' +
+  esc(statusName[t.status]) +
+  "</span>";
+function avatar(name, color = "") {
+  return (
+    '<span class="avatar ' + color + '">' + esc([...name][0] || "M") + "</span>"
+  );
+}
+function toast(message) {
+  $("#toast").textContent = message;
+  $("#toast").classList.add("visible");
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => $("#toast").classList.remove("visible"), 4200);
+}
+async function load() {
+  const res = await fetch("/api/state");
+  if (
+    (res.status === 401 || res.status === 403) &&
+    location.protocol === "https:"
+  ) {
+    location.replace("/pair");
+    throw new Error("设备授权已结束");
+  }
+  if (!res.ok) throw new Error("宿主连接失败");
+  const next = await res.json();
+  if (state && next.revision < state.revision) return;
+  state = next;
+  polls.schedule();
+  sid = S().id;
+  roomId = room().id;
+  render();
+}
+async function cmd(op, p = {}) {
+  const requestId = crypto.randomUUID();
+  const send = () =>
+    fetch("/api/command", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ op, params: { space: sid, ...p }, requestId }),
+    });
+  let res;
+  try {
+    res = await send();
+  } catch {
+    res = await send();
+  }
+  const result = await res.json();
+  if (!res.ok) throw new Error(result.error);
+  await load();
+  return result.id;
+}
+function modal(title, body, submit, label = "保存") {
+  const d = $("#dialog");
+  if (d.open) d.close();
+  $("#dialogContent").innerHTML =
+    '<form id="modalForm" aria-labelledby="dialogTitle"><header><h1 id="dialogTitle">' +
+    esc(title) +
+    "</h1>" +
+    ib("close", "关闭", "dismiss") +
+    "</header>" +
+    body +
+    (submit
+      ? '<footer><button type="button" data-act="dismiss" class="btn">取消</button><button class="btn primary">' +
+        esc(label) +
+        "</button></footer>"
+      : "") +
+    "</form>";
+  $("#modalForm").onsubmit = async (e) => {
+    e.preventDefault();
+    if (!submit) return;
+    const form = e.currentTarget,
+      btn = form.querySelector("footer .primary");
+    if (btn.disabled) return;
+    btn.disabled = true;
+    try {
+      await submit(new FormData(form));
+      if (d.open && document.getElementById("modalForm") === form) d.close();
+      render();
+    } catch (err) {
+      toast(err.message);
+    } finally {
+      btn.disabled = false;
+    }
+  };
+  d.showModal();
+  operations.reflectPermissions(d);
+}
+const field = (label, name, value = "", large = false) =>
+  "<label>" +
+  esc(label) +
+  (large
+    ? '<textarea name="' +
+      name +
+      '" required rows="4">' +
+      esc(value) +
+      "</textarea>"
+    : '<input name="' +
+      name +
+      '" value="' +
+      esc(value) +
+      '" required maxlength="120">') +
+  "</label>";
+const select = (label, name, options, selected) =>
+  "<label>" +
+  esc(label) +
+  '<select name="' +
+  name +
+  '">' +
+  options
+    .map(
+      ([v, n]) =>
+        '<option value="' +
+        esc(v) +
+        '" ' +
+        (v === selected ? "selected" : "") +
+        ">" +
+        esc(n) +
+        "</option>",
+    )
+    .join("") +
+  "</select></label>";
+const choices = () =>
+  S().assistants.map((a) => [a.id, a.name + " · " + engineNames[a.engine]]);
+const group = (title, content, add = "") =>
+  '<section class="sidegroup"><div class="groupname">' +
+  esc(title) +
+  (add ? ib("plus", "新建" + title, add) : "") +
+  "</div>" +
+  content +
+  "</section>";
+function nav() {
+  $("#rail").innerHTML = desk.left(tab);
+  $("#toolrail").innerHTML = desk.right(tab);
+}
+function sidebar() {
+  const page = pages[tab];
+  $("#side").innerHTML = page
+    ? page.side(tab)
+    : tab === "tasks"
+      ? desk.sessionsSide()
+      : tab === "chat"
+        ? desk.chatSide()
+        : desk.sideHead(tabNames[tab] || "更多");
+}
+function head(title, sub, action = "") {
+  return (
+    '<header class="panehead">' +
+    ib("menu", "切换频道列表", "sidebar") +
+    "<div><h1>" +
+    esc(title) +
+    "</h1><small>" +
+    esc(sub) +
+    '</small></div><div class="headright">' +
+    action +
+    ib("panel", "显示或隐藏详情", "inspector") +
+    "</div></header>"
+  );
+}
+function empty(glyph, title, body, actions = "") {
+  return (
+    '<div class="empty"><span class="emptyicon">' +
+    icon(glyph) +
+    "</span><h2>" +
+    esc(title) +
+    "</h2><p>" +
+    esc(body) +
+    '</p><div class="actions">' +
+    actions +
+    "</div></div>"
+  );
+}
+function taskCard(t) {
+  return (
+    '<button class="taskcard" data-act="task" data-id="' +
+    t.id +
+    '"><span class="cardtop">' +
+    icon(t.pinned ? "pin" : "tasks") +
+    (t.pinned ? "已置顶 " : "任务 ") +
+    status(t) +
+    "</span><b>" +
+    esc(t.title) +
+    "</b><small>" +
+    esc(assistant(t.assistant)?.name) +
+    " · " +
+    t.versions.length +
+    " 版交付 " +
+    icon("arrow") +
+    "</small></button>"
+  );
+}
+const expandedBodies = new Set();
+function bubble(m) {
+  const long = m.body.length > 1000 || m.body.split("\n").length > 14;
+  const expanded = expandedBodies.has(m.id);
+  const text =
+    long && !expanded
+      ? m.body.split("\n").slice(0, 14).join("\n").slice(0, 750)
+      : m.body;
+  const content = markdownPreview(text);
+  return (
+    '<div class="prose bubble' +
+    (m.withdrawn ? " tombstone" : "") +
+    '">' +
+    content.outerHTML +
+    (long
+      ? button(expanded ? "收起" : "展开全文", "body-toggle", m.id, "textbtn")
+      : "") +
+    "</div>"
+  );
+}
+function dayLabel(value) {
+  const d = new Date(value);
+  return d.toLocaleDateString() === new Date().toLocaleDateString()
+    ? "今天"
+    : d.toLocaleDateString("zh-CN", { month: "long", day: "numeric" });
+}
+function message(m) {
+  const r = room(),
+    t = S().tasks.find((t) => t.id === m.task),
+    parent = r.messages.find((x) => x.id === m.reply);
+  return (
+    '<article class="message" id="msg-' +
+    m.id +
+    '">' +
+    (isOwn(m, messageReader())
+      ? avatar(m.author, "self")
+      : desk.face(m.author)) +
+    '<div class="msgbody"><div class="byline"><b>' +
+    esc(m.author) +
+    "</b><time>" +
+    time(m.at) +
+    "</time>" +
+    (m.editedAt ? "<small>已编辑</small>" : "") +
+    (m.resolved ? '<small class="msgresolved">已解决</small>' : "") +
+    "</div>" +
+    (parent
+      ? button(
+          icon("reply") + " " + esc(parent.body.slice(0, 68)),
+          "jump",
+          parent.id,
+          "quote",
+        )
+      : "") +
+    (m.pinned ? "<small>已置顶</small>" : "") +
+    (m.forward
+      ? button(
+          icon("reply") + " 转发自 " + esc(m.forward.author),
+          "found",
+          m.forward.channel + ":" + m.forward.id,
+          "quote",
+        )
+      : "") +
+    bubble(m) +
+    polls.card(m) +
+    bridges.card(m) +
+    (m.docs || [])
+      .map((key) =>
+        button(icon("clip") + " " + esc(doc(key)?.title || "资料"), "doc", key),
+      )
+      .join("") +
+    (t ? taskCard(t) : "") +
+    (m.handoff ? button("查看交接会话", "task", m.relatedTask) : "") +
+    (m.artifact
+      ? button(icon("docs") + " 查看交付物", "doc", m.artifact)
+      : "") +
+    Object.entries(m.reactions || {})
+      .map(([emoji, users]) =>
+        button(
+          esc(emoji) + " " + users.length,
+          "mail.react",
+          m.id + ":" + emoji,
+          "reaction " + (users.includes(messageReader()) ? "mine" : ""),
+        ),
+      )
+      .join("") +
+    '<div class="msgtools">' +
+    button("回复", "reply", m.id, "textbtn") +
+    button("话题", "thread", m.id, "textbtn") +
+    planning.messageLink(r, m) +
+    (!m.withdrawn
+      ? button(m.pinned ? "取消置顶" : "置顶", "pin", m.id, "textbtn")
+      : "") +
+    (!m.withdrawn ? button("更多", "mail.message", m.id, "textbtn") : "") +
+    (!m.withdrawn && !t && !m.relatedTask
+      ? button("转为任务", "convert", m.id, "textbtn")
+      : "") +
+    "</div></div></article>"
+  );
+}
+function chatView() {
+  const r = room(),
+    inputDocs = selectedDocs(),
+    a = assistant(r.assistantId),
+    parent = r.messages.find((m) => m.id === replyId);
+  if (messageView().page !== "room") return mailboxPage();
+  const v = messageView();
+  if (v.visit !== r.id) {
+    v.visit = r.id;
+    const pref = readerPrefs(r, messageReader());
+    const first = r.messages
+      .slice(pref.read || 0)
+      .find(
+        (m, i) =>
+          !isOwn(m, messageReader()) ||
+          (pref.read || 0) + i + 1 === pref.manual,
+      );
+    v.unreadStart = first?.id || "";
+  }
+  return (
+    head(
+      r.name,
+      a ? "你的助手私信 · " + a.role : "空间中的讨论、任务和交付",
+      ib("inbox", "收件箱", "mail.page", "inbox") +
+        ib("search", "搜索当前对话", "mail.search") +
+        ib("docs", "对话资料", "mail.info", r.id + ":media") +
+        ib("settings", "对话选项", "mail.room", r.id),
+    ) +
+    (r.messages.some((m) => m.pinned)
+      ? '<div class="pinned">' +
+        icon("pin") +
+        r.messages
+          .filter((m) => m.pinned)
+          .map((m) => button(esc(m.body.slice(0, 28)), "jump", m.id, "textbtn"))
+          .join("") +
+        "</div>"
+      : "") +
+    '<section class="timeline scrollarea">' +
+    (r.messages.length
+      ? r.messages
+          .map(
+            (m, i) =>
+              (!i || dayLabel(m.at) !== dayLabel(r.messages[i - 1].at)
+                ? '<div class="dayline">' + esc(dayLabel(m.at)) + "</div>"
+                : "") +
+              (v.unreadStart === m.id
+                ? '<div class="maildivider">未读消息</div>'
+                : "") +
+              message(m),
+          )
+          .join("")
+      : empty(
+          a ? "agents" : "hash",
+          a ? "与" + a.name + "协作" : "工作频道",
+          a ? a.role : "从这里发起讨论，或把一件事交给空间里的助手。",
+          button(icon("tasks") + " 派发任务", "assign", "", "btn primary") +
+            button("查看助手", "tab", "agents"),
+        )) +
+    "</section>" +
+    '<form class="composer" id="composer">' +
+    (parent
+      ? '<div class="contextchip">回复 ' +
+        esc(parent.body.slice(0, 45)) +
+        ib("close", "取消回复", "unreply") +
+        "</div>"
+      : "") +
+    (inputDocs.length
+      ? '<div class="contextchip">引用 ' +
+        inputDocs.map((i) => esc(doc(i)?.title)).join("、") +
+        ib("close", "移除引用", "unattach") +
+        "</div>"
+      : "") +
+    '<textarea id="draft" aria-label="消息或任务要求" rows="2" placeholder="' +
+    (a ? "把工作交给" + esc(a.name) + "…" : "写消息，或派一件事给助手…") +
+    '">' +
+    esc(drafts.get(r.id) || "") +
+    '</textarea><div class="composefoot">' +
+    ib("smile", "表情", "emoji-pick") +
+    ib("image", "图片或视频", "mailUpload") +
+    ib("plus", "引用资料", "attach") +
+    (!a && state.actorRole !== "viewer"
+      ? button("投票", "poll.create", "", "textbtn")
+      : "") +
+    button(icon("tasks") + " 派任务", "assign", "", "textbtn") +
+    '<small>Enter 发送 · Shift Enter 换行</small><button class="send" aria-label="发送">' +
+    icon("send") +
+    "</button></div></form>"
+  );
+}
+function mailboxPage() {
+  const s = S(),
+    v = messageView(),
+    reader = messageReader();
+  const inbox = v.page === "inbox",
+    topics = v.page === "topics";
+  const title = inbox ? "收件箱" : topics ? "话题" : "收藏的消息";
+  const items = [];
+  if (inbox)
+    items.push(...personalInbox().filter((i) => !v.onlyNew || i.unseen));
+  else
+    for (const room of s.channels) {
+      if (topics) {
+        for (const rows of roomThreads(room).threads.values())
+          if (rows.length > 1)
+            items.push({
+              room,
+              message: rows[0],
+              count: rows.length - 1,
+              latest: rows.at(-1).at,
+            });
+      } else {
+        const saved = new Set(readerPrefs(room, reader).saved || []);
+        items.push(
+          ...room.messages
+            .filter((m) => saved.has(m.id))
+            .map((message) => ({ room, message })),
+        );
+      }
+    }
+  items.sort((a, b) =>
+    (b.latest || b.message.at).localeCompare(a.latest || a.message.at),
+  );
+  return (
+    head(
+      title,
+      inbox
+        ? "提及、回复及关注的关键词"
+        : topics
+          ? "按原始消息汇总回复"
+          : "当前空间中你收藏的消息",
+      inbox
+        ? button("关键词", "mail.keywords") + button("全部已读", "mail.seen")
+        : "",
+    ) +
+    (inbox
+      ? '<div class="filters">' +
+        button(
+          "全部",
+          "mail.inboxFilter",
+          "all",
+          "chip " + (!v.onlyNew ? "active" : ""),
+        ) +
+        button(
+          "未读",
+          "mail.inboxFilter",
+          "new",
+          "chip " + (v.onlyNew ? "active" : ""),
+        ) +
+        "</div>"
+      : "") +
+    '<div class="scrollarea listing">' +
+    (items.length
+      ? items
+          .map(
+            (i) =>
+              '<article class="record mailrecord">' +
+              avatar(i.room.name, "iris") +
+              '<div><button class="recordlink" data-act="' +
+              (topics ? "mail.topic" : "mail.found") +
+              '" data-id="' +
+              i.room.id +
+              ":" +
+              i.message.id +
+              '">' +
+              esc(i.message.body.slice(0, 100)) +
+              "</button><small>" +
+              esc(i.room.name) +
+              " · " +
+              esc(i.message.author) +
+              (i.why ? " · " + esc(i.why) : "") +
+              (topics ? " · " + i.count + " 条回复" : "") +
+              " · " +
+              date(i.latest || i.message.at) +
+              "</small></div>" +
+              (inbox && i.unseen
+                ? button(
+                    "标为已读",
+                    "mail.seenOne",
+                    i.room.id + ":" + i.message.id,
+                    "textbtn",
+                  )
+                : "") +
+              "</article>",
+          )
+          .join("")
+      : empty(
+          inbox ? "chat" : topics ? "reply" : "book",
+          inbox ? "没有待查看的消息" : topics ? "还没有话题" : "还没有收藏",
+          inbox
+            ? "回复你的消息、提及和关键词命中会出现在这里。"
+            : topics
+              ? "回复一条频道或私信消息即可开始话题。"
+              : "在消息的「更多」中收藏，稍后可从这里返回原位置。",
+        )) +
+    "</div>"
+  );
+}
+let readTimer,
+  readBusy = false,
+  holdUnread = "";
+function queueVisibleRead() {
+  clearTimeout(readTimer);
+  if (
+    !state ||
+    tab !== "chat" ||
+    task() ||
+    messageView().page !== "room" ||
+    document.hidden ||
+    !document.hasFocus() ||
+    $("#dialog").open ||
+    holdUnread === sid + ":" + roomId
+  )
+    return;
+  const timeline = $(".timeline");
+  if (!timeline) return;
+  readTimer = setTimeout(async () => {
+    if (
+      readBusy ||
+      !timeline.isConnected ||
+      document.hidden ||
+      !document.hasFocus() ||
+      $("#dialog").open
+    )
+      return;
+    const r = room(),
+      p = readerPrefs(r, messageReader()),
+      bounds = timeline.getBoundingClientRect();
+    const visible = [...timeline.querySelectorAll(".message")]
+      .filter((el) => {
+        const rect = el.getBoundingClientRect();
+        return rect.top < bounds.bottom && rect.bottom > bounds.top;
+      })
+      .at(-1);
+    if (!visible) return;
+    const id = visible.id.slice(4),
+      index = r.messages.findIndex((m) => m.id === id);
+    if (index + 1 <= (p.read || 0)) return;
+    readBusy = true;
+    try {
+      await cmd("mailbox.read", { channel: r.id, id, epoch: p.epoch || 0 });
+    } catch (e) {
+      toast(e.message);
+    } finally {
+      readBusy = false;
+    }
+  }, 350);
+}
+const boardFilters = new Map();
+function boardOptions() {
+  return (
+    boardFilters.get(S().id) || {
+      mode: "sessions",
+      query: "",
+      days: 0,
+      engine: "",
+      assistant: "",
+    }
+  );
+}
+function listView() {
+  const s = S();
+  if (tab === "tasks") {
+    const opts = boardOptions();
+    if (opts.mode === "items") return planning.board();
+    const list = s.tasks
+      .filter(
+        (t) =>
+          (filter === "全部"
+            ? t.status !== "archived"
+            : statusName[t.status] === filter) &&
+          (!opts.engine || opts.engine === t.engine) &&
+          (!opts.assistant || opts.assistant === t.assistant) &&
+          (!opts.days ||
+            Date.now() - Date.parse(t.updated) < opts.days * 86400000) &&
+          (!opts.query ||
+            [t.title, t.prompt, assistant(t.assistant)?.name, ...t.notes]
+              .join(" ")
+              .toLocaleLowerCase()
+              .includes(opts.query.toLocaleLowerCase())),
+      )
+      .sort(
+        (a, b) =>
+          Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) ||
+          b.updated.localeCompare(a.updated),
+      );
+    const filters = [
+      "全部",
+      "排队中",
+      "执行中",
+      "等你答复",
+      "待验收",
+      "已暂停",
+      "执行失败",
+      "已验收",
+      "已归档",
+    ];
+    return (
+      head(
+        "会话工作台",
+        "跟踪执行、补充要求和验收交付",
+        button("新任务", "assign", "", "btn primary"),
+      ) +
+      '<div class="filters">' +
+      button(
+        "会话全景",
+        "session-board",
+        "sessions",
+        "chip " + (opts.mode === "sessions" ? "active" : ""),
+      ) +
+      button(
+        "助手全景",
+        "session-board",
+        "agents",
+        "chip " + (opts.mode === "agents" ? "active" : ""),
+      ) +
+      button("事项看板", "session-board", "items", "chip") +
+      button(
+        "筛选" +
+          (opts.query || opts.engine || opts.days || opts.assistant
+            ? " · 已启用"
+            : ""),
+        "session-filters",
+        "",
+        "chip",
+      ) +
+      '</div><div class="filters">' +
+      filters
+        .map((x) =>
+          button(esc(x), "filter", x, "chip " + (filter === x ? "active" : "")),
+        )
+        .join("") +
+      '</div><div class="scrollarea listing">' +
+      (list.length
+        ? opts.mode === "agents"
+          ? s.assistants
+              .map((a) => {
+                const tasks = list.filter((t) => t.assistant === a.id);
+                if (!tasks.length) return "";
+                return (
+                  '<section class="assistant-overview"><h3>' +
+                  esc(a.name) +
+                  "</h3><small>" +
+                  tasks.length +
+                  " 个会话 · " +
+                  tasks.filter((t) => t.status === "running").length +
+                  " 个执行中 · " +
+                  tasks.reduce((sum, t) => sum + t.versions.length, 0) +
+                  " 稿交付</small>" +
+                  tasks.map(taskCard).join("") +
+                  "</section>"
+                );
+              })
+              .join("")
+          : list.map(taskCard).join("")
+        : empty(
+            "tasks",
+            "这里还没有" + (filter === "全部" ? "任务" : filter + "的任务"),
+            "从频道派发的工作会显示在这里。",
+          )) +
+      "</div>"
+    );
+  }
+  if (tab === "agents" && skillShelf) return skillsView();
+  if (tab === "agents")
+    return (
+      head(
+        "空间助手",
+        "职责、工作方式与引擎",
+        button("空间技能", "rules.library") +
+          (managesSkills()
+            ? button("新建助手", "agent", "", "btn primary")
+            : ""),
+      ) +
+      '<div class="scrollarea listing">' +
+      s.assistants
+        .map(
+          (a) =>
+            '<article class="record">' +
+            avatar(a.name, "iris") +
+            "<div><b>" +
+            esc(a.name) +
+            "</b><p>" +
+            esc(a.role) +
+            "</p><small>" +
+            esc(engineNames[a.engine]) +
+            (a.skillIds?.length ? " · " + a.skillIds.length + " 项技能" : "") +
+            '</small></div><div class="actions">' +
+            button(
+              "私信",
+              "room",
+              s.channels.find((c) => c.assistantId === a.id).id,
+            ) +
+            (managesSkills() ? button("编辑", "agent", a.id) : "") +
+            "</div></article>",
+        )
+        .join("") +
+      "</div>"
+    );
+  if (tab === "docs") return library.catalog();
+  if (tab === "clock") return operations.scheduleView();
+  return publisher.catalog();
+}
+const turnModes = new Map();
+function sessionQueue(t) {
+  const queue = t.followups || [];
+  if (!queue.length && !t.queueHeld) return "";
+  const actions = (item, index) => {
+    if (t.status === "running" && item.sendingEpoch === t.epoch)
+      return "<small>正在传给 Codex 本轮</small>";
+    const moves = [];
+    if (index) moves.push(button("上移", "session-up", item.id, "textbtn"));
+    if (index + 1 < queue.length)
+      moves.push(button("下移", "session-down", item.id, "textbtn"));
+    if (["running", "queued", "review"].includes(t.status))
+      moves.push(button("优先处理", "session-jump", item.id, "textbtn"));
+    moves.push(button("撤回至输入框", "session-recall", item.id, "textbtn"));
+    return moves.join("");
+  };
+  return (
+    '<section class="session-queue"><div class="sectiontitle"><h3>待发送 · ' +
+    queue.length +
+    "</h3>" +
+    button(
+      t.queueHeld ? "恢复队列" : "暂停队列",
+      "session-hold",
+      t.id,
+      "textbtn",
+    ) +
+    "</div>" +
+    (t.queueHeld ? "<small>队列已暂停。当前轮次可以完成。</small>" : "") +
+    "<ol>" +
+    queue
+      .map(
+        (item, i) =>
+          '<li><p class="prose">' +
+          esc(item.text) +
+          '</p><div class="actions">' +
+          actions(item, i) +
+          "</div></li>",
+      )
+      .join("") +
+    "</ol></section>"
+  );
+}
+function modelFields(engine, value = {}) {
+  const options = [
+    ["", "引擎默认"],
+    ["low", "低"],
+    ["medium", "中"],
+    ["high", "高"],
+    ["xhigh", "很高"],
+  ];
+  if (engine === "claude") options.push(["max", "最高"]);
+  return (
+    '<label>模型名称（可留空）<input name="model" maxlength="120" placeholder="使用引擎默认模型" value="' +
+    esc(value?.model) +
+    '"></label>' +
+    (engine === "kimi"
+      ? ""
+      : select("推理强度", "effort", options, value?.effort || ""))
+  );
+}
+function sessionTurns(t) {
+  if (!t.versions.length) return "";
+  let previousNotes = 0;
+  const turns = t.versions.map((id, index) => {
+    const delivery = doc(id);
+    if (!delivery) return "";
+    const additions = (delivery.notes || []).slice(previousNotes);
+    previousNotes = delivery.notes?.length || 0;
+    return (
+      '<section class="desk-turn" id="turn-' +
+      esc(id) +
+      '" aria-label="第 ' +
+      (index + 1) +
+      ' 轮">' +
+      additions
+        .map((note) => '<p class="user-supplement">' + esc(note) + "</p>")
+        .join("") +
+      "<header>" +
+      desk.face(assistant(t.assistant)?.name || "助手") +
+      "<b>" +
+      esc(assistant(t.assistant)?.name) +
+      "</b><span>第 " +
+      (index + 1) +
+      " 稿</span><time>" +
+      date(delivery.created) +
+      "</time></header>" +
+      bubble({ id, body: delivery.body }) +
+      '<div class="desk-turn-actions">' +
+      button("本轮交付", "doc", id, "textbtn") +
+      button("复制", "turn-copy", id, "textbtn") +
+      button("从此稿派生", "branch", id, "textbtn") +
+      "</div></section>"
+    );
+  });
+  const rail =
+    t.versions.length > 1
+      ? '<nav class="turn-index" aria-label="轮次">' +
+        t.versions
+          .map(
+            (id, i) =>
+              '<button title="第 ' +
+              (i + 1) +
+              ' 轮" aria-label="第 ' +
+              (i + 1) +
+              ' 轮" data-act="turn-jump" data-id="' +
+              esc(id) +
+              '"></button>',
+          )
+          .join("") +
+        "</nav>"
+      : "";
+  return rail + turns.join("");
+}
+function taskView() {
+  const t = task(),
+    s = S();
+  let controls = "";
+  if (t.status === "review")
+    controls =
+      button("通过验收", "accept", t.id, "btn primary") +
+      button("退回修改", "revise", t.id);
+  if (["queued", "running"].includes(t.status))
+    controls =
+      button("暂停", "pause", t.id) +
+      (t.status === "queued" ? button("移到队首", "prioritize", t.id) : "");
+  if (["paused", "failed"].includes(t.status))
+    controls = button("继续执行", "resume", t.id, "btn primary");
+  if (t.status === "accepted") controls = button("归档", "archive", t.id);
+  if (t.status === "waiting")
+    controls = button(
+      t.question?.kind === "handoff" ? "查看本人操作" : "答复问题",
+      "answer",
+      t.id,
+      "btn primary",
+    );
+  return (
+    head(
+      t.title,
+      assistant(t.assistant)?.name +
+        " · " +
+        (t.model || engineNames[t.engine]) +
+        (t.effort ? " · " + t.effort : ""),
+      button("回原消息", "origin", t.id) +
+        ib("settings", "会话操作", "session-menu", t.id),
+    ) +
+    '<div class="scrollarea detailview"><div class="sectiontitle"><span>工作要求</span>' +
+    status(t) +
+    '</div><p class="prose">' +
+    esc(t.prompt) +
+    "</p>" +
+    (t.inputs.length
+      ? "<h3>任务资料</h3>" +
+        t.inputs
+          .map((d) => button(icon("docs") + " " + esc(d.title), "doc", d.id))
+          .join("")
+      : "") +
+    '<div class="actionrow">' +
+    controls +
+    (t.engine !== "local" && !["archived", "accepted"].includes(t.status)
+      ? button("模型设置", "session-model", t.id)
+      : "") +
+    button("派生任务", "fork", t.id) +
+    (state.actorRole !== "viewer" &&
+    ["running", "queued", "paused", "review", "failed"].includes(t.status)
+      ? button("转交本人操作", "human-step", t.id)
+      : "") +
+    "</div>" +
+    sessionQueue(t) +
+    planning.session(t) +
+    sessionTurns(t) +
+    '<details class="desk-log" ' +
+    (t.status === "running" ? "open" : "") +
+    "><summary>执行记录 · " +
+    t.events.length +
+    ' 条</summary><ol class="events">' +
+    t.events
+      .map(
+        (e) =>
+          '<li class="' +
+          esc(e.kind) +
+          '"><time>' +
+          time(e.at) +
+          "</time><span>" +
+          esc(e.body) +
+          "</span></li>",
+      )
+      .join("") +
+    "</ol></details>" +
+    (t.versions.length
+      ? "<h3>交付版本</h3>" +
+        [...t.versions]
+          .reverse()
+          .map((key) => {
+            const d = doc(key);
+            return (
+              '<div class="version">' +
+              icon("docs") +
+              button(
+                "第 " + d.version + " 稿 · " + esc(d.title),
+                "doc",
+                key,
+                "recordlink",
+              ) +
+              button("从此稿派生", "branch", key) +
+              "</div>"
+            );
+          })
+          .join("")
+      : "") +
+    "</div>" +
+    (!["accepted", "archived"].includes(t.status)
+      ? '<form id="noteform" class="composer"><textarea id="note" aria-label="补充要求" rows="2" placeholder="给这个任务补充要求…">' +
+        esc(drafts.get(t.id) || "") +
+        '</textarea><div class="composefoot"><select id="turnMode" aria-label="发送方式"><option value="queue">排队发送</option><option value="steer" ' +
+        (turnModes.get(t.id) === "steer" ? "selected" : "") +
+        ">现在插话</option></select><small>" +
+        (turnModes.get(t.id) === "steer"
+          ? t.engine === "codex"
+            ? "插入当前轮次，已结束则优先跟进"
+            : "保留当前轮次，优先跟进"
+          : "本轮结束后按顺序执行") +
+        '</small><button class="send" aria-label="提交补充">' +
+        icon("send") +
+        "</button></div></form>"
+      : "")
+  );
+}
+const publisher = createPublisher({
+  getSpace: S,
+  getState: () => state,
+  esc,
+  icon,
+  head,
+  empty,
+  button,
+  date,
+  select,
+  modal,
+  cmd,
+  toast,
+  changeTab,
+});
+const library = createLibrary({
+  getSpace: S,
+  getState: () => state,
+  esc,
+  icon,
+  head,
+  empty,
+  button,
+  date,
+  modal,
+  cmd,
+  toast,
+  openDoc,
+});
+const reviewDock = createReview({ modal, toast, openDoc, getSpace: S });
+function render() {
+  if (!state) return;
+  const active = document.activeElement,
+    focus = active?.id,
+    sel = active?.selectionStart,
+    end = active?.selectionEnd;
+  const oldScope = active?.closest("#rail,#side,#main,#inspect")?.id;
+  const oldAction = oldScope && active?.dataset.act;
+  const oldId = active?.dataset.id ?? "";
+  const area = $(".scrollarea"),
+    prevScroll = area?.scrollTop || 0,
+    atEnd = area && area.scrollHeight - area.clientHeight - prevScroll < 50;
+  const key = [sid, tab, roomId, tid, messageView().page].join("|"),
+    same = render.last === key;
+  render.last = key;
+  const shell = $("#shell");
+  shell.dataset.place = tab;
+  const panel = desk.picked(tab);
+  const threadVisible =
+    tab === "chat" && messageView().page === "room" && !!messageView().thread;
+  shell.dataset.panel = panel;
+  shell.dataset.hasInspector = String(!!panel || threadVisible);
+  nav();
+  sidebar();
+  if (tab !== "plugins")
+    $("#side").insertAdjacentHTML(
+      "beforeend",
+      '<div class="desk-resizer" role="separator" tabindex="0" aria-orientation="vertical" aria-label="调整列表宽度" aria-valuemin="200" aria-valuemax="490"></div>',
+    );
+  $("#main").innerHTML = task()
+    ? desk.tabstrip(task()) + taskView()
+    : tab === "chat"
+      ? chatView()
+      : tab === "members" && skillShelf
+        ? skillsView()
+        : pages[tab]
+          ? pages[tab].main(tab)
+          : listView();
+  $("#inspect").innerHTML = desk.panel(tab);
+  if (task() && panel === "files")
+    reviewDock.mount($("#reviewDockSlot"), S(), task());
+  if (tab === "docs" && !task()) library.bindFilters();
+  if (panel === "files" && task()?.skills?.length) {
+    const section = document.createElement("section");
+    section.className = "ig";
+    section.innerHTML =
+      "<h3>本次使用的技能</h3>" +
+      task()
+        .skills.map((s) =>
+          button(
+            esc(s.name) + " · v" + s.version,
+            "rules.frozen",
+            s.id,
+            "textbtn",
+          ),
+        )
+        .join("");
+    $("#inspect").append(section);
+  }
+  renderThreadDock();
+  operations.reflectPermissions($("#shell"));
+  $("#rail .railitem.on")?.setAttribute("aria-current", "page");
+  $("#side .room.selected")?.setAttribute("aria-current", "page");
+  shell.classList.toggle("hiddenInspect", !panel && !threadVisible);
+  const next = $(".scrollarea");
+  if (next)
+    next.scrollTop =
+      tab === "chat" &&
+      !task() &&
+      messageView().page === "room" &&
+      (!same || atEnd)
+        ? next.scrollHeight
+        : same
+          ? prevScroll
+          : 0;
+  if (next?.classList.contains("timeline"))
+    next.addEventListener("scroll", queueVisibleRead, { passive: true });
+  queueVisibleRead();
+  if (
+    active?.matches("input[type=search],input[type=text],textarea") &&
+    focus &&
+    same
+  ) {
+    const el = document.getElementById(focus);
+    if (el) {
+      el.focus({ preventScroll: true });
+      el.setSelectionRange(sel, end);
+    }
+  } else if (same && focus === "libraryKind")
+    document.getElementById(focus)?.focus({ preventScroll: true });
+  else if (same && oldAction) {
+    const buttons = [
+      ...document.getElementById(oldScope).querySelectorAll("[data-act]"),
+    ];
+    (
+      buttons.find(
+        (b) => b.dataset.act === oldAction && (b.dataset.id ?? "") === oldId,
+      ) || document.querySelector("#main .panehead button:last-child")
+    )?.focus({ preventScroll: true });
+  }
+}
+function changeTab(name) {
+  if ($("#dialog").open) $("#dialog").close();
+  if (name !== "agents") skillShelf = false;
+  tab = { agents: "members", clock: "automation" }[name] || name;
+  recordPlace(tab);
+  if (tab === "plugins") document.body.classList.remove("menuopen");
+  tid = "";
+  docId = "";
+  replyId = "";
+  document.body.classList.remove("menuopen", "inspectopen");
+  render();
+}
+function goRoom(id) {
+  holdUnread = "";
+  messageView().visit = null;
+  if (id !== roomId) messageView().thread = null;
+  messageView().page = "room";
+  if (
+    readerPrefs(S().channels.find((c) => c.id === id) || {}, messageReader())
+      .archived
+  )
+    messageView().filter = "archive";
+  else if (messageView().filter === "archive") messageView().filter = "all";
+  roomId = id;
+  changeTab("chat");
+}
+function goTask(id) {
+  tid = id;
+  tab = "tasks";
+  recordPlace(tab);
+  document.body.classList.remove("menuopen", "inspectopen");
+  render();
+}
+function jump(id) {
+  requestAnimationFrame(() =>
+    document.getElementById("msg-" + id)?.scrollIntoView({ block: "center" }),
+  );
+}
+function openDoc(id) {
+  const d = doc(id);
+  if (!d) return toast("资料不存在");
+  if (d.blob) {
+    const src = "/media/" + encodeURIComponent(d.id),
+      mime = d.blob.mime;
+    const tag = mime.startsWith("image/")
+      ? "img"
+      : mime.startsWith("audio/")
+        ? "audio"
+        : mime.startsWith("video/")
+          ? "video"
+          : null;
+    const preview =
+      tag === "img"
+        ? '<img class="op-media" alt="' + esc(d.title) + '" src="' + src + '">'
+        : tag
+          ? "<" +
+            tag +
+            ' class="op-media" controls src="' +
+            src +
+            '"></' +
+            tag +
+            ">"
+          : "";
+    return modal(
+      d.title,
+      "<small>" +
+        esc(mime) +
+        " · " +
+        (d.blob.size / 1024).toFixed(1) +
+        " KiB</small>" +
+        preview +
+        '<footer><a class="btn" href="' +
+        src +
+        '?download" download>下载原文件</a></footer>',
+    );
+  }
+
+  const t = d.task && findTask(d.task),
+    previous = t && d.version > 1 ? doc(t.versions[d.version - 2]) : null;
+  modal(
+    d.title,
+    '<div class="docmeta">' +
+      (d.task ? "第 " + d.version + " 稿 · " : "") +
+      date(d.created) +
+      (d.commit ? " · " + esc(d.commit.slice(0, 8)) : "") +
+      '</div><div id="documentPreview"></div><details><summary>Markdown 源文</summary><pre class="docbody">' +
+      esc(d.body) +
+      "</pre></details>" +
+      (d.files || [])
+        .map(
+          (f, i) =>
+            "<details><summary>" +
+            esc(f.path) +
+            '</summary><pre class="docbody">' +
+            esc(f.text) +
+            '</pre><a href="/files/' +
+            d.id +
+            "/" +
+            i +
+            '" download>下载文件</a></details>',
+        )
+        .join("") +
+      (t
+        ? button(
+            previous ? "对照上一稿" : "查看首次交付差异",
+            "delivery-compare",
+            d.id,
+          )
+        : library.controls(d)) +
+      '<footer><a class="btn" href="/files/' +
+      d.id +
+      '" download>下载 Markdown</a>' +
+      (d.commit
+        ? '<a class="btn" href="/bundles/' + d.id + '" download>下载 ZIP</a>'
+        : "") +
+      (t &&
+      d.id !== t.versions.at(-1) &&
+      ["review", "accepted", "archived"].includes(t.status)
+        ? button("恢复此稿", "restore", d.id)
+        : "") +
+      (d.privateOwner
+        ? "<small>私信资料</small>"
+        : button("本机发布", "publish", d.id)) +
+      "</footer>",
+  );
+  $("#documentPreview").append(markdownPreview(d.body));
+}
+function assign(origin) {
+  const r = room(),
+    keyOfDraft = attachmentKey(),
+    inputDocs = selectedDocs(keyOfDraft),
+    m = origin ? r.messages.find((x) => x.id === origin) : null;
+  const body =
+    select(
+      "交给谁",
+      "assistant",
+      choices(),
+      r.assistantId || S().assistants[0].id,
+    ) +
+    field("工作要求", "text", m?.body || drafts.get(r.id) || "", true) +
+    (S().docs.length
+      ? '<label>引用资料（可多选）<select name="docs" multiple size="3">' +
+        S()
+          .docs.filter(
+            (d) => !d.privateOwner || d.privateOwner === r.privateOwner,
+          )
+          .map(
+            (d) =>
+              '<option value="' +
+              d.id +
+              '" ' +
+              ((m?.docs || inputDocs).includes(d.id) ? "selected" : "") +
+              ">" +
+              esc(d.title) +
+              "</option>",
+          )
+          .join("") +
+        "</select></label>"
+      : "");
+  modal(
+    "派发任务",
+    body,
+    async (f) => {
+      const key = await cmd("task.create", {
+        channel: r.id,
+        assistant: f.get("assistant"),
+        text: f.get("text"),
+        docs: f.getAll("docs"),
+        origin,
+      });
+      drafts.delete(r.id);
+      attachmentDrafts.delete(keyOfDraft);
+      goTask(key);
+    },
+    "确认派发",
+  );
+}
+function search() {
+  modal(
+    "搜索工作空间",
+    '<label>关键词<input id="query" autofocus type="search" placeholder="消息、任务、资料、助手"></label><div id="results"></div>',
+  );
+  const q = $("#query"),
+    out = $("#results");
+  function update() {
+    const str = q.value.trim().toLowerCase();
+    if (!str) {
+      out.textContent = "输入关键词搜索当前空间";
+      return;
+    }
+    const s = S(),
+      items = [
+        ...s.tasks.map((t) => [
+          "task",
+          t.id,
+          "任务",
+          t.title + " " + t.prompt + " " + t.notes.join(" "),
+        ]),
+        ...s.docs.map((d) => ["doc", d.id, "资料", d.title + " " + d.body]),
+        ...s.channels.flatMap((r) =>
+          r.messages.map((m) => ["found", r.id + ":" + m.id, "消息", m.body]),
+        ),
+        ...s.assistants.map((a) => [
+          "room",
+          s.channels.find((c) => c.assistantId === a.id).id,
+          "助手",
+          a.name + " " + a.role,
+        ]),
+      ]
+        .filter((x) => x[3].toLowerCase().includes(str))
+        .slice(0, 60);
+    out.innerHTML =
+      items
+        .map(([act, id, label, body]) =>
+          button(
+            "<small>" + label + "</small> " + esc(body.slice(0, 80)),
+            act,
+            id,
+            "searchresult",
+          ),
+        )
+        .join("") || "没有匹配记录";
+  }
+  q.oninput = update;
+  update();
+}
+async function act(name, id) {
+  if (name.startsWith("desk.")) return desk.act(name, id, tab);
+  if (name.startsWith("market.")) return marketPages.act(name, id);
+  if (name.startsWith("files.")) return filePages.act(name, id);
+  if (name.startsWith("plans.")) return planPages.act(name, id);
+  if (name.startsWith("usage.")) return usage.act(name, id);
+  if (name.startsWith("tool.") || name.startsWith("ext."))
+    return toolbox.route(name, id);
+  if (name.startsWith("cross.")) return bridges.act(name, id);
+  if (name.startsWith("poll.")) return polls.act(name, id);
+  if (name.startsWith("library.")) return library.action(name, id);
+  if (name.startsWith("plan.")) return planning.act(name, id);
+  if (name === "publish" || name.startsWith("pub-"))
+    return publisher.action(name, id);
+  if (name.startsWith("ops.")) return operations.act(name, id);
+  const s = S(),
+    r = room(),
+    t = task(),
+    d = $("#dialog");
+  if (["room", "task", "found"].includes(name) && d.open) d.close();
+  if (name.startsWith("mail.")) return mailAction(name, id);
+  if (name.startsWith("rules.")) return rulesAction(name, id);
+  switch (name) {
+    case "turn-jump":
+      document.getElementById("turn-" + id)?.scrollIntoView({ block: "start" });
+      return;
+    case "turn-copy":
+      if (doc(id)?.task === t?.id) {
+        await navigator.clipboard.writeText(doc(id).body);
+        toast("已复制本轮交付");
+      }
+      return;
+    case "body-toggle":
+      if (expandedBodies.has(id)) expandedBodies.delete(id);
+      else expandedBodies.add(id);
+      render();
+      return;
+    case "emoji-pick":
+      modal(
+        "表情",
+        ["🙂", "👍", "🎉", "❤️", "✅", "👀", "🙌", "📌"]
+          .map((x) => button(x, "emoji-put", x))
+          .join(""),
+      );
+      return;
+    case "emoji-put": {
+      d.close();
+      const box = $("#draft");
+      if (!box) return;
+      box.setRangeText(id, box.selectionStart, box.selectionEnd, "end");
+      drafts.set(r.id, box.value);
+      box.focus();
+      return;
+    }
+    case "delivery-compare": {
+      const version = doc(id);
+      if (version) reviewDock.compare(findTask(version.task), version.id);
+      return;
+    }
+    case "session-board":
+      boardFilters.set(s.id, { ...boardOptions(), mode: id });
+      render();
+      return;
+    case "session-filters": {
+      const opts = boardOptions(),
+        engines = [["", "所有引擎"], ...Object.entries(engineNames)];
+      modal(
+        "筛选会话",
+        '<label>关键词<input name="query" type="search" value="' +
+          esc(opts.query) +
+          '"></label>' +
+          select(
+            "执行助手",
+            "assistant",
+            [["", "全部助手"], ...s.assistants.map((a) => [a.id, a.name])],
+            opts.assistant,
+          ) +
+          select("引擎", "engine", engines, opts.engine) +
+          select(
+            "最近活动",
+            "days",
+            [
+              ["0", "全部时间"],
+              ["1", "近 24 小时"],
+              ["7", "近 7 天"],
+              ["30", "近 30 天"],
+            ],
+            String(opts.days),
+          ) +
+          button("清空筛选", "session-clear", "", "textbtn"),
+        (f) => {
+          boardFilters.set(s.id, {
+            ...opts,
+            ...Object.fromEntries(f),
+            days: Number(f.get("days")),
+            query: String(f.get("query")).trim(),
+          });
+        },
+        "应用",
+      );
+      return;
+    }
+    case "session-clear":
+      boardFilters.set(s.id, {
+        mode: boardOptions().mode,
+        query: "",
+        days: 0,
+        engine: "",
+        assistant: "",
+      });
+      d.close();
+      render();
+      return;
+    case "session-menu":
+      if (state.actorRole === "viewer") {
+        modal("会话操作", button("导出会话记录", "session-export", t.id));
+        return;
+      }
+      modal(
+        "会话操作",
+        field("会话名称", "title", t.title) +
+          '<div class="actionrow">' +
+          button(t.pinned ? "取消置顶" : "置顶会话", "session-pin", t.id) +
+          button("导出会话记录", "session-export", t.id) +
+          "</div>",
+        (f) => cmd("session.rename", { id: t.id, title: f.get("title") }),
+        "保存名称",
+      );
+      return;
+    case "session-pin":
+      await cmd("session.pin", { id: t.id, pinned: !t.pinned });
+      d.close();
+      toast(t.pinned ? "已取消置顶" : "会话已置顶");
+      return;
+    case "session-export": {
+      const blob = new Blob(
+        [
+          JSON.stringify(
+            {
+              format: "miradesk-session/1",
+              task: t,
+              versions: t.versions.map(doc),
+            },
+            null,
+            2,
+          ),
+        ],
+        { type: "application/json" },
+      );
+      const url = URL.createObjectURL(blob),
+        a = document.createElement("a");
+      a.href = url;
+      a.download = "session-" + t.id + ".json";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      return;
+    }
+    case "session-hold":
+      await cmd("session.holdQueue", { id: t.id, hold: !t.queueHeld });
+      return;
+    case "session-up":
+    case "session-down": {
+      await cmd("session.move", {
+        id: t.id,
+        item: id,
+        delta: name === "session-up" ? -1 : 1,
+      });
+      const controls = [
+        ...document.querySelectorAll(".session-queue [data-id]"),
+      ].filter((el) => el.dataset.id === id);
+      (controls.find((el) => el.dataset.act === name) || controls[0])?.focus({
+        preventScroll: true,
+      });
+      const position =
+        (task()?.followups || []).findIndex((item) => item.id === id) + 1;
+      if (position) toast("已移至队列第 " + position + " 项");
+      return;
+    }
+    case "session-recall": {
+      const entry = (t.followups || []).find((entry) => entry.id === id);
+      if (!entry) return;
+      await cmd("session.recall", { id: t.id, item: id });
+      drafts.set(
+        t.id,
+        [drafts.get(t.id), entry.text].filter(Boolean).join("\n"),
+      );
+      render();
+      $("#note")?.focus();
+      return;
+    }
+    case "session-jump":
+      modal(
+        "优先处理此要求",
+        t.engine === "codex"
+          ? "<p>执行中会尝试插入本轮，否则进入优先队列。</p>"
+          : "<p>当前执行会保留，此条要求优先处理。</p>",
+        () => cmd("session.jump", { id: t.id, item: id }),
+        "确认执行",
+      );
+      return;
+    case "session-model":
+      modal(
+        "会话模型",
+        modelFields(t.engine, t),
+        (f) => cmd("session.model", { id: t.id, ...Object.fromEntries(f) }),
+        "用于后续轮次",
+      );
+      return;
+    case "tree": {
+      const endpoint = "/api/tree?space=" + s.id + "&task=" + id;
+      modal(
+        "工作区文件",
+        '<label>按路径筛选<input id="treeQuery" type="search" autofocus></label><div id="treeResults"></div>',
+      );
+      const input = $("#treeQuery"),
+        results = $("#treeResults");
+      let seq = 0;
+      async function update() {
+        const current = ++seq;
+        const data = await (
+          await fetch(endpoint + "&q=" + encodeURIComponent(input.value))
+        ).json();
+        if (current !== seq) return;
+        if (data.error) {
+          results.textContent = data.error;
+          return;
+        }
+        results.innerHTML =
+          "<small>匹配 " +
+          data.total +
+          " 个文件，最多显示 250 个</small>" +
+          data.files
+            .map((f) =>
+              button(esc(f.path), "blob", id + ":" + f.oid, "searchresult"),
+            )
+            .join("");
+      }
+      input.oninput = () => update().catch((e) => toast(e.message));
+      await update();
+      return;
+    }
+    case "blob": {
+      const [key, oid] = id.split(":");
+      const data = await (
+        await fetch("/api/tree?space=" + s.id + "&task=" + key + "&blob=" + oid)
+      ).json();
+      if (data.error) throw new Error(data.error);
+      modal(
+        data.path,
+        '<pre class="docbody">' +
+          esc(data.body) +
+          "</pre>" +
+          button("返回文件列表", "tree", key),
+      );
+      return;
+    }
+    case "dismiss":
+      d.close();
+      return;
+    case "sidebar": {
+      document.body.classList.toggle(
+        innerWidth <= 760 ? "menuopen" : "collapsed",
+      );
+      return;
+    }
+    case "inspector":
+      return desk.act("desk.drawer", task() ? "files" : "activity", tab);
+    case "tab":
+      if (innerWidth <= 760 && tab === id && id !== "plugins") {
+        document.body.classList.toggle("menuopen");
+        return;
+      }
+      changeTab(id);
+      return;
+    case "room":
+      goRoom(id);
+      return;
+    case "task":
+      goTask(id);
+      return;
+    case "found": {
+      const [rid, mid] = id.split(":");
+      goRoom(rid);
+      jump(mid);
+      return;
+    }
+    case "filter":
+      filter = id;
+      changeTab("tasks");
+      return;
+    case "reply":
+      replyId = id;
+      render();
+      $("#draft")?.focus();
+      return;
+    case "pin": {
+      const m = r.messages.find((m) => m.id === id);
+      await cmd("message.pin", { channel: r.id, id, pinned: !m.pinned });
+      return;
+    }
+    case "thread": {
+      messageView().thread = roomThreads(r).rootOf.get(id);
+      showInspect = true;
+      if (innerWidth <= 1100) document.body.classList.add("inspectopen");
+      render();
+      $("#threadReply")?.focus();
+      return;
+    }
+    case "jump":
+      jump(id);
+      return;
+    case "unreply":
+      replyId = "";
+      render();
+      return;
+    case "unattach":
+      attachmentDrafts.delete(attachmentKey());
+      render();
+      return;
+    case "origin":
+      goRoom(t.channel);
+      jump(t.origin);
+      return;
+    case "spaces":
+      if (!state.localClient) {
+        modal("已授权工作空间", sList());
+        return;
+      }
+      modal(
+        "工作空间",
+        sList() + field("新空间名称", "name"),
+        async (f) => {
+          sid = await cmd("space.create", { name: f.get("name") });
+          localStorage.space = sid;
+          roomId = "";
+          changeTab("chat");
+        },
+        "创建空间",
+      );
+      return;
+    case "repository":
+      modal(
+        "绑定本地代码仓库",
+        field("Git 仓库绝对路径", "path") +
+          "<p>取当前已提交的 HEAD 为快照。新任务各自获得独立的 worktree。</p>" +
+          (s.repository ? button("解除现有绑定", "detachRepo") : ""),
+        (f) => cmd("workspace.attach", { path: f.get("path") }),
+        "绑定快照",
+      );
+      return;
+    case "detachRepo":
+      await cmd("workspace.detach");
+      d.close();
+      return;
+    case "space":
+      d.close();
+      sid = id;
+      roomId = "";
+      localStorage.space = id;
+      changeTab("chat");
+      return;
+    case "channel":
+      modal("新建频道", field("频道名称", "name"), async (f) =>
+        goRoom(await cmd("channel.create", { name: f.get("name") })),
+      );
+      return;
+    case "agent": {
+      const a = assistant(id);
+      modal(
+        a ? "编辑助手" : "新建助手",
+        field("名字", "name", a?.name) +
+          field("职责", "role", a?.role, true) +
+          select(
+            "执行引擎",
+            "engine",
+            Object.entries(engineNames),
+            a?.engine || "codex",
+          ) +
+          '<div id="assistantModelFields">' +
+          ((a?.engine || "codex") === "local"
+            ? ""
+            : modelFields(a?.engine || "codex", a)) +
+          "</div>" +
+          '<label>长期记忆<textarea name="memory" rows="3">' +
+          esc(a?.memory) +
+          "</textarea></label>" +
+          rulesSelection(a),
+        async (f) => {
+          await cmd("assistant.save", {
+            id,
+            ...Object.fromEntries(f),
+            skillIds: f.getAll("selectedSkill"),
+          });
+        },
+      );
+      $('#modalForm select[name="engine"]').onchange = (e) => {
+        $("#assistantModelFields").innerHTML =
+          e.target.value === "local" ? "" : modelFields(e.target.value);
+      };
+      return;
+    }
+    case "assign":
+      assign();
+      return;
+    case "convert":
+      assign(id);
+      return;
+    case "search":
+      search();
+      return;
+    case "newdoc":
+      modal(
+        "新建资料",
+        field("标题", "title") + field("正文", "body", "", true),
+        async (f) => {
+          await cmd("doc.save", Object.fromEntries(f));
+          toast("资料已保存");
+        },
+      );
+      return;
+    case "import":
+    case "mailUpload": {
+      const file = document.createElement("input"),
+        key = name === "mailUpload" ? attachmentKey() : null;
+      if (key && d.open) d.close();
+      file.type = "file";
+      file.multiple = true;
+      file.onchange = () => importMessageFiles(file.files, s.id, key);
+      file.click();
+      return;
+    }
+    case "attach": {
+      const key = attachmentKey(),
+        inputDocs = selectedDocs(key);
+      modal(
+        "引用资料",
+        button("上传本地文件", "mailUpload") +
+          "<p>也可以将文件拖入输入框，或粘贴图片。</p>" +
+          (s.docs.length
+            ? '<div class="checks">' +
+              s.docs
+                .filter(
+                  (d) => !d.privateOwner || d.privateOwner === r.privateOwner,
+                )
+                .map(
+                  (d) =>
+                    '<label><input name="docs" type="checkbox" value="' +
+                    d.id +
+                    '" ' +
+                    (inputDocs.includes(d.id) ? "checked" : "") +
+                    ">" +
+                    esc(d.title) +
+                    "</label>",
+                )
+                .join("") +
+              "</div>"
+            : ""),
+        (f) => {
+          attachmentDrafts.set(key, f.getAll("docs"));
+        },
+        "确定",
+      );
+      return;
+    }
+    case "doc":
+      openDoc(id);
+      return;
+    case "accept":
+    case "pause":
+    case "resume":
+    case "archive":
+    case "prioritize":
+      await cmd("task." + name, { id, expectedVersion: t?.versions.at(-1) });
+      return;
+    case "revise": {
+      const expectedVersion = t.versions.at(-1);
+      modal(
+        "退回修改",
+        field("修改意见", "text", "", true),
+        (f) => cmd("task.revise", { id, expectedVersion, text: f.get("text") }),
+        "提交修改意见",
+      );
+      return;
+    }
+    case "restore": {
+      const v = doc(id),
+        owner = findTask(v.task),
+        expectedVersion = owner.versions.at(-1);
+      modal(
+        "恢复第 " + v.version + " 稿",
+        "<p>将此稿及当时的修改意见恢复为新版本，重新进入验收。已有版本仍可查看。</p>",
+        async () => {
+          await cmd("task.restore", {
+            id: owner.id,
+            version: id,
+            expectedVersion,
+          });
+          goTask(owner.id);
+        },
+        "恢复为新稿",
+      );
+      return;
+    }
+    case "human-step":
+      modal(
+        "转交本人操作",
+        field("需要本人在外部应用完成什么", "step", "", true),
+        (f) => cmd("session.handoff", { id, step: f.get("step") }),
+        "暂停并交接",
+      );
+      return;
+    case "human-done":
+    case "human-later": {
+      const [taskId, question] = id.split(":");
+      await cmd("task.handback", {
+        id: taskId,
+        question,
+        outcome: name === "human-done" ? "done" : "pause",
+      });
+      d.close();
+      return;
+    }
+    case "answer": {
+      const q = findTask(id).question;
+      if (q?.kind === "handoff") {
+        const mayConfirm =
+          state.actorRole !== "viewer" &&
+          (state.actorId === "owner" || state.actorId === q.assignee);
+        modal(
+          "等待本人操作",
+          '<p class="prose">' +
+            esc(q.text) +
+            "</p><p>请在对应应用完成操作，返回此处确认即可。</p>" +
+            (mayConfirm
+              ? "<footer>" +
+                button("暂缓处理", "human-later", id + ":" + q.id) +
+                button(
+                  "已完成，继续执行",
+                  "human-done",
+                  id + ":" + q.id,
+                  "btn primary",
+                ) +
+                "</footer>"
+              : "<p>等待发起人或所有者确认。</p>"),
+        );
+        return;
+      }
+      modal(
+        "助手需要你的决定",
+        q.options.length
+          ? select(
+              q.text,
+              "text",
+              q.options.map((x) => [x, x]),
+            )
+          : field(q.text, "text", "", true),
+        (f) => cmd("task.answer", { id, question: q.id, text: f.get("text") }),
+        "答复并继续",
+      );
+      return;
+    }
+    case "fork":
+    case "branch": {
+      const base = name === "branch" ? doc(id) : null;
+      const parent = base ? findTask(base.task) : findTask(id);
+      modal(
+        "派生任务",
+        field("新任务要求", "text", parent.prompt, true),
+        async (f) =>
+          goTask(
+            await cmd("task.fork", {
+              id: parent.id,
+              version: base?.id,
+              text: f.get("text"),
+            }),
+          ),
+        "开始新任务",
+      );
+      return;
+    }
+    case "settings":
+      return operations.settings();
+    case "appearance":
+      modal(
+        "外观与引擎",
+        select(
+          "外观",
+          "theme",
+          [
+            ["auto", "跟随系统"],
+            ["light", "浅色"],
+            ["dark", "深色"],
+          ],
+          localStorage.theme || "auto",
+        ) +
+          "<h3>本机引擎</h3>" +
+          Object.entries(state.engines)
+            .map(
+              ([k, v]) =>
+                '<div class="settingrow">' +
+                engineNames[k] +
+                "<small>" +
+                (v ? "已检测到" : "未安装") +
+                "</small></div>",
+            )
+            .join(""),
+        (f) => {
+          localStorage.theme = f.get("theme");
+          document.documentElement.dataset.theme = f.get("theme");
+        },
+      );
+      return;
+  }
+}
+async function mailAction(name, id) {
+  const s = S(),
+    r = room(),
+    reader = messageReader(),
+    view = messageView(),
+    dialog = $("#dialog");
+  const roomById = (key) => s.channels.find((c) => c.id === key);
+  const msg = (rid, mid) => roomById(rid)?.messages.find((m) => m.id === mid);
+  const hide = () => {
+    if (dialog.open) dialog.close();
+  };
+  switch (name) {
+    case "mail.filter":
+      view.filter = id;
+      render();
+      return;
+    case "mail.page":
+      view.page = id;
+      holdUnread = "";
+      changeTab("chat");
+      return;
+    case "mail.inboxFilter":
+      view.onlyNew = id === "new";
+      render();
+      return;
+    case "mail.search": {
+      modal(
+        "搜索当前对话",
+        '<label>搜索内容<input id="mailQuery" type="search" autofocus placeholder="正文或发言人"></label>' +
+          select(
+            "范围",
+            "mode",
+            [
+              ["all", "全部消息"],
+              ["pinned", "已置顶"],
+              ["resolved", "已解决"],
+              ["file", "附件与交付物"],
+              ["saved", "我的收藏"],
+            ],
+            "all",
+          ) +
+          '<div id="mailHits"></div>',
+      );
+      const query = $("#mailQuery"),
+        mode = $("#modalForm select");
+      function update() {
+        const str = query.value.trim().toLowerCase(),
+          saved = new Set(readerPrefs(r, reader).saved || []);
+        const hits = [...r.messages]
+          .reverse()
+          .filter(
+            (m) =>
+              (m.author + " " + m.body).toLowerCase().includes(str) &&
+              (mode.value === "all" ||
+                (mode.value === "pinned" && m.pinned) ||
+                (mode.value === "resolved" && m.resolved) ||
+                (mode.value === "file" && (m.artifact || m.docs?.length)) ||
+                (mode.value === "saved" && saved.has(m.id))),
+          );
+        $("#mailHits").innerHTML =
+          "<small>" +
+          hits.length +
+          " 条结果</small>" +
+          hits
+            .slice(0, 100)
+            .map((m) =>
+              button(
+                "<small>" +
+                  esc(m.author) +
+                  " · " +
+                  date(m.at) +
+                  "</small> " +
+                  esc(m.body.slice(0, 120)),
+                "mail.found",
+                r.id + ":" + m.id,
+                "searchresult",
+              ),
+            )
+            .join("");
+      }
+      query.oninput = update;
+      mode.onchange = update;
+      update();
+      return;
+    }
+    case "mail.room": {
+      const c = roomById(id),
+        p = readerPrefs(c, reader),
+        last = c.messages.at(-1);
+      modal(
+        c.name + " · 对话选项",
+        '<div class="checks">' +
+          [
+            ["pinned", p.pinned ? "取消置顶" : "置顶对话"],
+            ["muted", p.muted ? "恢复提醒" : "开启免打扰"],
+            ["archived", p.archived ? "移出归档" : "归档对话"],
+          ]
+            .map(([key, label]) => button(label, "mail.pref", c.id + ":" + key))
+            .join("") +
+          button("查看对话资料", "mail.info", c.id + ":media") +
+          (last
+            ? button("标为未读", "mail.unread", c.id + ":" + last.id) +
+              button("全部标为已读", "mail.read", c.id + ":" + last.id)
+            : "") +
+          "</div>",
+      );
+      return;
+    }
+    case "mail.info": {
+      const [rid, key] = id.split(":"),
+        c = roomById(rid),
+        content = sharedContent(s, c);
+      const types = {
+        media: "媒体",
+        files: "文件",
+        links: "链接",
+        pins: "置顶",
+      };
+      const tabs = Object.entries(types)
+        .map(([group, label]) =>
+          button(
+            label + " " + content[group].length,
+            "mail.info",
+            rid + ":" + group,
+            group === key ? "btn primary" : "btn",
+          ),
+        )
+        .join("");
+      const rows = content[key]
+        .map(({ message: m, doc: d, url }) => {
+          const title = d?.title || url || m.body;
+          return (
+            '<article class="mailshared"><header><b>' +
+            esc(title) +
+            "</b><small>" +
+            esc(m.author) +
+            " · " +
+            date(m.at) +
+            "</small></header><div>" +
+            (d
+              ? button("打开资料", "doc", d.id)
+              : url
+                ? button("复制链接", "mail.copyUrl", url)
+                : "") +
+            button("定位消息", "mail.found", rid + ":" + m.id) +
+            "</div></article>"
+          );
+        })
+        .join("");
+      modal(
+        c.name + " · 对话资料",
+        '<div class="mailinfotabs">' +
+          tabs +
+          "</div>" +
+          (rows || '<p class="mailnone">暂无' + types[key] + "</p>"),
+      );
+      return;
+    }
+    case "mail.copyUrl": {
+      try {
+        await navigator.clipboard.writeText(id);
+        toast("链接已复制");
+      } catch {
+        modal(
+          "复制链接",
+          '<label>选中后复制<input readonly value="' + esc(id) + '"></label>',
+        );
+        $("#modalForm input").select();
+      }
+      return;
+    }
+    case "mail.pref": {
+      const [rid, key] = id.split(":"),
+        c = roomById(rid),
+        value = !readerPrefs(c, reader)[key];
+      await cmd("mailbox.pref", { channel: rid, key, value });
+      hide();
+      if (
+        key === "archived" &&
+        value &&
+        view.page === "room" &&
+        roomId === rid
+      ) {
+        const next = S().channels.find(
+          (c) => c.id !== rid && !readerPrefs(c, reader).archived,
+        );
+        if (next) goRoom(next.id);
+        else {
+          view.page = "inbox";
+          changeTab("chat");
+        }
+      } else render();
+      return;
+    }
+    case "mail.read":
+    case "mail.unread": {
+      const [rid, mid] = id.split(":");
+      if (name === "mail.unread") holdUnread = sid + ":" + rid;
+      await cmd(name === "mail.read" ? "mailbox.read" : "mailbox.unread", {
+        channel: rid,
+        id: mid,
+      });
+      view.visit = null;
+      hide();
+      render();
+      return;
+    }
+    case "mail.message": {
+      const m = msg(r.id, id),
+        saved = readerPrefs(r, reader).saved?.includes(id);
+      if (!m || m.withdrawn) return;
+      const writable = state.actorRole !== "viewer",
+        owned = writable && isOwn(m, reader);
+      modal(
+        "消息操作",
+        (writable
+          ? '<div class="reactionbar">' +
+            reactionChoices
+              .map((emoji) =>
+                button(
+                  esc(emoji),
+                  "mail.react",
+                  id + ":" + emoji,
+                  "reaction " +
+                    (m.reactions?.[emoji]?.includes(reader) ? "mine" : ""),
+                ),
+              )
+              .join("") +
+            "</div>"
+          : "") +
+          '<div class="checks">' +
+          button(saved ? "取消收藏" : "收藏消息", "mail.save", id) +
+          bridges.shareButton(m) +
+          (writable
+            ? button("转发到其他对话", "mail.forward", id) +
+              button(m.resolved ? "重新打开" : "标为已解决", "mail.resolve", id)
+            : "") +
+          button("从这里标为未读", "mail.unread", r.id + ":" + id) +
+          (owned
+            ? (m.poll ? "" : button("编辑正文", "mail.edit", id)) +
+              button("撤回消息", "mail.withdraw", id)
+            : "") +
+          "</div>",
+      );
+      return;
+    }
+    case "mail.edit":
+    case "mail.withdraw": {
+      const m = msg(r.id, id),
+        withdraw = name === "mail.withdraw";
+      const params = {
+        space: s.id,
+        channel: r.id,
+        id,
+        expectedRevision: m.editRevision || 0,
+      };
+      modal(
+        withdraw ? "撤回这条消息？" : "编辑消息",
+        withdraw
+          ? "<p>原位置将显示撤回提示。已有的话题回复、转发和关联任务会保留。</p>"
+          : field("正文", "text", m.body, true),
+        (f) =>
+          cmd(
+            withdraw ? "message.withdraw" : "message.edit",
+            withdraw ? params : { ...params, text: f.get("text") },
+          ),
+        withdraw ? "撤回" : "保存",
+      );
+      return;
+    }
+    case "mail.resolve":
+      await cmd("message.resolve", {
+        channel: r.id,
+        id,
+        value: !msg(r.id, id).resolved,
+      });
+      hide();
+      return;
+    case "mail.forward": {
+      const owner =
+        r.messages.find((m) => m.id === id)?.privateOwner || r.privateOwner;
+      const others = s.channels.filter(
+        (c) => c.id !== r.id && (!owner || c.privateOwner === owner),
+      );
+      if (!others.length) throw new Error("请先创建另一个频道");
+      modal(
+        "转发消息",
+        select(
+          "目标对话",
+          "to",
+          others.map((c) => [c.id, c.name]),
+        ) +
+          '<p class="prose">' +
+          esc(msg(r.id, id).body.slice(0, 180)) +
+          "</p>",
+        async (f) => {
+          await cmd("message.forward", { channel: r.id, id, to: f.get("to") });
+          toast("已转发到所选对话");
+        },
+        "转发",
+      );
+      return;
+    }
+    case "mail.closeThread":
+      view.thread = null;
+      document.body.classList.remove("inspectopen");
+      render();
+      document
+        .querySelector(
+          '.msgtools [data-act="thread"][data-id="' + CSS.escape(id) + '"]',
+        )
+        ?.focus();
+      return;
+    case "mail.save":
+      await cmd("mailbox.bookmark", {
+        channel: r.id,
+        id,
+        value: !readerPrefs(r, reader).saved?.includes(id),
+      });
+      hide();
+      return;
+    case "mail.react": {
+      const [mid, emoji] = id.split(":"),
+        m = msg(r.id, mid);
+      await cmd("message.react", {
+        channel: r.id,
+        id: mid,
+        emoji,
+        value: !m.reactions?.[emoji]?.includes(reader),
+      });
+      hide();
+      return;
+    }
+    case "mail.keywords":
+      modal(
+        "收件箱关键词",
+        '<label>每行一个关键词，最多 16 个<textarea name="words" rows="5" autofocus>' +
+          esc((readerPrefs(s, reader).keywords || []).join("\n")) +
+          "</textarea></label>",
+        (f) =>
+          cmd("mailbox.keywords", {
+            words: String(f.get("words"))
+              .split(/\r?\n/)
+              .map((x) => x.trim())
+              .filter(Boolean),
+          }),
+      );
+      return;
+    case "mail.seen": {
+      const space = s.id,
+        latest = new Map();
+      for (const i of personalInbox())
+        if (i.unseen && !latest.has(i.room.id))
+          latest.set(i.room.id, i.message.id);
+      for (const [channel, id] of latest)
+        await cmd("mailbox.seen", { space, channel, id });
+      return;
+    }
+    case "mail.seenOne": {
+      const [rid, mid] = id.split(":");
+      await cmd("mailbox.seen", { channel: rid, id: mid, only: true });
+      return;
+    }
+    case "mail.topic":
+    case "mail.found": {
+      const [rid, mid] = id.split(":");
+      if (view.page === "inbox")
+        await cmd("mailbox.seen", { channel: rid, id: mid, only: true });
+      hide();
+      goRoom(rid);
+      jump(mid);
+      if (name === "mail.topic") await act("thread", mid);
+      return;
+    }
+  }
+}
+window.addEventListener("focus", queueVisibleRead);
+document.addEventListener("visibilitychange", queueVisibleRead);
+function renderThreadDock() {
+  const key = messageView().thread;
+  if (!key || tab !== "chat" || messageView().page !== "room") return;
+  const r = room(),
+    rows = roomThreads(r).threads.get(key);
+  if (!rows?.length) return;
+  const draftKey = "thread:" + key;
+  const dock = $("#inspect");
+  dock.innerHTML =
+    '<div class="inspecthead"><b>消息话题</b>' +
+    ib("close", "关闭话题", "mail.closeThread", key) +
+    "</div>" +
+    '<div class="threadpane"><small>' +
+    esc(r.name) +
+    " · " +
+    (rows.length - 1) +
+    " 条回复</small>" +
+    rows
+      .map(
+        (m) =>
+          '<article class="threadmsg"><b>' +
+          esc(m.author) +
+          "</b> <time>" +
+          time(m.at) +
+          '</time><p class="prose">' +
+          esc(m.body) +
+          "</p>" +
+          (m.docs || [])
+            .map((id) => button(esc(doc(id)?.title || "资料"), "doc", id))
+            .join("") +
+          "</article>",
+      )
+      .join("") +
+    '<form id="threadForm"><label>回复话题<textarea id="threadReply" rows="3" required>' +
+    esc(drafts.get(draftKey) || "") +
+    '</textarea></label><button class="btn primary">回复</button></form></div>';
+  const el = $("#threadReply");
+  el.oninput = () => drafts.set(draftKey, el.value);
+  $("#threadForm").onsubmit = async (e) => {
+    e.preventDefault();
+    const value = el.value.trim();
+    if (!value || el.disabled) return;
+    el.disabled = true;
+    try {
+      await cmd("message.send", { channel: r.id, reply: key, text: value });
+      drafts.delete(draftKey);
+      render();
+      $("#threadReply")?.focus();
+    } catch (err) {
+      toast(err.message);
+      el.disabled = false;
+    }
+  };
+}
+function rulesSelection(assistant) {
+  const skills = S().skills || [];
+  if (!skills.length) return "";
+  return (
+    '<fieldset class="checks"><legend>启用工作技能</legend>' +
+    skills
+      .map((s) => {
+        const v = s.versions.at(-1);
+        return (
+          '<label><input type="checkbox" name="selectedSkill" value="' +
+          s.id +
+          '" ' +
+          (assistant?.skillIds?.includes(s.id) ? "checked" : "") +
+          ">" +
+          esc(v.name) +
+          " · v" +
+          v.version +
+          "</label>"
+        );
+      })
+      .join("") +
+    "<small>模型任务使用派单时的规则版本。离线归档员使用固定模板。</small></fieldset>"
+  );
+}
+function skillsView() {
+  const s = S(),
+    library = s.skills || [];
+  return (
+    head(
+      "空间技能",
+      "以 Markdown 保存可复用的工作规则",
+      button("返回助手", "rules.agents") +
+        button("MCP 工具目录", "tool.catalog") +
+        (managesSkills()
+          ? button("新建技能", "rules.edit", "", "btn primary")
+          : ""),
+    ) +
+    '<div class="scrollarea listing">' +
+    (library.length
+      ? library
+          .map((skill) => {
+            const v = skill.versions.at(-1),
+              enabled = s.assistants
+                .filter((a) => a.skillIds?.includes(skill.id))
+                .map((a) => a.name);
+            return (
+              '<article class="record">' +
+              icon("book") +
+              "<div>" +
+              button(esc(v.name), "rules.detail", skill.id, "recordlink") +
+              "<small>v" +
+              v.version +
+              " · " +
+              date(v.at) +
+              " · " +
+              esc(enabled.join("、") || "未分配") +
+              "</small></div>" +
+              (managesSkills()
+                ? button("分配助手", "rules.bind", skill.id)
+                : "") +
+              "</article>"
+            );
+          })
+          .join("")
+      : empty(
+          "book",
+          "还没有工作技能",
+          "保存一份工作规则，分配给需要使用它的助手。",
+        )) +
+    "</div>"
+  );
+}
+async function rulesAction(name, id) {
+  const s = S(),
+    dialog = $("#dialog");
+  if (name === "rules.library" || name === "rules.agents") {
+    skillShelf = name === "rules.library";
+    changeTab("agents");
+    return;
+  }
+  const [key, n] = id.split(":"),
+    skill = s.skills?.find((k) => k.id === key),
+    v =
+      n && ["rules.detail", "rules.export"].includes(name)
+        ? skill?.versions.find((v) => v.version === Number(n))
+        : skill?.versions.at(-1);
+  if (name === "rules.frozen") {
+    const skill = task()?.skills.find((k) => k.id === id);
+    if (!skill) return;
+    modal(
+      skill.name + " · v" + skill.version,
+      '<pre class="docbody">' + esc(skill.body) + "</pre>",
+    );
+    return;
+  }
+  if (name === "rules.edit") {
+    const existing = !!skill;
+    modal(
+      existing ? "修订工作技能" : "新建工作技能",
+      field("技能名称", "name", v?.name || "") +
+        field("Markdown 规则", "body", v?.body || "", true) +
+        '<label>从 Markdown 文件载入<input type="file" accept=".md,.markdown,.txt,text/markdown,text/plain" id="ruleFile"></label>',
+      async (f) => {
+        await cmd(existing ? "skill.update" : "skill.create", {
+          id: key || undefined,
+          expectedVersion: v?.version,
+          name: f.get("name"),
+          body: f.get("body"),
+        });
+        skillShelf = true;
+        changeTab("agents");
+      },
+      existing ? "保存修订" : "创建技能",
+    );
+    const form = $("#modalForm");
+    $("#ruleFile").onchange = async (e) => {
+      try {
+        const file = e.target.files[0];
+        if (!file) return;
+        if (file.size > 64000) throw new Error("Markdown 文件过大");
+        const text = await file.text();
+        if (text.length > 16000) throw new Error("规则正文最多 16000 字");
+        form.elements.body.value = text;
+        if (!form.elements.name.value)
+          form.elements.name.value = file.name
+            .replace(/\.(md|markdown|txt)$/i, "")
+            .slice(0, 80);
+      } catch (err) {
+        toast(err.message);
+      }
+    };
+    return;
+  }
+  if (!skill || !v) throw new Error("技能或修订版本不存在");
+  if (name === "rules.detail") {
+    modal(
+      v.name,
+      '<div class="docmeta">v' +
+        v.version +
+        " · " +
+        date(v.at) +
+        " · " +
+        esc(v.by) +
+        '</div><pre class="docbody">' +
+        esc(v.body) +
+        "</pre><details><summary>修订记录（" +
+        skill.versions.length +
+        "）</summary>" +
+        [...skill.versions]
+          .reverse()
+          .map((r) =>
+            button(
+              "v" + r.version + " · " + date(r.at) + " · " + esc(r.by),
+              "rules.detail",
+              key + ":" + r.version,
+              "searchresult",
+            ),
+          )
+          .join("") +
+        "</details><footer>" +
+        button("导出 Markdown", "rules.export", key + ":" + v.version) +
+        (managesSkills() && v.version === skill.versions.at(-1).version
+          ? button("编辑规则", "rules.edit", key)
+          : "") +
+        "</footer>",
+    );
+    return;
+  }
+  if (name === "rules.export") {
+    const url = URL.createObjectURL(
+      new Blob([v.body + "\n"], { type: "text/markdown;charset=utf-8" }),
+    );
+    const link = document.createElement("a");
+    link.href = url;
+    link.download =
+      v.name.replace(/[<>:"/\\|?*\x00-\x1f]/g, "-") + "-v" + v.version + ".md";
+    dialog.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    return;
+  }
+  if (name === "rules.bind") {
+    modal(
+      "分配「" + v.name + "」",
+      '<div class="checks">' +
+        s.assistants
+          .map((a) => {
+            const enabled = a.skillIds?.includes(skill.id);
+            return button(
+              esc(a.name) + " · " + (enabled ? "停用" : "启用"),
+              "rules.toggle",
+              key + ":" + a.id,
+            );
+          })
+          .join("") +
+        "</div>",
+    );
+    return;
+  }
+  if (name === "rules.toggle") {
+    const a = s.assistants.find((a) => a.id === n);
+    if (!a) throw new Error("助手不存在");
+    await cmd("skill.assign", {
+      id: key,
+      assistant: n,
+      enabled: !a.skillIds?.includes(key),
+    });
+    return rulesAction("rules.bind", key);
+  }
+}
+const findTask = (id) => S().tasks.find((t) => t.id === id);
+const sList = () =>
+  '<div class="checks">' +
+  state.spaces
+    .map((s) => button(esc(s.name) + (s.id === sid ? " ✓" : ""), "space", s.id))
+    .join("") +
+  "</div>";
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-act]");
+  if (!b) return;
+  e.preventDefault();
+  try {
+    await act(b.dataset.act, b.dataset.id || "");
+  } catch (err) {
+    toast(err.message);
+  }
+});
+document.addEventListener("input", (e) => {
+  desk.input(e.target);
+  pages[tab]?.input?.(e.target);
+  if (e.target.id === "draft") drafts.set(room().id, e.target.value);
+  if (e.target.id === "note") drafts.set(task().id, e.target.value);
+});
+async function importMessageFiles(files, space, key) {
+  const channel = key?.slice(space.length + 1);
+  const input = Array.from(files),
+    errors = [];
+  let count = 0;
+  for (const f of input) {
+    try {
+      if (f.size > 24 * 1024 * 1024) throw new Error("超过 24 MiB");
+      let id;
+      if (/\.(md|txt|csv|json|log)$/i.test(f.name) && f.size <= 200000) {
+        id = await cmd("doc.save", {
+          space,
+          channel,
+          title: f.name,
+          body: await f.text(),
+        });
+      } else {
+        const res = await fetch(
+          "/api/upload?" +
+            new URLSearchParams({
+              space,
+              name: f.name,
+              ...(channel ? { channel } : {}),
+            }),
+          {
+            method: "POST",
+            headers: { "content-type": "application/octet-stream" },
+            body: f,
+          },
+        );
+        const result = await res.json();
+        if (!res.ok) throw new Error(result.error);
+        id = result.id;
+      }
+      if (key) attachmentDrafts.set(key, [...selectedDocs(key), id]);
+      count++;
+    } catch (error) {
+      errors.push(f.name + " · " + error.message);
+    }
+  }
+  try {
+    if (count) await load();
+  } catch (error) {
+    errors.push(error.message);
+  }
+  toast(
+    [
+      count ? (key ? "已添加到消息草稿 " : "已导入 ") + count + " 个文件" : "",
+      ...errors,
+    ]
+      .filter(Boolean)
+      .join("；"),
+  );
+}
+document.addEventListener("dragover", (e) => {
+  if (e.target.closest("#composer") && e.dataTransfer.types.includes("Files")) {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+  }
+});
+document.addEventListener("drop", (e) => {
+  if (!e.target.closest("#composer") || !e.dataTransfer.files.length) return;
+  e.preventDefault();
+  if (state.actorRole !== "viewer")
+    void importMessageFiles(e.dataTransfer.files, sid, attachmentKey());
+});
+document.addEventListener("paste", (e) => {
+  if (!e.target.closest("#composer") || state.actorRole === "viewer") return;
+  const files = Array.from(e.clipboardData?.files || []).filter((f) =>
+    f.type.startsWith("image/"),
+  );
+  if (files.length) {
+    e.preventDefault();
+    void importMessageFiles(files, sid, attachmentKey());
+  }
+});
+document.addEventListener("change", (e) => {
+  if (e.target.id !== "turnMode" || !task()) return;
+  turnModes.set(task().id, e.target.value);
+  const hint = e.target.parentElement.querySelector("small");
+  if (hint)
+    hint.textContent =
+      e.target.value === "steer"
+        ? "运行中插话会按新要求重启本轮"
+        : "本轮结束后按顺序执行";
+});
+let sending = false;
+document.addEventListener("submit", async (e) => {
+  if (!["composer", "noteform"].includes(e.target.id)) return;
+  e.preventDefault();
+  if (sending) return;
+  const r = room(),
+    t = task(),
+    key = attachmentKey(),
+    inputDocs = selectedDocs(key),
+    text = (t ? $("#note") : $("#draft"))?.value.trim();
+  if (!text && (t || !inputDocs.length)) return;
+  sending = true;
+  try {
+    if (t) {
+      const op =
+        turnModes.get(t.id) === "steer" ? "task.note" : "session.enqueue";
+      await cmd(op, { id: t.id, text });
+      drafts.delete(t.id);
+    } else if (r.assistantId && !replyId) {
+      await cmd("task.create", {
+        channel: r.id,
+        assistant: r.assistantId,
+        text: text || "整理所附资料",
+        docs: inputDocs,
+      });
+      drafts.delete(r.id);
+      attachmentDrafts.set(
+        key,
+        selectedDocs(key).filter((id) => !inputDocs.includes(id)),
+      );
+    } else {
+      await cmd("message.send", {
+        channel: r.id,
+        text: text || "分享资料",
+        docs: inputDocs,
+        reply: replyId,
+      });
+      drafts.delete(r.id);
+      attachmentDrafts.set(
+        key,
+        selectedDocs(key).filter((id) => !inputDocs.includes(id)),
+      );
+      replyId = "";
+    }
+    render();
+  } catch (err) {
+    toast(err.message);
+  } finally {
+    sending = false;
+  }
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !$("#dialog").open) {
+    if (document.body.classList.contains("menuopen")) {
+      document.body.classList.remove("menuopen");
+      $("#main [data-act=sidebar]")?.focus();
+    } else if (document.body.classList.contains("inspectopen")) {
+      document.body.classList.remove("inspectopen");
+      $("#main [data-act=inspector]")?.focus();
+    }
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" && state) {
+    e.preventDefault();
+    search();
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") {
+    e.preventDefault();
+    document.body.classList.toggle(
+      innerWidth <= 760 ? "menuopen" : "collapsed",
+    );
+  }
+  if (
+    e.key === "Enter" &&
+    !e.shiftKey &&
+    !e.isComposing &&
+    ["draft", "note"].includes(e.target.id)
+  ) {
+    e.preventDefault();
+    e.target.form.requestSubmit();
+  }
+});
+document.documentElement.dataset.theme = localStorage.theme || "auto";
+const bridges = bridgesUI({
+  state: () => state,
+  space: S,
+  room,
+  modal,
+  button,
+  esc,
+  select,
+  field,
+  cmd,
+  toast,
+});
+const toolbox = toolboxUI({
+  space: S,
+  state: () => state,
+  button,
+  esc,
+  field,
+  modal,
+  cmd,
+  toast,
+});
+const operations = operationsUI({
+  state: () => state,
+  space: S,
+  esc,
+  btn: button,
+  modal,
+  cmd,
+  load,
+  toast,
+  field,
+  select,
+  head,
+  empty,
+  date,
+  goTask,
+});
+const planning = planningUI({
+  state: () => state,
+  space: S,
+  room,
+  esc,
+  btn: button,
+  modal,
+  cmd,
+  select,
+  head,
+  goRoom,
+  goTask,
+  jump,
+  render,
+  toast,
+});
+const polls = pollsUI({
+  state: () => state,
+  room,
+  esc,
+  btn: button,
+  modal,
+  select,
+  cmd,
+  load,
+  toast,
+});
+const desk = createShell({
+  S,
+  state: () => state,
+  icon,
+  ib,
+  esc,
+  button,
+  modal,
+  render,
+  go: changeTab,
+  room,
+  task,
+  messageView,
+  readerPrefs,
+  unreadCount,
+  roomThreads,
+  statusName,
+  run: act,
+});
+const pageCtx = {
+  S,
+  state: () => state,
+  ui: {},
+  esc,
+  icon,
+  button,
+  cmd,
+  modal,
+  render,
+  head,
+  library,
+  openDoc,
+  go: (view, id) =>
+    view === "room"
+      ? goRoom(id)
+      : view === "task"
+        ? goTask(id)
+        : changeTab(view),
+  toast,
+  planning,
+  operations,
+  toolbox,
+  ib,
+  sideHead: desk.sideHead,
+  field,
+  select,
+  act,
+  goRoom,
+  goTask,
+  face: desk.face,
+};
+const filePages = createFilesPages(pageCtx),
+  marketPages = createMarketPages(pageCtx),
+  planPages = createPlanPages(pageCtx);
+const pages = {
+  docs: filePages,
+  workspace: filePages,
+  members: marketPages,
+  plugins: marketPages,
+  items: planPages,
+  automation: planPages,
+};
+function setSideWidth(value) {
+  const width = Math.max(200, Math.min(490, Math.round(value)));
+  document.documentElement.style.setProperty("--desk-side", width + "px");
+  document.querySelector(".desk-resizer")?.setAttribute("aria-valuenow", width);
+  return width;
+}
+if (Number(localStorage.deskSide) > 0)
+  setSideWidth(Number(localStorage.deskSide));
+document.addEventListener("pointerdown", (e) => {
+  if (!e.target.closest(".desk-resizer") || e.button !== 0) return;
+  e.preventDefault();
+  const offset = $("#side").getBoundingClientRect().left;
+  const move = (event) => setSideWidth(event.clientX - offset);
+  const end = () => {
+    localStorage.deskSide = $("#side").offsetWidth;
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", end);
+    window.removeEventListener("pointercancel", end);
+  };
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", end);
+  window.addEventListener("pointercancel", end);
+});
+document.addEventListener("keydown", (e) => {
+  if (
+    e.target.matches(".desk-resizer") &&
+    ["ArrowLeft", "ArrowRight"].includes(e.key)
+  ) {
+    e.preventDefault();
+    localStorage.deskSide = setSideWidth(
+      $("#side").offsetWidth + (e.key === "ArrowRight" ? 10 : -10),
+    );
+  }
+});
+window.addEventListener("popstate", () => {
+  if (state && initialPlace() !== tab) {
+    tid = "";
+    skillShelf = false;
+    tab = initialPlace();
+    document.body.classList.remove("menuopen", "inspectopen");
+    render();
+  }
+});
+const stream = new EventSource("/api/events");
+const usage = usageUI({
+  state: () => state,
+  space: S,
+  esc,
+  btn: button,
+  modal,
+  select,
+  cmd,
+  goTask,
+});
+stream.onmessage = (e) => {
+  online = true;
+  if (!state || Number(e.data) > state.revision)
+    load().catch((err) => toast(err.message));
+  else render();
+};
+stream.onerror = () => {
+  online = false;
+  if (location.protocol === "https:") load().catch(() => {});
+  if (state) render();
+  else $("#main").textContent = "连接中断，正在重连…";
+};
+load().catch((err) => toast(err.message));

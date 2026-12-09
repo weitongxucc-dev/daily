@@ -1,0 +1,8 @@
+node_modules/
+release/*
+!release/*.zip
+!release/*.apk
+!release/SHA256SUMS
+!release/*-previews/
+.local/
+*.log

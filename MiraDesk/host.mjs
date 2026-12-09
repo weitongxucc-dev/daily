@@ -1,0 +1,801 @@
+import { fileDeskCommand, workspaceSnapshot } from "./file-desk.mjs";
+import http from "node:http";
+import net from "node:net";
+import defaults from "./local-defaults.cjs";
+import { bridgeCommand } from "./bridges.mjs";
+import { augmentTask, invokeTool, manageTool } from "./toolbox.mjs";
+import { connectorCommand, useConnector } from "./mcp-http.mjs";
+import { allowSiteVersion, siteListener } from "./site-listener.mjs";
+import { createHash } from "node:crypto";
+import {
+  existsSync,
+  readFileSync,
+  writeFileSync,
+  renameSync,
+  mkdirSync,
+} from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { homedir, tmpdir } from "node:os";
+import {
+  initial,
+  runCommand,
+  complete,
+  advanceFollowup,
+  log,
+  find,
+  makeTask,
+  requestHandoff,
+  check,
+  id,
+  now,
+} from "./model.mjs";
+import { execute, availability } from "./engines.mjs";
+import {
+  startMeasurement,
+  updateMeasurement,
+  endMeasurement,
+  recoverMeasurements,
+} from "./usage.mjs";
+import {
+  checkout,
+  checkpoint,
+  importRepository,
+  inspectTree,
+} from "./worktrees.mjs";
+import { pairedListener } from "./pairing.mjs";
+import { fireSchedule } from "./schedules.mjs";
+import { receiveMedia, saveMedia, streamMedia } from "./media.mjs";
+import { identity, authorize, manageSpace, publicSpace } from "./access.mjs";
+import {
+  synchronizePrivacy,
+  scopedSpace,
+  authorizeContent,
+  destinationOwner,
+} from "./privacy.mjs";
+import { readDelivery } from "./deliveries.mjs";
+import {
+  managePublication,
+  publicationSummary,
+  servePublication,
+} from "./publications.mjs";
+import { workspaceChanges, deliveryChanges } from "./review.mjs";
+import { readLibrary, editLibrary, librarySummary } from "./library.mjs";
+import { execFileSync } from "node:child_process";
+
+const root = dirname(fileURLToPath(import.meta.url));
+const build = JSON.parse(
+  readFileSync(join(root, "package.json"), "utf8"),
+).version;
+const folder = resolve(defaults.data);
+const port = defaults.port;
+const file = join(folder, "workspace.json");
+const lockName =
+  "miradesk-" +
+  createHash("sha256")
+    .update(process.platform === "win32" ? folder.toLowerCase() : folder)
+    .digest("hex")
+    .slice(0, 24);
+const lock = net.createServer((socket) => socket.end());
+const lockAddress =
+  process.platform === "win32"
+    ? "\\\\.\\pipe\\" + lockName
+    : join(tmpdir(), lockName + ".sock");
+await new Promise((resolve, reject) =>
+  lock.once("error", reject).listen(lockAddress, resolve),
+);
+mkdirSync(folder, { recursive: true });
+let state = existsSync(file)
+  ? JSON.parse(readFileSync(file, "utf8"))
+  : initial();
+check(state.format === 1, "不支持的数据版本");
+const clients = new Set();
+const running = new Map();
+function persist(next) {
+  next.revision++;
+  const temp = file + ".tmp";
+  writeFileSync(temp, JSON.stringify(next), {
+    encoding: "utf8",
+    mode: 0o600,
+    flush: true,
+  });
+  renameSync(temp, file);
+  state = next;
+  for (const res of clients) res.write("data: " + next.revision + "\n\n");
+}
+function change(fn) {
+  const next = structuredClone(state);
+  const result = fn(next);
+  for (const s of next.spaces) synchronizePrivacy(s);
+  persist(next);
+  return result;
+}
+change((next) => {
+  for (const s of next.spaces)
+    for (const t of s.tasks) {
+      recoverMeasurements(t);
+      if (t.status === "running") {
+        t.status = "paused";
+        t.epoch++;
+        log(t, "上次宿主在执行中退出，可从已有记录继续");
+      }
+    }
+});
+function finishRun(sid, tid, epoch, fn) {
+  const s = find(state.spaces, sid),
+    t = find(s.tasks, tid);
+  if (t.status !== "running" || t.epoch !== epoch) return;
+  change((next) => {
+    const s = find(next.spaces, sid);
+    fn(s, find(s.tasks, tid));
+  });
+}
+async function run(sid, tid) {
+  const controller = new AbortController();
+  running.set(tid, controller);
+  let epoch;
+  try {
+    const s = find(state.spaces, sid);
+    change((next) => {
+      const t = find(find(next.spaces, sid).tasks, tid);
+      epoch = ++t.epoch;
+      t.status = "running";
+      log(t, "宿主已开始执行 · " + t.engine);
+    });
+    const t = structuredClone(find(find(state.spaces, sid).tasks, tid));
+    await augmentTask(t, controller.signal);
+    const current = find(find(state.spaces, sid).tasks, tid);
+    if (current.status !== "running" || current.epoch !== epoch) return;
+    const cwd = checkout(folder, sid, t);
+    const prior = t.versions.length ? find(s.docs, t.versions.at(-1)) : null;
+    const previous = prior
+      ? prior.body +
+        (prior.files?.length ? "\n" + JSON.stringify(prior.files) : "")
+      : "";
+    let lines = 0,
+      pending = [],
+      flushTimer;
+    function flush() {
+      const batch = pending;
+      pending = [];
+      if (batch.length)
+        finishRun(sid, tid, epoch, (_, current) => {
+          for (const entry of batch) log(current, entry, "engine");
+        });
+    }
+    function report(entry) {
+      if (lines >= 60 && !entry.includes("完成本轮")) return;
+      lines++;
+      pending.push(entry);
+      if (!flushTimer)
+        flushTimer = setTimeout(() => {
+          flushTimer = null;
+          flush();
+        }, 400);
+    }
+    let body,
+      measured = false,
+      engineCompleted = false;
+    const rates = find(state.spaces, sid).usageRates || [];
+    function metering(f) {
+      change((next) => f(find(find(next.spaces, sid).tasks, tid)));
+    }
+    try {
+      if (t.engine !== "local") {
+        metering((current) => startMeasurement(current, rates));
+        measured = true;
+      }
+      body = await execute(
+        t,
+        previous,
+        cwd,
+        controller.signal,
+        report,
+        (steer) => {
+          controller.steer = steer;
+          setImmediate(pump);
+        },
+        (reading) =>
+          metering((current) =>
+            updateMeasurement(current, epoch, reading, rates),
+          ),
+      );
+      engineCompleted = true;
+      controller.steer = null;
+      await controller.sending;
+    } finally {
+      if (measured)
+        metering((current) =>
+          endMeasurement(
+            current,
+            epoch,
+            engineCompleted
+              ? "completed"
+              : controller.signal.aborted
+                ? "interrupted"
+                : "failed",
+          ),
+        );
+      clearTimeout(flushTimer);
+      flush();
+    }
+    const usedModel = { model: t.model || "", effort: t.effort || "" };
+    let decision;
+    if (t.engine !== "local") {
+      try {
+        decision = JSON.parse(
+          body
+            .trim()
+            .replace(/^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$/g, ""),
+        );
+      } catch {}
+    }
+    finishRun(sid, tid, epoch, (s, t) => {
+      if (typeof decision?.handoff === "string" && decision.handoff.trim()) {
+        requestHandoff(s, t, decision.handoff.trim().slice(0, 900));
+        return;
+      }
+      if (
+        typeof decision?.ask === "string" &&
+        decision.ask.trim() &&
+        Array.isArray(decision.options)
+      ) {
+        t.question = {
+          id: id(),
+          text: decision.ask.slice(0, 900),
+          options: decision.options
+            .filter((o) => typeof o === "string" && o.trim())
+            .slice(0, 8)
+            .map((o) => o.slice(0, 160)),
+        };
+        t.status = "waiting";
+        log(t, t.question.text, "question");
+        return;
+      }
+      const delivery =
+        t.engine === "local" ? { body, files: [] } : readDelivery(body);
+      const commit = checkpoint(
+        cwd,
+        t.id,
+        t.versions.length + 1,
+        delivery.body,
+        delivery.files,
+      );
+      complete(s, t, delivery.body, delivery.files);
+      Object.assign(find(s.docs, t.versions.at(-1)), { commit, ...usedModel });
+      advanceFollowup(t);
+    });
+  } catch (e) {
+    finishRun(sid, tid, epoch, (_, t) => {
+      t.status = "failed";
+      log(t, e.message, "error");
+    });
+  } finally {
+    running.delete(tid);
+    setImmediate(pump);
+  }
+}
+function pump() {
+  for (const s of state.spaces)
+    for (const t of s.tasks) {
+      if (running.has(t.id) && t.status !== "running")
+        running.get(t.id).abort();
+      const runner = running.get(t.id);
+      if (t.status === "running" && runner?.steer && !runner.sending) {
+        const item = t.followups?.find((row) => row.steerEpoch === t.epoch);
+        if (item) {
+          const epoch = t.epoch;
+          const update = (f) =>
+            finishRun(s.id, t.id, epoch, (_, current) => {
+              const row = current.followups.find((q) => q.id === item.id);
+              if (row) f(current, row);
+            });
+          update((_, row) => {
+            row.sendingEpoch = epoch;
+          });
+          runner.sending = runner
+            .steer(item.text)
+            .then(
+              () => {
+                update((current, row) => {
+                  current.followups = current.followups.filter(
+                    (q) => q.id !== row.id,
+                  );
+                  current.notes.push(row.text);
+                  log(current, row.text, "user");
+                  log(current, "Codex 已在同一轮接收补充要求");
+                });
+              },
+              () => {
+                update((current, row) => {
+                  delete row.sendingEpoch;
+                  delete row.steerEpoch;
+                  log(current, "本轮未接收插话，已保留在优先跟进队列");
+                });
+              },
+            )
+            .finally(() => {
+              runner.sending = null;
+              setImmediate(pump);
+            });
+        }
+      }
+    }
+  if (running.size >= 2) return;
+  const queue = state.spaces.flatMap((s) =>
+    s.tasks
+      .filter((t) => t.status === "queued" && !running.has(t.id))
+      .map((t) => ({ s, t })),
+  );
+  queue.sort(
+    (a, b) =>
+      (b.t.priority || 0) - (a.t.priority || 0) ||
+      a.t.created.localeCompare(b.t.created),
+  );
+  for (const { s, t } of queue.slice(0, 2 - running.size)) void run(s.id, t.id);
+}
+function tick() {
+  const time = Date.now();
+  if (
+    state.spaces.some((s) => s.schedules.some((j) => j.active && j.at <= time))
+  )
+    change((next) => {
+      for (const s of next.spaces)
+        for (const j of s.schedules)
+          if (j.active && j.at <= time) {
+            fireSchedule(s, j, makeTask, { time });
+          }
+    });
+  pump();
+}
+const assets = new Map([
+  ["/", ["index.html", "text/html"]],
+  ...[
+    "desk-layout.css",
+    "desk-files.css",
+    "desk-market.css",
+    "desk-plans.css",
+    "desk-shell.js",
+    "desk-files.js",
+    "desk-market.js",
+    "market-catalog.js",
+    "market-connectors.js",
+    "desk-plans.js",
+  ].map((file) => [
+    "/" + file,
+    [file, file.endsWith(".js") ? "text/javascript" : "text/css"],
+  ]),
+  ["/app.js", ["app.js", "text/javascript"]],
+  ["/bridges.js", ["bridges.js", "text/javascript"]],
+  ["/tool-catalog.js", ["tool-catalog.js", "text/javascript"]],
+  ["/tools-ui.js", ["tools-ui.js", "text/javascript"]],
+  ["/messages.js", ["messages.js", "text/javascript"]],
+  ["/operations.js", ["operations.js", "text/javascript"]],
+  ["/planning.js", ["planning.js", "text/javascript"]],
+  ["/polls.js", ["polls.js", "text/javascript"]],
+  ["/usage.js", ["usage.js", "text/javascript"]],
+  ["/review.js", ["review.js", "text/javascript"]],
+  ["/publish.js", ["publish.js", "text/javascript"]],
+  ["/library.js", ["library.js", "text/javascript"]],
+  ["/review.css", ["review.css", "text/css"]],
+  ["/style.css", ["style.css", "text/css"]],
+]);
+const available = availability();
+function json(res, status, value) {
+  res.writeHead(status, { "content-type": "application/json; charset=utf-8" });
+  res.end(JSON.stringify(value));
+}
+async function handle(req, res, paired = false) {
+  try {
+    const host = req.headers.host || "";
+    const bound = server.address().port;
+    if (!paired && !["127.0.0.1:" + bound, "localhost:" + bound].includes(host))
+      return json(res, 403, { error: "本地宿主名称无效" });
+    if (
+      !paired &&
+      req.headers.origin &&
+      req.headers.origin !== "http://" + host
+    )
+      return json(res, 403, { error: "请求来源无效" });
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader(
+      "Content-Security-Policy",
+      "default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    );
+    const path = new URL(req.url, "http://localhost").pathname;
+    const actor = identity(state, paired);
+    const actorSpaces = paired
+      ? state.spaces.filter((s) => s.id === actor.space)
+      : state.spaces;
+    const visibleSpaces = actorSpaces.map((s) => scopedSpace(s, actor.id));
+    if (req.method === "POST" && path === "/api/connector") {
+      if (!actor.local)
+        return json(res, 403, { error: "外部工具仅在宿主电脑上使用" });
+      if (req.headers["content-type"]?.split(";")[0] !== "application/json")
+        throw Error("需要 JSON 输入");
+      const p = await readJson(req, 120000),
+        s = find(state.spaces, p.space),
+        conn = find(s.connectors || [], p.id);
+      return json(res, 200, { result: await useConnector(conn, p.action, p) });
+    }
+    if (req.method === "POST" && path === "/api/tool-preview") {
+      if (!req.headers["content-type"]?.startsWith("application/json"))
+        throw Error("需要 JSON 输入");
+      const p = await readJson(req, 410000),
+        who = identity(state, paired);
+      authorize(who, "tool.preview", p);
+      const space = find(state.spaces, p.space);
+      if (!Object.hasOwn(space.toolbox || {}, p.tool))
+        throw Error("此空间未安装工具");
+      return json(res, 200, { text: await invokeTool(p.tool, p.text) });
+    }
+    if (req.method === "POST" && path === "/api/upload") {
+      check(
+        req.headers["content-type"] === "application/octet-stream",
+        "需要二进制文件",
+      );
+      const q = new URL(req.url, "http://localhost").searchParams;
+      const s = find(visibleSpaces, q.get("space"));
+      authorize(actor, "doc.save", { space: s.id });
+      const bytes = await receiveMedia(req);
+      const currentActor = identity(state, paired);
+      authorize(currentActor, "doc.save", { space: s.id });
+      const owner = destinationOwner(
+        find(state.spaces, s.id),
+        q.get("channel"),
+        currentActor.id,
+      );
+      const d = saveMedia(folder, bytes, q.get("name"));
+      Object.assign(d, {
+        creatorId: currentActor.id,
+        editorId: currentActor.id,
+        editor: currentActor.name,
+      });
+      if (owner) d.privateOwner = owner;
+      change((next) => find(next.spaces, s.id).docs.unshift(d));
+      return json(res, 201, { id: d.id });
+    }
+    if (req.method === "GET" && path.startsWith("/media/")) {
+      const d = visibleSpaces
+        .flatMap((s) => s.docs)
+        .find((d) => d.id === path.slice(7));
+      if (!d?.blob) return json(res, 404, { error: "附件不存在" });
+      return streamMedia(
+        folder,
+        req,
+        res,
+        d,
+        new URL(req.url, "http://localhost").searchParams.has("download"),
+      );
+    }
+    if (path === "/api/devices" && req.method === "GET") {
+      if (paired) return json(res, 403, { error: "设备管理仅限宿主电脑" });
+      const space = find(
+        state.spaces,
+        new URL(req.url, "http://localhost").searchParams.get("space"),
+      );
+      return json(res, 200, {
+        enabled: Boolean(pairing),
+        devices: pairing?.list(space.id) || [],
+      });
+    }
+    if (!paired && path === "/api/pairing" && req.method === "POST") {
+      check(
+        req.headers["content-type"] === "application/json",
+        "需要 JSON 请求",
+      );
+      check(pairing, "尚未启用手机接入，请配置局域网地址和 TLS 证书");
+      const options = await readJson(req, 4096);
+      const s = find(state.spaces, options.space || state.spaces[0].id);
+      const member = options.member || "owner";
+      if (member !== "owner") find(s.members || [], member);
+      const label = String(options.label || "配对设备").trim();
+      check(label && label.length <= 60, "设备名需要 1–60 个字");
+      return json(res, 200, pairing.issue({ space: s.id, member, label }));
+    }
+    if (path === "/api/devices/revoke" && req.method === "POST") {
+      if (paired) return json(res, 403, { error: "设备管理仅限宿主电脑" });
+      check(
+        req.headers["content-type"]?.split(";")[0] === "application/json",
+        "需要 JSON 请求",
+      );
+      const options = await readJson(req, 4096);
+      check(pairing?.revoke(options.space, options.id), "设备已断开或不存在");
+      return json(res, 200, { revoked: true });
+    }
+    if (req.method === "GET" && assets.has(path)) {
+      const [filename, mime] = assets.get(path);
+      res.writeHead(200, { "content-type": mime + "; charset=utf-8" });
+      return res.end(readFileSync(join(root, "public", filename)));
+    }
+    if (req.method === "GET" && path === "/api/health")
+      return json(res, 200, {
+        app: "miradesk-local",
+        version: 1,
+        build,
+        port: bound,
+      });
+    if (req.method === "GET" && path === "/api/workspace-snapshot") {
+      if (!actor.local) return json(res, 403, { error: "请在本机浏览工作区" });
+      const q = new URL(req.url, "http://localhost").searchParams;
+      return json(
+        res,
+        200,
+        workspaceSnapshot(folder, find(visibleSpaces, q.get("space")), q),
+      );
+    }
+    if (req.method === "GET" && path === "/api/tree") {
+      const q = new URL(req.url, "http://localhost").searchParams;
+      const t = find(find(visibleSpaces, q.get("space")).tasks, q.get("task"));
+      return json(
+        res,
+        200,
+        inspectTree(
+          join(folder, "sessions", t.id),
+          q.get("blob"),
+          q.get("q") || "",
+          q.has("dir") ? q.get("dir") : undefined,
+        ),
+      );
+    }
+    if (req.method === "GET" && path === "/api/library") {
+      const q = new URL(req.url, "http://localhost").searchParams;
+      return json(
+        res,
+        200,
+        readLibrary(find(visibleSpaces, q.get("space")), q),
+      );
+    }
+    if (req.method === "GET" && path === "/api/review") {
+      const params = new URL(req.url, "http://localhost").searchParams;
+      const space = find(visibleSpaces, params.get("space"));
+      const task = find(space.tasks, params.get("task"));
+      const changes =
+        params.get("mode") === "delivery"
+          ? deliveryChanges(space, task, params)
+          : workspaceChanges(join(folder, "sessions", task.id), params);
+      return json(res, 200, changes);
+    }
+    if (req.method === "GET" && path === "/api/state")
+      return json(res, 200, {
+        ...state,
+        spaces: visibleSpaces.map((s) => ({
+          ...publicSpace(s, actor),
+          connectors: actor.local ? s.connectors || [] : [],
+          docs: s.docs.map(librarySummary),
+          publications: (s.publications || []).map(publicationSummary),
+        })),
+        actorId: actor.id,
+        siteOrigin: site?.origin || null,
+        siteCheckout: Boolean(site?.checkout),
+        actorName: actor.name,
+        actorRole: actor.role,
+        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        requests: undefined,
+        engines: available,
+        localClient: !paired,
+      });
+    if (req.method === "GET" && path === "/api/events") {
+      res.writeHead(200, {
+        "content-type": "text/event-stream",
+        connection: "keep-alive",
+      });
+      clients.add(res);
+      res.write("data: " + state.revision + "\n\n");
+      const heartbeat = setInterval(() => res.write(": heartbeat\n\n"), 20000);
+      res.on("close", () => {
+        clearInterval(heartbeat);
+        clients.delete(res);
+      });
+      return;
+    }
+    if (req.method === "GET" && path.startsWith("/bundles/")) {
+      const s = visibleSpaces.find((s) =>
+        s.docs.some((d) => d.id === path.slice(9)),
+      );
+      const d = s?.docs.find((d) => d.id === path.slice(9));
+      if (!d?.commit)
+        return json(res, 404, { error: "没有可下载的工作区版本" });
+      const prefix = d.task + "-v" + d.version;
+      const zip = execFileSync(
+        "git",
+        [
+          "-C",
+          join(folder, "sessions", d.task),
+          "archive",
+          "--format=zip",
+          d.commit,
+          "--",
+          prefix + ".md",
+          ...(d.files?.length ? [prefix] : []),
+        ],
+        { windowsHide: true, maxBuffer: 4000000 },
+      );
+      res.writeHead(200, {
+        "content-type": "application/zip",
+        "Content-Disposition":
+          'attachment; filename="delivery-v' + d.version + '.zip"',
+      });
+      return res.end(zip);
+    }
+    if (req.method === "GET" && path.startsWith("/files/")) {
+      const [, , key, index] = path.split("/");
+      const d = visibleSpaces.flatMap((s) => s.docs).find((d) => d.id === key);
+      if (!d) return json(res, 404, { error: "资料不存在" });
+      if (index !== undefined) {
+        const f = /^\d+$/.test(index) && d.files?.[Number(index)];
+        if (!f) return json(res, 404, { error: "没有此文件" });
+        res.writeHead(200, {
+          "content-type": "application/octet-stream",
+          "Content-Disposition":
+            "attachment; filename*=UTF-8''" +
+            encodeURIComponent(f.path.split("/").at(-1)),
+        });
+        return res.end(f.text);
+      }
+      res.writeHead(200, {
+        "Content-Type": "text/markdown; charset=utf-8",
+        "Content-Disposition":
+          "attachment; filename*=UTF-8''" +
+          encodeURIComponent(d.title.slice(0, 70) + ".md"),
+      });
+      return res.end(d.body);
+    }
+    if (
+      req.method === "GET" &&
+      (path.startsWith("/p/") || path.startsWith("/pv/"))
+    ) {
+      return servePublication(path, visibleSpaces, res);
+    }
+    if (req.method !== "POST" || path !== "/api/command")
+      return json(res, 404, { error: "未知地址" });
+    check(
+      req.headers["content-type"]?.split(";")[0] === "application/json",
+      "需要 JSON 请求",
+    );
+    const { op, params = {}, requestId } = await readJson(req, 1800000);
+    const currentActor = identity(state, paired);
+    check(
+      typeof op === "string" &&
+        params &&
+        typeof params === "object" &&
+        !Array.isArray(params),
+      "命令格式无效",
+    );
+    authorize(currentActor, op, params);
+    if (op !== "space.create")
+      authorizeContent(
+        find(state.spaces, params.space),
+        currentActor.id,
+        op,
+        params,
+      );
+    delete params.actorId;
+    delete params.actorName;
+    check(
+      typeof requestId === "string" && /^[a-zA-Z0-9-]{8,80}$/.test(requestId),
+      "缺少有效请求编号",
+    );
+    const signature = createHash("sha256")
+      .update(
+        JSON.stringify(
+          currentActor.id === "owner"
+            ? [op, params]
+            : [currentActor.id, op, params],
+        ),
+      )
+      .digest("hex");
+    const cached =
+      Object.hasOwn(state.requests, requestId) && state.requests[requestId];
+    if (cached) {
+      check(cached.signature === signature, "请求编号已用于其他操作");
+      return json(res, 200, { id: cached.result, revision: state.revision });
+    }
+    params.actorId = currentActor.id;
+    params.actorName = currentActor.name;
+    const result = change((next) => {
+      let key;
+      if (op.startsWith("filedesk.")) {
+        key = fileDeskCommand(
+          find(next.spaces, params.space),
+          currentActor,
+          op,
+          params,
+        );
+      } else if (op.startsWith("cross.")) {
+        key = bridgeCommand(next, currentActor, op, params);
+      } else if (op.startsWith("connector.")) {
+        if (!currentActor.local) throw Error("请在宿主电脑上配置外部连接");
+        key = connectorCommand(find(next.spaces, params.space), op, params);
+      } else if (op.startsWith("tool.")) {
+        key = manageTool(find(next.spaces, params.space), op, params);
+      } else if (op === "publish.visibility") {
+        if (!currentActor.local || !site?.origin)
+          throw Error("需在已配置独立站点入口的宿主上操作");
+        if (params.enabled && params.price && !site.checkout)
+          throw Error("尚未配置支付提供方及公开 HTTPS 地址");
+        key = allowSiteVersion(
+          find(next.spaces, params.space),
+          params.id,
+          params,
+        );
+      } else if (op === "doc.edit" || op === "doc.restore") {
+        key = editLibrary(find(next.spaces, params.space), op, params);
+      } else if (op.startsWith("publish.")) {
+        key = managePublication(find(next.spaces, params.space), op, params);
+      } else if (op === "workspace.attach" || op === "workspace.detach") {
+        check(!paired, "请在宿主电脑上选择代码仓库");
+        const s = find(next.spaces, params.space);
+        s.repository =
+          op === "workspace.attach"
+            ? importRepository(folder, params.path)
+            : null;
+        key = s.id;
+      } else if (op === "task.restore") {
+        const s = find(next.spaces, params.space),
+          t = find(s.tasks, params.id);
+        check(
+          ["review", "accepted", "archived"].includes(t.status),
+          "请等本轮结束后再恢复版本",
+        );
+        check(
+          t.versions.at(-1) === params.expectedVersion,
+          "当前版本已改变，请重新查看",
+        );
+        check(t.versions.includes(params.version), "版本不属于本任务");
+        const source = find(s.docs, params.version),
+          cwd = checkout(folder, s.id, t);
+        const commit = checkpoint(
+          cwd,
+          t.id,
+          t.versions.length + 1,
+          source.body,
+          source.files || [],
+        );
+        t.notes = [...(source.notes || [])];
+        log(t, "从第 " + source.version + " 稿恢复，保留原版本");
+        complete(s, t, source.body, source.files || []);
+        find(s.docs, t.versions.at(-1)).commit = commit;
+        key = t.id;
+      } else if (
+        ["member.save", "member.remove", "space.profile"].includes(op)
+      ) {
+        key = manageSpace(find(next.spaces, params.space), op, params);
+      } else key = runCommand(next, op, params);
+      next.requests[requestId] = { signature, result: key };
+      const keys = Object.keys(next.requests);
+      if (keys.length > 4000) delete next.requests[keys[0]];
+      return key;
+    });
+    if (op === "member.remove") pairing?.removeMember(params.space, params.id);
+    json(res, 200, { id: result, revision: state.revision });
+    setImmediate(pump);
+  } catch (e) {
+    if (!res.headersSent) json(res, e.httpStatus || 400, { error: e.message });
+    else res.end();
+  }
+}
+async function readJson(req, maxSize) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    check(size <= maxSize, "请求过大");
+    chunks.push(chunk);
+  }
+  return JSON.parse(Buffer.concat(chunks).toString() || "{}");
+}
+const server = http.createServer((req, res) => handle(req, res, false));
+const site = siteListener(() => state.spaces);
+delete process.env.MIRADESK_STRIPE_SECRET;
+const pairing = pairedListener(handle);
+server.on("error", (err) => {
+  console.error(err.message);
+  process.exit(1);
+});
+server.listen(port, "127.0.0.1", () => {
+  console.log("MiraDesk http://127.0.0.1:" + server.address().port);
+  tick();
+  setInterval(tick, 1000).unref();
+});

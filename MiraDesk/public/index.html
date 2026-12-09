@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>MiraDesk · 本地工作空间</title>
+    <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/review.css" />
+    <link rel="stylesheet" href="/desk-layout.css" />
+    <link rel="stylesheet" href="/desk-files.css" />
+    <link rel="stylesheet" href="/desk-plans.css" />
+    <link rel="stylesheet" href="/desk-market.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <div class="window-bar" aria-hidden="true"></div>
+    <div id="shell">
+      <nav class="rail" aria-label="工作空间导航" id="rail"></nav>
+      <aside class="sidebar" id="side"></aside>
+      <main id="main"><p class="loading">正在连接本地宿主…</p></main>
+      <aside class="inspector" id="inspect"></aside>
+      <nav id="toolrail" aria-label="工作台工具"></nav>
+    </div>
+    <dialog id="dialog" aria-labelledby="dialogTitle">
+      <div id="dialogContent"></div>
+    </dialog>
+    <div id="toast" role="status" aria-live="polite"></div>
+  </body>
+</html>

@@ -1,0 +1,120 @@
+import { randomUUID } from "node:crypto";
+import { projectPoll } from "./polls.mjs";
+import { scopedSpace } from "./privacy.mjs";
+
+const roles = new Set(["admin", "member", "viewer"]);
+const personal = new Set([
+  "filedesk.personal",
+  "mailbox.read",
+  "mailbox.unread",
+  "mailbox.pref",
+  "mailbox.keywords",
+  "mailbox.seen",
+  "mailbox.bookmark",
+]);
+const managedPrefixes = [
+  "item.rule",
+  "tool.",
+  "assistant.",
+  "schedule.",
+  "publish.",
+  "channel.create",
+  "space.profile",
+  "skill.",
+];
+const hostOnly = new Set([
+  "usage.rate",
+  "space.create",
+  "member.save",
+  "member.remove",
+  "workspace.attach",
+  "workspace.detach",
+]);
+export function forbidden(reason = "当前身份没有此操作权限") {
+  const error = new Error(reason);
+  error.httpStatus = 403;
+  throw error;
+}
+export function identity(state, device) {
+  if (!device) return { id: "owner", name: "我", role: "owner", local: true };
+  if (device.revoked || device.expires <= Date.now())
+    forbidden("设备需要重新配对");
+  const space = state.spaces.find((s) => s.id === device.space);
+  if (!space) forbidden("配对空间不存在");
+  if (device.member === "owner")
+    return {
+      id: "owner",
+      name: "我",
+      role: "owner",
+      space: space.id,
+      local: false,
+    };
+  const member = space.members?.find((m) => m.id === device.member);
+  if (!member) forbidden("成员已移出空间");
+  return { ...member, space: space.id, local: false };
+}
+export function authorize(actor, op, p) {
+  if (actor.local) return;
+  if (actor.space !== p.space) forbidden("设备未获此空间授权");
+  if (hostOnly.has(op)) forbidden("此操作需要在宿主电脑上执行");
+  if (personal.has(op)) return;
+  if (actor.role === "viewer") forbidden("访客仅可查看内容");
+  if (
+    actor.role === "member" &&
+    managedPrefixes.some((prefix) => op.startsWith(prefix))
+  )
+    forbidden("请联系空间管理员");
+}
+function nameOf(value, max = 48) {
+  if (typeof value !== "string" || !value.trim() || value.trim().length > max)
+    throw new Error("名称为空或过长");
+  return value.trim();
+}
+export function manageSpace(s, op, p) {
+  if (op === "space.profile") {
+    s.name = nameOf(p.name, 64);
+    if (typeof p.description !== "string" || p.description.length > 1000)
+      throw new Error("空间说明最多 1000 字");
+    s.description = p.description.trim();
+    return s.id;
+  }
+  s.members ??= [];
+  if (op === "member.remove") {
+    const idx = s.members.findIndex((m) => m.id === p.id);
+    if (idx < 0) throw new Error("成员不存在");
+    s.members.splice(idx, 1);
+    return p.id;
+  }
+  if (!roles.has(p.role)) throw new Error("成员角色无效");
+  const name = nameOf(p.name);
+  if (name === "我" || s.members.some((m) => m.id !== p.id && m.name === name))
+    throw new Error("成员名称已使用");
+  let m = p.id ? s.members.find((m) => m.id === p.id) : { id: randomUUID() };
+  if (!m) throw new Error("成员不存在");
+  Object.assign(m, { name, role: p.role });
+  if (!p.id) s.members.push(m);
+  return m.id;
+}
+export function publicSpace(space, actor) {
+  space=scopedSpace(space,actor.id);
+  // A user's notification settings and read positions are private to that identity.
+  const key = "u:" + actor.id;
+  function projection(value) {
+    const { mailboxes, ...rest } = value;
+    return mailboxes
+      ? { ...rest, mailboxes: mailboxes[key] ? { [key]: mailboxes[key] } : {} }
+      : rest;
+  }
+  const { pollBoxes, itemViews = [], ...shared } = projection(space),
+    now = Date.now();
+  return {
+    ...shared,
+    itemViews: itemViews.filter((view) => view.author === actor.id),
+    channels: space.channels.map((room) => ({
+      ...projection(room),
+      messages: room.messages.map((message) =>
+        projectPoll(message, pollBoxes, actor, now),
+      ),
+    })),
+  };
+}

@@ -1,0 +1,155 @@
+import https from "node:https";
+import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { isIP } from "node:net";
+
+export function pairedListener(localHandler) {
+  const address = process.env.MIRADESK_LAN_IP;
+  if (!address) return null;
+  if (!isIP(address) || address.includes(":") || address === "0.0.0.0")
+    throw new Error("手机接入需指定本机的具体 IPv4 地址");
+  const port = Number(process.env.MIRADESK_LAN_PORT || 43822);
+  const authority = address + ":" + port,
+    origin = "https://" + authority;
+  const sessions = new Map();
+  let invitation;
+  function drop(token) {
+    const session = sessions.get(token);
+    if (!session) return;
+    session.revoked = true;
+    sessions.delete(token);
+    clearTimeout(session.timer);
+    for (const res of session.streams) res.end();
+  }
+  let code = "",
+    expires = 0;
+  const page =
+    '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MiraDesk 设备配对</title><main><h1>连接工作空间</h1><form method="post" action="/pair"><label>本机显示的配对码 <input name="code" required autocomplete="one-time-code" autofocus></label><button>连接</button></form></main></html>';
+  const server = https.createServer(
+    {
+      cert: readFileSync(process.env.MIRADESK_TLS_CERT),
+      key: readFileSync(process.env.MIRADESK_TLS_KEY),
+    },
+    async (req, res) => {
+      res.setHeader("Cache-Control", "no-store");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader(
+        "Content-Security-Policy",
+        "default-src 'none'; form-action 'self'; frame-ancestors 'none'",
+      );
+      const deny = (n, m) => {
+        res.writeHead(n, { "content-type": "text/plain; charset=utf-8" });
+        res.end(m);
+      };
+      if (
+        req.headers.host !== authority ||
+        (req.headers.origin && req.headers.origin !== origin)
+      )
+        return deny(403, "来源无效");
+      const path = new URL(req.url, origin).pathname;
+      if (path === "/pair" && req.method === "GET") {
+        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+        return res.end(page);
+      }
+      if (path === "/pair" && req.method === "POST") {
+        try {
+          let input = "";
+          for await (const chunk of req) {
+            input += chunk;
+            if (input.length > 800) return deny(413, "输入过长");
+          }
+          const value = Buffer.from(
+            new URLSearchParams(input).get("code") || "",
+          );
+          const expected = Buffer.from(code);
+          if (
+            !code ||
+            Date.now() > expires ||
+            value.length !== expected.length ||
+            !timingSafeEqual(value, expected)
+          )
+            return deny(403, "配对码无效或已过期，请返回重试。");
+          code = "";
+          const token = randomBytes(32).toString("hex");
+          const session = {
+            ...invitation,
+            id: randomUUID(),
+            joined: new Date().toISOString(),
+            expires: Date.now() + 24 * 3600000,
+            streams: new Set(),
+          };
+          session.timer = setTimeout(() => drop(token), 24 * 3600000).unref();
+          sessions.set(token, session);
+          res.setHeader(
+            "Set-Cookie",
+            "__Host-miradesk=" +
+              token +
+              "; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=86400",
+          );
+          res.writeHead(303, { location: "/" });
+          return res.end();
+        } catch {
+          return deny(400, "配对请求无效");
+        }
+      }
+      if (path === "/api/pairing") return deny(403, "仅限本机生成配对码");
+      const token = (req.headers.cookie || "")
+        .split(";")
+        .map((s) => s.trim())
+        .find((s) => s.startsWith("__Host-miradesk="))
+        ?.split("=")[1];
+      const device = sessions.get(token);
+      if (!device || device.expires <= Date.now()) {
+        if (token) drop(token);
+        if (req.method === "GET" && path === "/") {
+          res.writeHead(303, { location: "/pair" });
+          return res.end();
+        }
+        return deny(401, "请先在 /pair 配对");
+      }
+      if (path === "/api/events") {
+        device.streams.add(res);
+        res.once("close", () => device.streams.delete(res));
+      }
+      await localHandler(req, res, device);
+    },
+  );
+  server.on("error", (err) => {
+    console.error("手机监听失败：" + err.message);
+  });
+  server.listen(port, address);
+  return {
+    issue({ space, member, label }) {
+      if (!server.listening) throw new Error("手机监听未就绪");
+      code = randomBytes(8).toString("hex");
+      invitation = { space, member, label };
+      expires = Date.now() + 180000;
+      return { url: origin + "/pair", code, expires };
+    },
+    list(space) {
+      return [...sessions.values()]
+        .filter((d) => d.space === space)
+        .map(({ id, label, member, joined, expires }) => ({
+          id,
+          label,
+          member,
+          joined,
+          expires,
+        }));
+    },
+    revoke(space, id) {
+      for (const [token, d] of sessions)
+        if (d.space === space && d.id === id) {
+          drop(token);
+          return true;
+        }
+      return false;
+    },
+    removeMember(space, member) {
+      if (invitation?.space === space && invitation?.member === member)
+        code = "";
+      for (const [token, d] of sessions)
+        if (d.space === space && d.member === member) drop(token);
+    },
+  };
+}
