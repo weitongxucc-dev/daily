@@ -524,6 +524,7 @@ function message(m) {
       )
       .join("") +
     assigned.map(taskCard).join("") +
+    planning.messageLink(r, m, true) +
     Object.entries(m.reactions || {})
       .map(([emoji, users]) =>
         button(

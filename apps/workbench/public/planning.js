@@ -257,16 +257,13 @@ export function planningUI({
       "</section>"
     );
   }
-  function messageLink(r, m) {
-    const linked = items().find(
+  function messageLink(r, m, linkedOnly = false) {
+    const linked = items().filter(
       (i) => i.message === m.id && i.channel === r.id,
     );
-    if (m.withdrawn && !linked) return "";
-    return linked
-      ? btn(esc(label(linked)), "plan.detail", linked.id, "textbtn")
-      : canWrite()
-        ? btn("转为事项", "plan.fromMessage", m.id, "textbtn")
-        : "";
+    if (linked.length) return linked.map((item) =>
+      btn(esc(label(item)), "plan.detail", item.id, "textbtn")).join("");
+    return !linkedOnly && !m.withdrawn && canWrite() ? btn("转为事项", "plan.fromMessage", m.id, "textbtn") : "";
   }
   async function act(name, id) {
     const item = itemBy((id || "").split(":")[0]);
@@ -413,6 +410,7 @@ export function planningUI({
       case "plan.resolve":
       case "plan.reopen":
       case "plan.cancel": {
+        const form = document.getElementById("modalForm");
         const op =
           name === "plan.cancel"
             ? "item.resolve"
@@ -423,7 +421,7 @@ export function planningUI({
           canceled: name === "plan.cancel",
           expectedRevision: item.revision,
         });
-        detail(itemBy(item.id));
+        if (form?.isConnected && form.closest("dialog")?.open) detail(itemBy(item.id));
         return;
       }
     }

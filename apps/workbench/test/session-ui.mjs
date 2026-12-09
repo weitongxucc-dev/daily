@@ -171,7 +171,7 @@ try {
   );
   await page.getByRole("button",{name:"工作空间设置"}).click();
   await page.getByRole("button",{name:"用量与费用估算"}).click();
-  await page.locator("#modalForm .usage-list").getByText("输入 23 / 输出 7 · 未设置费率").waitFor();
+  await page.locator("#modalForm .usage-list").getByText("输入 23 / 输出 7 · 缓存命中 未上报 · 未设置费率").waitFor();
   await page.getByRole("button",{name:"设置费率"}).click();
   await page.getByRole("button",{name:"添加费率"}).click();
   await page.getByLabel("每百万输入 token").fill("2");
