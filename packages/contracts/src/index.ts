@@ -554,3 +554,5 @@ export function isSquadRunStatus(value: unknown): value is SquadRunStatus {
 export function isEvidenceStatus(value: unknown): value is EvidenceStatus {
   return typeof value === 'string' && ['captured', 'normalized', 'reviewed', 'approved', 'superseded', 'archived'].includes(value);
 }
+
+export * from './engagement.ts';

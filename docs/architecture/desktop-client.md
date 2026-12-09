@@ -2,13 +2,13 @@
 
 ## 产品边界
 
-桌面客户端是 Daily 的主要产品形态。Daily 自己拥有本地 Workspace、Issue、Agent Run、Evidence、Context Package、Decision 和交付血缘。Plane 和 Multica 只提供产品设计参考，Daily 的核心运行不依赖它们。
+桌面客户端是 Daily 的主要产品形态。Daily 自己拥有 Workspace、Issue、Agent Run、Evidence、Context Package、Decision 和交付血缘。Plane 和 Multica 只提供产品设计参考，Daily 的核心运行不依赖它们。
 
 Daily 的核心链路如下。没有 Plane 服务、地址、账号或 API Key 时，这条链路仍必须可以完成。
 
 ```text
-Daily Issue → Agent Run / Squad → Connector → Evidence
-→ Context Package → Solution Issue / Deliverable
+授权材料 → 参谋追问与补证 → FDE 确认 Problem 与验收条件
+→ 选择方案 → 委派 Issue → Run / Evidence → 现场验证 → 消项或迭代
 ```
 
 Plane 适配代码属于隔离的未来兼容层，不进入默认用户路径，也不能定义 Daily 的领域对象、启动条件或验收标准。
@@ -25,6 +25,9 @@ Main process
 Local runtime
   REA, MCP, Git, tests and local Agent execution
 
+Supabase control plane and independent hosted runtime
+  Auth, authoritative domain data, cross-device approvals, cloud runs
+
 Core connectors
   Local Files, REA, GitHub, MCP and user-defined connectors
 
@@ -37,18 +40,13 @@ Renderer 不访问凭据、任意路径或子进程。Main Process 在转发请�
 ## 第一条纵向闭环
 
 ```text
-Daily Issue
-→ Agent Run / Squad
-→ MCP / REA Evidence
-→ Context Package
-→ Solution Issue / Deliverable
-→ GitHub branch and PR
-→ CI / Test Verification
+同一 Engagement 中确认的 Problem → 已审核 Context → Solution Space
+→ 开发 Issue 指派 Agent → 本地或云端 Run → PR 与测试 → 原 Problem 的业务验收
 ```
 
 ## V0 用户界面
 
-- Project Overview
+- Engagement 首页、Problem 详情与解决方案子空间
 - Issue Workspace
 - Evidence Viewer
 - Agent Run Drawer

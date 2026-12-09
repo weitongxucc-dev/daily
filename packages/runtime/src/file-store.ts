@@ -1,12 +1,13 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
-import type { DomainEvent, Id, Run, RunError, RunStatus } from "../../contracts/src/index.ts";
+import { existsSync, readFileSync } from "node:fs";
+import type { ConnectorCall, DomainEvent, Id, Run, RunError, RunStatus } from "../../contracts/src/index.ts";
 import { InMemoryRunStore, type Clock, type RunStore, systemClock } from "./index.ts";
+import { writeJsonAtomic } from "./json-file.ts";
 
 interface RunStoreSnapshot {
   version: 1;
   runs: Run[];
   events: DomainEvent[];
+  connectorCalls?: ConnectorCall[];
 }
 
 /**
@@ -61,6 +62,34 @@ export class JsonFileRunStore implements RunStore {
     return updated;
   }
 
+  setApproval(id: Id, approval: Run["approval"]): Run {
+    const updated = this.memory.setApproval(id, approval);
+    this.persist();
+    return updated;
+  }
+
+  decideApproval(id: Id, approval: Run["approval"], call?: ConnectorCall): Run {
+    const updated = this.memory.decideApproval(id, approval, call);
+    this.persist();
+    return updated;
+  }
+
+  recordConnectorCall(call: ConnectorCall): Run {
+    const updated = this.memory.recordConnectorCall(call);
+    this.persist();
+    return updated;
+  }
+
+  finishConnectorCall(call: ConnectorCall): Run {
+    const updated = this.memory.finishConnectorCall(call);
+    this.persist();
+    return updated;
+  }
+
+  listConnectorCalls(id: Id): readonly ConnectorCall[] {
+    return this.memory.listConnectorCalls(id);
+  }
+
   retry(id: Id, reason?: string): Run {
     const updated = this.memory.retry(id, reason);
     this.persist();
@@ -97,19 +126,19 @@ export class JsonFileRunStore implements RunStore {
       this.memory.create(run);
       this.runIds.add(run.id);
     }
+    for (const call of snapshot.connectorCalls ?? []) this.memory.recordConnectorCall(call, false);
     for (const event of snapshot.events) this.memory.appendEvent(event);
   }
 
   private persist(): void {
+    const runs = this.memorySnapshotRuns();
     const snapshot: RunStoreSnapshot = {
       version: 1,
-      runs: this.memorySnapshotRuns(),
+      runs,
       events: [...this.memory.events()],
+      connectorCalls: runs.flatMap((run) => this.memory.listConnectorCalls(run.id)),
     };
-    mkdirSync(dirname(this.filePath), { recursive: true });
-    const temporaryPath = `${this.filePath}.${process.pid}.tmp`;
-    writeFileSync(temporaryPath, JSON.stringify(snapshot, null, 2), "utf8");
-    renameSync(temporaryPath, this.filePath);
+    writeJsonAtomic(this.filePath, snapshot);
   }
 
   private memorySnapshotRuns(): Run[] {

@@ -9,10 +9,10 @@
 
 ## 产品与架构边界
 
-- Daily 是独立的、local-first 的 Electron 桌面客户端。Daily 自己拥有 Workspace、Issue、Stage、Agent、Run、Evidence、Context Package 和 Deliverable。
+- Daily 是独立的 FDE Agent 工作台。产品与数据权威以当前 PRD 和 `docs/product-boundary.md` 为准，不以本地原型推定产品边界。
 - Plane 和 Multica 仅作为参考产品。Plane 提供 Work Item、状态流和协作交互参考，Multica 提供 Issue、Agent、Run 和 Squad 参考。它们不属于 Daily 的运行依赖。
-- Daily 核心流程不要求 Plane 服务、地址、账号或 API Key。没有 Plane 配置时，Daily 必须能完成本地 Issue、Agent Run、Evidence、Context 审核和 Deliverable。
-- Renderer 只负责界面和用户输入。文件、网络、凭据、子进程和高风险动作必须经过 Electron Main Process 与本地 Runtime。
+- Daily 核心流程不要求 Plane 服务、地址、账号或 API Key。没有 Plane 配置时，Daily 必须能完成 Issue、Agent Run、Evidence、Context 审核和 Deliverable。
+- Renderer 只负责界面和用户输入。桌面文件、网络及凭据请求经 Main Process 授权；本地和云端执行分别受其 Runtime 的权限与审批约束。
 - 领域模型不依赖第三方适配器。外部连接器负责按统一契约读取资料或调用工具，连接器的同步、回写能力必须单独标记为可选集成。
 
 ## 仓库结构与开发命令

@@ -1,8 +1,8 @@
-# Daily 第一条纵向闭环
+# Daily 本地原型：执行与证据链
 
 ## 目标
 
-验证 Daily 的核心价值，不依赖完整多智能体系统即可完成一次可追踪的问题解决任务。
+本文记录现有本地原型的验证边界；以下执行链测试不代表 [PRD](../../consulting-problem-delivery-prd.md) 要求的诊断、跨设备委派与业务消项已经验收。
 
 ```text
 Daily Issue

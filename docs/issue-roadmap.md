@@ -21,19 +21,30 @@
 
 | 编号 | 状态 | 任务 | 完成条件 |
 | --- | --- | --- | --- |
-| [DAILY-007](https://github.com/weitongxucc-dev/daily/issues/7) | 待开始 | MCP Connector Gateway | 支持连接器注册、能力发现、凭据边界、健康检查、超时、取消和 Evidence 映射。桌面端能配置并查看 MCP Connector。 |
+| [DAILY-007](https://github.com/weitongxucc-dev/daily/issues/7) | 进行中 | MCP Connector Gateway | 支持连接器注册、能力发现、凭据边界、健康检查、超时、取消和 Evidence 映射。桌面端能配置并查看 MCP Connector。（已完成基础 `McpConnectorRegistry` 与网关状态暴露，待接入 `DailyRuntimeService` 与桌面配置） |
 | [DAILY-008](https://github.com/weitongxucc-dev/daily/issues/8) | 待开始 | 研究资料连接器 | 在 Local Files 基础上补齐访谈转录、文档、行业研究和企业知识库的输入路径。每种来源都保存原始引用、覆盖范围、限制和未知项。 |
 | [DAILY-009](https://github.com/weitongxucc-dev/daily/issues/9) | 进行中 | 软件开发交付连接器 | GitHub 从只读研究扩展到分支、PR、CI 和测试结果。写入动作经过审批，结果形成 Artifact、Verification 和 Audit。 |
 | [DAILY-010](https://github.com/weitongxucc-dev/daily/issues/10) | 进行中 | 多项目与桌面工作区管理 | 支持选择 Workspace、Project 和 Stage，不再固定使用第一个项目。路径授权、配置恢复和迁移覆盖多个项目。 |
 | [DAILY-011](https://github.com/weitongxucc-dev/daily/issues/11) | 进行中 | 桌面真实验收和回归套件 | 增加 Electron 主进程、Preload、Renderer 和本地文件边界的最小 smoke 测试，覆盖新建 Issue、Run、审核、交付导出和失败状态。 |
-| [DAILY-012](https://github.com/weitongxucc-dev/daily/issues/12) | 待开始 | 交付物扩展 | 在 Markdown 稳定后再增加 Docx、PDF 或 PPTX，并保持 Evidence、Context Package、版本和审计关系。 |
+| [DAILY-012](https://github.com/weitongxucc-dev/daily/issues/12) | 待开始 | 交付物扩展 | 在 Markdown 稳定后再增加 Docx、PDF 或 PPTX，并保持 Evidence、Context Package、版本和审计关系。（P2，不作为首版条件） |
+
+## P0–P1 架构校准、UI 重构与运营基座（2026-12-08 评审新增）
+
+| 编号 | 状态 | 任务 | 完成条件 |
+| --- | --- | --- | --- |
+| [DAILY-013](https://github.com/weitongxucc-dev/daily/issues/13) | 进行中 | 修复待审批执行脱敏、ConnectorCall 持久化与显式拒绝审批流 | 修复 `pending-runs.json` 明文输入风险；新增 `ConnectorCallStore` 写入 `Run.connectorCallIds`；补齐显式 `rejectApproval` 与审计；将 `github.test.ts` 与 `coordinator.approval.test.ts` 纳入 `npm test`。 |
+| [DAILY-014](https://github.com/weitongxucc-dev/daily/issues/14) | 进行中 | 补齐 PRD 一级领域对象（Engagement / Problem / Hypothesis / Decision / SolutionSpace）与存储层 | 在 `packages/contracts` 与 `packages/runtime` 补齐缺失的一级对象、Store 与状态规则；落实三层完成态隔离（A5）、反证不覆盖（A2）及 Hypothesis 采纳/驳回原因结构化记录。 |
+| [DAILY-015](https://github.com/weitongxucc-dev/daily/issues/15) | 进行中 | 重构桌面端 UI 对齐 v5/v4 浅色工作台并清除假控件与样式缺陷 | 拆分 `App.tsx`、对齐 v5/v4 浅色极简中文界面、清除所有死按钮与硬编码演示态、补齐缺失 CSS 与可读字号、默认折叠 RunConsole、新增独立 Toast 与修复审批目标错位。 |
+| [DAILY-016](https://github.com/weitongxucc-dev/daily/issues/16) | 待开始 | 打通 A1–A2 真实 AI 参谋诊断链路与委派协同逻辑 | 接入真实可配置 LLM 诊断 Provider、异构现场资料导入与原文锚点定位、MCP 接入主运行链，以及指派即委派、依赖解阻与 `@Reviewer` 协助 Run。 |
+| [DAILY-017](https://github.com/weitongxucc-dev/daily/issues/17) | 待开始 | 落地 Supabase 云端权威数据层与本地/云端双 Runtime 架构 | 按云端设计文档执行 Stage 0–Stage 5：Store 异步化与契约测试、Postgres Schema + RLS、Auth & Realtime、只读缓存与 outbox、托管云端 Runtime。 |
+| [DAILY-018](https://github.com/weitongxucc-dev/daily/issues/18) | 进行中 | 建立内部 FDE 运营体系（试点 SOP、效果指标埋点、模板资产化与数据合规治理） | 输出 `docs/operations/` 下的试点与指标埋点契约、数据分级脱敏与合规治理 SOP、方法论 Playbook 资产化与灰度发布/诊断上报规范。 |
 
 ## 搁置事项
 
 | 编号 | 状态 | 任务 | 重新启动条件 |
 | --- | --- | --- | --- |
-| DAILY-013 | 搁置 | Plane 导入、同步、Webhook 和回写 | 完成独立产品评审、许可证审计、安全边界、对象映射和独立验收。它不进入 Daily MVP 或默认用户路径。 |
-| DAILY-014 | 搁置 | 移动端、客户门户和大规模远程 Runtime | 桌面端核心闭环稳定，并完成权限、数据迁移和真实客户场景验证。 |
+| SHELVED-01 | 搁置 | Plane 导入、同步、Webhook 和回写（原本地占位 DAILY-013） | 完成独立产品评审、许可证审计、安全边界、对象映射和独立验收。它不进入 Daily MVP 或默认用户路径。 |
+| SHELVED-02 | 搁置 | 移动端、客户门户和大规模远程 Runtime（原本地占位 DAILY-014） | 桌面端核心闭环稳定，并完成权限、数据迁移和真实客户场景验证。 |
 
 ## 已完成基础
 
@@ -44,16 +55,18 @@
 - `DAILY-105` GitHub 只读研究入口、Context 冲突审核和桌面端 IPC 桥接。
 - `DAILY-106` Plane 从核心 contracts、Runtime、Main、Preload 和默认 Renderer 移出，保留在隔离的可选兼容包中。
 
-## 推荐顺序
+## 下一轮实施与验收顺序
 
-```text
-DAILY-001 → DAILY-003 → DAILY-004
-→ DAILY-002 → DAILY-005 → DAILY-006
-→ DAILY-007 / DAILY-008 / DAILY-009
-→ DAILY-010 / DAILY-011 → DAILY-012
-```
+现有编号保留其真实执行状态。本地原型的回归证据可复用，但不能据此关闭 [PRD](../consulting-problem-delivery-prd.md) 的 A1–A7。以下缺口尚需拆成独立执行 Issue，不代表已开发或已创建远端任务。
 
-每个 Issue 都应绑定代码入口、验收步骤和验证结果。没有真实使用路径或验收证据的任务保持“进行中”。
+| 验收 | 下一步与现有任务的关系 |
+| --- | --- |
+| A1–A2 | 优先用同一客户案例跑通材料导入、带原文的追问、反证修订与 FDE 确认。复用 DAILY-002、008；补独立 Problem 与参谋建议的生命周期。 |
+| A3、A7 | 补 Engagement、Solution Space、Supabase 身份与资料隔离；复用 DAILY-004、005 的上下文交接，在两台设备查回同一证据。 |
+| A4 | 补指派触发、依赖解阻、独立托管云端执行；复用 DAILY-006、013、016、017 的审批与恢复。首版双 Runtime 不等于 SHELVED-02 搁置的大规模远程调度。 |
+| A5–A6 | 复用 DAILY-009 的 PR、CI 与版本记录；补原 Problem 的业务验收、反馈与重开。用 DAILY-011 在真实 Electron 中验收同一个案例。 |
+
+项目恢复、连接器和其他回归按其服务的验收路径安排，不把本地存储或导出格式扩展当成首版目标。
 
 DAILY-002 当前已完成 Agent 元数据从本地 Registry 经 Runtime、ConnectorContext 传入 REA CLI JSON 请求，Agent 管理界面也支持填写模型和最大 Token 预算。提交 `3050c2b` 已通过 `npm run typecheck`、`npm test`、`npm run build:desktop`。2026-12-06 通过 `npx rea-agents@7.0.0` 完成版本探测、真实最小 JavaScript 目标分析和 Daily Runtime 端到端 Run，REA CLI 的进度 NDJSON 与 `summary` 结果也已纳入适配层解析。实际 Daily 桌面源码的完整分析和 Electron 场景仍待验收，因此保持“进行中”。
 

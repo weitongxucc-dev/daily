@@ -8,7 +8,7 @@ Daily、Plane 和 Multica 是三个独立产品。
 - Daily 自己提供桌面客户端入口、Workspace、Issue、问题诊断、Agent、Run、Evidence、Context Package 和交付编排能力。
 - Daily 可以在没有 Plane 服务的情况下独立运行。Plane 不属于 Daily 当前核心路径或 MVP 验收。
 
-Plane API、Webhook、导入、同步和回写属于未来单独评审的外部集成候选。Daily 的本地对象始终是权威记录。
+Plane API、Webhook、导入、同步和回写属于未来单独评审的外部集成候选。Daily 的云端领域数据是权威记录。
 
 ## 源码组织
 

@@ -1,10 +1,6 @@
 # Daily
 
-Daily 是一个面向软件开发、咨询、研究和服务产品开发的通用问题解决与交付桌面客户端。
-
-Problem-to-Delivery Workbench 是 Daily 的工作台定位描述。
-
-Daily 借鉴 Plane 的 Work Item、状态流和协作交互，也借鉴 Multica 的 Issue-Agent 运行方式。Daily 保持独立产品形态，自己的本地领域模型和 Agent Runtime 不依赖 Plane 服务。
+Daily 是面向内部 FDE 团队的 Agent 工作台。在同一次企业交付中，它先协助调研与问题诊断，再协助软件开发；是否消项取决于现场效果，而不是开发任务是否关闭。
 
 ## 当前文档
 
@@ -16,9 +12,7 @@ Daily 借鉴 Plane 的 Work Item、状态流和协作交互，也借鉴 Multica 
 
 ## 产品方向
 
-Daily 以本地工作区、Agent Runtime、REA、GitHub 和 MCP Connector 为核心，支持从目标、问题、证据到执行和交付的完整链路。Plane 和 Multica 只用于产品研究，Plane 适配代码保持隔离，未来是否接入需要单独评审，不进入 Daily 核心路径。
-
-当前阶段聚焦软件开发和咨询两个垂直切片，移动端暂不规划。
+首版目标是 Electron 客户端、Supabase 权威数据、本地与独立托管的云端 Runtime。Plane 和 Multica 提供设计参考，不是运行依赖。下列命令与测试对应仓库现有的本地原型，并非云端产品的验收证明。
 
 ## 运行桌面原型
 

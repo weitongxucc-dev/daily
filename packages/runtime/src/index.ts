@@ -1,4 +1,5 @@
-import type { DomainEvent, Id, ISODateTime, Run, RunError, RunStatus, SquadExecutionStrategy, SquadRun } from '../../contracts/src/index.ts';
+import type { ConnectorCall, DomainEvent, Id, ISODateTime, Run, RunError, RunStatus, SquadExecutionStrategy, SquadRun } from '../../contracts/src/index.ts';
+import { InMemoryConnectorCallStore } from './connector-call-store.ts';
 
 export interface Clock {
   now(): ISODateTime;
@@ -47,6 +48,10 @@ export interface RunStore {
   transition(id: Id, status: RunStatus): Run;
   /** Update approval metadata when the store supports it. */
   setApproval?(id: Id, approval: Run['approval']): Run;
+  decideApproval?(id: Id, approval: Run['approval'], call?: ConnectorCall): Run;
+  recordConnectorCall?(call: ConnectorCall): Run;
+  finishConnectorCall?(call: ConnectorCall): Run;
+  listConnectorCalls?(id: Id): readonly ConnectorCall[];
   retry(id: Id, reason?: string): Run;
   cancel(id: Id, reason?: string): Run;
   recoverable(): readonly Run[];
@@ -63,6 +68,7 @@ export class InMemoryRunStore implements RunStore {
   private readonly idempotencyKeys = new Map<string, Id>();
   private readonly eventLog: DomainEvent[] = [];
   private readonly seenEventIds = new Set<string>();
+  private readonly connectorCalls = new InMemoryConnectorCallStore();
   private readonly clock: Clock;
 
   constructor(clock: Clock = systemClock) {
@@ -77,19 +83,19 @@ export class InMemoryRunStore implements RunStore {
     }
 
     if (this.runs.has(run.id)) throw new Error(`Run already exists: ${run.id}`);
-    const stored = { ...run, retryCount: run.retryCount ?? 0, createdAt: run.createdAt || this.clock.now(), updatedAt: run.updatedAt || this.clock.now() };
+    const stored = { ...run, connectorCallIds: [...(run.connectorCallIds ?? [])], retryCount: run.retryCount ?? 0, createdAt: run.createdAt || this.clock.now(), updatedAt: run.updatedAt || this.clock.now() };
     this.runs.set(stored.id, stored);
     this.idempotencyKeys.set(stored.idempotencyKey, stored.id);
     return stored;
   }
 
   list(): readonly Run[] {
-    return [...this.runs.values()].map((run) => ({ ...run, connectorCallIds: [...run.connectorCallIds], outputEvidenceIds: [...run.outputEvidenceIds] }));
+    return [...this.runs.keys()].map((id) => this.get(id)!);
   }
 
   get(id: Id): Run | undefined {
     const run = this.runs.get(id);
-    return run ? { ...run, connectorCallIds: [...run.connectorCallIds], outputEvidenceIds: [...run.outputEvidenceIds] } : undefined;
+    return run ? { ...run, approval: { ...run.approval }, connectorCallIds: [...run.connectorCallIds], outputEvidenceIds: [...run.outputEvidenceIds] } : undefined;
   }
 
   getByIdempotencyKey(key: string): Run | undefined {
@@ -145,6 +151,41 @@ export class InMemoryRunStore implements RunStore {
     return this.get(id)!;
   }
 
+  decideApproval(id: Id, approval: Run['approval'], call?: ConnectorCall): Run {
+    const current = this.get(id);
+    if (current?.status !== 'awaiting_approval') throw new Error(`Run is not awaiting approval: ${id}`);
+    if (approval.status !== 'approved' && approval.status !== 'rejected') throw new Error('Expected a final approval decision');
+    if (call && call.runId !== id) throw new Error('Connector Call belongs to a different Run');
+    if (call) this.recordConnectorCall(call);
+    this.setApproval(id, approval);
+    const rejected = approval.status === 'rejected';
+    const updated = this.transition(id, rejected ? 'cancelled' : 'running');
+    this.appendEvent({
+      type: rejected ? 'run.cancelled' : 'run.started',
+      eventId: rejected ? `${id}:approval-rejected:${current.retryCount}` : `${id}:approved:${current.retryCount}`,
+      entityId: id,
+      payload: { runId: id, reason: approval.reason ?? (rejected ? 'Approval rejected' : undefined) },
+    });
+    return updated;
+  }
+
+  recordConnectorCall(call: ConnectorCall, touchRun = true): Run {
+    const current = this.runs.get(call.runId);
+    if (!current) throw new Error(`Run not found: ${call.runId}`);
+    this.connectorCalls.save(call);
+    const connectorCallIds = [...new Set([...current.connectorCallIds, call.id])];
+    this.runs.set(current.id, { ...current, connectorCallIds, updatedAt: touchRun ? this.clock.now() : current.updatedAt });
+    return this.get(current.id)!;
+  }
+
+  listConnectorCalls(id: Id): readonly ConnectorCall[] {
+    return this.connectorCalls.listByRunId(id);
+  }
+
+  finishConnectorCall(call: ConnectorCall): Run {
+    return finishConnectorRun(this, call);
+  }
+
   retry(id: Id, reason?: string): Run {
     const current = this.runs.get(id);
     if (!current) throw new Error(`Run not found: ${id}`);
@@ -183,6 +224,23 @@ export class InMemoryRunStore implements RunStore {
   events(): readonly DomainEvent[] {
     return this.eventLog.map((event) => ({ ...event }));
   }
+}
+
+/** Apply the terminal call and Run changes together in the durable Run store. */
+export function finishConnectorRun(store: RunStore, call: ConnectorCall): Run {
+  const { runId, status, error } = call;
+  const run = store.get(runId);
+  if (!run) throw new Error(`Run not found: ${runId}`);
+  if (status !== 'completed' && (status !== 'failed' || !error)) throw new Error('Expected a terminal Connector Call');
+  if (run.status !== 'cancelled' && !canTransitionRun(run.status, status)) throw new InvalidRunTransitionError(run.status, status);
+  store.recordConnectorCall?.(call);
+  if (status === 'completed') store.attachOutputEvidence(runId, call.evidenceIds);
+  if (run.status === 'cancelled') return store.get(runId)!;
+  if (error) store.recordError(runId, error);
+  const updated = store.transition(runId, status);
+  const suffix = run.retryCount ? `:retry:${run.retryCount}` : '';
+  store.appendEvent({ type: `run.${status}`, eventId: `${runId}:${status}${suffix}`, entityId: runId, payload: { runId } });
+  return updated;
 }
 
 export interface RunFactoryInput {
@@ -260,3 +318,6 @@ function cloneRunError(error: RunError): RunError {
 
 export * from './squad-store.ts';
 export * from './squad-coordinator.ts';
+export * from './connector-call-store.ts';
+export * from './engagement-domain.ts';
+export * from './engagement-domain-store.ts';
