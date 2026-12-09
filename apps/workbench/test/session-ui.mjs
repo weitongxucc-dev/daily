@@ -8,6 +8,7 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { fileURLToPath } from "node:url";
 import { _electron } from "playwright-core";
+import { workbenchWindow } from "./main-window.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const data = mkdtempSync(join(tmpdir(), "miradesk-queue-ui-"));
@@ -61,7 +62,7 @@ try {
     timeout: 20000,
     env: { ...process.env, MIRADESK_PORT: new URL(base).port },
   });
-  const page = await app.firstWindow({ timeout: 12000 });
+  const page = await workbenchWindow(app, base);
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.setDefaultTimeout(12000);
@@ -110,7 +111,8 @@ try {
     .waitFor();
   await page.getByRole("button", { name: "派给助手", exact: true }).click();
   await page.getByLabel("执行助手").selectOption(assistant.id);
-  await page.getByRole("button", { name: "派发任务" }).click();
+  await page.getByRole("button", { name: "确认委派" }).click();
+  await page.getByRole("button", { name: /查看会话 · 清理字段/ }).click();
   await page
     .locator(".session-items")
     .getByRole("button", { name: "T-1 · 清理字段" })

@@ -59,6 +59,7 @@ const files = [
   "library.mjs",
   "review.mjs",
   "planning.mjs",
+  "delegation.mjs",
   "fde-loops.mjs",
   "fde-inputs.mjs",
   "fde-xlsx.py",

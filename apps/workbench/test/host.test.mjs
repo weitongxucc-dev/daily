@@ -341,6 +341,69 @@ test("多文件交付保存在 Git 中并拒绝冲突路径", () => {
     });
   }
 });
+test("本机委派在等待与重启后复查授权，一次开工并回到原消息", async () => {
+  const data = mkdtempSync(join(tmpdir(), "daily-delegations-"));
+  let host = await start(data);
+  const space = async () => (await (await fetch(host.base + "/api/state")).json()).spaces[0];
+  try {
+    const s = await space(), channel = s.channels[0].id;
+    const assistant = s.assistants.find((a) => a.engine === "local").id;
+    async function cmd(op, params, requestId = randomUUID()) {
+      const res = await fetch(host.base + "/api/command", { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ op, requestId, params: { ...params, space: s.id } }) });
+      const out = await res.json();
+      assert.ok(res.ok, out.error);
+      return out.id;
+    }
+    async function wait(check) {
+      for (let i = 0; i < 120; i++) {
+        const current = await space();
+        if (check(current)) return current;
+        await sleep(100);
+      }
+      assert.fail("委派状态未按时到达");
+    }
+    const doc = await cmd("doc.save", { title: "抽检样本", body: "合成证据：工单首次响应耗时两小时。" });
+    const after = await cmd("item.create", { channel, title: "待负责人核对" });
+    const cases = [];
+    for (const title of ["立即执行", "解阻后执行", "解阻时缺少授权"]) {
+      const message = await cmd("message.send", { channel, text: title });
+      const id = await cmd("item.create", { channel, message, title });
+      const params = { id, assistant, docs: [doc], after: cases.length ? after : "" };
+      const request = randomUUID();
+      await Promise.all([cmd("item.delegate", params, request), cmd("item.delegate", params, request)]);
+      cases.push({ id, message, params, request });
+    }
+    const [first, second, blocked] = cases;
+    await wait((s) => s.tasks.some((t) => t.origin === first.message && t.status === "review"));
+    await cmd("item.revokeEvidence", { id: blocked.id, doc });
+    assert.equal((await space()).tasks.length, 1);
+    await host.stop();
+    host = await start(data);
+    await cmd("item.resolve", { id: after });
+    const ready = await wait((s) => s.tasks.some((t) => t.origin === second.message && t.status === "review"));
+    for (const c of [first, second]) {
+      const [t] = ready.tasks.filter((t) => t.origin === c.message);
+      assert.deepEqual(t.inputs.map((i) => i.id), [doc]);
+      assert.equal(t.versions.length, 1);
+      assert.ok(ready.channels[0].messages.some((m) => m.reply === c.message && m.artifact === t.versions[0]));
+      assert.equal(t.id, ready.items.find((i) => i.id === c.id).task);
+    }
+    assert.equal(ready.items.find((i) => i.id === blocked.id).task, null);
+    assert.equal(ready.channels[0].messages.filter((m) => m.reply === blocked.message && m.body.includes("授权已撤回")).length, 1);
+    await host.stop();
+    host = await start(data);
+    for (const c of cases) assert.equal(await cmd("item.delegate", c.params, c.request), c.id);
+    const again = await space();
+    assert.equal(again.tasks.length, 2);
+    assert.ok(again.tasks.every((t) => t.versions.length === 1 && t.epoch === 1));
+    assert.equal(again.channels[0].messages.filter((m) => m.reply === blocked.message && m.body.includes("授权已撤回")).length, 1);
+  } finally {
+    await host.stop();
+    rmSync(data, { recursive: true, force: true, maxRetries: 4, retryDelay: 150 });
+  }
+});
+
 test("运行中插话保留原有轮次，决策卡只接受一次有效回答", () => {
   const db = initial(),
     s = db.spaces[0],

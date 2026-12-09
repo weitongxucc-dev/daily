@@ -59,6 +59,7 @@ import {
   inspectTree,
 } from "./worktrees.mjs";
 import { pairedListener } from "./pairing.mjs";
+import { beginDelegation, delegationReason, reportDelegationBlock, reportDelegatedRun } from "./delegation.mjs";
 import { fireSchedule } from "./schedules.mjs";
 import { maxUpload, mediaName, receiveMedia, saveMedia, streamMedia } from "./media.mjs";
 import { identity, authorize, manageSpace, publicSpace } from "./access.mjs";
@@ -153,21 +154,23 @@ export function applyFdeResponse(s, t, decision) {
   return notices;
 }
 
-async function run(sid, tid) {
+async function run(sid, tid, pendingItem) {
   const controller = new AbortController();
-  running.set(tid, controller);
   let epoch;
   try {
     const s = find(state.spaces, sid);
-    change((next) => {
-      const t = find(find(next.spaces, sid).tasks, tid);
+    tid = change((next) => {
+      const space = find(next.spaces, sid);
+      const t = pendingItem ? beginDelegation(space, find(space.items, pendingItem), makeTask) : find(space.tasks, tid);
       epoch = ++t.epoch;
       t.status = "running";
       log(t, "宿主已开始执行 · " + t.engine, "event", epoch);
+      return t.id;
     });
+    running.set(tid, controller);
     const t = structuredClone(find(find(state.spaces, sid).tasks, tid));
     const loop = s.loops?.find((loop) => loop.id === t.fde?.loopId);
-    if (loop && !loop.deletedAt && !t.comparisonOf && !t.fde.diagnosis.diagnosisVersion) {
+    if (loop && !t.delegatedItem && !loop.deletedAt && !t.comparisonOf && !t.fde.diagnosis.diagnosisVersion) {
       const latest = fdeContext(s, loop);
       t.fde = latest.context;
       const known = new Set(t.inputs.map((d) => d.id));
@@ -182,7 +185,7 @@ async function run(sid, tid) {
     t.graphProposalsAllowed = !t.privateOwner && !t.comparisonOf && permitted.includes("propose");
     await augmentTask(t, controller.signal);
     const evidenceBot = s.assistants.some((a) => a.id === t.assistant && a.marketRole === "fde-evidence");
-    if ((loop || evidenceBot) && t.engine !== "local")
+    if ((loop || evidenceBot || t.delegatedItem) && t.engine !== "local")
       await hydrateEvidenceInputs(folder, s, t, controller.signal);
     if (!executionAvailable()) return;
     const current = find(find(state.spaces, sid).tasks, tid);
@@ -241,7 +244,7 @@ async function run(sid, tid) {
           metering((current) =>
             updateMeasurement(current, epoch, reading, rates),
           ),
-        graphSnapshot(s),
+        t.delegatedItem ? null : graphSnapshot(s),
       );
       engineCompleted = true;
       controller.steer = null;
@@ -300,6 +303,7 @@ async function run(sid, tid) {
         };
         t.status = "waiting";
         log(t, t.question.text, "question");
+        reportDelegatedRun(s, t, "需要补充信息 · " + t.question.text);
         return;
       }
       const delivery =
@@ -320,8 +324,18 @@ async function run(sid, tid) {
       advanceFollowup(t);
     });
   } catch (e) {
-    finishRun(sid, tid, epoch, (_, t) => {
+    if (!tid) {
+      change((next) => {
+        const space = find(next.spaces, sid), item = find(space.items, pendingItem);
+        const reason = "开工失败，请核对助手配置后重新委派";
+        item.delegation.state = "failed";
+        reportDelegationBlock(space, item, reason);
+      });
+      return;
+    }
+    finishRun(sid, tid, epoch, (s, t) => {
       t.status = "failed";
+      reportDelegatedRun(s, t, failureNotice(e.message));
       log(t, failureNotice(e.message), "error");
     });
   } finally {
@@ -393,18 +407,27 @@ function pump() {
         }
       }
     }
+  const pending = [];
+  for (const s of state.spaces) {
+    for (const item of s.items || []) {
+      if (item.delegation?.state !== "pending") continue;
+      const reason = delegationReason(s, item);
+      if (!reason) pending.push({ sid: s.id, item: item.id, created: item.delegation.created, priority: 0 });
+      else if (reason !== item.delegation.reason) change((next) => {
+        const space = find(next.spaces, s.id);
+        reportDelegationBlock(space, find(space.items, item.id), reason);
+      });
+    }
+  }
   if (running.size >= 2) return;
   const queue = state.spaces.flatMap((s) =>
     s.tasks
       .filter((t) => t.status === "queued" && !running.has(t.id))
-      .map((t) => ({ s, t })),
+      .map((t) => ({ sid: s.id, tid: t.id, created: t.created, priority: t.priority || 0 })),
   );
-  queue.sort(
-    (a, b) =>
-      (b.t.priority || 0) - (a.t.priority || 0) ||
-      a.t.created.localeCompare(b.t.created),
-  );
-  for (const { s, t } of queue.slice(0, 2 - running.size)) void run(s.id, t.id);
+  queue.push(...pending);
+  queue.sort((a, b) => b.priority - a.priority || a.created.localeCompare(b.created));
+  for (const job of queue.slice(0, 2 - running.size)) void run(job.sid, job.tid, job.item);
 }
 function tick() {
   if (!executionAvailable()) return;
@@ -481,6 +504,7 @@ const executionCommands = new Set([
   "session.enqueue",
   "session.jump",
   "item.dispatch",
+  "item.delegate",
   "schedule.run",
 ]);
 function startsExecution(op, params) {
@@ -1215,6 +1239,7 @@ export async function startHost({ publicKey, clock } = {}) {
           t.status = "paused";
           t.epoch++;
           log(t, "上次宿主在执行中退出，可从已有记录继续");
+          reportDelegatedRun(s, t, "宿主重启，已暂停，可从会话继续");
         }
       }
     }

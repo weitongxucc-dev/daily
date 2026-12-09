@@ -65,6 +65,29 @@ test("消息转事项重复操作复用编号，事项校验空间、日期与�
   assert.equal(s.items.find((x) => x.id === second).seq, 2);
 });
 
+test("委派限本话题受众，拒绝私有证据、陈旧版本、循环依赖和代他人改授权", () => {
+  const { s, channel, run } = fixture();
+  s.members = [{ id: "member-1", role: "member", name: "小陆" }];
+  const a = run("item.create", { channel: channel.id, title: "复核" });
+  const b = run("item.create", { channel: channel.id, title: "定案" });
+  const assistant = s.assistants[0].id, args = { id: a, assistant, after: b };
+  const doc = run("doc.save", { title: "工单样本", body: "原始样本" });
+  s.docs[0].privateOwner = "member-1";
+  assert.throws(() => run("item.delegate", { ...args, docs: [doc] }), /不可授权/);
+  delete s.docs[0].privateOwner;
+  assert.throws(() => run("item.delegate", { ...args, docs: [doc], revisions: { [doc]: 0 } }), /版本/);
+  s.items.find((i) => i.id === b).privateOwner = "another";
+  assert.throws(() => run("item.delegate", { ...args, docs: [] }), /前置事项/);
+  delete s.items.find((i) => i.id === b).privateOwner;
+  run("item.delegate", { ...args, docs: [doc] });
+  assert.throws(() => run("item.delegate", { id: b, assistant, after: a, docs: [] }), /循环/);
+  assert.throws(() => run("item.revokeEvidence", { id: a, doc, actorId: "another" }), /发起人/);
+  assert.throws(() => run("item.dispatch", { id: a, assistant }), /先撤销/);
+  run("item.cancelDelegation", { id: a });
+  run("item.resolve", { id: b });
+  assert.equal(s.tasks.length, 0);
+});
+
 test("事项状态与实际会话独立流转，分派沿用来源消息，已经结束的事项可重开", () => {
   const { s, channel, run } = fixture();
   const assistant = s.assistants[0].id;

@@ -234,6 +234,7 @@ async function load() {
   sid = S().id;
   roomId = room().id;
   render();
+  planning.refreshDetail();
 }
 async function cmd(op, p = {}) {
   const requestId = crypto.randomUUID();
