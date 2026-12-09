@@ -41,7 +41,7 @@
 
 | Issue | 优先级 | 状态 | 可由用户验证的行为 |
 | --- | --- | --- | --- |
-| [#25 中文排版与密度](https://github.com/weitongxucc-dev/daily/issues/25) | P0 | 进行中 | 逐页检查长回复、紧凑列表、稿次和时间。放大字号后，正文与操作仍然可读。 |
+| [#25 中文排版与密度](https://github.com/weitongxucc-dev/daily/issues/25) | P0 | 进行中 | Windows 已复测八个页面。消息名称、摘要、时间分级；助手回复在默认字号为 16px/28px，放大至 125% 为 20px/35px。窄屏验证标题层级和正文溢出。[消息](screenshots/workbench-chat-typography.png) · [助手回复](screenshots/workbench-agent-turn.png)。macOS 留在 #20 实机核对。 |
 | [#26 原话题进度与答复](https://github.com/weitongxucc-dev/daily/issues/26) | P0 | 进行中 | 多位助手收到同一条派活后，在原话题问进度能逐位得到宿主记录。读者能读结论、展开实际动作、打开对应稿次。 |
 | [#27 网页稿现场观察](https://github.com/weitongxucc-dev/daily/issues/27) | P0 | 进行中 | 顾问在指定静态网页稿上分别记录预期和实测，将支持、反证或局限带回对应问题；后续改稿仍可复核原观察。 |
 | [#28 验收运行中的网页](https://github.com/weitongxucc-dev/daily/issues/28) | P1 | 待开始 | 在 #27 的稿次和来源基础上，区分正在运行的服务与静态稿，验证可访问性、服务停止及重新连接后的行为。 |

@@ -11,12 +11,12 @@
   color: var(--mute);
   font-size: var(--type-secondary);
 }
-.turn-input p { white-space: pre-wrap; margin: .25rem 0 0; }
+.turn-input p { font-size: var(--type-reading); line-height: var(--leading-reading); white-space: pre-wrap; margin: .25rem 0 0; }
 .turn-activity { margin: .5rem 0 .8rem; font-size: var(--type-secondary); }
 .turn-activity summary { width: fit-content; padding: .2rem 0; }
 .turn-activity summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .turn-activity .events { margin-block: .4rem; }
-.turn-meter { margin: .4rem 0; font-variant-numeric: tabular-nums; }
+.turn-meter { font-size: var(--type-caption); margin: var(--space-row) 0; font-variant-numeric: tabular-nums; }
 .delivery-link.version {
   display: flex;
   width: fit-content;

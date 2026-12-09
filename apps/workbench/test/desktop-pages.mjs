@@ -207,6 +207,20 @@ try {
     await activity.locator("summary").blur();
     await page.screenshot({ path: process.env.MIRADESK_TEST_TURN_SCREENSHOT, animations: "disabled" });
   }
+  // At a larger base size the summary hierarchy must survive the narrow layout.
+  const reading = page.locator(".desk-turn .markdownPreview").first();
+  const metrics = () => reading.evaluate((el) => {
+    const size = (selector) => parseFloat(getComputedStyle(el.querySelector(selector)).fontSize);
+    return { body: size("p"), heading: size("h2"), subheading: size("h3") };
+  });
+  const normal = await metrics();
+  assert.ok(normal.heading > normal.body && normal.subheading >= normal.body);
+  await page.setViewportSize({ width: 680, height: 800 });
+  await page.evaluate(() => document.documentElement.style.fontSize = "125%");
+  assert.equal((await metrics()).body, normal.body * 1.25);
+  assert.ok(await reading.evaluate((el) => el.scrollWidth <= el.clientWidth + 2));
+  await page.evaluate(() => document.documentElement.style.removeProperty("font-size"));
+  await page.setViewportSize({ width: 1707, height: 1032 });
   await command("session.handoff", { id: task, step: "请本人核验现场签收记录。" });
   await page.locator(".turn-attention").getByText("请本人核验现场签收记录。").waitFor();
   await page.getByRole("button", { name: "查看本人操作" }).click();

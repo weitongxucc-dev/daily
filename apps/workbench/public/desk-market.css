@@ -23,8 +23,8 @@
   letter-spacing: 0;
 }
 .mk-page h2 {
-  font-size: 1.0625rem;
-  margin: 22px 0 10px;
+  font-size: var(--type-section);
+  margin: var(--space-section) 0 var(--space-row);
 }
 .mk-page h3 {
   font-size: var(--type-ui);
@@ -609,8 +609,8 @@
   }
   .mk-page h1 {
     font-size: var(--type-title);
-    line-height: 1.45;
-    margin-bottom: 22px;
+    line-height: var(--leading-title);
+    margin-bottom: var(--space-section);
   }
   .mk-switch {
     min-height: 43px;

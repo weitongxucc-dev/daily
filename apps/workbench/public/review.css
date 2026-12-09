@@ -151,20 +151,29 @@ dialog:has(.diffReview) {
 }
 .markdownPreview {
   font-size: var(--type-reading);
-  line-height: 1.65;
+  line-height: var(--leading-reading);
   max-height: 48vh;
   overflow: auto;
   overflow-wrap: anywhere;
   padding: 8px 0;
 }
 .markdownPreview :is(h2, h3, h4) {
-  margin: 10px 0 4px;
+  margin-block: 1em .375em;
+  font-size: var(--type-reading);
+  font-weight: var(--weight-semibold);
+  line-height: 1.4;
 }
 .markdownPreview h2 {
   font-size: var(--type-section);
 }
+.markdownPreview > :first-child {
+  margin-block-start: 0;
+}
+.markdownPreview :is(b, strong) {
+  font-weight: var(--weight-semibold);
+}
 .markdownPreview p {
-  margin: 6px 0;
+  margin: 0 0 .625em;
   line-height: inherit;
   white-space: pre-line;
 }
@@ -184,7 +193,8 @@ dialog:has(.diffReview) {
   border-left: 3px solid var(--line);
 }
 .markdownPreview :is(ol, ul) {
-  padding-left: 24px;
+  margin-block: .5em;
+  padding-inline-start: 1.5em;
 }
 :root[data-theme="dark"] .patch-remove {
   background: #452f31;

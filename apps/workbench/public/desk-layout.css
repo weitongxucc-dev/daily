@@ -179,7 +179,7 @@ body.collapsed #shell,
 .desk-sidehead h2 {
   font-size: var(--type-title);
   font-weight: var(--weight-semibold);
-  line-height: 1.45;
+  line-height: var(--leading-title);
 }
 .desk-sidehead small {
   font-size: var(--type-caption);
@@ -239,9 +239,9 @@ body.collapsed #shell,
   display: flex;
   align-items: center;
   width: 100%;
-  padding: 10px 12px;
-  gap: 12px;
-  min-height: 55px;
+  padding: var(--space-row) var(--space-inset);
+  gap: var(--space-inset);
+  min-height: 3.25rem;
   border-radius: 9px;
   position: relative;
 }
@@ -260,11 +260,20 @@ body.collapsed #shell,
   font-weight: 400;
 }
 .desk-room b {
-  padding-right: 36px;
+  padding-inline-end: 2.25rem;
+  font-weight: var(--weight-medium);
+  line-height: 1.4;
+}
+.desk-room.selected b {
+  font-weight: var(--weight-semibold);
+}
+.desk-room small {
+  margin-block-start: .125rem;
+  line-height: 1.4;
 }
 .desk-room time {
   position: absolute;
-  inset: 8px 10px auto auto;
+  inset: var(--space-row) var(--space-inset) auto auto;
   font-size: var(--type-caption);
   font-variant-numeric: tabular-nums;
 }
@@ -432,7 +441,7 @@ body.collapsed #shell,
   border-radius: 50%;
 }
 .timeline .message {
-  margin: 14px 0;
+  margin: 0 0 var(--space-section);
 }
 .message .msgbody > .prose {
   background: var(--soft);
@@ -541,15 +550,14 @@ body.collapsed #shell,
   margin: 0;
   background: none;
   white-space: normal;
-  max-inline-size: 72ch;
+  max-inline-size: 38em;
   max-height: none;
   overflow: visible;
   font-size: var(--type-reading);
-  line-height: 1.65;
+  line-height: var(--leading-reading);
 }
 .bubble .markdownPreview p {
   white-space: pre-wrap;
-  margin: 0 0 0.5em;
 }
 .bubble .markdownPreview > :last-child {
   margin-bottom: 0;
@@ -560,7 +568,7 @@ body.collapsed #shell,
 }
 .session-strip ~ .detailview > .prose {
   font-size: var(--type-reading);
-  line-height: 1.65;
+  line-height: var(--leading-reading);
   background: var(--soft);
   border-radius: 10px;
   padding: 15px;
@@ -571,7 +579,7 @@ body.collapsed #side {
 }
 
 .desk-turn {
-  padding: 20px 0;
+  padding: var(--space-section) 0;
   border-top: 1px solid var(--border);
   scroll-margin-block: 12px;
 }
@@ -730,6 +738,12 @@ body.collapsed #side {
 }
 
 .session-hint { margin: 2px 0 8px; color: var(--mute); font-size: var(--type-caption); }
-.session-hint .recordlink { text-align: left; font-size: inherit; }
+.session-hint .recordlink {
+  text-align: start;
+  font-size: inherit;
+  font-weight: var(--weight-medium);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 #capturePreview { max-width: 100%; height: auto; display: block; cursor: crosshair; touch-action: none; }
 .capture-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }

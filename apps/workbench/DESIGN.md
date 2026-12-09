@@ -37,14 +37,14 @@ colors:
 typography:
   title:
     fontFamily: "var(--font-ui)"
-    fontSize: "1.375rem"
+    fontSize: "1.25rem"
     fontWeight: 600
-    lineHeight: 1.45
+    lineHeight: 1.3
   heading:
     fontFamily: "var(--font-ui)"
     fontSize: "1.125rem"
     fontWeight: 600
-    lineHeight: 1.4
+    lineHeight: 1.3
   body:
     fontFamily: "var(--font-ui)"
     fontSize: ".875rem"
@@ -54,7 +54,12 @@ typography:
     fontFamily: "var(--font-ui)"
     fontSize: "1rem"
     fontWeight: 400
-    lineHeight: 1.65
+    lineHeight: 1.75
+  input:
+    fontFamily: "var(--font-ui)"
+    fontSize: ".9375rem"
+    fontWeight: 400
+    lineHeight: 1.6
   secondary:
     fontFamily: "var(--font-ui)"
     fontSize: ".8125rem"
@@ -156,11 +161,11 @@ components:
 
 ## Typography
 
-窗口界面用本机字体。Windows 的西文优先用 Segoe UI Variable Text 或 Segoe UI，中文用 Microsoft YaHei UI。macOS 使用系统界面字体和苹方。代码字体优先使用本机 Cascadia Mono、Consolas、SFMono-Regular 或 Menlo。字体无需联网加载。
+窗口界面用本机字体。Windows 的西文优先用 Segoe UI Variable Text 或 Segoe UI，中文优先选已安装的 Noto Sans SC，其可变字重适合区分列表名称、选中项与正文。没有该字体时回退到 Microsoft YaHei UI 或 Microsoft YaHei。macOS 使用系统界面字体和苹方。代码字体优先使用本机 Cascadia Mono、Consolas、SFMono-Regular 或 Menlo。字体无需联网加载。
 
-字号随用户的默认字号缩放。默认字号为 16px 时，页面标题为 22px、字重 600，分区标题为 18px，常规界面文字为 14px，列表副标题为 13px。消息时间、状态和小按钮用 12px，按钮字重 500。时间使用等宽数字，避免分钟变化时文字移位。
+字号随用户的默认字号缩放。默认字号为 16px 时，页面标题为 20px、字重 600，分区标题为 18px，常规界面文字为 14px，列表副标题为 13px。消息时间、状态和小按钮用 12px，按钮字重 500。时间使用等宽数字，避免分钟变化时文字移位。
 
-聊天正文和文档预览为 16px，行高 1.65，常规界面行高 1.5。聊天正文保留用户换行，行宽上限为 72ch。长频道名在列表中可省略，进入正文后允许长串字符折行。
+消息和 Markdown 预览正文为 16px，行高 1.75，段后 0.625em；聊天正文保持用户换行，行宽上限为 38em。消息间距 24px，列表行内上下留 8px，名称与摘要之间留 2px。列表名称字重 500，选中项 600，摘要和时间 400。输入框为 15px、行高 1.6。长频道名在列表中可省略，进入正文后允许长串字符折行。
 
 ## Layout
 

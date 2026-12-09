@@ -108,7 +108,7 @@
 .dp-jobempty h2 {
   font-size: var(--type-title);
   font-weight: var(--weight-semibold);
-  line-height: 1.4;
+  line-height: var(--leading-title);
 }
 .dp-header p,
 .dp-intro p,
