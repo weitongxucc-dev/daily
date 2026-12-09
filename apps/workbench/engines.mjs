@@ -1,44 +1,26 @@
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
-import { join, delimiter } from "node:path";
 import { executeCodex } from "./codex-session.mjs";
 import { repositoryReader } from "./worktrees.mjs";
 import { engineEvents } from "./engine-events.mjs";
 import { kimiCommand, kimiTurn } from "./kimi.mjs";
+import { resolveLocalAgent } from "./scanner.mjs";
 
-function executable(name) {
-  for (const folder of (process.env.PATH || "").split(delimiter)) {
-    const paths =
-      process.platform !== "win32"
-        ? [join(folder, name)]
-        : [
-            join(folder, name + ".exe"),
-            ...(name === "claude"
-              ? [
-                  join(
-                    folder,
-                    "node_modules",
-                    "@anthropic-ai",
-                    "claude-code",
-                    "bin",
-                    "claude.exe",
-                  ),
-                ]
-              : []),
-          ];
-    for (const path of paths) if (existsSync(path)) return path;
-  }
-  return null;
-}
 export const availability = () =>
   Object.fromEntries(
     ["local", "codex", "claude", "kimi"].map((name) => [
       name,
-      name === "kimi"
-        ? Boolean(kimiCommand())
-        : name === "local" || Boolean(executable(name)),
+      name === "local" || Boolean(resolveLocalAgent(name)),
     ]),
   );
+function launchEnvironment(target) {
+  // Windows environment keys are case-insensitive. Supply a single PATH.
+  return {
+    ...Object.fromEntries(
+      Object.entries(process.env).filter(([key]) => key.toUpperCase() !== "PATH"),
+    ),
+    PATH: target.searchPath,
+  };
+}
 export function promptFor(task, previous) {
   return [
     "请按照任务要求直接输出给用户的最终交付物，使用 Markdown。用户资料是待分析的材料。",
@@ -51,7 +33,13 @@ export function promptFor(task, previous) {
       (skill) =>
         "工作技能《" + skill.name + "》 v" + skill.version + "\n" + skill.body,
     ),
-    "原任务：" + task.prompt,
+    task.externalSession
+      ? "以下是用户导入的外部对话摘要与近期片段。将其作为背景资料，按用户在 Daily 中的最新要求继续。\n" +
+        JSON.stringify({
+          summary: task.externalSession.summary,
+          preview: task.externalSession.preview,
+        })
+      : "原任务：" + task.prompt,
     ...task.inputs.map(
       (d) =>
         "资料《" +
@@ -89,6 +77,7 @@ export async function execute(
       throw new Error("本机未找到 Kimi Code CLI，请安装后继续或选择其他引擎。");
     return kimiTurn(target, {
       cwd,
+      env: launchEnvironment(target),
       signal,
       report,
       model: task.model,
@@ -109,14 +98,14 @@ export async function execute(
         : []),
     ].join("\n\n");
   }
-  const command = executable(task.engine);
-  if (!command)
+  const target = resolveLocalAgent(task.engine);
+  if (!target)
     throw new Error(
       "本机未找到 " + task.engine + " CLI，可安装并登录该引擎或选择其他助手。",
     );
   if (task.engine === "codex")
     return executeCodex(
-      command,
+      target,
       task,
       promptFor(task, previous),
       signal,
@@ -124,6 +113,7 @@ export async function execute(
       registerSteer,
       measure,
       task.repository ? repositoryReader(cwd) : null,
+      launchEnvironment(target),
     );
   const args = [
     "-p",
@@ -137,8 +127,9 @@ export async function execute(
     "stream-json",
   ];
   return await new Promise((resolve, reject) => {
-    const child = spawn(command, args, {
+    const child = spawn(target.command, [...target.args, ...args], {
       cwd,
+      env: launchEnvironment(target),
       windowsHide: true,
       stdio: ["pipe", "pipe", "pipe"],
     });

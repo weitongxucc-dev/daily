@@ -44,6 +44,7 @@ const files = [
   "cli.mjs",
   "model.mjs",
   "engines.mjs",
+  "scanner.mjs",
   "engine-events.mjs",
   "worktrees.mjs",
   "file-desk.mjs",

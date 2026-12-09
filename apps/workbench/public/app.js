@@ -21,6 +21,7 @@ import { createLibrary } from "./library.js";
 import { planningUI } from "./planning.js";
 import { pollsUI } from "./polls.js";
 import { createLicenseUI } from "./license-ui.js";
+import { createDiscovery } from "./discovery.js";
 const $ = (q) => document.querySelector(q);
 const esc = (v) =>
   String(v ?? "").replace(
@@ -82,6 +83,7 @@ const statusName = {
   running: "执行中",
   waiting: "等你答复",
   paused: "已暂停",
+  ready: "可续聊",
   review: "待验收",
   failed: "执行失败",
   accepted: "已验收",
@@ -779,6 +781,7 @@ function listView() {
       "排队中",
       "执行中",
       "等你答复",
+      "可续聊",
       "待验收",
       "已暂停",
       "执行失败",
@@ -1036,11 +1039,13 @@ function taskView() {
       button("回原消息", "origin", t.id) +
         ib("settings", "会话操作", "session-menu", t.id),
     ) +
-    '<div class="scrollarea detailview"><div class="sectiontitle"><span>工作要求</span>' +
+    '<div class="scrollarea detailview"><div class="sectiontitle"><span>' +
+    (t.externalSession ? "首句摘要" : "工作要求") + "</span>" +
     status(t) +
     '</div><p class="prose">' +
     esc(t.prompt) +
     "</p>" +
+    discovery.history(t) +
     (t.inputs.length
       ? "<h3>任务资料</h3>" +
         t.inputs
@@ -1103,7 +1108,8 @@ function taskView() {
     "</div>" +
     (!["accepted", "archived"].includes(t.status)
       ? '<form id="noteform" class="composer">' + licenseUI.banner() +
-        '<textarea id="note" aria-label="补充要求" rows="2" placeholder="给这个任务补充要求…">' +
+        '<textarea id="note" aria-label="补充要求" rows="2" placeholder="' +
+        (t.externalSession ? "继续这段对话…" : "给这个任务补充要求…") + '">' +
         esc(drafts.get(t.id) || "") +
         '</textarea><div class="composefoot"><select id="turnMode" aria-label="发送方式"><option value="queue">排队发送</option><option value="steer" ' +
         (turnModes.get(t.id) === "steer" ? "selected" : "") +
@@ -1516,6 +1522,8 @@ async function act(name, id) {
   if (name.startsWith("mail.")) return mailAction(name, id);
   if (name.startsWith("rules.")) return rulesAction(name, id);
   switch (name) {
+    case "discovery.open":
+      return discovery.open();
     case "turn-jump":
       document.getElementById("turn-" + id)?.scrollIntoView({ block: "start" });
       return;
@@ -1868,7 +1876,7 @@ async function act(name, id) {
           select(
             "执行引擎",
             "engine",
-            Object.entries(engineNames),
+            discovery.engineOptions(Object.entries(engineNames)),
             a?.engine || "codex",
           ) +
           '<div id="assistantModelFields">' +
@@ -2086,22 +2094,15 @@ async function act(name, id) {
           ],
           localStorage.theme || "auto",
         ) +
-          "<h3>本机引擎</h3>" +
-          Object.entries(state.engines)
-            .map(
-              ([k, v]) =>
-                '<div class="settingrow">' +
-                engineNames[k] +
-                "<small>" +
-                (v ? "已检测到" : "未安装") +
-                "</small></div>",
-            )
-            .join(""),
+          (state.localClient
+            ? '<h3>本机引擎</h3><div data-engine-status>正在检测本机引擎…</div>'
+            : ""),
         (f) => {
           localStorage.theme = f.get("theme");
           document.documentElement.dataset.theme = f.get("theme");
         },
       );
+      if (state.localClient) discovery.settings($("[data-engine-status]"));
       return;
   }
 }
@@ -3005,6 +3006,9 @@ const polls = pollsUI({
   load,
   toast,
 });
+const discovery = createDiscovery({
+  state: () => state, space: S, esc, date, modal, load, goTask, toast,
+});
 const desk = createShell({
   S,
   state: () => state,
@@ -3147,4 +3151,8 @@ stream.onerror = () => {
   if (state) render();
   else $("#main").textContent = "连接中断，正在重连…";
 };
-load().catch((err) => toast(err.message));
+load()
+  .then(() => {
+    if (state.localClient) discovery.preload();
+  })
+  .catch((err) => toast(err.message));

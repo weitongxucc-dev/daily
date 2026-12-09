@@ -211,7 +211,8 @@ export function complete(s, t, body, files = []) {
 // Reserve one next turn in the same transaction as the preceding delivery.
 // An interrupted worker only ever sees its own inputs and epoch.
 export function advanceFollowup(t) {
-  if (t.status !== "review" || t.queueHeld || !t.followups?.length) return;
+  if (!["ready", "review"].includes(t.status) || t.queueHeld || !t.followups?.length)
+    return;
   const item = t.followups.shift();
   t.notes.push(item.text);
   log(t, item.text, "user");
@@ -465,7 +466,7 @@ export function runCommand(state, op, p) {
       } else {
         if (op === "session.jump")
           check(
-            ["running", "queued", "review"].includes(t.status),
+            ["running", "queued", "ready", "review"].includes(t.status),
             "请先继续会话或答复当前问题",
           );
         const [item] = queue.splice(index, 1);
@@ -497,9 +498,10 @@ export function runCommand(state, op, p) {
       }
       t.notes.push(note);
       log(t, note, "user");
-      if (t.status === "review") {
+      if (["ready", "review"].includes(t.status)) {
+        const message = t.status === "ready" ? "已加入执行队列" : "已加入修订队列";
         t.status = "queued";
-        log(t, "已加入修订队列");
+        log(t, message);
       }
       break;
     }

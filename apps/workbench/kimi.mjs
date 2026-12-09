@@ -1,59 +1,9 @@
-import defaults from "./local-defaults.cjs";
 import { spawn, spawnSync } from "node:child_process";
-import { statSync } from "node:fs";
-import { join, delimiter, basename, isAbsolute } from "node:path";
+import { resolveLocalAgent } from "./scanner.mjs";
 
-function file(path) {
-  return statSync(path, { throwIfNoEntry: false })?.isFile();
-}
 export function kimiCommand(env = process.env) {
-  const fromScript = (entry) => ({
-    command: process.execPath,
-    args: [entry, "acp"],
-  });
-  const explicit = defaults.readEnv("KIMI_BIN", env);
-  if (explicit) {
-    if (!isAbsolute(explicit) || !file(explicit)) return null;
-    if (/\.m?js$/i.test(explicit)) return fromScript(explicit);
-    if (process.platform === "win32" && !/\.exe$/i.test(explicit)) return null;
-    return { command: explicit, args: ["acp"] };
-  }
-  for (const raw of (env.PATH || "").split(delimiter)) {
-    const dir = raw.replace(/^"|"$/g, "");
-    if (!isAbsolute(dir)) continue;
-    const binary = join(
-      dir,
-      process.platform === "win32" ? "kimi.exe" : "kimi",
-    );
-    if (file(binary)) return { command: binary, args: ["acp"] };
-    if (process.platform === "win32") {
-      const modules =
-        basename(dir) === ".bin" ? join(dir, "..") : join(dir, "node_modules");
-      const entry = join(
-        modules,
-        "@moonshot-ai",
-        "kimi-code",
-        "dist",
-        "main.mjs",
-      );
-      if (file(entry)) return fromScript(entry);
-    }
-  }
-  if (process.platform === "win32" && env.LOCALAPPDATA) {
-    const managed = join(
-      env.LOCALAPPDATA,
-      "MiraDesk",
-      "engines",
-      "kimi-2.9.1",
-      "node_modules",
-      "@moonshot-ai",
-      "kimi-code",
-      "dist",
-      "main.mjs",
-    );
-    if (file(managed)) return fromScript(managed);
-  }
-  return null;
+  const target = resolveLocalAgent("kimi", { env });
+  return target && { ...target, args: [...target.args, "acp"] };
 }
 
 // Drive one ACP turn. The client implements no filesystem or terminal operation.

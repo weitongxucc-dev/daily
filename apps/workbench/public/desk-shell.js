@@ -211,14 +211,16 @@ export function createShell({
       .tasks.filter(
         (t) =>
           t.status !== "archived" &&
-          [t.title, t.repository?.name].some((x) =>
+          [t.title, t.repository?.name, t.externalSession?.cwd].some((x) =>
             x?.toLowerCase().includes(match),
           ),
       )
       .sort((a, b) => b.updated.localeCompare(a.updated));
     const line = (t) =>
       button(
-        esc(t.title) + "<small>" + esc(statusName[t.status]) + "</small>",
+        esc(t.title) + "<small>" +
+          (t.externalSession ? "已导入" + (t.status === "ready" ? "" : " · ") : "") +
+          (t.externalSession && t.status === "ready" ? "" : esc(statusName[t.status])) + "</small>",
         "task",
         t.id,
         "desk-taskline " + (task()?.id === t.id ? "selected" : ""),
@@ -235,7 +237,7 @@ export function createShell({
       "</section>";
     const repos = new Map();
     for (const t of rows) {
-      const k = t.repository?.name || "Default-Workspace";
+      const k = t.externalSession?.cwd || t.repository?.name || "Default-Workspace";
       if (!repos.has(k)) repos.set(k, []);
       repos.get(k).push(t);
     }
@@ -278,7 +280,11 @@ export function createShell({
           )
           .join(""),
       ) +
-      "</div>"
+      "</div>" +
+      (state().localClient
+        ? '<div class="desk-discovery">' +
+          button("扫描并导入本机对话", "discovery.open") + "</div>"
+        : "")
     );
   }
   function left(view) {

@@ -648,3 +648,47 @@ body.collapsed #side {
   background: var(--paper);
   padding: 8px 10px;
 }
+
+.desk-discovery {
+  padding: 8px 11px;
+  border-top: 1px solid var(--border);
+}
+
+.discovery-project {
+  min-width: 0;
+  margin: 8px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.discovery-project label {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+}
+
+.discovery-project input[type="checkbox"] {
+  width: auto;
+  flex: none;
+  accent-color: var(--accent);
+}
+
+.discovery-session {
+  padding: 6px 0;
+}
+
+.discovery-session small {
+  display: block;
+  color: var(--mute);
+}
+
+.discovery-path {
+  color: var(--mute);
+  overflow-wrap: anywhere;
+}
+
+.discovery-history {
+  margin-block: 12px;
+}

@@ -23,7 +23,7 @@ const input = (text) => [{ type: "text", text, text_elements: [] }];
 
 // Run from an empty directory. The host sends the supplied task materials as text.
 export async function executeCodex(
-  command,
+  target,
   task,
   prompt,
   signal,
@@ -31,12 +31,14 @@ export async function executeCodex(
   registerSteer,
   measure = () => {},
   repository = null,
+  env = process.env,
 ) {
   signal.throwIfAborted();
   const scratch = mkdtempSync(join(tmpdir(), "miradesk-codex-"));
   const child = spawn(
-    command,
+    target.command,
     [
+      ...target.args,
       "app-server",
       "--stdio",
       ...disabled.flatMap((k) => ["-c", "features." + k + "=false"]),
@@ -45,7 +47,7 @@ export async function executeCodex(
       "-c",
       "project_doc_max_bytes=0",
     ],
-    { cwd: scratch, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] },
+    { cwd: scratch, env, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] },
   );
   const waiting = new Map();
   let next = 0,

@@ -37,6 +37,12 @@ macOS 和 Windows 均可使用 `npm run desktop`。用 `node host.mjs` 启动宿
 
 资料归档员可完全离线运行，用确定的格式整理材料。研究助手接本机 Codex CLI，写作助手接 Claude Code CLI，沿用已登录的账号。两者支持各自可用的模型和推理档位。Codex 使用 app-server 只读线程；绑定 Git 仓库后，可按路径查找文件，分段读取本轮启动时已提交的 UTF-8 文本，单文件上限 250 KB。Claude 使用限制工具的文本模式。Kimi 通过 ACP 接入本机 CLI。模型可返回最多 32 个文本文件，宿主负责写入任务 worktree 并提交。以实际生成交付确认账号可用性。
 
+## 本机对话导入
+
+打开会话侧栏的「扫描并导入本机对话」，选中 Claude Code 或 Codex 的项目与会话，再导入当前空间。在会话详情中可查看首句摘要和近期对话预览，或通过事项的「关联会话」把它加入闭环。导入会话按原项目目录分组，续聊时在 Daily 的独立工作目录中携带脱敏摘要和近期片段运行。发送续聊仍需有效邀请码和对应引擎的可用账号。
+
+宿主只读扫描 `~/.claude/projects` 与 `~/.codex/sessions`。使用独立目录时可设置 `DAILY_WORKBENCH_CLAUDE_SESSIONS_ROOT` 或 `DAILY_WORKBENCH_CODEX_SESSIONS_ROOT`。默认按对话记录的最近活跃时间筛选 30 天，跳过符号链接和超过 8 MiB 的文件。设置中的本机引擎状态依据安装位置和配置标记，账号是否可用以实际执行为准。
+
 ## 数据与协议
 
 宿主默认使用 `~/.daily-workbench` 和回环端口 `43821`。可用 `DAILY_WORKBENCH_DATA` 和 `DAILY_WORKBENCH_PORT` 自定义，默认直接使用新的工作台目录。如需继续使用已有工作台目录，请先关闭旧宿主、备份数据，再显式指定目录。宿主优先读取 `DAILY_WORKBENCH_*`，旧 `MIRADESK_*` 变量作为回退。状态保存在 `workspace.json`，宿主串行更新并原子替换文件。附件按内容摘要保存在 `blobs/`，宿主管理的仓库位于 `repositories/`，会话 worktree 位于 `sessions/`。关闭宿主后备份整个目录即可一并保留附件和 Git 历史。

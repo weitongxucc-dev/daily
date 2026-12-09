@@ -34,6 +34,11 @@ import {
 } from "./model.mjs";
 import { execute, availability } from "./engines.mjs";
 import {
+  importExternalSessions,
+  scanExternalSessions,
+  scanLocalAgents,
+} from "./scanner.mjs";
+import {
   startMeasurement,
   updateMeasurement,
   endMeasurement,
@@ -348,6 +353,7 @@ const assets = new Map([
   ["/", ["index.html", "text/html"]],
   ...[
     "license-ui.js",
+    "discovery.js",
     "desk-layout.css",
     "desk-files.css",
     "desk-market.css",
@@ -397,6 +403,39 @@ function startsExecution(op, params) {
   );
 }
 const available = availability();
+let agentDiscovery;
+const sessionScans = new Map();
+function discoverAgents() {
+  agentDiscovery ??= scanLocalAgents()
+    .then((agents) => {
+      for (const { id, installed } of agents)
+        if (Object.hasOwn(available, id)) available[id] = installed;
+      return agents;
+    })
+    .finally(() => { agentDiscovery = undefined; });
+  return agentDiscovery;
+}
+function discoverSessions(days) {
+  if (!sessionScans.has(days))
+    sessionScans.set(
+      days,
+      scanExternalSessions({ days }).finally(() => sessionScans.delete(days)),
+    );
+  return sessionScans.get(days);
+}
+function discoveryDays(value = 30) {
+  const days = Number(value);
+  check(
+    Number.isInteger(days) && days >= 1 && days <= 365,
+    "扫描天数须在 1 到 365 之间",
+  );
+  return days;
+}
+function sessionReferenceForPeer(task) {
+  if (!task.externalSession) return task;
+  const { cwd, sourceFile, ...externalSession } = task.externalSession;
+  return { ...task, externalSession };
+}
 function json(res, status, value) {
   res.writeHead(status, { "content-type": "application/json; charset=utf-8" });
   res.end(JSON.stringify(value));
@@ -419,8 +458,42 @@ async function handle(req, res, paired = false) {
       "Content-Security-Policy",
       "default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     );
-    const path = new URL(req.url, "http://localhost").pathname;
+    const url = new URL(req.url, "http://localhost");
+    const path = url.pathname;
     const actor = identity(state, paired);
+    if (path.startsWith("/api/discovery/")) {
+      if (!actor.local)
+        return json(res, 403, { error: "请在宿主电脑上扫描和导入本机对话" });
+      if (req.method === "GET" && path === "/api/discovery/agents")
+        return json(res, 200, { agents: await discoverAgents() });
+      if (req.method === "GET" && path === "/api/discovery/sessions") {
+        const days = discoveryDays(url.searchParams.get("days") ?? undefined);
+        return json(res, 200, { days, projects: await discoverSessions(days) });
+      }
+      if (req.method === "POST" && path === "/api/discovery/import") {
+        check(
+          req.headers["content-type"]?.split(";")[0] === "application/json",
+          "需要 JSON 请求",
+        );
+        const input = await readJson(req, 50_000).catch(() => {
+          throw Error("导入请求格式无效");
+        });
+        check(input && typeof input === "object", "导入请求格式无效");
+        const { space, selection } = input;
+        check(
+          Array.isArray(selection) && selection.length > 0 && selection.length <= 500 &&
+            selection.every((id) => typeof id === "string" && /^[a-f0-9]{64}$/.test(id)),
+          "请选择有效的本机会话",
+        );
+        find(state.spaces, space);
+        const projects = await discoverSessions(discoveryDays(input.days));
+        const result = change((next) =>
+          importExternalSessions(next, selection, { space, projects }),
+        );
+        return json(res, 200, { ...result, revision: state.revision });
+      }
+      return json(res, 404, { error: "发现接口不存在" });
+    }
     if (req.method === "GET" && path === "/api/license")
       return json(res, 200, license.status());
     if (req.method === "POST" && path === "/api/license/activate") {
@@ -595,6 +668,7 @@ async function handle(req, res, paired = false) {
         ...state,
         spaces: visibleSpaces.map((s) => ({
           ...publicSpace(s, actor),
+          ...(paired ? { tasks: s.tasks.map(sessionReferenceForPeer) } : {}),
           connectors: actor.local ? s.connectors || [] : [],
           docs: s.docs.map(librarySummary),
           publications: (s.publications || []).map(publicationSummary),
