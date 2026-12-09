@@ -131,6 +131,15 @@ function diagnosisUpdate(loop, input) {
   }
 }
 
+export function reviseDiagnosisSummary(loop, expectedVersion, summary) {
+  editable(loop);
+  requireFde(loop.diagnosisDoc.version === expectedVersion, "诊断已更新，请重新打开");
+  if (summary !== loop.diagnosisDoc.summary) {
+    loop.diagnosisDoc = { ...loop.diagnosisDoc, version: expectedVersion + 1, summary };
+    touch(loop);
+  }
+}
+
 function generateIssues(space, loop, input) {
   const diagnosis = loop.diagnosisDoc;
   requireFde(input.expectedVersion === diagnosis.version, "方案已更新，请重新打开");

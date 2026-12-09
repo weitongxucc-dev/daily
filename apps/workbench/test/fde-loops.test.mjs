@@ -8,6 +8,9 @@ import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { applyCollectionCards } from "../fde-loops.mjs";
+import { beginDelegation } from "../delegation.mjs";
+import { manageSpace } from "../access.mjs";
+import { editLibrary } from "../library.mjs";
 import { applyFdeResponse } from "../host.mjs";
 import { initial, runCommand, makeTask, complete } from "../model.mjs";
 import { authorizeContent, scopedSpace, synchronizePrivacy } from "../privacy.mjs";
@@ -33,6 +36,43 @@ function diagnosis(version, changes = {}) {
     ...changes,
   };
 }
+
+test("负责人用冻结引文定案，保留原稿并校验闭环当前版本与确认人", () => {
+  const { space, channel, cmd, id, loop } = scenario();
+  cmd("loop.diagnosisUpdate", { id, ...diagnosis(0) });
+  cmd("loop.generateIssues", { id, channel, expectedVersion: 1 });
+  const item = space.items[0];
+  const owner = manageSpace(space, "member.save", { name: "现场负责人", role: "member" });
+  cmd("item.update", { ...item, owner, expectedRevision: item.revision });
+  const doc = cmd("doc.save", { title: "工单日志", body: "当日工单\n09:00 提交，09:12 首次人工响应。" });
+  const reviewId = cmd("item.inviteReviewer", { id: item.id, assistant: space.assistants[0].id,
+    docs: [doc], revisions: { [doc]: 1 }, text: "请核对首次响应时限" });
+  const task = beginDelegation(space, item, makeTask, reviewId);
+  complete(space, task, "审查一稿");
+  complete(space, task, "审查二稿");
+  editLibrary(space, "doc.edit", { id: doc, actorId: owner, actorName: "现场负责人", expectedRevision: 1, title: "订正后的日志", body: "新版记录" });
+  const decide = (params) => cmd("item.decideReview", { id: item.id, reviewId, draft: task.versions[0],
+    expectedRevision: item.revision, actorId: owner, actorName: "现场负责人", expectedDiagnosisVersion: loop.diagnosisDoc.version,
+    citations: [{ doc, line: 2 }], outcome: "partial", reason: "补正有直接证据的样本", summary: "样本未超时", ...params });
+  assert.throws(() => decide({ actorId: "owner" }), /负责人/);
+  assert.throws(() => decide({ actorId: task.assistant }), /负责人/);
+  assert.throws(() => decide({ expectedDiagnosisVersion: 0 }), /更新/);
+  assert.throws(() => decide({ reason: " " }), /理由/);
+  assert.throws(() => decide({ citations: [] }), /原文/);
+  assert.equal(item.decisions, undefined);
+  const decision = decide({});
+  assert.equal(loop.diagnosisDoc.summary, "样本未超时");
+  assert.equal(loop.diagnosisDoc.version, 2);
+  assert.equal(item.fdeSnapshot.diagnosisVersion, 1);
+  const first = structuredClone(item.decisions[0]);
+  assert.deepEqual([first.id, first.draft, first.actor, first.before.summary], [decision, task.versions[0], owner, item.fdeSnapshot.summary]);
+  assert.deepEqual(first.citations, [{ doc, title: "工单日志", revision: 1, line: 2, quote: "09:00 提交，09:12 首次人工响应。" }]);
+  decide({ outcome: "retain", draft: task.versions[1], summary: "不应覆盖", reason: "新稿继续支持当前结论" });
+  assert.deepEqual(item.decisions[0], first);
+  assert.deepEqual(item.decisions[1].after, first.after);
+  assert.equal(loop.diagnosisDoc.version, 2);
+  assert.equal(loop.verification.decision, "pending");
+});
 
 test("现场验收观察绑定共享任务、交付稿次和网页，重试保留同一证据", () => {
   const { space, cmd, id, loop } = scenario();

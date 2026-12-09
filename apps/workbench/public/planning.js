@@ -161,6 +161,8 @@ export function planningUI({
         "<p>" + esc(review.text) + "</p>" + (evidence ? "<ul>" + evidence + "</ul>" : "") +
         (run ? btn("查看审查会话", "plan.task", run.id) : "") +
         (run?.versions.length ? btn("查看审查意见", "doc", run.versions.at(-1)) : "") +
+        (open && item.mayDecideReview && review.grants.length && run?.versions.length ?
+          btn("负责人定案", "plan.decision", item.id + ":" + review.id) : "") +
         (manage ? btn("撤销审查邀请", "plan.cancelDelegation", item.id + "::" + review.id) : "") + "</li>";
     }).join("");
     const actions = canWrite()
@@ -210,7 +212,8 @@ export function planningUI({
           ? btn("查看会话 · " + esc(task.title), "plan.task", task.id)
           : "") +
         "</div>" +
-        delegation + (reviews ? "<section><h3>协助审查</h3><ul>" + reviews + "</ul></section>" : "") + actions +
+        delegation + (reviews ? "<section><h3>协助审查</h3><ul>" + reviews + "</ul></section>" : "") +
+        (item.decisions?.length ? textBtn("查看诊断对照 · " + item.decisions.length + " 次定案", "history") : "") + actions +
         '<h3>事项动态</h3><ol class="events">' +
         item.log
           .map(
@@ -336,9 +339,95 @@ export function planningUI({
       btn(esc(label(item)), "plan.detail", item.id, "textbtn")).join("");
     return !linkedOnly && !m.withdrawn && canWrite() ? btn("转为事项", "plan.fromMessage", m.id, "textbtn") : "";
   }
+  const outcomes = { adopt: "采纳", partial: "部分采纳", retain: "保留原判断" };
+  function decisionHistory(item) {
+    const history = (item.decisions || []).slice().reverse().map((d) =>
+      '<article class="diagnosis-record"><h3>' + esc(outcomes[d.outcome]) + " · " + esc(ownerName(d.assistant)) + "</h3>" +
+      '<p class="docmeta">' + esc(d.actorName) + " 确认 · " + esc(new Date(d.at).toLocaleString("zh-CN")) + "</p>" +
+      '<div class="diagnosis-compare">' + [["修改前", d.before], ["定案后", d.after]].map(([title, v]) =>
+        "<section><strong>" + title + " · v" + v.version + '</strong><p class="prose">' + esc(v.summary) + "</p></section>").join("") +
+      '</div><h4>定案理由</h4><p class="prose">' + esc(d.reason) + "</p><h4>证据出处</h4>" +
+      d.citations.map((c, index) => "<blockquote><strong>" + esc(c.title) + " · v" + c.revision + " · 第 " + c.line +
+        ' 行</strong><p class="prose">' + esc(c.quote) + "</p>" +
+        btn("核对原文位置", "plan.citation", item.id + ":" + d.id + ":" + index) + "</blockquote>").join("") +
+      btn("打开第 " + d.draftVersion + " 稿审查意见", "doc", d.draft) + "</article>").join("");
+    modal(label(item) + " · 诊断对照", history + btn("返回事项", "plan.detail", item.id));
+  }
+
+  function decisionForm(item, review) {
+    const run = space().tasks.find((t) => t.id === review?.task);
+    if (!run || !item.mayDecideReview) return;
+    const loop = item.fdeSnapshot && space().loops.find((l) => l.id === item.fdeSnapshot.loopId);
+    if (item.fdeSnapshot && (!loop || loop.stage === "closed")) return toast("来源闭环已关闭或不可用");
+    const previous = loop?.diagnosisDoc || item.decisions?.at(-1)?.after;
+    const drafts = run.versions.map((id) => space().docs.find((d) => d.id === id)).filter(Boolean);
+    const sources = review.grants.filter((g) => !g.revoked).map((g) => {
+      const input = run.inputs.find((i) => i.id === g.doc);
+      if (!input) return "";
+      const lines = input.body.split(/\r?\n/);
+      return select(input.title + " · v" + g.revision, "cite-" + g.doc, [["", "不引用"], ...lines.flatMap((line, i) =>
+        line.trim() ? [[String(i + 1), "第 " + (i + 1) + " 行 · " + line.slice(0, 160)]] : [])]) +
+        '<p class="prose cited-line" aria-live="polite"></p>';
+    }).join("");
+    modal(label(item) + " · 负责人定案",
+      select("审查稿", "draft", drafts.map((d) => [d.id, "第 " + d.version + " 稿 · " + ownerName(review.assistant)]), drafts.at(-1)?.id) +
+      '<details><summary>查看所选稿原文</summary><p class="prose" data-draft-body></p></details>' +
+      '<fieldset><legend>引用审查时的证据原文</legend>' + sources + "</fieldset>" +
+      (previous ? '<p><strong>修改前 · v' + previous.version + '</strong></p><p class="prose">' + esc(previous.summary) + "</p>" :
+        '<label>修改前诊断<textarea required maxlength="12000" name="baseline"></textarea></label>') +
+      select("处理意见", "outcome", Object.entries(outcomes)) +
+      '<label>定案理由<textarea required maxlength="4000" name="reason"></textarea></label>' +
+      '<label>定案后诊断<textarea required maxlength="12000" name="summary"></textarea></label><p role="alert" data-form-error></p>',
+      async (form) => {
+        const citations = review.grants.flatMap((g) => {
+          const line = form.get("cite-" + g.doc);
+          return line ? [{ doc: g.doc, line: Number(line) }] : [];
+        });
+        await cmd("item.decideReview", { id: item.id, reviewId: review.id, draft: form.get("draft"), citations,
+          expectedRevision: item.revision, expectedDiagnosisVersion: previous?.version ?? 0,
+          outcome: form.get("outcome"), baseline: form.get("baseline"), summary: form.get("summary"), reason: form.get("reason") });
+        decisionHistory(itemBy(item.id));
+      }, "确认定案");
+    const form = document.querySelector("#modalForm");
+    const showDraft = () => { form.querySelector("[data-draft-body]").textContent = drafts.find((d) => d.id === form.elements.draft.value)?.body || ""; };
+    showDraft();
+    form.elements.draft.onchange = showDraft;
+    form.elements.outcome.onchange = () => {
+      form.elements.summary.disabled = form.elements.outcome.value === "retain";
+      form.elements.summary.parentElement.hidden = form.elements.summary.disabled;
+    };
+    for (const field of form.querySelectorAll('select[name^="cite-"]')) {
+      const lines = run.inputs.find((i) => i.id === field.name.slice(5)).body.split(/\r?\n/);
+      field.onchange = () => { field.parentElement.nextElementSibling.textContent = lines[Number(field.value) - 1] || ""; };
+    }
+  }
+
   async function act(name, id) {
     const item = itemBy((id || "").split(":")[0]);
     switch (name) {
+      case "plan.decision":
+        decisionForm(item, item.reviews.find((r) => r.id === id.split(":")[1]));
+        return;
+      case "plan.history":
+        decisionHistory(item);
+        return;
+      case "plan.citation": {
+        const [, decisionId, index] = id.split(":");
+        const decision = item.decisions.find((d) => d.id === decisionId);
+        const cite = decision.citations[index];
+        const input = space().tasks.find((t) => t.id === decision.task)?.inputs.find((d) => d.id === cite.doc);
+        const lines = input?.body.split(/\r?\n/) || [];
+        const first = Math.max(0, cite.line - 4);
+        const context = lines[cite.line - 1] === cite.quote ?
+          lines.slice(first, cite.line + 3).map((line, offset) => {
+            const number = first + offset + 1;
+            const tag = number === cite.line ? "mark" : "span";
+            return "<p><" + tag + ">" + number + "　" + esc(line) + "</" + tag + "></p>";
+          }).join("") : "<p>定案时保存的引文</p><mark>" + esc(cite.quote) + "</mark>";
+        modal(cite.title + " · v" + cite.revision + " · 第 " + cite.line + " 行",
+          '<div class="prose">' + context + "</div>" + btn("返回诊断对照", "plan.history", item.id));
+        return;
+      }
       case "plan.fromDelivery": {
         const delivery = space().docs.find((row) => row.id === id);
         if (!delivery?.task || !canWrite()) return;
