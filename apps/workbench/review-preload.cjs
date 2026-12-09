@@ -8,6 +8,14 @@ if (process.platform === "darwin" || process.platform === "win32") {
     { once: true },
   );
 }
+if (process.isMainFrame && ["darwin", "win32"].includes(process.platform)) {
+  contextBridge.exposeInMainWorld("dailyIslandSettings", {
+    visible: (enabled) => ipcRenderer.invoke("island:visibility", enabled),
+    onRoute: (callback) => {
+      ipcRenderer.on("island:route", (_, route) => callback(route));
+    },
+  });
+}
 if (process.platform === "win32")
   contextBridge.exposeInMainWorld("miraDeskReview", {
     open: (space, id) => ipcRenderer.invoke("desk-review:open", space, id),

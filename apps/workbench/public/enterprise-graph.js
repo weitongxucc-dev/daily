@@ -74,7 +74,7 @@ export function graphPages({ S, state, esc, button: btn, ib, sideHead, select, m
       "</div>" + sources(edge.evidenceRefs) + "</li>").join("") + "</ul>";
   }
   function pending() {
-    return drafts().map((row) => '<article class="fde-graph-row">' +
+    return drafts().map((row) => '<article class="fde-graph-row" id="graph-proposal-' + esc(row.id) + '">' +
       (row.entity === "node" ? nodeDetails(row) : edges([row], false)) +
       (row.sourceRunId && S().tasks.some((task) => task.id === row.sourceRunId)
         ? btn("查看来源会话", "task", row.sourceRunId, "textbtn") : "") +

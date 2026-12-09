@@ -42,9 +42,11 @@ export function operationsUI({
     if (!r.ok) throw Error(data.error);
     return data;
   }
-  function settings() {
+  async function settings() {
     const s = space(),
       role = state().actorRole;
+    const island = local() && window.dailyIslandSettings;
+    const islandEnabled = island ? await island.visible() : undefined;
     modal(
       "工作空间设置",
       '<div class="op-summary"><b>' +
@@ -65,6 +67,9 @@ export function operationsUI({
         (local() ? btn("配对与设备", "ops.devices") : "") +
         btn("邀请码与有效期", "license.open") +
         btn("外观与引擎", "appearance") +
+        (typeof islandEnabled === "boolean"
+          ? btn(islandEnabled ? "隐藏灵动岛" : "显示灵动岛", "ops.island-toggle", islandEnabled ? "off" : "on")
+          : "") +
         "</div>",
     );
   }
@@ -367,6 +372,9 @@ export function operationsUI({
       job = s.schedules.find((j) => j.id === id);
     switch (name) {
       case "ops.settings":
+        return settings();
+      case "ops.island-toggle":
+        await window.dailyIslandSettings.visible(id === "on");
         return settings();
       case "ops.profile":
         return modal(

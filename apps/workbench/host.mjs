@@ -6,7 +6,7 @@ import { bridgeCommand } from "./bridges.mjs";
 import { augmentTask, invokeTool, manageTool } from "./toolbox.mjs";
 import { connectorCommand, useConnector } from "./mcp-http.mjs";
 import { allowSiteVersion, siteListener } from "./site-listener.mjs";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import {
   existsSync,
   readFileSync,
@@ -15,8 +15,14 @@ import {
   renameSync,
   mkdirSync,
   rmSync,
+  constants,
+  openSync,
+  closeSync,
+  lstatSync,
+  fstatSync,
+  readSync,
 } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { homedir, tmpdir } from "node:os";
 import {
@@ -52,7 +58,7 @@ import {
 } from "./worktrees.mjs";
 import { pairedListener } from "./pairing.mjs";
 import { fireSchedule } from "./schedules.mjs";
-import { receiveMedia, saveMedia, streamMedia } from "./media.mjs";
+import { maxUpload, mediaName, receiveMedia, saveMedia, streamMedia } from "./media.mjs";
 import { identity, authorize, manageSpace, publicSpace } from "./access.mjs";
 import {
   synchronizePrivacy,
@@ -69,13 +75,14 @@ import {
 import { workspaceChanges, deliveryChanges } from "./review.mjs";
 import { readLibrary, editLibrary, librarySummary } from "./library.mjs";
 import { execFileSync } from "node:child_process";
-import { applyCollectionCards, fdeContext, initializeLoops } from "./fde-loops.mjs";
+import { addLoopIntake, applyCollectionCards, fdeContext, initializeLoops } from "./fde-loops.mjs";
 import {
   exportGraph, graphSnapshot, initializeGraph,
   proposeGraph, queryGraph, traceProcess,
 } from "./enterprise-graph.mjs";
 import { hydrateEvidenceInputs } from "./fde-inputs.mjs";
 import { createLicense } from "./license.mjs";
+import { turnIslandState, validQuickAnswer } from "./turn-island-state.mjs";
 
 const root = dirname(fileURLToPath(import.meta.url));
 const build = JSON.parse(
@@ -84,7 +91,7 @@ const build = JSON.parse(
 const folder = resolve(defaults.data);
 const port = defaults.port;
 const file = join(folder, "workspace.json");
-let state, license, site, pairing;
+let state, license, site, pairing, islandDropKey;
 const clients = new Set();
 const running = new Map();
 function persist(next) {
@@ -409,7 +416,10 @@ function tick() {
 }
 const assets = new Map([
   ["/", ["index.html", "text/html"]],
+  ["/island.html", ["island.html", "text/html"]],
   ...[
+    "island.js",
+    "island.css",
     "license-ui.js",
     "discovery.js",
     "desk-layout.css",
@@ -503,6 +513,235 @@ function json(res, status, value) {
   res.writeHead(status, { "content-type": "application/json; charset=utf-8" });
   res.end(JSON.stringify(value));
 }
+function applyHostCommand(currentActor, op, params, requestId, guard) {
+  check(
+    typeof op === "string" &&
+      params &&
+      typeof params === "object" &&
+      !Array.isArray(params),
+    "命令格式无效",
+  );
+  authorize(currentActor, op, params);
+  if (op !== "space.create")
+    authorizeContent(
+      find(state.spaces, params.space),
+      currentActor.id,
+      op,
+      params,
+    );
+  delete params.actorId;
+  delete params.actorName;
+  delete params.sourceMessage;
+  check(
+    typeof requestId === "string" && /^[a-zA-Z0-9-]{8,80}$/.test(requestId),
+    "缺少有效请求编号",
+  );
+  if (startsExecution(op, params)) license.requireExecution();
+  const signature = createHash("sha256")
+    .update(
+      JSON.stringify(
+        currentActor.id === "owner"
+          ? [op, params]
+          : [currentActor.id, op, params],
+      ),
+    )
+    .digest("hex");
+  const cached =
+    Object.hasOwn(state.requests, requestId) && state.requests[requestId];
+  if (cached) {
+    check(cached.signature === signature, "请求编号已用于其他操作");
+    return { id: cached.result, revision: state.revision };
+  }
+  guard?.();
+  params.actorId = currentActor.id;
+  params.actorName = currentActor.name;
+  const result = change((next) => {
+    let key;
+    if (op.startsWith("filedesk.")) {
+      key = fileDeskCommand(
+        find(next.spaces, params.space),
+        currentActor,
+        op,
+        params,
+      );
+    } else if (op.startsWith("cross.")) {
+      key = bridgeCommand(next, currentActor, op, params);
+    } else if (op.startsWith("connector.")) {
+      if (!currentActor.local) throw Error("请在宿主电脑上配置外部连接");
+      key = connectorCommand(find(next.spaces, params.space), op, params);
+    } else if (op.startsWith("tool.")) {
+      key = manageTool(find(next.spaces, params.space), op, params);
+    } else if (op === "publish.visibility") {
+      if (!currentActor.local || !site?.origin)
+        throw Error("需在已配置独立站点入口的宿主上操作");
+      if (params.enabled && params.price && !site.checkout)
+        throw Error("尚未配置支付提供方及公开 HTTPS 地址");
+      key = allowSiteVersion(
+        find(next.spaces, params.space),
+        params.id,
+        params,
+      );
+    } else if (op === "doc.edit" || op === "doc.restore") {
+      key = editLibrary(find(next.spaces, params.space), op, params);
+    } else if (op.startsWith("publish.")) {
+      key = managePublication(find(next.spaces, params.space), op, params);
+    } else if (op === "workspace.attach" || op === "workspace.detach") {
+      check(currentActor.local, "请在宿主电脑上选择代码仓库");
+      const s = find(next.spaces, params.space);
+      s.repository =
+        op === "workspace.attach"
+          ? importRepository(folder, params.path)
+          : null;
+      key = s.id;
+    } else if (op === "task.restore") {
+      const s = find(next.spaces, params.space),
+        t = find(s.tasks, params.id);
+      check(
+        ["review", "accepted", "archived"].includes(t.status),
+        "请等本轮结束后再恢复版本",
+      );
+      check(
+        t.versions.at(-1) === params.expectedVersion,
+        "当前版本已改变，请重新查看",
+      );
+      check(t.versions.includes(params.version), "版本不属于本任务");
+      const source = find(s.docs, params.version),
+        cwd = checkout(folder, s.id, t);
+      const commit = checkpoint(
+        cwd,
+        t.id,
+        t.versions.length + 1,
+        source.body,
+        source.files || [],
+      );
+      t.notes = [...(source.notes || [])];
+      log(t, "从第 " + source.version + " 稿恢复，保留原版本");
+      complete(s, t, source.body, source.files || []);
+      find(s.docs, t.versions.at(-1)).commit = commit;
+      key = t.id;
+    } else if (
+      ["member.save", "member.remove", "space.profile"].includes(op)
+    ) {
+      key = manageSpace(find(next.spaces, params.space), op, params);
+    } else key = runCommand(next, op, params);
+    next.requests[requestId] = { signature, result: key };
+    const keys = Object.keys(next.requests);
+    if (keys.length > 4000) delete next.requests[keys[0]];
+    return key;
+  });
+  if (op === "member.remove") pairing?.removeMember(params.space, params.id);
+  setImmediate(pump);
+  return { id: result, revision: state.revision };
+}
+
+function respondFromIsland(actor, { space, kind, id, taskId, response, requestId }) {
+  const current = find(state.spaces, space);
+  if (kind === "question") {
+    return applyHostCommand(actor, "task.answer", {
+      space, id: taskId, question: id, text: response,
+    }, requestId, () => {
+      const task = find(current.tasks, taskId);
+      check(task.status === "waiting" && id && task.question?.id === id,
+        "此决策卡已处理或更新");
+      check(validQuickAnswer(task.question, response), "请在主窗口回答，或填写有效的单行答复");
+    });
+  }
+  check(kind === "approval" && ["allow", "deny"].includes(response), "灵动岛操作无效");
+  const allow = response === "allow";
+  return applyHostCommand(actor, allow ? "graph.confirm" : "graph.reject", { space, id }, requestId, () => {
+    if (allow) license.requireExecution();
+    const proposal = find(current.pendingProposals, id);
+    authorizeContent(current, actor.id, "graph.confirm", { task: proposal.sourceRunId });
+  });
+}
+
+function readDroppedFile(path, remaining) {
+  const pathError = "拖入项必须是可读取的本地普通文件";
+  check(typeof path === "string" && isAbsolute(path) && path.length <= 4096 && !path.includes("\0"), pathError);
+  const name = mediaName(basename(path));
+  let fd;
+  try {
+    const entry = lstatSync(path);
+    check(entry.isFile(), pathError);
+    fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+    const file = fstatSync(fd);
+    check(file.isFile() && file.ino === entry.ino && file.dev === entry.dev, pathError);
+    check(file.size > 0 && file.size <= remaining, "附件不能为空，单次拖入总量最多 24 MiB");
+    const bytes = Buffer.alloc(file.size + 1);
+    let offset = 0;
+    while (offset < bytes.length) {
+      const read = readSync(fd, bytes, offset, bytes.length - offset, null);
+      if (!read) break;
+      offset += read;
+    }
+    check(offset === file.size, "拖入的文件已改变，请重试");
+    return { bytes: bytes.subarray(0, offset), name };
+  } catch (error) {
+    if (error.code) throw Error(pathError);
+    throw error;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
+function receiveIslandDrop(actor, { space, loop, card, paths, text }, token) {
+  const current = find(state.spaces, space);
+  authorize(actor, "doc.save", { space });
+  const hasFiles = paths !== undefined;
+  if (hasFiles) {
+    const valid = typeof token === "string" && /^[a-f0-9]{64}$/.test(token) &&
+      timingSafeEqual(Buffer.from(token, "hex"), islandDropKey);
+    if (!valid) throw Object.assign(Error("本地文件须从系统拖入灵动岛"), { httpStatus: 403 });
+    check(text === undefined && Array.isArray(paths) && paths.length > 0 && paths.length <= 8,
+      "一次可拖入 1–8 个文件");
+  } else {
+    check(typeof text === "string" && text.trim() && text.length <= 4000, "请输入 1–4000 字的备忘");
+    text = text.trim();
+  }
+  const target = loop === undefined ? null : find(current.loops, loop);
+  check(!target || (!target.deletedAt && target.stage !== "closed"), "闭环已关闭或删除，请重新选择");
+  if (card !== undefined) {
+    check(target, "请选择采集卡所属的闭环");
+    authorize(actor, "loop.cardRespond", { space });
+    check(find(target.collectionCards, card).status === "pending", "采集卡已处理，请重新选择");
+  }
+  const dropped = [];
+  let remaining = maxUpload;
+  for (const path of hasFiles ? [...new Set(paths)] : []) {
+    const file = readDroppedFile(path, remaining);
+    remaining -= file.bytes.length;
+    dropped.push(file);
+  }
+  return change((next) => {
+    const s = find(next.spaces, space);
+    const docIds = dropped.map(({ bytes, name }) => {
+      const doc = saveMedia(folder, bytes, name);
+      s.docs.unshift({ ...doc, creatorId: actor.id, editorId: actor.id, editor: actor.name });
+      return doc.id;
+    });
+    if (text && !card) docIds.push(runCommand(next, "doc.save", {
+      space, title: text.split(/\r?\n/)[0].slice(0, 120).trim() || "灵动岛备忘",
+      body: text, actorId: actor.id, actorName: actor.name,
+    }));
+    if (card) {
+      const currentCard = find(target.collectionCards, card);
+      runCommand(next, "loop.cardRespond", {
+        space, id: loop, cardId: card, status: "fulfilled",
+        responseText: text ?? currentCard.responseText,
+        attachmentDocIds: [...currentCard.attachmentDocIds, ...docIds],
+        actorId: actor.id, actorName: actor.name,
+      });
+    } else if (target) {
+      addLoopIntake(find(s.loops, loop), {
+        source: { id: id(), channel: null, at: now(), author: actor.name },
+        body: text ?? "通过灵动岛添加了附件",
+        docIds,
+      });
+    }
+    return { docIds, ...(card ? { cardId: card } : {}) };
+  });
+}
+
 async function handle(req, res, paired = false) {
   try {
     const host = req.headers.host || "";
@@ -524,6 +763,20 @@ async function handle(req, res, paired = false) {
     const url = new URL(req.url, "http://localhost");
     const path = url.pathname;
     const actor = identity(state, paired);
+    if (path === "/api/island" || path.startsWith("/api/island/") || path === "/island.html") {
+      if (!actor.local)
+        return json(res, 403, { error: "灵动岛仅限本机" });
+      if (req.method === "GET" && path === "/api/island")
+        return json(res, 200, turnIslandState(state.spaces, { actorId: actor.id }));
+      if (req.method === "POST" && ["/api/island/respond", "/api/island/drop"].includes(path)) {
+        check(req.headers["content-type"]?.split(";")[0] === "application/json", "需要 JSON 请求");
+        const data = await readJson(req, 65_536);
+        check(data && typeof data === "object" && !Array.isArray(data), "灵动岛请求无效");
+        return path === "/api/island/respond"
+          ? json(res, 200, respondFromIsland(identity(state, paired), data))
+          : json(res, 201, receiveIslandDrop(identity(state, paired), data, req.headers["x-daily-island-drop"]));
+      }
+    }
     if (path.startsWith("/api/discovery/")) {
       if (!actor.local)
         return json(res, 403, { error: "请在宿主电脑上扫描和导入本机对话" });
@@ -855,124 +1108,7 @@ async function handle(req, res, paired = false) {
       "需要 JSON 请求",
     );
     const { op, params = {}, requestId } = await readJson(req, 1800000);
-    const currentActor = identity(state, paired);
-    check(
-      typeof op === "string" &&
-        params &&
-        typeof params === "object" &&
-        !Array.isArray(params),
-      "命令格式无效",
-    );
-    authorize(currentActor, op, params);
-    if (op !== "space.create")
-      authorizeContent(
-        find(state.spaces, params.space),
-        currentActor.id,
-        op,
-        params,
-      );
-    delete params.actorId;
-    delete params.actorName;
-    delete params.sourceMessage;
-    check(
-      typeof requestId === "string" && /^[a-zA-Z0-9-]{8,80}$/.test(requestId),
-      "缺少有效请求编号",
-    );
-    if (startsExecution(op, params)) license.requireExecution();
-    const signature = createHash("sha256")
-      .update(
-        JSON.stringify(
-          currentActor.id === "owner"
-            ? [op, params]
-            : [currentActor.id, op, params],
-        ),
-      )
-      .digest("hex");
-    const cached =
-      Object.hasOwn(state.requests, requestId) && state.requests[requestId];
-    if (cached) {
-      check(cached.signature === signature, "请求编号已用于其他操作");
-      return json(res, 200, { id: cached.result, revision: state.revision });
-    }
-    params.actorId = currentActor.id;
-    params.actorName = currentActor.name;
-    const result = change((next) => {
-      let key;
-      if (op.startsWith("filedesk.")) {
-        key = fileDeskCommand(
-          find(next.spaces, params.space),
-          currentActor,
-          op,
-          params,
-        );
-      } else if (op.startsWith("cross.")) {
-        key = bridgeCommand(next, currentActor, op, params);
-      } else if (op.startsWith("connector.")) {
-        if (!currentActor.local) throw Error("请在宿主电脑上配置外部连接");
-        key = connectorCommand(find(next.spaces, params.space), op, params);
-      } else if (op.startsWith("tool.")) {
-        key = manageTool(find(next.spaces, params.space), op, params);
-      } else if (op === "publish.visibility") {
-        if (!currentActor.local || !site?.origin)
-          throw Error("需在已配置独立站点入口的宿主上操作");
-        if (params.enabled && params.price && !site.checkout)
-          throw Error("尚未配置支付提供方及公开 HTTPS 地址");
-        key = allowSiteVersion(
-          find(next.spaces, params.space),
-          params.id,
-          params,
-        );
-      } else if (op === "doc.edit" || op === "doc.restore") {
-        key = editLibrary(find(next.spaces, params.space), op, params);
-      } else if (op.startsWith("publish.")) {
-        key = managePublication(find(next.spaces, params.space), op, params);
-      } else if (op === "workspace.attach" || op === "workspace.detach") {
-        check(!paired, "请在宿主电脑上选择代码仓库");
-        const s = find(next.spaces, params.space);
-        s.repository =
-          op === "workspace.attach"
-            ? importRepository(folder, params.path)
-            : null;
-        key = s.id;
-      } else if (op === "task.restore") {
-        const s = find(next.spaces, params.space),
-          t = find(s.tasks, params.id);
-        check(
-          ["review", "accepted", "archived"].includes(t.status),
-          "请等本轮结束后再恢复版本",
-        );
-        check(
-          t.versions.at(-1) === params.expectedVersion,
-          "当前版本已改变，请重新查看",
-        );
-        check(t.versions.includes(params.version), "版本不属于本任务");
-        const source = find(s.docs, params.version),
-          cwd = checkout(folder, s.id, t);
-        const commit = checkpoint(
-          cwd,
-          t.id,
-          t.versions.length + 1,
-          source.body,
-          source.files || [],
-        );
-        t.notes = [...(source.notes || [])];
-        log(t, "从第 " + source.version + " 稿恢复，保留原版本");
-        complete(s, t, source.body, source.files || []);
-        find(s.docs, t.versions.at(-1)).commit = commit;
-        key = t.id;
-      } else if (
-        ["member.save", "member.remove", "space.profile"].includes(op)
-      ) {
-        key = manageSpace(find(next.spaces, params.space), op, params);
-      } else key = runCommand(next, op, params);
-      next.requests[requestId] = { signature, result: key };
-      const keys = Object.keys(next.requests);
-      if (keys.length > 4000) delete next.requests[keys[0]];
-      return key;
-    });
-    if (op === "member.remove") pairing?.removeMember(params.space, params.id);
-    json(res, 200, { id: result, revision: state.revision });
-    setImmediate(pump);
+    return json(res, 200, applyHostCommand(identity(state, paired), op, params, requestId));
   } catch (e) {
     if (!res.headersSent)
       json(res, e.httpStatus || 400, {
@@ -1046,6 +1182,11 @@ export async function startHost({ publicKey, clock } = {}) {
   state = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : initial();
   check(state.format === 1, "不支持的数据版本");
   license = createLicense({ folder, publicKey, clock });
+  islandDropKey = randomBytes(32);
+  const keyFile = join(folder, defaults.islandDropKeyFile);
+  const tempKey = keyFile + "." + id();
+  writeFileSync(tempKey, islandDropKey.toString("hex"), { mode: 0o600, flag: "wx" });
+  renameSync(tempKey, keyFile);
   change((next) => {
     for (const s of next.spaces) {
       initializeLoops(s);

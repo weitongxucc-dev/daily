@@ -101,7 +101,7 @@ export function loopPages({
         "</div>" + note(body) + entry.docIds.map((id) => docButton(id)).join(" ") + "</li>";
     }).join("");
     const cards = loop.collectionCards.map((card) =>
-      '<li><div class="fde-meta"><strong>' + esc(card.title || label(kinds, card.kind)) +
+      '<li id="fde-card-' + esc(card.id) + '"><div class="fde-meta"><strong>' + esc(card.title || label(kinds, card.kind)) +
       "</strong><small>" + esc(label(kinds, card.kind) + " · " + label(statuses, card.status)) + "</small></div>" +
       note(card.prompt) + '<p class="fde-muted">' + esc(card.why) + "</p>" +
       note(card.responseText) + card.attachmentDocIds.map((id) => docButton(id)).join(" ") +

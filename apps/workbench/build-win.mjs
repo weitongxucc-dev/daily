@@ -27,6 +27,8 @@ const files = [
   "desktop.cjs",
   "local-defaults.cjs",
   "review-preload.cjs",
+  "island-preload.cjs",
+  "turn-island-state.mjs",
   "win-review.mjs",
   "codex-session.mjs",
   "kimi.mjs",

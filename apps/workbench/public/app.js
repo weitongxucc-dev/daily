@@ -3152,6 +3152,35 @@ const filePages = createFilesPages(pageCtx),
   planPages = createPlanPages(pageCtx);
 const fdePages = loopPages({ ...pageCtx, date });
 const enterprisePages = graphPages(pageCtx);
+window.dailyIslandSettings?.onRoute(async (route) => {
+  try {
+    await load();
+    const target = state.spaces.find((space) => space.id === route.space);
+    if (!target) throw Error("灵动岛对应空间已不可用");
+    if ($("#dialog").open) $("#dialog").close();
+    if (sid !== route.space) {
+      sid = route.space;
+      roomId = "";
+      localStorage.space = sid;
+    }
+    if (route.view === "session") {
+      const task = target.tasks.find((task) => task.id === route.id);
+      if (!task) throw Error("会话已不可用");
+      goTask(task.id);
+      if (route.item && task.question?.id === route.item) await act("answer", task.id);
+      return;
+    }
+    if (route.view === "loop") await fdePages.act("fde.open", route.id);
+    else {
+      changeTab("graph");
+      await enterprisePages.act("graph.view", "proposals");
+    }
+    const anchor = route.view === "loop" ? "fde-card-" + route.item : "graph-proposal-" + route.id;
+    requestAnimationFrame(() => document.getElementById(anchor)?.scrollIntoView({ block: "center" }));
+  } catch (error) {
+    toast(error.message);
+  }
+});
 const pages = {
   loops: fdePages,
   graph: enterprisePages,

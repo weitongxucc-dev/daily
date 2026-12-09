@@ -35,13 +35,17 @@ export async function receiveMedia(req) {
   if (!size) throw new Error("文件为空");
   return Buffer.concat(chunks);
 }
-export function saveMedia(folder, bytes, rawName) {
+export function mediaName(rawName) {
   const title = String(rawName || "")
     .trim()
     .split(/[\\/]/)
     .at(-1);
   if (!title || title.length > 120 || /[\x00-\x1f]/.test(title))
     throw new Error("文件名无效");
+  return title;
+}
+export function saveMedia(folder, bytes, rawName) {
+  const title = mediaName(rawName);
   const sha = createHash("sha256").update(bytes).digest("hex"),
     mime = mimeOf(bytes, title);
   const dir = join(folder, "blobs");

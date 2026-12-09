@@ -1,6 +1,8 @@
-const { app, BrowserWindow, dialog, ipcMain, shell } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, screen, shell } = require("electron");
 const { spawn } = require("node:child_process");
 const path = require("node:path");
+const { randomUUID } = require("node:crypto");
+const { readFileSync, renameSync, writeFileSync } = require("node:fs");
 const { productName, version: build } = require("./package.json");
 const defaults = require("./local-defaults.cjs");
 const origin = "http://127.0.0.1:" + defaults.port;
@@ -18,6 +20,216 @@ async function healthy() {
     return false;
   }
 }
+function createTurnIsland(main) {
+  const url = origin + "/island.html";
+  const settingsFile = path.join(defaults.data, "desktop-island.json");
+  let enabled = true;
+  try {
+    enabled = JSON.parse(readFileSync(settingsFile, "utf8")).enabled !== false;
+  } catch {}
+  const win = new BrowserWindow({
+    width: 408,
+    height: 36,
+    show: false,
+    frame: false,
+    transparent: true,
+    alwaysOnTop: true,
+    hasShadow: false,
+    resizable: false,
+    skipTaskbar: true,
+    focusable: false,
+    fullscreenable: false,
+    movable: false,
+    webPreferences: {
+      preload: path.join(__dirname, "island-preload.cjs"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      navigateOnDragDrop: false,
+      partition: "turn-island",
+      backgroundThrottling: false,
+    },
+  });
+  win.removeMenu();
+  win.setAlwaysOnTop(true, "floating");
+  if (process.platform === "darwin")
+    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  for (const event of ["will-navigate", "will-redirect", "will-frame-navigate"])
+    win.webContents.on(event, (event) => event.preventDefault());
+  win.webContents.session.setPermissionRequestHandler((_, __, callback) => callback(false));
+  win.webContents.session.setPermissionCheckHandler(() => false);
+
+  const collapsedHeight = 36;
+  let expanded = false, height = collapsedHeight, wantsInput = false;
+  let ignoresMouse, outsideAt = 0, waitForExit = false, ready = false, pointerTimer;
+  function place() {
+    const { bounds, workArea } = screen.getPrimaryDisplay();
+    const width = Math.min(408, workArea.width);
+    win.setBounds({
+      x: Math.round(bounds.x + (bounds.width - width) / 2),
+      y: workArea.y,
+      width,
+      height: Math.min(height, workArea.height),
+    });
+  }
+  function ignore(value) {
+    if (ignoresMouse === value) return;
+    ignoresMouse = value;
+    win.setIgnoreMouseEvents(value, { forward: true });
+  }
+  function expand(value) {
+    if (expanded === value) return;
+    expanded = value;
+    height = value ? 172 : collapsedHeight;
+    outsideAt = 0;
+    place();
+    win.webContents.send("island:expanded", value);
+  }
+  function releaseInput() {
+    if (!wantsInput) return;
+    wantsInput = false;
+    win.blur();
+    win.setFocusable(false);
+  }
+  function checkPointer() {
+    const { x, y } = screen.getCursorScreenPoint();
+    const box = win.getBounds();
+    const inset = Math.max(6, (box.width - 302) / 2);
+    const capsule = x >= box.x + inset && x < box.x + box.width - inset &&
+      y >= box.y && y < box.y + collapsedHeight;
+    const panel = expanded && x >= box.x + 6 && x < box.x + box.width - 6 &&
+      y >= box.y + collapsedHeight && y < box.y + box.height - 4;
+    if (!capsule) waitForExit = false;
+    if (!expanded && capsule && !waitForExit) expand(true);
+    const inside = expanded && (capsule || panel);
+    ignore(!inside);
+    if (inside || wantsInput) outsideAt = 0;
+    else if (expanded) {
+      outsideAt ||= Date.now();
+      if (Date.now() - outsideAt >= 180) expand(false);
+    }
+  }
+  function collapse() {
+    waitForExit = true;
+    releaseInput();
+    expand(false);
+    ignore(true);
+  }
+  function updateVisibility() {
+    if (!ready) return;
+    clearInterval(pointerTimer);
+    if (!enabled) {
+      collapse();
+      win.webContents.send("island:shown", false);
+      win.hide();
+      return;
+    }
+    place();
+    ignore(true);
+    win.showInactive();
+    win.webContents.send("island:shown", true);
+    pointerTimer = setInterval(checkPointer, 45);
+  }
+  const channels = [];
+  function bind(channel, operation, { mainAllowed = false, invoke = false } = {}) {
+    const desktopOnly = (event, ...args) => {
+      const sender = event.sender;
+      if (!event.senderFrame || event.senderFrame !== sender.mainFrame) return;
+      const senderURL = event.senderFrame.url.split("#")[0];
+      if (sender === win.webContents && senderURL === url) return operation(...args);
+      if (mainAllowed && sender === main.webContents && senderURL === origin + "/")
+        return operation(...args);
+    };
+    channels.push({ channel, invoke, listener: desktopOnly });
+    if (invoke) ipcMain.handle(channel, desktopOnly);
+    else ipcMain.on(channel, desktopOnly);
+  }
+  bind("island:resize", (value) => {
+    if (!expanded || !Number.isFinite(value)) return;
+    const nextHeight = Math.min(490, Math.max(collapsedHeight, Math.ceil(value)));
+    if (nextHeight === height) return;
+    height = nextHeight;
+    place();
+  });
+  bind("island:focus-input", (active) => {
+    if (active === true && expanded && enabled) {
+      wantsInput = true;
+      win.setFocusable(true);
+      win.focus();
+    } else releaseInput();
+  }, { invoke: true });
+  win.on("blur", () => {
+    if (!wantsInput) return;
+    wantsInput = false;
+    win.setFocusable(false);
+    win.webContents.send("island:input-blurred");
+  });
+  bind("island:collapse", collapse);
+  bind("island:visibility", (value) => {
+    if (typeof value === "boolean" && value !== enabled) {
+      const temp = settingsFile + "." + randomUUID();
+      writeFileSync(temp, JSON.stringify({ enabled: value }), { flag: "wx", mode: 0o600 });
+      renameSync(temp, settingsFile);
+      enabled = value;
+      updateVisibility();
+    }
+    return enabled;
+  }, { mainAllowed: true, invoke: true });
+  const validId = (value) => typeof value === "string" && /^[a-zA-Z0-9-]{1,80}$/.test(value);
+  bind("island:open", (route) => {
+    if (!validId(route?.space) || !validId(route?.id) ||
+      !["session", "loop", "approval"].includes(route.view) ||
+      (route.item !== undefined && !validId(route.item))) return;
+    collapse();
+    if (main.isMinimized()) main.restore();
+    main.show();
+    main.focus();
+    main.webContents.send("island:route", route);
+  }, { invoke: true });
+  bind("island:drop-error", (message) => {
+    if (typeof message === "string")
+      win.webContents.send("island:drop-status", { error: message.slice(0, 280) });
+  });
+  bind("island:drop-files", async (destination, paths) => {
+    if (!enabled || !expanded || !validId(destination?.space) ||
+      !Array.isArray(paths) || paths.length < 1 || paths.length > 8 ||
+      !paths.every((file) => typeof file === "string" && path.isAbsolute(file)))
+      throw Error("请选择接收位置，再拖入本地文件");
+    const token = readFileSync(path.join(defaults.data, defaults.islandDropKeyFile), "utf8");
+    const response = await fetch(origin + "/api/island/drop", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-daily-island-drop": token },
+      body: JSON.stringify({ space: destination.space, loop: destination.loop, card: destination.card, paths }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    const result = await response.json();
+    if (!response.ok) throw Error(result.error);
+    win.webContents.send("island:drop-status", { count: result.docIds.length });
+  }, { invoke: true });
+  const displayEvents = ["display-added", "display-removed", "display-metrics-changed"];
+  for (const event of displayEvents) screen.on(event, place);
+  win.on("closed", () => {
+    clearInterval(pointerTimer);
+    for (const event of displayEvents) screen.off(event, place);
+    for (const { channel, invoke, listener } of channels) {
+      if (invoke) ipcMain.removeHandler(channel);
+      else ipcMain.removeListener(channel, listener);
+    }
+  });
+  main.on("closed", () => {
+    if (!win.isDestroyed()) win.destroy();
+  });
+  return {
+    async start() {
+      place();
+      await win.loadURL(url);
+      ready = true;
+      updateVisibility();
+    },
+  };
+}
+
 async function open() {
   const status = await healthy();
   if (status === "older")
@@ -136,7 +348,9 @@ async function open() {
   win.webContents.on("will-navigate", (event, url) => {
     if (new URL(url).origin !== origin) event.preventDefault();
   });
+  const island = ["darwin", "win32"].includes(process.platform) ? createTurnIsland(win) : null;
   await win.loadURL(origin);
+  if (island) await island.start();
 }
 app.setName(productName);
 app

@@ -62,6 +62,6 @@ Daily 按期售卖邀请码或激活码，期限可为 1 个月、2 个月等，
 | Wave 2 · T2 已完成 | 时效激活码门禁 | `apps/workbench/license.mjs` 与发码 CLI 落地 Ed25519 离线验签、防重放、顺延续期与时钟回拨防护；宿主统一拦截派活/继续/工具/自动化，到期保留读取与导出。 |
 | Wave 2 · T3 已完成 | 本机 Agent 与对话扫描 | `apps/workbench/scanner.mjs` 自动探测本机 Claude/Codex/Kimi/REA 及登录标记（脱敏零泄露），只读扫描并幂等导入近 30 天外部 CLI 对话。 |
 | Wave 2 · T4 已完成 | FDE 问题闭环、企业流程图谱与消息微交互 | 默认 FDE 4-Bot 交付小队、`fde-loops.mjs` 现场采集卡与双浮板共创、业务验收门禁；`enterprise-graph.mjs` 6 类实体图谱 + 人工确认提案 + 标准 MCP stdio 只读查询；消息悬停胶囊、发给会话/闭环与长消息/表格折叠。 |
-| Wave 2 · T5 进行中 | macOS Turn Island | 顶部透明置顶灵动岛、严格状态优先级聚合、岛上快捷审批/短答复与文件拖拽入库。 |
+| Wave 2 · T5 已完成 | macOS Turn Island | `turn-island-state.mjs`、`desktop.cjs`、`island-preload.cjs` 与 `public/island.*` 落地顶部透明置顶灵动岛、严格优先级状态聚合、`/api/island*` 快捷审批/≤4 单选/短答复及原生文件拖拽入库。 |
 
 本表描述合并分期，具体实现任务见[实现 Issue 清单](issue-roadmap.md)。[FDE 需求文档](../consulting-problem-delivery-prd.md)提供该场景的详细需求和验收。
