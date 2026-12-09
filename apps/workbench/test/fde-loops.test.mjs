@@ -9,7 +9,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { applyCollectionCards } from "../fde-loops.mjs";
 import { applyFdeResponse } from "../host.mjs";
-import { initial, runCommand } from "../model.mjs";
+import { initial, runCommand, makeTask, complete } from "../model.mjs";
 import { authorizeContent, scopedSpace, synchronizePrivacy } from "../privacy.mjs";
 
 function scenario() {
@@ -33,6 +33,33 @@ function diagnosis(version, changes = {}) {
     ...changes,
   };
 }
+
+test("现场验收观察绑定共享任务、交付稿次和网页，重试保留同一证据", () => {
+  const { space, cmd, id, loop } = scenario();
+  const bot = space.assistants[0], room = space.channels[0];
+  const task = makeTask(space, room, bot, "复核报表");
+  const path = "报告/index.html";
+  complete(space, task, "初稿", [{ path, text: "12 个" }, { path: "../旧稿.htm", text: "不应引用" }]);
+  complete(space, task, "定稿", [{ path, text: "18 个" }]);
+  const other = makeTask(space, room, bot, "另一会话");
+  const observation = { id, task: task.id, sourceDocId: task.versions[0], sourceRevision: 1,
+    pagePath: path, stance: "contradicting", observationType: "record", expected: "18 个", observation: "12 个" };
+  const record = (change) => cmd("loop.evidenceAdd", { ...observation, ...change });
+  const first = record();
+  assert.equal(record({ expected: "  18 个" }), first);
+  assert.equal(loop.evidence.length, 1);
+  assert.deepEqual([loop.evidence[0].sourceTaskId, loop.evidence[0].sourceRevision, loop.evidence[0].pagePath,
+    loop.evidence[0].recordedBy], [task.id, 1, path, "owner"]);
+  for (const invalid of [{ task: other.id }, { sourceRevision: 2 }, { sourceDocId: task.versions[1] },
+    { pagePath: "../旧稿.htm" }, { pagePath: "missing.html" }, { expected: " " }, { observation: "" }])
+    assert.throws(() => record(invalid));
+  assert.notEqual(record({ stance: "limitation", observation: "仅显示部分记录" }), first);
+  synchronizePrivacy(space);
+  const dm = makeTask(space, space.channels.find((r) => r.assistantId === bot.id), bot, "私信网页");
+  complete(space, dm, "初稿", [{ path, text: "私信正文" }]);
+  assert.throws(() => record({ task: dm.id, sourceDocId: dm.versions[0] }), /共享/);
+  assert.equal(loop.evidence.length, 2);
+});
 
 test("同空间并行闭环、阶段跳转、采集卡派发与回填、反证追加", () => {
   const { space, cmd, id, loop } = scenario();

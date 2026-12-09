@@ -19,6 +19,7 @@ const env = {
   MIRADESK_LAN_IP: "",
   MIRADESK_SITE_ORIGIN: "",
   MIRADESK_STRIPE_SECRET: "",
+  DAILY_WORKBENCH_KIMI_BIN: join(data, "uninstalled-kimi.exe"),
 };
 delete env.ELECTRON_RUN_AS_NODE;
 const hostPath = binary
@@ -63,9 +64,9 @@ try {
     return out.id;
   };
   const local = s.assistants.find((a) => a.engine === "local");
-  await command("doc.save", {
+  const memo = await command("doc.save", {
     title: "协作备忘录",
-    body: "# 协作备忘录\n\n本周确认的交付安排。",
+    body: "本周确认的交付安排。\n\n- 数据组周三补齐抽检记录。\n- 现场负责人周五核对并签收。",
   });
   const mid = await command("message.send", {
     channel: s.channels[0].id,
@@ -119,6 +120,7 @@ try {
         assistant: local.id,
         channel: s.channels[0].id,
         text: "归档本周协作资料",
+        docs: [memo],
       });
     }
     await nav(view).click();
@@ -193,6 +195,55 @@ try {
   await dialog.getByRole("button", { name: "创建所选事项" }).click();
   await dialog.waitFor({ state: "hidden" });
   assert.ok((await snapshot()).items.some((item) => item.sourceDelivery?.version === 1));
+  stage = "会话执行过程、来源交付与人工接手";
+  const firstTurn = page.locator("#main .desk-turn").first();
+  const activity = firstTurn.locator("details.turn-activity");
+  assert.equal(await activity.getAttribute("open"), null);
+  await activity.locator("summary").focus();
+  await page.keyboard.press("Enter");
+  await activity.getByText("宿主已开始执行", { exact: false }).waitFor();
+  const priorActivity = await activity.elementHandle();
+  await command("session.pin", { id: task, pinned: true });
+  await page.waitForFunction((prior) => !prior.isConnected && document.activeElement?.matches(".turn-activity summary"), priorActivity);
+  await priorActivity.dispose();
+  assert.equal(await activity.evaluate((el) => el.open), true);
+  assert.match(await firstTurn.locator(".bubble").innerText(), /现场负责人/);
+  await firstTurn.scrollIntoViewIfNeeded();
+  if (process.env.MIRADESK_TEST_TURN_SCREENSHOT) {
+    await page.locator("#toast.visible").waitFor({ state: "hidden" });
+    await activity.locator("summary").blur();
+    await page.screenshot({ path: process.env.MIRADESK_TEST_TURN_SCREENSHOT, animations: "disabled" });
+  }
+  await command("session.handoff", { id: task, step: "请本人核验现场签收记录。" });
+  await page.locator(".turn-attention").getByText("请本人核验现场签收记录。").waitFor();
+  await page.getByRole("button", { name: "查看本人操作" }).click();
+  await dialog.getByRole("button", { name: "已完成，继续执行" }).click();
+  await page.locator(".desk-turn").nth(1).getByRole("button", { name: /本轮交付 · 第 2 稿/ }).waitFor();
+  await page.getByRole("button", { name: "回原消息" }).click();
+  const inRoom = page.locator("#main article.message").filter({ has: page.getByRole("button", { name: /本轮交付 · 第 1 稿/ }) });
+  assert.match(await inRoom.locator(".bubble").innerText(), /抽检记录/);
+  assert.match(await inRoom.locator(".quote").first().innerText(), /归档本周协作资料/);
+  await inRoom.getByRole("button", { name: /本轮交付 · 第 1 稿/ }).click();
+  await dialog.waitFor();
+  await dialog.locator('[data-act="dismiss"]').first().click();
+  const completed = (await snapshot()).tasks.find((t) => t.id === task);
+  const question = await command("message.post", { channel: completed.channel, reply: completed.origin, text: "进度如何？" });
+  const latest = await snapshot();
+  const response = latest.channels.find((r) => r.id === completed.channel).messages.find((m) => m.reply === question && m.progressReply);
+  assert.ok(response);
+  const shortReply = page.locator("#msg-" + response.id);
+  await shortReply.getByText(/最新交付是第 2 稿/).waitFor();
+  assert.equal(await shortReply.locator(".turn-activity,.delivery-link,.taskcard").count(), 0);
+  await shortReply.getByRole("button", { name: "查看工作会话" }).click();
+  await page.locator("#main .desk-turn").nth(1).waitFor();
+  stage = "未安装的引擎提供具体恢复操作";
+  const offline = await command("assistant.save", { name: "离线测试员", role: "验证离线提示", engine: "kimi" });
+  const failed = await command("task.create", { assistant: offline, channel: s.channels[0].id, text: "核对离线状态" });
+  await nav("tasks").click();
+  await page.locator('#side [data-act="task"][data-id="' + failed + '"]').first().click();
+  await page.locator(".turn-attention").getByText(/本机未找到所选引擎/).waitFor();
+  await page.getByRole("button", { name: "继续执行" }).waitFor();
+  assert.equal(await page.locator(".desk-turn").count(), 0);
   stage = "列表与话题";
   await nav("chat").click();
   await page.getByRole("button", { name: "私信", exact: true }).first().click();
@@ -237,7 +288,7 @@ try {
   }
   assert.deepEqual(errors, []);
   console.log(
-    "Verified eight desktop pages, session, chat search, topics, and eight narrow layouts.",
+    "Verified eight desktop pages and narrow layouts, direct progress replies, per-draft activity, delivery in the source conversation, handoff/recovery, missing-engine errors, chat search and topics.",
   );
 } catch (error) {
   console.error(stage, error);

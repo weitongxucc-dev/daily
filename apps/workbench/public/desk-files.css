@@ -55,7 +55,7 @@
   width: 30px;
   height: 30px;
   border-radius: 6px;
-  font-size: 20px;
+  font-size: 1.25rem;
 }
 .df-side .df-navrow,
 .df-navrow,
@@ -83,7 +83,7 @@
   justify-content: space-between;
   margin: 16px 12px 6px;
   color: var(--mute);
-  font-size: 12px;
+  font-size: var(--type-caption);
 }
 .df-workrow {
   min-height: 50px;
@@ -166,19 +166,19 @@
 .df-workspace h2,
 .df-library h2 {
   margin: 0;
-  font-weight: 650;
+  font-weight: var(--weight-semibold);
 }
 .df-library h1 {
-  font-size: 22px;
+  font-size: var(--type-title);
 }
 .df-library header p {
   margin: 5px 0 0;
-  font-size: 13px;
+  font-size: var(--type-secondary);
   color: var(--mute);
 }
 .df-library h2,
 .df-workspace h2 {
-  font-size: 16px;
+  font-size: var(--type-reading);
 }
 .df-library h2 {
   margin-top: 28px;
@@ -186,7 +186,7 @@
 }
 .df-help {
   color: var(--accent);
-  font-size: 12px;
+  font-size: var(--type-caption);
   padding: 0 3px;
   border-radius: 3px;
 }
@@ -268,7 +268,7 @@
   display: block;
 }
 .df-card strong {
-  font-size: 14px;
+  font-size: var(--type-ui);
 }
 .df-card small,
 .df-summary small,
@@ -277,7 +277,7 @@
 .df-by,
 .df-folderadd {
   color: var(--mute);
-  font-size: 12px;
+  font-size: var(--type-caption);
 }
 .df-card small,
 .df-summary small {
@@ -413,13 +413,13 @@
   border-radius: 12px;
 }
 .df-empty h3 {
-  font-size: 17px;
+  font-size: 1.0625rem;
   margin: 15px 0 7px;
   color: var(--ink);
 }
 .df-empty p {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--type-secondary);
 }
 .df-treeitems .df-empty {
   min-height: 200px;
@@ -447,7 +447,7 @@
   margin: auto;
 }
 .df-preview > .df-empty h3 {
-  font-size: 21px;
+  font-size: 1.3125rem;
 }
 .df-preview pre,
 .df-memory p {
@@ -521,7 +521,7 @@
   #modalForm:has(#documentPreview) :is(button, footer, details, .actions) { display: none; }
 }
 .df-tree .df-navrow {
-  font-size: 13px;
+  font-size: var(--type-secondary);
 }
 .df-sheet-tools .df-search {
   flex: 1;

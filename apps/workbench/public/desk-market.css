@@ -14,20 +14,20 @@
   padding: 24px;
   line-height: 1.5;
   background: var(--paper);
-  font-size: 14px;
+  font-size: var(--type-ui);
 }
 .mk-page h1 {
-  font-size: 20px;
+  font-size: var(--type-title);
   margin: 0 0 18px;
-  font-weight: 700;
+  font-weight: var(--weight-semibold);
   letter-spacing: 0;
 }
 .mk-page h2 {
-  font-size: 17px;
+  font-size: 1.0625rem;
   margin: 22px 0 10px;
 }
 .mk-page h3 {
-  font-size: 14px;
+  font-size: var(--type-ui);
   margin: 0;
 }
 .mk-page p {
@@ -65,7 +65,7 @@
   width: 100%;
   height: 100%;
   font: inherit;
-  font-size: 12px;
+  font-size: var(--type-caption);
 }
 .mk-search:focus-within {
   outline: 2px solid var(--mk-blue);
@@ -122,16 +122,16 @@
   gap: 3px;
 }
 .mk-copy strong {
-  font-size: 14px;
+  font-size: var(--type-ui);
   color: var(--ink);
-  font-weight: 550;
+  font-weight: var(--weight-medium);
   max-width: 100%;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 .mk-copy small {
-  font-size: 12px;
+  font-size: var(--type-caption);
   color: var(--mute);
   max-width: 100%;
   overflow: hidden;
@@ -141,7 +141,7 @@
 }
 .mk-fold,
 .mk-roster-label {
-  font-size: 12px;
+  font-size: var(--type-caption);
   padding: 12px 10px 7px;
   color: var(--mute);
   text-align: start;
@@ -277,7 +277,7 @@
   color: var(--mute);
   padding: 7px 12px;
   border-radius: 8px;
-  font-size: 13px;
+  font-size: var(--type-secondary);
 }
 .mk-switch .selected {
   background: var(--paper);
@@ -285,13 +285,13 @@
   box-shadow:
     0 0 0 1px var(--border),
     0 1px 3px #0002;
-  font-weight: 650;
+  font-weight: var(--weight-semibold);
 }
 .mk-topbar > .mk-search {
   width: min(280px, 45%);
 }
 .mk-build {
-  font-size: 12px;
+  font-size: var(--type-caption);
   text-align: end;
   color: var(--mute);
   margin: 12px 0 22px;
@@ -328,15 +328,15 @@
   border-radius: 9px;
   background: var(--soft);
   color: var(--mute);
-  font-size: 11px;
+  font-size: 0.6875rem;
 }
 .mk-team > p {
-  font-size: 13px;
+  font-size: var(--type-secondary);
   margin: 6px 0 12px;
 }
 .mk-title-link {
-  font-size: 17px;
-  font-weight: 680;
+  font-size: 1.0625rem;
+  font-weight: var(--weight-semibold);
   padding: 0;
   color: var(--ink);
   text-align: start;
@@ -349,7 +349,7 @@
   padding: 6px 3px;
   min-width: 0;
   text-align: start;
-  font-size: 12px;
+  font-size: var(--type-caption);
   color: var(--mute);
 }
 .mk-role-line strong {
@@ -378,7 +378,7 @@
   border-radius: 8px;
   min-height: 31px;
   padding: 5px 12px;
-  font-size: 12px;
+  font-size: var(--type-caption);
   white-space: nowrap;
 }
 .mk-add {
@@ -399,7 +399,7 @@
   align-items: center;
   gap: 3px;
   color: var(--mute);
-  font-size: 12px;
+  font-size: var(--type-caption);
 }
 .mk-installed svg {
   width: 13px;
@@ -425,7 +425,7 @@
 }
 .mk-plugins .mk-topbar > .mk-button {
   height: 38px;
-  font-size: 13px;
+  font-size: var(--type-secondary);
 }
 .mk-tabs {
   display: flex;
@@ -442,7 +442,7 @@
 .mk-tabs .selected {
   color: var(--ink);
   border-color: var(--ink);
-  font-weight: 650;
+  font-weight: var(--weight-semibold);
 }
 .mk-group {
   margin-bottom: 27px;
@@ -456,7 +456,7 @@
   margin-left: 4px;
 }
 .mk-group .mk-link {
-  font-size: 12px;
+  font-size: var(--type-caption);
   color: var(--mute);
 }
 .mk-plugin-grid {
@@ -489,7 +489,7 @@
   margin-top: 12px;
   padding: 9px 0 0;
   color: var(--mute);
-  font-size: 12px;
+  font-size: var(--type-caption);
 }
 .mk-brand {
   width: 40px;
@@ -500,7 +500,7 @@
   border-radius: 9px;
   background: var(--soft);
   color: #4b6388;
-  font-size: 15px;
+  font-size: 0.9375rem;
   font-weight: 700;
   letter-spacing: -1px;
 }
@@ -508,7 +508,7 @@
   background: conic-gradient(#33b3df, #26995a, #ecac38, #cf275b, #33b3df);
   background-clip: text;
   color: transparent;
-  font-size: 40px;
+  font-size: 2.5rem;
 }
 .mk-brand-feishu {
   background: linear-gradient(145deg, #20c689 40%, #2768e3 65%);
@@ -608,7 +608,7 @@
     padding: 26px 30px 30px;
   }
   .mk-page h1 {
-    font-size: 24px;
+    font-size: var(--type-title);
     line-height: 1.45;
     margin-bottom: 22px;
   }
@@ -618,15 +618,15 @@
   }
   .mk-switch button {
     padding: 7px 16px;
-    font-size: 14px;
+    font-size: var(--type-ui);
   }
   .mk-topbar > .mk-search {
     width: clamp(260px, 20vw, 330px);
     height: 36px;
   }
   .mk-build {
-    font-size: 14px;
-    line-height: 20px;
+    font-size: var(--type-ui);
+    line-height: 1.45;
     margin: 15px 0 26px;
   }
   .mk-team-grid {
@@ -638,25 +638,25 @@
     min-height: 350px;
   }
   .mk-team .mk-title-link {
-    font-size: 20px;
+    font-size: 1.25rem;
   }
   .mk-team header > small {
-    font-size: 12px;
+    font-size: var(--type-caption);
   }
   .mk-team > p {
-    font-size: 14px;
+    font-size: var(--type-ui);
     margin: 7px 0 18px;
   }
   .mk-role-line {
     min-height: 42px;
-    font-size: 14px;
+    font-size: var(--type-ui);
     gap: 11px;
   }
   .mk-role-line > strong {
     min-width: 4.5em;
   }
   .mk-role-line small {
-    font-size: 12px;
+    font-size: var(--type-caption);
   }
   .mk-team .mk-face {
     width: 21px;
@@ -666,11 +666,11 @@
     padding-top: 16px;
   }
   .mk-team footer > small {
-    font-size: 14px;
+    font-size: var(--type-ui);
   }
   .mk-team .mk-add {
     min-height: 36px;
-    font-size: 14px;
+    font-size: var(--type-ui);
   }
   .mk-role-card {
     min-height: 158px;
@@ -684,7 +684,7 @@
   }
   .mk-sidebar .mk-search input,
   .mk-plugins .mk-search input {
-    font-size: 14px;
+    font-size: var(--type-ui);
   }
   .mk-side-row {
     min-height: 60px;
@@ -699,10 +699,10 @@
     height: 32px;
   }
   .mk-copy strong {
-    font-size: 16px;
+    font-size: var(--type-reading);
   }
   .mk-copy small {
-    font-size: 13px;
+    font-size: var(--type-secondary);
   }
   .mk-plugins {
     padding: 22px clamp(38px, 6.1vw, 110px) 48px;
@@ -715,7 +715,7 @@
     height: 45px;
   }
   .mk-plugins .mk-topbar > .mk-button {
-    font-size: 14px;
+    font-size: var(--type-ui);
     padding-inline: 21px;
   }
   .mk-tabs {
@@ -723,7 +723,7 @@
     gap: 20px;
   }
   .mk-tabs button {
-    font-size: 14px;
+    font-size: var(--type-ui);
     padding: 9px 2px;
   }
   .mk-group {
@@ -733,7 +733,7 @@
     margin-bottom: 15px;
   }
   .mk-group h3 {
-    font-size: 15px;
+    font-size: 0.9375rem;
   }
   .mk-plugin-grid {
     gap: 12px;
@@ -746,7 +746,7 @@
   .mk-connector .mk-button {
     min-height: 40px;
     padding: 7px 18px;
-    font-size: 14px;
+    font-size: var(--type-ui);
   }
   .mk-brand {
     width: 50px;
@@ -763,13 +763,13 @@
   .mk-built > .mk-foot {
     padding-top: 13px;
     margin-top: 16px;
-    font-size: 13px;
+    font-size: var(--type-secondary);
   }
   .mk-dir-heading {
     margin: 44px 0 36px;
     padding-top: 12px;
   }
   .mk-dir-heading h2 {
-    font-size: 19px;
+    font-size: 1.1875rem;
   }
 }

@@ -177,12 +177,12 @@ body.collapsed #shell,
   gap: 4px;
 }
 .desk-sidehead h2 {
-  font-size: 22px;
-  letter-spacing: -0.025em;
+  font-size: var(--type-title);
+  font-weight: var(--weight-semibold);
   line-height: 1.45;
 }
 .desk-sidehead small {
-  font-size: 12px;
+  font-size: var(--type-caption);
 }
 .desk-sidehead > div:last-child {
   display: flex;
@@ -208,7 +208,7 @@ body.collapsed #shell,
   border: 0;
   outline: 0;
   padding: 8px 0;
-  font-size: 14px;
+  font-size: var(--type-ui);
 }
 .desk-query:focus-within {
   outline: 2px solid var(--accent);
@@ -226,7 +226,7 @@ body.collapsed #shell,
 .desk-tab {
   padding: 5px 11px;
   border-radius: 20px;
-  font-weight: 550;
+  font-weight: var(--weight-medium);
 }
 .desk-tab.active {
   color: var(--accent);
@@ -265,7 +265,8 @@ body.collapsed #shell,
 .desk-room time {
   position: absolute;
   inset: 8px 10px auto auto;
-  font-size: 11px;
+  font-size: var(--type-caption);
+  font-variant-numeric: tabular-nums;
 }
 .botface,
 .room-hash {
@@ -328,7 +329,7 @@ body.collapsed #shell,
 .desk-group-toggle {
   padding: 6px 4px;
   color: var(--mute);
-  font-size: 12px;
+  font-size: var(--type-caption);
 }
 .desk-group-toggle svg {
   width: 13px;
@@ -397,10 +398,10 @@ body.collapsed #shell,
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: 12px;
+  font-size: var(--type-caption);
 }
 .session-tab.active {
-  font-weight: 650;
+  font-weight: var(--weight-semibold);
 }
 .session-strip > .iconbtn:last-child {
   margin-inline-start: auto;
@@ -415,7 +416,7 @@ body.collapsed #shell,
   border-bottom: 1px solid var(--border);
 }
 #main .panehead small {
-  font-size: 13px;
+  font-size: var(--type-secondary);
 }
 #main .composer {
   margin: 10px 18px 18px;
@@ -542,7 +543,7 @@ body.collapsed #shell,
   padding: 6px;
   text-align: center;
   color: var(--mute);
-  font-size: 12px;
+  font-size: var(--type-caption);
 }
 .bubble .markdownPreview {
   padding: 0;
@@ -550,8 +551,11 @@ body.collapsed #shell,
   margin: 0;
   background: none;
   white-space: normal;
-  font-size: 15px;
-  line-height: 1.7;
+  max-inline-size: 72ch;
+  max-height: none;
+  overflow: visible;
+  font-size: var(--type-reading);
+  line-height: 1.65;
 }
 .bubble .markdownPreview p {
   white-space: pre-wrap;
@@ -565,6 +569,8 @@ body.collapsed #shell,
   overflow-wrap: anywhere;
 }
 .session-strip ~ .detailview > .prose {
+  font-size: var(--type-reading);
+  line-height: 1.65;
   background: var(--soft);
   border-radius: 10px;
   padding: 15px;
@@ -590,7 +596,7 @@ body.collapsed #side {
 }
 .desk-turn > header > span,
 .desk-turn time {
-  font-size: 12px;
+  font-size: var(--type-caption);
   color: var(--mute);
 }
 .desk-turn .botface {
@@ -733,7 +739,7 @@ body.collapsed #side {
   display: none;
 }
 
-.session-hint { margin: 2px 0 8px; color: var(--mute); font-size: 12px; }
+.session-hint { margin: 2px 0 8px; color: var(--mute); font-size: var(--type-caption); }
 .session-hint .recordlink { text-align: left; font-size: inherit; }
 #capturePreview { max-width: 100%; height: auto; display: block; cursor: crosshair; touch-action: none; }
 .capture-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }

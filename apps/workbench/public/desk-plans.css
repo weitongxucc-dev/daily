@@ -22,7 +22,7 @@
   padding: 0 10px;
   min-height: 27px;
   color: var(--mute);
-  font-size: 12px;
+  font-size: var(--type-caption);
 }
 .dp-label .iconbtn {
   width: 24px;
@@ -106,8 +106,8 @@
 }
 .dp-header h2,
 .dp-jobempty h2 {
-  font-size: 20px;
-  font-weight: 670;
+  font-size: var(--type-title);
+  font-weight: var(--weight-semibold);
   line-height: 1.4;
 }
 .dp-header p,
@@ -115,7 +115,7 @@
 .dp-jobempty p,
 .dp-job p {
   color: var(--mute);
-  font-size: 13px;
+  font-size: var(--type-secondary);
   line-height: 1.65;
   margin-top: 3px;
 }
@@ -200,12 +200,12 @@
 }
 .dp-preset {
   border-radius: 999px;
-  font-size: 13px;
+  font-size: var(--type-secondary);
   padding: 7px 13px;
   min-height: 34px;
 }
 .dp-preset span {
-  font-size: 17px;
+  font-size: 1.0625rem;
   line-height: 1;
 }
 .dp-scroll {
@@ -292,7 +292,7 @@
   align-self: center;
 }
 .dp-intro h3 {
-  font-size: 18px;
+  font-size: var(--type-section);
   line-height: 1.5;
 }
 .dp-intro p {
@@ -317,7 +317,7 @@
   min-height: 100px;
 }
 .dp-tile small {
-  font-size: 13px;
+  font-size: var(--type-secondary);
   line-height: 1.6;
   color: var(--mute);
 }

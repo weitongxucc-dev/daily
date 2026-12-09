@@ -17,6 +17,20 @@
 | [DAILY-023](https://github.com/weitongxucc-dev/daily/issues/23) | P1 | 待开始 | FDE 现场采集连接器增强（录音本地转写 ASR 与企业只读 MCP 模板） | 支持访谈录音导入并转为带时间戳原文（本地 ASR 或可配置 Provider，保留原始音频与分段锚点）；提供常用企业只读业务 MCP 快速模板（飞书/钉钉文档、只读数据库、工单/ERP）并接入采集卡与图谱提案。 |
 | [DAILY-024](https://github.com/weitongxucc-dev/daily/issues/24) | P2 | 待开始 | 多设备与团队可选云同步（衔接 `DAILY-017` 云端设计） | 保持本地优先与断网可读导出，按企业空间增量同步问题闭环、企业流程图谱、话题与产物索引；凭据与私钥始终留存本地 `safeStorage` 永不上云；验证跨设备查看同一证据。 |
 
+### 从原话题到现场验收
+
+八页和 61 条技巧的入口见[逐项对照表](mira-daily-capability-matrix.md)。对照 Mira 0.0.883 的会话和资料页，可以看到三种不同的阅读任务：扫列表找人、读助手结论、打开交付物核对原文。Daily 把这三步接到同一个现场问题上，分别用以下验收条件跟踪。
+
+| Issue | 优先级 | 状态 | 可由用户验证的行为 |
+| --- | --- | --- | --- |
+| [#25 中文排版与密度](https://github.com/weitongxucc-dev/daily/issues/25) | P0 | 进行中 | 逐页检查长回复、紧凑列表、稿次和时间。放大字号后，正文与操作仍然可读。 |
+| [#26 原话题进度与答复](https://github.com/weitongxucc-dev/daily/issues/26) | P0 | 进行中 | 多位助手收到同一条派活后，在原话题问进度能逐位得到宿主记录。读者能读结论、展开实际动作、打开对应稿次。 |
+| [#27 网页稿现场观察](https://github.com/weitongxucc-dev/daily/issues/27) | P0 | 进行中 | 顾问在指定静态网页稿上分别记录预期和实测，将支持、反证或局限带回对应问题；后续改稿仍可复核原观察。 |
+| [#28 验收运行中的网页](https://github.com/weitongxucc-dev/daily/issues/28) | P1 | 待开始 | 在 #27 的稿次和来源基础上，区分正在运行的服务与静态稿，验证可访问性、服务停止及重新连接后的行为。 |
+| [#29 客户签收指定稿次](https://github.com/weitongxucc-dev/daily/issues/29) | P1 | 待开始 | 客户看到的版本、实际签收人和时间可核对。内部修改或撤销链接后，历史签收仍指向当时的版本。 |
+
+前三项在独立分支开发。真实模型的现场诊断仍由 #16 验收，macOS 的系统字体、窗口行为和发行签名分别由 #20、#21 验收。#27 的内部观察和 #29 的客户签收是两条独立记录。
+
 ## 核心包与早期桌面原型任务索引（`packages/` & `apps/desktop/`）
 
 > 以下任务维护 `packages/contracts`、`packages/runtime`、`packages/connectors` 与早期 `apps/desktop/` 原型；其中已合并至统一工作台路线或在 `main` 上达标的项已同步更新状态。
@@ -44,7 +58,7 @@
 | [DAILY-009](https://github.com/weitongxucc-dev/daily/issues/9) | 进行中 | 软件开发交付连接器 | 已补齐 GitHub 写入 Transport（分支、PR、CI Checks）与 Artifact/Verification Store，待补齐真实端到端 UI 验收。 |
 | [DAILY-010](https://github.com/weitongxucc-dev/daily/issues/10) | 进行中 | 多项目与桌面工作区管理 | `apps/desktop` 已支持 Project 切换与持久化；`apps/workbench` 已支持多空间隔离与并行问题闭环，待补跨项目迁移验收。 |
 | [DAILY-011](https://github.com/weitongxucc-dev/daily/issues/11) | 进行中 | 桌面真实验收和回归套件 | 已完成 Node 级 IPC sender 校验与验收计划文档；真实 macOS Electron 实机验收并入 `DAILY-020`。 |
-| [DAILY-012](https://github.com/weitongxucc-dev/daily/issues/12) | 待开始 | 交付物扩展 | 在 Markdown 稳定后再增加 Docx、PDF 或 PPTX，并保持 Evidence、版本和审计关系（P2，不作为首版条件）。 |
+| [DAILY-012](https://github.com/weitongxucc-dev/daily/issues/12) | 进行中 | 交付物扩展 | 工作台功能分支已有 Word 文档、Excel 表格导出和稿次批注。可复跑 `office-export.test.mjs`；PDF、PPTX 的交付导出与版本审计仍待验收。 |
 | [DAILY-016](https://github.com/weitongxucc-dev/daily/issues/16) | 待开始 | 打通 A1–A2 真实 AI 参谋诊断链路与委派协同逻辑 | 在统一工作台 FDE 闭环（`DAILY-019`）与核心领域模型（`DAILY-014`）基础上，完成真实案例的连续诊断、反证修订与委派协同实机验收。 |
 | [DAILY-017](https://github.com/weitongxucc-dev/daily/issues/17) | 待开始 | 落地 Supabase 云端权威数据层与本地/云端双 Runtime 架构 | 设计文档见 `docs/superpowers/specs/2026-12-07-cloud-supabase-design.md`；与统一工作台的可选云同步路线统一由 `DAILY-024` 衔接推进。 |
 | [DAILY-018](https://github.com/weitongxucc-dev/daily/issues/18) | 进行中 | 建立内部 FDE 运营体系（试点 SOP、效果指标埋点、模板资产化与数据合规治理） | `12ebccb` 已输出 `docs/operations/` 全部三份规范文档；待与统一工作台客户端埋点和预算看板联动落地。 |

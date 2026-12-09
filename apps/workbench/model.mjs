@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { chatPlan, lookupSources } from "./chat-dispatch.mjs";
+import { chatPlan, lookupSources, progressBody } from "./chat-dispatch.mjs";
 import { taskTools } from "./toolbox.mjs";
 import { catalogRoles, installedRole } from "./public/market-catalog.js";
 import {
@@ -110,8 +110,8 @@ export function initial() {
     requests: {},
   };
 }
-export function log(task, body, kind = "event") {
-  task.events.push({ id: id(), at: now(), body, kind });
+export function log(task, body, kind = "event", runEpoch) {
+  task.events.push({ id: id(), at: now(), body, kind, ...(Number.isInteger(runEpoch) && { runEpoch }) });
   task.updated = now();
 }
 export function requestHandoff(s, t, step) {
@@ -294,21 +294,27 @@ export function runCommand(state, op, p, requireExecution) {
   if (op === "message.post") {
     const room = find(s.channels, p.channel);
     const actor = p.actorId || "owner";
-    destinationOwner(s, room.id, actor);
+    const audience = destinationOwner(s, room.id, actor);
     const reply = p.reply ? find(room.messages, p.reply) : null;
     check(!reply?.withdrawn, "原消息已经撤回");
+    check(!reply?.privateOwner || reply.privateOwner === audience, "原消息不可用");
     const docs = [...new Set(p.docs || [])].map((key) => find(s.docs, key));
     const text = string(p.text || (docs.length ? "整理所附资料" : ""), "消息");
-    const { actions, clarify } = chatPlan(s, room, reply, text, docs.length > 0, actor);
-    if (actions.some((a) => !a.profile && !a.lookup)) requireExecution?.();
+    const { actions, clarify, missingProgress } = chatPlan(s, room, reply, text, docs.length > 0, actor);
+    if (actions.some((a) => !a.profile && !a.lookup && !a.progress)) requireExecution?.();
     const entry = message(room, text, p.actorName || "我", {
       authorId: actor, docs: docs.map((d) => d.id), ...(reply && { reply: reply.id }),
     });
     if (clarify) {
       message(room, "这条话题有多位助手在处理。请 @ 要补充要求的助手。", "工作台", { reply: entry.id });
     }
-    for (const { assistant, profile, prompt, task, lookup } of actions) {
-      if (profile) {
+    if (missingProgress) message(room, progressBody(null), "工作台", { reply: entry.id, progressReply: true });
+    for (const { assistant, profile, prompt, task, lookup, progress } of actions) {
+      if (progress) {
+        message(room, progressBody(task), assistant.name, {
+          reply: entry.id, assistantId: assistant.id, progressReply: true, ...(task && { relatedTask: task.id }),
+        });
+      } else if (profile) {
         message(room, assistant.role, assistant.name, { reply: entry.id });
       } else if (lookup) {
         entry.lookupRequest = true;

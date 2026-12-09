@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { itemCommand } from "./planning.mjs";
+import { deliveryPage } from "./public/delivery-pages.js";
 
 export const activeStages = ["intake", "collect", "cocreate", "deliver_verify"];
 const cardKinds = ["interview", "recording", "document", "mcp"];
@@ -334,6 +335,20 @@ export function loopCommand(space, op, input) {
       requireFde(["supporting", "contradicting", "limitation"].includes(input.stance), "证据立场无效");
       requireFde(["statement", "record", "unknown"].includes(input.observationType), "观察类型无效");
       const doc = sharedDoc(space, input.sourceDocId);
+      let pageFields;
+      if (Object.hasOwn(input, "pagePath")) {
+        const page = deliveryPage(space, input.task, doc.id, input.sourceRevision, input.pagePath);
+        requireFde(page?.shared && !loop.privateOwner, "请选择共享会话中指定稿次的网页");
+        requireFde(!input.commentId && input.observationType === "record", "请选择网页验收记录");
+        const expected = fdeText(input.expected, "预期结果", 2000);
+        const actual = fdeText(input.observation, "实测结果", 8000);
+        pageFields = { sourceTaskId: input.task, pagePath: input.pagePath, expected,
+          recordedBy: input.actorId || "owner" };
+        const existing = loop.evidence.find((e) => e.sourceDocId === doc.id &&
+          e.pagePath === input.pagePath && e.recordedBy === pageFields.recordedBy &&
+          e.expected === expected && e.observation === actual && e.stance === input.stance);
+        if (existing) return existing.id;
+      }
       const comment = input.commentId ? findFde(doc.comments || [], input.commentId, "原文批注") : null;
       if (comment) {
         const existing = loop.evidence.find((row) => row.sourceDocId === doc.id && row.sourceCommentId === comment.id);
@@ -342,9 +357,11 @@ export function loopCommand(space, op, input) {
       const evidence = {
         id: randomUUID(),
         sourceDocId: doc.id,
-        location: comment ? "原文选段 " + (comment.start + 1) + "–" + comment.end : fdeText(input.location, "原文位置", 200),
+        location: pageFields ? "第 " + doc.version + " 稿 · " + input.pagePath :
+          comment ? "原文选段 " + (comment.start + 1) + "–" + comment.end : fdeText(input.location, "原文位置", 200),
         sourceRevision: comment?.revision ?? (doc.task ? doc.version : doc.revision || 1),
         ...(comment && { sourceCommentId: comment.id, start: comment.start, end: comment.end, quote: comment.quote }),
+        ...pageFields,
         stance: input.stance,
         observationType: input.observationType,
         observation: fdeText(comment?.note ?? input.observation ?? "", "观察记录", 8000, true),

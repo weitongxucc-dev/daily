@@ -24,6 +24,7 @@ complete(space, report, "第二次交付", [
 ]);
 const other = makeTask(space, space.channels[0], bot, "另一份网页");
 complete(space, other, "另一份交付", [{ path: "elsewhere.html", text: "<p>其他会话</p>" }]);
+complete(space, other, "另一份交付更新", [{ path: "elsewhere.html", text: "<p>修改后的网页</p>" }]);
 synchronizePrivacy(space);
 assert.ok(!scopedSpace(space, "other-member").docs.some((d) => d.task === report.id));
 const issue = loopCommand(space, "loop.create", { title: "复核现场问题" });
@@ -100,6 +101,20 @@ try {
   await choices.selectOption({ label: "第 2 稿 · details.htm" });
   await preview.getByRole("heading", { name: "明细页" }).waitFor();
   assert.deepEqual(previewRequests, []);
+  assert.equal(await btn("登记验收观察").count(), 0);
+  await page.locator('#side [data-act="task"][data-id="' + other.id + '"]').first().click();
+  await preview.getByText("修改后的网页").waitFor();
+  await choices.selectOption({ label: "第 1 稿 · elsewhere.html" });
+  await btn("登记验收观察").click();
+  await dialog.getByLabel("写入公开问题").selectOption(issue);
+  await dialog.getByLabel("预期结果").fill("应显示现场结论");
+  await dialog.getByLabel("实测结果").fill("初稿只显示会话名称");
+  await dialog.getByLabel("证据立场").selectOption("contradicting");
+  await submit("写入问题证据");
+  await page.getByText("实测 · 初稿只显示会话名称", { exact: true }).waitFor();
+  await page.locator('#main [data-act="fde.locate"]').filter({ hasText: "第 1 稿 · elsewhere.html" }).click();
+  await preview.getByText("其他会话", { exact: true }).waitFor();
+  assert.equal(await choices.locator("option:checked").innerText(), "第 1 稿 · elsewhere.html");
   await btn("在系统浏览器打开").waitFor();
   await page.locator('#rail [data-id="docs"]').click();
   await btn("新建多维表格").click();
@@ -190,7 +205,7 @@ try {
   await dialog.waitFor({ state: "hidden" });
   await page.locator("#main").getByText("复核现场问题", { exact: true }).first().waitFor();
   const afterReview = (await (await fetch(base + "/api/state")).json()).spaces[0];
-  const cited = afterReview.loops.find((row) => row.id === issue).evidence[0];
+  const cited = afterReview.loops.find((row) => row.id === issue).evidence.find((row) => row.sourceCommentId);
   assert.equal(cited.sourceRevision, 1);
   assert.equal(cited.sourceDocId, afterReview.docs.find((row) => row.title === "计划.md").id);
   assert.equal(cited.quote, "文件树");
@@ -262,7 +277,7 @@ try {
     .waitFor();
   assert.deepEqual(errors, []);
   console.log(
-    "Electron 会话静态网页按稿预览、问题证据回查旧版选段、Office 下载、表格明细、工作区及 Git 快照通过。",
+    "Electron 静态网页按稿预览、现场验收写回与定位旧稿、问题证据回查旧版选段、Office 下载、表格明细、工作区及 Git 快照通过。",
   );
 } catch (err) {
   console.error(await page?.locator("#dialogContent").textContent({ timeout: 500 }).catch(() => ""),

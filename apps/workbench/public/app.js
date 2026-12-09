@@ -26,6 +26,7 @@ import { pollsUI } from "./polls.js";
 import { createLicenseUI } from "./license-ui.js";
 import { loopPages } from "./fde-loops.js";
 import { sessionStudy } from "./session-study.js";
+import { turnActivity, measuredRun, publicEventText, failureNotice } from "./agent-turn.js";
 import { cropCapture } from "./session-capture.js";
 import { graphPages } from "./enterprise-graph.js";
 import { createDiscovery } from "./discovery.js";
@@ -447,6 +448,12 @@ function conversationLinks(m) {
   if (m.relatedTask) links += button(m.handoff ? "查看交接会话" : "查看工作会话", "task", m.relatedTask);
   return links;
 }
+function messageDelivery(m) {
+  return !m.withdrawn && m.artifact ? doc(m.artifact) : null;
+}
+function visibleMessageBody(m) {
+  return messageDelivery(m)?.body ?? m.body;
+}
 function stickerThumbnail(image, size) {
   return '<img loading="lazy" width="' + size + '" height="' + size +
     '" style="object-fit:contain" src="/media/' + encodeURIComponent(image.id) + '" alt="' + esc(image.title) + '">';
@@ -469,7 +476,8 @@ function emotePicker() {
 function message(m) {
   const r = room(),
     assigned = m.task ? S().tasks.filter((t) => t.origin === m.id || t.id === m.task) : [],
-    parent = r.messages.find((x) => x.id === m.reply);
+    parent = r.messages.find((x) => x.id === m.reply),
+    delivery = messageDelivery(m);
   return (
     '<article class="message" id="msg-' +
     m.id +
@@ -487,7 +495,7 @@ function message(m) {
     "</div>" +
     (parent
       ? button(
-          icon("reply") + " " + esc(parent.body.slice(0, 68)),
+          icon("reply") + " " + esc(visibleMessageBody(parent).slice(0, 68)),
           "jump",
           parent.id,
           "quote",
@@ -506,7 +514,7 @@ function message(m) {
       ' 条消息</summary>' + m.bundle.ids.map((key, index) =>
         button("定位原消息 " + (index + 1), "mail.found", m.bundle.channel + ":" + key)
       ).join("") + '</details>' : "") +
-    bubble(m) +
+    (delivery ? bubble({ id: m.id, body: delivery.body }) + deliveryCard(delivery) : bubble(m)) +
     conversationLinks(m) +
     polls.card(m) +
     bridges.card(m) +
@@ -516,9 +524,6 @@ function message(m) {
       )
       .join("") +
     assigned.map(taskCard).join("") +
-    (m.artifact
-      ? button(icon("docs") + " 查看交付物", "doc", m.artifact)
-      : "") +
     Object.entries(m.reactions || {})
       .map(([emoji, users]) =>
         button(
@@ -1013,12 +1018,29 @@ function modelFields(engine, value = {}) {
       : select("推理强度", "effort", options, value?.effort || ""))
   );
 }
-function sessionTurns(t) {
-  if (!t.versions.length) return "";
+function deliveryCard(d) {
+  return button(icon("docs") + '<span><small>本轮交付 · 第 ' + Number(d.version) +
+    ' 稿</small><strong>' + esc(d.title) + '</strong></span>' +
+    (d.files?.length ? '<small>' + d.files.length + ' 个文件</small>' : "") +
+    icon("arrow"), "doc", d.id, "version delivery-link");
+}
+function activityDetails(key, title, entries, open = false) {
+  if (!entries?.length) return "";
+  return '<details class="desk-log turn-activity" data-log-view="' + esc(key) + '"' + (open ? " open" : "") +
+    '><summary>' + esc(title) + ' · ' + entries.length + ' 条</summary><ol class="events">' +
+    entries.map((e) => '<li id="session-event-' + e.index + '"><time>' + time(e.at) +
+      '</time><span>' + esc(e.text) + '</span></li>').join("") + '</ol></details>';
+}
+function supplements(notes) {
+  return notes.map((note) => '<div class="turn-input"><small>补充要求</small><p>' +
+    esc(note) + '</p></div>').join("");
+}
+function sessionTurns(t, activity) {
   let previousNotes = 0;
   const turns = t.versions.map((id, index) => {
     const delivery = doc(id);
     if (!delivery) return "";
+    const measurement = measuredRun(t, delivery);
     const additions = (delivery.notes || []).slice(previousNotes);
     previousNotes = delivery.notes?.length || 0;
     return (
@@ -1027,9 +1049,7 @@ function sessionTurns(t) {
       '" aria-label="第 ' +
       (index + 1) +
       ' 轮">' +
-      additions
-        .map((note) => '<p class="user-supplement">' + esc(note) + "</p>")
-        .join("") +
+      supplements(additions) +
       "<header>" +
       desk.face(assistant(t.assistant)?.name || "助手") +
       "<b>" +
@@ -1039,9 +1059,11 @@ function sessionTurns(t) {
       " 稿</span><time>" +
       date(delivery.created) +
       "</time></header>" +
+      activityDetails(id, "本轮执行", activity.turns.get(id)) +
       bubble({ id, body: delivery.body }) +
+      (measurement ? '<p class="turn-meter">' + esc(measurement) + '</p>' : "") +
+      deliveryCard(delivery) +
       '<div class="desk-turn-actions">' +
-      button("本轮交付", "doc", id, "textbtn") +
       button("复制", "turn-copy", id, "textbtn") +
       button("从此稿派生", "branch", id, "textbtn") +
       (state.actorRole !== "viewer" ? button("记为事项", "plan.fromDelivery", id, "textbtn") : "") +
@@ -1066,11 +1088,14 @@ function sessionTurns(t) {
           .join("") +
         "</nav>"
       : "";
-  return rail + turns.join("");
+  return rail + turns.join("") + supplements((t.notes || []).slice(previousNotes));
 }
 function taskView() {
   const t = task(),
     s = S();
+  const activity = turnActivity(t, t.versions.map(doc));
+  const origin = s.channels.find((r) => r.id === t.channel);
+  const author = origin?.messages.find((m) => m.id === t.origin)?.author;
   let controls = "";
   if (t.status === "review")
     controls =
@@ -1103,9 +1128,10 @@ function taskView() {
     '<div class="scrollarea detailview"><div class="sectiontitle"><span>' +
     (t.externalSession ? "首句摘要" : "工作要求") + "</span>" +
     status(t) +
-    '</div><p class="prose" id="session-prompt">' +
+    '</div><div class="turn-input turn-prompt"><small>' + esc([author, origin?.name].filter(Boolean).join(" · ") || "工作要求") +
+    '</small><p class="prose" id="session-prompt">' +
     esc(t.prompt) +
-    "</p>" +
+    "</p></div>" +
     discovery.history(t) +
     (t.fde && s.loops.some((loop) => loop.id === t.fde.loopId)
       ? button("回问题闭环", "fde.open", t.fde.loopId) : "") +
@@ -1118,6 +1144,11 @@ function taskView() {
           .map((d) => button(icon("docs") + " " + esc(d.title), "doc", d.id))
           .join("")
       : "") +
+    (t.status === "waiting" ? '<div class="turn-attention"><strong>' +
+      (t.question?.kind === "handoff" ? "需要本人操作" : "需要你决定") + "</strong><p>" +
+      esc(t.question?.text || "请答复后继续执行。") + "</p></div>" : "") +
+    (t.status === "failed" ? '<div class="turn-attention"><strong>执行中断</strong><p>' +
+      esc(failureNotice(t.events.findLast((e) => e.kind === "error")?.body)) + "</p></div>" : "") +
     '<div class="actionrow">' +
     controls +
     (t.engine !== "local" && !["archived", "accepted"].includes(t.status)
@@ -1131,46 +1162,9 @@ function taskView() {
     "</div>" +
     sessionQueue(t) +
     planning.session(t) +
-    sessionTurns(t) +
-    '<details class="desk-log" data-log-view="' + esc(t.status) + '-' + Number(study.foldExecution(t)) + '" ' +
-    (t.status === "running" && !study.foldExecution(t) ? "open" : "") +
-    "><summary>执行记录 · " +
-    t.events.length +
-    ' 条</summary><ol class="events">' +
-    t.events
-      .map(
-        (e, i) =>
-          '<li id="session-event-' + i + '" class="' +
-          esc(e.kind) +
-          '"><time>' +
-          time(e.at) +
-          "</time><span>" +
-          esc(e.body) +
-          "</span></li>",
-      )
-      .join("") +
-    "</ol></details>" +
-    (t.versions.length
-      ? "<h3>交付版本</h3>" +
-        [...t.versions]
-          .reverse()
-          .map((key) => {
-            const d = doc(key);
-            return (
-              '<div class="version">' +
-              icon("docs") +
-              button(
-                "第 " + d.version + " 稿 · " + esc(d.title),
-                "doc",
-                key,
-                "recordlink",
-              ) +
-              button("从此稿派生", "branch", key) +
-              "</div>"
-            );
-          })
-          .join("")
-      : "") +
+    sessionTurns(t, activity) +
+    activityDetails(t.id + "-history-" + t.status + "-" + Number(study.foldExecution(t)),
+      "会话动态", activity.history, t.status === "running" && !study.foldExecution(t)) +
     "</div>" +
     (!["accepted", "archived"].includes(t.status)
       ? '<form id="noteform" class="composer">' + licenseUI.banner() +
@@ -1237,7 +1231,8 @@ function render() {
   const oldId = active?.dataset.id ?? "";
   const reference = $("#main .session-reference");
   const referenceScroll = reference?.scrollTop || 0;
-  const oldLog = $("#main .desk-log");
+  const logs = new Map([...document.querySelectorAll("#main .turn-activity")].map((el) => [el.dataset.logView, el.open]));
+  const focusedLog = active?.closest(".turn-activity")?.dataset.logView;
   const area = $(".scrollarea"),
     prevScroll = area?.scrollTop || 0,
     atEnd = area && area.scrollHeight - area.clientHeight - prevScroll < 50;
@@ -1274,9 +1269,6 @@ function render() {
   }
   $("#inspect").innerHTML = desk.panel(tab);
   if (!task()) pages[tab]?.bind?.();
-  bubbleObserver.disconnect();
-  for (const body of document.querySelectorAll(".bubble-frame > .markdownPreview"))
-    bubbleObserver.observe(body);
   if (task() && panel === "files")
     reviewDock.mount($("#reviewDockSlot"), S(), task());
   if (tab === "docs" && !task()) library.bindFilters();
@@ -1298,6 +1290,9 @@ function render() {
     $("#inspect").append(section);
   }
   renderThreadDock();
+  bubbleObserver.disconnect();
+  for (const body of document.querySelectorAll(".bubble-frame > .markdownPreview"))
+    bubbleObserver.observe(body);
   operations.reflectPermissions($("#shell"));
   $("#rail .railitem.on")?.setAttribute("aria-current", "page");
   $("#side .room.selected")?.setAttribute("aria-current", "page");
@@ -1314,8 +1309,10 @@ function render() {
           ? prevScroll
           : 0;
   if (same) {
-    const newLog = $("#main .desk-log");
-    if (oldLog && newLog?.dataset.logView === oldLog.dataset.logView) newLog.open = oldLog.open;
+    for (const el of document.querySelectorAll("#main .turn-activity")) {
+      if (logs.has(el.dataset.logView)) el.open = logs.get(el.dataset.logView);
+      if (el.dataset.logView === focusedLog) el.querySelector("summary").focus({ preventScroll: true });
+    }
     const nextReference = $("#main .session-reference");
     if (reference && nextReference?.dataset.peer === reference.dataset.peer)
       nextReference.scrollTop = referenceScroll;
@@ -1769,7 +1766,7 @@ async function act(name, id) {
         sections.push("## 第 " + version.version + " 稿 · " + version.title + "\n\n" + version.body);
       }
       if (t.events.length) sections.push("## 执行记录\n\n" +
-        t.events.map((event) => "- " + event.at + " " + event.body).join("\n"));
+        t.events.filter(publicEventText).map((event) => "- " + event.at + " " + publicEventText(event)).join("\n"));
       await navigator.clipboard.writeText(sections.join("\n\n"));
       toast("已复制当前会话 Markdown");
       return;
@@ -2311,7 +2308,7 @@ async function mailAction(name, id) {
           .reverse()
           .filter(
             (m) =>
-              (m.author + " " + m.body).toLowerCase().includes(str) &&
+              (m.author + " " + visibleMessageBody(m)).toLowerCase().includes(str) &&
               (mode.value === "all" ||
                 (mode.value === "pinned" && m.pinned) ||
                 (mode.value === "resolved" && m.resolved) ||
@@ -2331,7 +2328,7 @@ async function mailAction(name, id) {
                   " · " +
                   date(m.at) +
                   "</small> " +
-                  esc(m.body.slice(0, 120)),
+                  esc(visibleMessageBody(m).slice(0, 120)),
                 "mail.found",
                 r.id + ":" + m.id,
                 "searchresult",
@@ -2533,7 +2530,7 @@ async function mailAction(name, id) {
       return operations.schedule("", { ...preset, channel: r.id });
     }
     case "mail.copy":
-      await navigator.clipboard.writeText(msg(r.id, id).body);
+      await navigator.clipboard.writeText(visibleMessageBody(msg(r.id, id)));
       hide();
       toast("已复制正文");
       return;
@@ -2762,19 +2759,21 @@ function renderThreadDock() {
     " 条回复</small>" +
     rows
       .map(
-        (m) =>
-          '<article class="threadmsg"><b>' +
+        (m) => {
+          const delivery = messageDelivery(m);
+          return '<article class="threadmsg"><b>' +
           esc(m.author) +
           "</b> <time>" +
           time(m.at) +
-          '</time><p class="prose">' +
-          esc(m.body) +
-          "</p>" +
+          '</time>' +
+          (delivery ? bubble({ id: "thread-" + m.id, body: delivery.body }) + deliveryCard(delivery) :
+            '<p class="prose">' + esc(m.body) + '</p>') +
           conversationLinks(m) +
           (m.docs || [])
             .map((id) => button(esc(doc(id)?.title || "资料"), "doc", id))
             .join("") +
-          "</article>",
+          "</article>";
+        },
       )
       .join("") +
     '<form id="threadForm"><label>回复话题<textarea id="threadReply" rows="3" required>' +
@@ -3339,7 +3338,7 @@ const pageCtx = {
 const filePages = createFilesPages(pageCtx),
   marketPages = createMarketPages(pageCtx),
   planPages = createPlanPages(pageCtx);
-const fdePages = loopPages({ ...pageCtx, date });
+const fdePages = loopPages({ ...pageCtx, date, task, openDeliveryPage: desk.openDeliveryPage });
 const study = sessionStudy({ S, state: () => state, task, doc, esc, modal, button, select, goTask, render, status, cmd,
   hide: () => $("#dialog").close(), toast });
 function sessionExportTools(t) {

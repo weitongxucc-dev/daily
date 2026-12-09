@@ -1,3 +1,4 @@
+import { publicEventText } from "./agent-turn.js";
 export function nextSessionPrompt(t, loop, delivery) {
   if (["accepted", "archived"].includes(t.status)) return null;
   if (t.status === "waiting")
@@ -75,7 +76,7 @@ export function sessionStudy({ S, state, task, doc, esc, modal, button, select, 
       '</small><h3>工作要求</h3><p class="prose">' + esc(peer.prompt) + '</p>' +
       deliveries.map((d, i) => "<section><h3>第 " + (i + 1) + " 稿</h3><p class=\"prose\">" + esc(d.body) +
         "</p>" + button("打开交付文件", "doc", d.id) + "</section>").join("") +
-      (!deliveries.length && peer.events.length ? '<h3>最近进度</h3><p>' + esc(peer.events.at(-1).body) + "</p>" : "") +
+      (!deliveries.length && peer.events.some(publicEventText) ? '<h3>最近进度</h3><p>' + esc(publicEventText(peer.events.findLast(publicEventText))) + "</p>" : "") +
       "</aside></div>";
   }
   function entries(t) {
@@ -83,7 +84,10 @@ export function sessionStudy({ S, state, task, doc, esc, modal, button, select, 
       { anchor: "session-prompt", title: "工作要求", body: t.prompt },
       ...t.versions.map((id, i) => ({ anchor: "turn-" + id, title: "第 " + (i + 1) + " 稿",
         body: [doc(id)?.body, ...(doc(id)?.notes || [])].filter(Boolean).join("\n") })),
-      ...t.events.map((event, i) => ({ anchor: "session-event-" + i, title: "执行记录 " + (i + 1), body: event.body })),
+      ...t.events.flatMap((event, i) => {
+        const body = publicEventText(event);
+        return body ? [{ anchor: "session-event-" + i, title: "执行记录 " + (i + 1), body }] : [];
+      }),
     ];
   }
   function search(t) {

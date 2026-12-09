@@ -1,3 +1,5 @@
+import { deliveryPage } from "./delivery-pages.js";
+
 export const places = [
   ["chat", "消息"],
   ["tasks", "会话"],
@@ -365,11 +367,13 @@ export function createShell({
       const d = docs.get(id);
       return (d?.files || []).flatMap((file, i) =>
         /\.html?$/i.test(file.path) && typeof file.text === "string"
-          ? [{ id: id + ":" + i, file, version: d.version }] : [])
+          ? [{ id: id + ":" + i, docId: id, file, version: d.version }] : [])
         .sort((a, b) => Number(/(^|\/)index\.html?$/i.test(b.file.path)) - Number(/(^|\/)index\.html?$/i.test(a.file.path)));
     });
     if (!choices.length) return '<p class="dock-browser">本次会话还没有交付 HTML 网页。</p>';
     const pick = choices.find((v) => v.id === selectedPreview.get(t.id)) || choices[0];
+    const canObserve = state().actorRole !== "viewer" &&
+      deliveryPage(S(), t.id, pick.docId, pick.version, pick.file.path)?.shared;
     // A closed allowlist excludes links, forms, resources, CSS, event attributes and scripts.
     // On older browsers show the literal source, without parsing the submitted markup.
     const content = document.createElement("div");
@@ -387,7 +391,16 @@ export function createShell({
       choices.map((v) => '<option value="' + esc(v.id) + '"' + (v.id === pick.id ? ' selected' : '') +
         '>第 ' + esc(v.version) + ' 稿 · ' + esc(v.file.path) + '</option>').join("") +
       '</select></label><small>' + (supported ? '静态预览仅显示正文、表格和排版结构。' : '当前浏览器显示网页源码。') +
-      '</small><iframe title="交付网页预览" sandbox="" referrerpolicy="no-referrer" srcdoc="' + esc(html) + '"></iframe></section>';
+      '</small>' + (canObserve ? button("登记验收观察", "fde.observePage", pick.id) : "") +
+      '<iframe title="交付网页预览" sandbox="" referrerpolicy="no-referrer" srcdoc="' + esc(html) + '"></iframe></section>';
+  }
+  async function openDeliveryPage(entry) {
+    const page = deliveryPage(S(), entry.sourceTaskId, entry.sourceDocId, entry.sourceRevision, entry.pagePath);
+    if (!page?.shared) throw Error("引用的交付网页当前不可用");
+    selectedPreview.set(entry.sourceTaskId, entry.sourceDocId + ":" + page.index);
+    drawer.set("tasks", "browser");
+    await run("task", entry.sourceTaskId);
+    document.body.classList.toggle("inspectopen", innerWidth <= 1100);
   }
   function panel(view) {
     const key = picked(view);
@@ -636,6 +649,7 @@ export function createShell({
     render();
   }
   return {
+    openDeliveryPage,
     picked,
     sideHead,
     chatSide,

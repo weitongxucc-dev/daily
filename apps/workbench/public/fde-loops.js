@@ -1,3 +1,5 @@
+import { deliveryPage } from "./delivery-pages.js";
+
 const stages = [
   ["intake", "线索触发"], ["collect", "采上下文"], ["cocreate", "诊断与方案"],
   ["deliver_verify", "交付与业务验收"], ["closed", "已业务消项"],
@@ -10,7 +12,7 @@ const decisions = [["pending", "待业务验证"], ["observe", "继续观察"], 
 const label = (options, value) => options.find(([key]) => key === value)?.[1] || value;
 
 export function loopPages({
-  S, state, esc, button: btn, ib, modal, cmd, render, sideHead, select, goTask, go, date, toast,
+  S, state, esc, button: btn, ib, modal, cmd, render, sideHead, select, goTask, go, date, toast, task, openDeliveryPage,
 }) {
   const cursors = new Map(), drafts = new Map();
   const writable = () => state().actorRole !== "viewer";
@@ -53,6 +55,7 @@ export function loopPages({
     const entry = loop.evidence.find((row) => row.id === id);
     const doc = S().docs.find((row) => row.id === entry?.sourceDocId);
     if (!doc) throw Error("原资料不可用");
+    if (entry.pagePath) return openDeliveryPage(entry);
     let source = doc;
     if (!doc.task && entry.sourceRevision && entry.sourceRevision !== (doc.revision || 1)) {
       const space = S().id;
@@ -168,7 +171,8 @@ export function loopPages({
     const evidence = loop.evidence.map((entry) =>
       '<li><div class="fde-meta"><strong>' + esc(label(stances, entry.stance)) + "</strong><small>" +
       esc(label(observations, entry.observationType)) + "</small></div>" +
-      note(entry.observation) + evidenceButton(entry) + "</li>").join("");
+      (entry.pagePath ? note("预期 · " + entry.expected) + note("实测 · " + entry.observation) :
+        note(entry.observation)) + evidenceButton(entry) + "</li>").join("");
     return (intake ? section("原始线索", '<ul class="fde-rows">' + intake + "</ul>") : "") +
       section("现场采集卡", cards ? '<ul class="fde-rows">' + cards + "</ul>" :
         '<p class="fde-muted">可以让助手梳理缺失信息，也可以直接派发采集卡。</p>',
@@ -244,6 +248,29 @@ export function loopPages({
       option.textContent = draft.options[i].title || "方案 " + (i + 1);
     });
   }
+  function observePage(id) {
+    const [docId, index] = id.split(":");
+    const doc = S().docs.find((row) => row.id === docId), sourceTask = task();
+    const pagePath = doc?.files?.[index]?.path;
+    if (!writable() || !deliveryPage(S(), sourceTask?.id, docId, doc?.version, pagePath)?.shared)
+      throw Error("请选择共享会话中指定稿次的网页");
+    const options = allLoops().filter((row) => !row.privateOwner && !row.deletedAt && row.stage !== "closed");
+    if (!options.length) throw Error("请先在问题闭环中新建公开问题，或重开一个已消项的问题");
+    const space = S().id, actor = state().actorId;
+    modal("登记验收观察", note(doc.title + " · 第 " + doc.version + " 稿 · " + pagePath) +
+      select("写入公开问题", "loopId", options.map((row) => [row.id, row.title]), sourceTask.fde?.loopId) +
+      text("预期结果", "expected", "", { required: true, lines: 2, max: 2000 }) +
+      text("实测结果", "observation", "", { required: true, lines: 3, max: 8000 }) +
+      select("证据立场", "stance", stances) + error, async (f) => {
+        if (space !== S().id || actor !== state().actorId) throw Error("空间或身份已切换，请重新打开网页");
+        const loopId = f.get("loopId");
+        await cmd("loop.evidenceAdd", { id: loopId, sourceDocId: docId, sourceRevision: doc.version,
+          task: sourceTask.id, pagePath, expected: f.get("expected"), observation: f.get("observation"),
+          stance: f.get("stance"), observationType: "record" });
+        await act("fde.open", loopId);
+      }, "写入问题证据");
+    document.querySelector('#modalForm select[name="loopId"]')?.focus();
+  }
   function main() {
     const loop = current();
     const header = (title, subtitle, actions = "") =>
@@ -309,6 +336,7 @@ export function loopPages({
   async function act(name, id) {
     const view = cursor();
     const loop = current();
+    if (name === "fde.observePage") return observePage(id);
     if (name === "fde.locate") return locateEvidence(loop, id);
     if (name === "fde.open") {
       const target = allLoops().find((row) => row.id === id);

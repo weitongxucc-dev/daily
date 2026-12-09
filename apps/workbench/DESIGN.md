@@ -36,35 +36,40 @@ colors:
   failed-bg: "#ffe4df"
 typography:
   title:
-    fontFamily: "system-ui, -apple-system, \"PingFang SC\", \"Microsoft YaHei UI\", sans-serif"
-    fontSize: "19px"
-    fontWeight: 700
-    lineHeight: 1.4
+    fontFamily: "var(--font-ui)"
+    fontSize: "1.375rem"
+    fontWeight: 600
+    lineHeight: 1.45
   heading:
-    fontFamily: "system-ui, -apple-system, \"PingFang SC\", \"Microsoft YaHei UI\", sans-serif"
-    fontSize: "24px"
-    fontWeight: 700
+    fontFamily: "var(--font-ui)"
+    fontSize: "1.125rem"
+    fontWeight: 600
     lineHeight: 1.4
   body:
-    fontFamily: "system-ui, -apple-system, \"PingFang SC\", \"Microsoft YaHei UI\", sans-serif"
-    fontSize: "14px"
+    fontFamily: "var(--font-ui)"
+    fontSize: ".875rem"
     fontWeight: 400
-    lineHeight: 1.55
+    lineHeight: 1.5
   message:
-    fontFamily: "system-ui, -apple-system, \"PingFang SC\", \"Microsoft YaHei UI\", sans-serif"
-    fontSize: "14px"
+    fontFamily: "var(--font-ui)"
+    fontSize: "1rem"
     fontWeight: 400
-    lineHeight: 1.8
+    lineHeight: 1.65
+  secondary:
+    fontFamily: "var(--font-ui)"
+    fontSize: ".8125rem"
+    fontWeight: 400
+    lineHeight: 1.5
   action:
-    fontFamily: "system-ui, -apple-system, \"PingFang SC\", \"Microsoft YaHei UI\", sans-serif"
-    fontSize: "12px"
-    fontWeight: 550
-    lineHeight: 1.55
+    fontFamily: "var(--font-ui)"
+    fontSize: ".75rem"
+    fontWeight: 500
+    lineHeight: 1.5
   status:
-    fontFamily: "system-ui, -apple-system, \"PingFang SC\", \"Microsoft YaHei UI\", sans-serif"
-    fontSize: "11px"
+    fontFamily: "var(--font-ui)"
+    fontSize: ".75rem"
     fontWeight: 400
-    lineHeight: 1.55
+    lineHeight: 1.5
 rounded:
   control: "6px"
   button: "7px"
@@ -151,7 +156,11 @@ components:
 
 ## Typography
 
-优先使用系统界面字体，简体中文在 macOS 优先用苹方，在 Windows 可回退至 Microsoft YaHei UI。正文（14px）的默认行高为 1.55，消息正文与工作要求的行高为 1.8，保留用户换行。窗格标题（19px）标识正在查看的频道或任务，空状态标题（24px）在留白中居左。操作按钮（12px，字重 550）与状态标签（11px）各用一档。消息时间（10px）放在作者同行。较长的频道名以省略号收尾，消息正文可在长串字符中换行。
+窗口界面用本机字体。Windows 的西文优先用 Segoe UI Variable Text 或 Segoe UI，中文用 Microsoft YaHei UI。macOS 使用系统界面字体和苹方。代码字体优先使用本机 Cascadia Mono、Consolas、SFMono-Regular 或 Menlo。字体无需联网加载。
+
+字号随用户的默认字号缩放。默认字号为 16px 时，页面标题为 22px、字重 600，分区标题为 18px，常规界面文字为 14px，列表副标题为 13px。消息时间、状态和小按钮用 12px，按钮字重 500。时间使用等宽数字，避免分钟变化时文字移位。
+
+聊天正文和文档预览为 16px，行高 1.65，常规界面行高 1.5。聊天正文保留用户换行，行宽上限为 72ch。长频道名在列表中可省略，进入正文后允许长串字符折行。
 
 ## Layout
 
@@ -177,6 +186,7 @@ macOS 在图标轨上方保留 40px 的原生窗口控制区。窗口顶部和�
 - **消息输入框。** 外框内放多行输入和底部工具，右端保留发送按钮。焦点进入后外框使用强调色。Enter 发送，Shift+Enter 换行，输入法组字期间的 Enter 交由输入法处理。
 - **任务卡。** 整张卡片可打开详情。顶行左侧标「任务」，右侧放状态。中间为标题，末行列出助手和交付版本数。左边线宽 3px，其他三边为 1px。
 - **任务验收。** 待验收详情将实心「通过验收」和描边「退回修改」放在同一操作行。退回时填写修改意见。执行记录、版本与「回原消息」分别保留入口。
+- **助手答复。** 短问直接给答案。进入工作会话后，原要求、答复正文和本轮交付各有明确位置；公开执行记录可展开。现场判断附可核对的来源，等待本人操作时显示交接卡。仅当宿主有本轮测量数据时才显示耗时和用量。
 - **对话框和键盘。** 表单使用有标签的字段。操作排在底部右侧并支持换行。按钮与链接的键盘焦点为外偏 3px 的 2px 强调色描边。Ctrl/Cmd+K 打开搜索，Ctrl/Cmd+B 切换频道栏。抽屉打开时可按 Esc 收起，焦点回到对应页头按钮。
 
 ## Do's and Don'ts

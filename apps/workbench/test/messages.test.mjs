@@ -98,6 +98,52 @@ test("频道点名只派给对应助手，按岗位拆开请求，共享同一�
   assert.equal(space.tasks.length, 2);
 });
 
+test("进度来自原话题的宿主状态，多助手逐个回答，已验收的任务也可查询", () => {
+  const { db, space, room, cmd } = fixture();
+  const origin = cmd("message.post", { text: "@研究助手 核实；@写作助手 草拟" });
+  const [a, b] = space.assistants.slice(0, 2).map((assistant) => space.tasks.find((t) => t.assistant === assistant.id));
+  a.status = "running";
+  a.events.push({ kind: "event", body: "宿主已开始执行 · " + a.engine, runEpoch: a.epoch },
+    { kind: "engine", body: "完成 · 搜索" }, { kind: "engine", body: "unfiltered private arguments" });
+  b.status = "waiting";
+  b.question = { kind: "handoff", text: "私有的操作详情" };
+  const query = (reply, text) => runCommand(db, "message.post", { space: space.id, channel: room.id, reply, text },
+    () => assert.fail("查询不需要执行许可"));
+  const before = structuredClone(space.tasks);
+  const q = query(origin, "请问，现在做到哪一步了？");
+  const replies = room.messages.filter((m) => m.reply === q);
+  assert.deepEqual(replies.map((m) => m.relatedTask), [a.id, b.id]);
+  assert.deepEqual(replies.map((m) => m.body), ["正在执行。本轮最近记录：完成 · 搜索。", "等待本人接手操作。"]);
+  assert.deepEqual(space.tasks, before);
+  a.status = "accepted";
+  a.versions = ["first", "second"];
+  query(replies[0].id, "完成了吗？");
+  assert.match(room.messages.at(-1).body, /已验收。最新交付是第 2 稿/);
+  assert.equal(space.docs.length, 0);
+  assert.equal(space.tasks.length, 2);
+  b.status = "running";
+  cmd("message.post", { reply: origin, text: "@写作助手 进展如何，顺便改成美元" });
+  assert.match(b.followups.at(-1).text, /改成美元/);
+});
+
+test("查进度不会向频道披露私有任务，找不到任务也不执行", () => {
+  const { db, space, room, cmd } = fixture();
+  const origin = cmd("message.post", { text: "@研究助手 核实这条记录" });
+  const t = space.tasks[0];
+  t.privateOwner = "owner";
+  for (const reply of [origin, undefined]) {
+    const q = cmd("message.post", { text: "@研究助手 /进度", reply });
+    const answer = room.messages.find((m) => m.reply === q);
+    assert.match(answer.body, /回复派活的原消息/);
+    assert.equal(answer.relatedTask, undefined);
+  }
+  const dm = space.channels[1];
+  runCommand(db, "message.post", { space: space.id, channel: dm.id, text: "做完了吗？" },
+    () => assert.fail("没有对应任务时也不应触发引擎"));
+  assert.equal(dm.messages.at(-1).relatedTask, undefined);
+  assert.equal(space.tasks.length, 1);
+});
+
 test("能力简介使用真实岗位，不产生交付；私信执行和原话题追问接受同一授权检查", () => {
   const { db, space, room, cmd } = fixture();
   const dm = space.channels[1];

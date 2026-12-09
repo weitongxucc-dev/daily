@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { projectPoll } from "./polls.mjs";
 import { scopedSpace } from "./privacy.mjs";
+import { projectTaskEvents } from "./public/agent-turn.js";
 
 const roles = new Set(["admin", "member", "viewer"]);
 const personal = new Set([
@@ -110,6 +111,7 @@ export function publicSpace(space, actor) {
     now = Date.now();
   return {
     ...shared,
+    tasks: space.tasks.map(projectTaskEvents),
     itemViews: itemViews.filter((view) => view.author === actor.id),
     channels: space.channels.map((room) => ({
       ...projection(room),

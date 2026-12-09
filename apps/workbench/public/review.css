@@ -11,7 +11,7 @@
   flex: 1 0 auto;
   position: relative;
   padding: 6px;
-  font-size: 12px;
+  font-size: var(--type-caption);
 }
 .dockTab[aria-selected="true"] {
   color: var(--accent);
@@ -30,7 +30,7 @@
   display: grid;
   gap: 4px;
   color: var(--mute);
-  font-size: 12px;
+  font-size: var(--type-caption);
 }
 .reviewPanel input,
 .reviewPanel select {
@@ -55,7 +55,7 @@
   width: 100%;
   text-align: left;
   overflow-wrap: anywhere;
-  font-size: 12px;
+  font-size: var(--type-caption);
   border-radius: 5px;
 }
 .reviewFile:hover,
@@ -95,7 +95,7 @@ dialog:has(.diffReview) {
   padding: 4px 0;
 }
 .patchDetail h2 {
-  font-size: 15px;
+  font-size: 0.9375rem;
   overflow-wrap: anywhere;
 }
 .patchDetail h3 {
@@ -108,15 +108,14 @@ dialog:has(.diffReview) {
 .patchTable {
   width: 100%;
   border-collapse: collapse;
-  font:
-    12px/1.65 "Consolas",
-    "SFMono-Regular",
-    monospace;
+  font: var(--type-secondary)/1.65 var(--font-code);
   text-align: left;
   background: var(--bg);
 }
 .patchTable th {
-  font: 12px/1.6 inherit;
+  font-family: var(--font-ui);
+  font-size: var(--type-caption);
+  font-weight: var(--weight-semibold);
   color: var(--mute);
 }
 .patchTable td,
@@ -151,6 +150,8 @@ dialog:has(.diffReview) {
   background: var(--soft);
 }
 .markdownPreview {
+  font-size: var(--type-reading);
+  line-height: 1.65;
   max-height: 48vh;
   overflow: auto;
   overflow-wrap: anywhere;
@@ -160,11 +161,11 @@ dialog:has(.diffReview) {
   margin: 10px 0 4px;
 }
 .markdownPreview h2 {
-  font-size: 18px;
+  font-size: var(--type-section);
 }
 .markdownPreview p {
   margin: 6px 0;
-  line-height: 1.7;
+  line-height: inherit;
   white-space: pre-line;
 }
 .markdownPreview pre {
@@ -174,7 +175,8 @@ dialog:has(.diffReview) {
   border: 1px solid var(--border);
 }
 .markdownPreview code {
-  font-family: Consolas, monospace;
+  font-family: var(--font-code);
+  font-size: .925em;
 }
 .markdownPreview blockquote {
   margin: 6px 0;

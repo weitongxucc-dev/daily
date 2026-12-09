@@ -39,6 +39,7 @@ import {
   now,
 } from "./model.mjs";
 import { execute, availability } from "./engines.mjs";
+import { failureNotice } from "./public/agent-turn.js";
 import {
   importExternalSessions,
   scanExternalSessions,
@@ -159,7 +160,7 @@ async function run(sid, tid) {
       const t = find(find(next.spaces, sid).tasks, tid);
       epoch = ++t.epoch;
       t.status = "running";
-      log(t, "宿主已开始执行 · " + t.engine);
+      log(t, "宿主已开始执行 · " + t.engine, "event", epoch);
     });
     const t = structuredClone(find(find(state.spaces, sid).tasks, tid));
     const loop = s.loops?.find((loop) => loop.id === t.fde?.loopId);
@@ -310,13 +311,13 @@ async function run(sid, tid) {
         delivery.files,
       );
       complete(s, t, delivery.body, delivery.files);
-      Object.assign(find(s.docs, t.versions.at(-1)), { commit, ...usedModel });
+      Object.assign(find(s.docs, t.versions.at(-1)), { commit, runEpoch: epoch, ...usedModel });
       advanceFollowup(t);
     });
   } catch (e) {
     finishRun(sid, tid, epoch, (_, t) => {
       t.status = "failed";
-      log(t, e.message, "error");
+      log(t, failureNotice(e.message), "error");
     });
   } finally {
     running.delete(tid);
@@ -422,6 +423,8 @@ const assets = new Map([
     "island.js",
     "workspace-search.js",
     "session-study.js",
+    "agent-turn.js",
+    "agent-turn.css",
     "session-capture.js",
     "island.css",
     "license-ui.js",
@@ -431,6 +434,7 @@ const assets = new Map([
     "desk-market.css",
     "desk-plans.css",
     "desk-shell.js",
+    "delivery-pages.js",
     "desk-files.js",
     "office-export.js",
     "desk-market.js",
@@ -1017,13 +1021,16 @@ async function handle(req, res, paired = false) {
     if (req.method === "GET" && path === "/api/state")
       return json(res, 200, {
         ...state,
-        spaces: visibleSpaces.map((s) => ({
-          ...publicSpace(s, actor),
-          ...(paired ? { tasks: s.tasks.map(sessionReferenceForPeer) } : {}),
-          connectors: actor.local ? s.connectors || [] : [],
-          docs: s.docs.map(librarySummary),
-          publications: (s.publications || []).map(publicationSummary),
-        })),
+        spaces: visibleSpaces.map((s) => {
+          const shared = publicSpace(s, actor);
+          return {
+            ...shared,
+            ...(paired ? { tasks: shared.tasks.map(sessionReferenceForPeer) } : {}),
+            connectors: actor.local ? s.connectors || [] : [],
+            docs: s.docs.map(librarySummary),
+            publications: (s.publications || []).map(publicationSummary),
+          };
+        }),
         actorId: actor.id,
         siteOrigin: site?.origin || null,
         siteCheckout: Boolean(site?.checkout),

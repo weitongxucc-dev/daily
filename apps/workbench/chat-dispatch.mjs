@@ -1,3 +1,5 @@
+import { publicEventText } from "./public/agent-turn.js";
+
 // Match installed display names literally. Punctuation or whitespace separates
 // mentions from prose; an email address or a longer name isn't a recipient.
 const beforeMention = /[\s,，、;；:：!?！？。(@（]/u;
@@ -54,6 +56,33 @@ function lookupRequest(prompt) {
   return { keyword, period };
 }
 
+function isProgressQuestion(text) {
+  return /^(?:请问[，,\s]*)?(?:现在|目前)?(?:\/进度|进度(?:怎么样|如何|到哪了)?|进展(?:怎么样|如何|到哪了)|(?:做|处理|进行)到哪(?:一步|里|儿)?了?|做得怎么样了?|做完了吗|完成了吗)[？?。\s]*$/u.test(text.trim());
+}
+
+export function progressBody(task) {
+  if (!task) return "还不能确定你问的是哪件事。回复派活的原消息，就能查看它的进度。";
+  const label = {
+    ready: "已建好，等待开始", queued: "已排队，等待执行", running: "正在执行",
+    waiting: task.question?.kind === "handoff" ? "等待本人接手操作" : "等待你的答复",
+    paused: "已暂停", review: "已提交，等你验收", accepted: "已验收",
+    archived: "已归档", failed: "本次执行失败",
+  }[task.status] || "请打开工作会话查看当前状态";
+  const version = task.versions?.length || 0;
+  const parts = [label + "。"];
+  if (task.status === "running" && Number.isInteger(task.epoch)) {
+    const events = task.events || [];
+    const start = events.findLastIndex((e) => e.kind === "event" && e.runEpoch === task.epoch &&
+      e.body === "宿主已开始执行 · " + task.engine);
+    if (start >= 0) {
+      const step = events.slice(start + 1).findLast((e) => e.kind === "engine" && publicEventText(e));
+      if (step) parts.push("本轮最近记录：" + publicEventText(step) + "。");
+    }
+  }
+  if (version) parts.push("最新交付是第 " + version + " 稿。");
+  return parts.join("");
+}
+
 export function lookupSources(space, room, actor, query, now = new Date()) {
   // Results are materialized into a room: every recipient must have access.
   const visible = (row) => !row.privateOwner || (row.privateOwner === actor && room.privateOwner === actor);
@@ -95,8 +124,27 @@ export function chatPlan(space, room, reply, text, hasDocs, actor) {
     ? space.assistants.filter((a) => a.id === room.assistantId)
     : space.assistants;
   const spans = mentions(text, candidates);
+  const named = [...new Set(spans.map((span) => span.assistant))];
+  let unaddressed = text;
+  for (const span of [...spans].reverse()) unaddressed = unaddressed.slice(0, span.start) + unaddressed.slice(span.end);
+  const question = unaddressed.replace(/^[\s,，、:：]+/u, "").trim();
+  const addressed = Boolean(reply || room.assistantId || named.length);
+  if (!hasDocs && question === "/进度" && !addressed) return { actions: [], clarify: false, missingProgress: true };
+  if (!hasDocs && addressed && isProgressQuestion(question)) {
+    const visible = (t) => !t.privateOwner || (t.privateOwner === actor && room.privateOwner === actor);
+    const scope = (reply ? linked : space.tasks.filter((t) => t.channel === room.id)).filter(visible);
+    let targets = named;
+    if (!targets.length) targets = room.assistantId ? candidates : candidates.filter((a) => scope.some((t) => t.assistant === a.id));
+    if (!targets.length) return { actions: [], clarify: false, missingProgress: true };
+    return { clarify: false, actions: targets.flatMap((assistant) => {
+      const matches = scope.filter((t) => t.assistant === assistant.id);
+      // Without a thread, several tasks have no unambiguous referent.
+      const selected = !reply && matches.length !== 1 ? [] : matches;
+      return (selected.length ? selected : [null]).map((task) => ({ assistant, progress: true, task }));
+    }) };
+  }
   const active = linked.filter((t) => !["accepted", "archived"].includes(t.status));
-  let recipients = [...new Set(spans.map((span) => span.assistant))];
+  let recipients = named;
   if (!recipients.length) {
     if (room.assistantId) recipients = candidates;
     else if (active.length === 1) recipients = candidates.filter((a) => a.id === active[0].assistant);
