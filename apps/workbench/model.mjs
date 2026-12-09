@@ -187,6 +187,7 @@ export function makeTask(
       title: d.title,
       body: d.body,
       files: d.files || [],
+      ...(d.original && { original: structuredClone(d.original) }),
     })),
     created: now(),
     updated: now(),

@@ -7,6 +7,64 @@ const exec = promisify(execFile);
 const parser = fileURLToPath(new URL("./fde-xlsx.py", import.meta.url));
 const outputLimit = 60000;
 
+export async function readWorkbook(folder, doc, signal) {
+  if (!/^[a-f0-9]{64}$/.test(doc?.blob?.sha) || !/\.xlsx$/i.test(doc.title)) throw Error("工作簿原件不可用");
+  const python = process.platform === "win32" ? "python" : "python3";
+  try {
+    const { stdout } = await exec(python, ["-I", parser, join(folder, "blobs", doc.blob.sha), "--cells"],
+      { signal, timeout: 15000, maxBuffer: 1024 * 1024, windowsHide: true });
+    return JSON.parse(stdout);
+  } catch (error) {
+    signal?.throwIfAborted();
+    throw Error(error.code === "ENOENT" ? "读取工作簿需要 Python 3" : "无法读取工作簿原件，请检查 XLSX 文件");
+  }
+}
+
+export async function indexReviewWorkbooks(folder, space, task, signal) {
+  const indexed = [];
+  for (const input of task.inputs) {
+    const doc = space.docs.find((d) => d.id === input.id);
+    if (input.original || !doc?.blob || !/\.xlsx$/i.test(doc.title)) continue;
+    let indexedSheet;
+    try {
+      indexedSheet = await readWorkbook(folder, doc, signal);
+    } catch (error) {
+      signal.throwIfAborted();
+      input.original = { kind: "sheet", sha: doc.blob.sha, entries: [], error: error.message };
+      input.body += "\n" + error.message;
+      indexed.push(input);
+      continue;
+    }
+    const { entries, truncated } = indexedSheet;
+    input.original = { kind: "sheet", sha: doc.blob.sha, entries };
+    input.body += "\n" + entries.map((e) => e.sheet + "!" + e.cell + " = " + e.quote).join("\n");
+    if (truncated) input.body += "\n工作簿索引已截取，请分批核对。";
+    indexed.push(input);
+  }
+  return indexed;
+}
+
+export function saveTranscript(doc, p) {
+  if (!doc?.blob?.mime.startsWith("audio/")) throw Error("请选择录音原件");
+  if (p.expectedRevision !== (doc.revision || 1)) throw Error("转录版本已变更，请重新打开");
+  if (typeof p.text !== "string" || !p.text.trim() || p.text.length > outputLimit) throw Error("请输入 1 至 60000 字的时间戳转录");
+  let previous = -1;
+  const entries = p.text.trim().split(/\r?\n/).filter((line) => line.trim()).map((line) => {
+    const m = /^(\d{1,3}):([0-5]\d)(?::([0-5]\d))?(\.\d{1,3})?\s+(.+)$/.exec(line.trim());
+    if (!m || !m[5].trim()) throw Error("每行请填写 时间戳 和转录，例如 00:12 主管原话");
+    const seconds = (m[3] ? Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]) :
+      Number(m[1]) * 60 + Number(m[2])) + Number(m[4] || 0);
+    if (seconds <= previous) throw Error("转录时间须按先后排列，不能重复");
+    if (seconds >= doc.blob.duration) throw Error("时间戳超出录音时长");
+    previous = seconds;
+    return { seconds, stamp: line.trim().split(/\s/, 1)[0], quote: m[5].trim() };
+  });
+  doc.original = { kind: "audio", sha: doc.blob.sha, entries };
+  doc.body = entries.map((e) => e.stamp + " " + e.quote).join("\n");
+  doc.revision = (doc.revision || 1) + 1;
+  return doc.id;
+}
+
 function formatPDF(text) {
   return text.trimEnd().split("\f").slice(0, 30).map((page, index) =>
     page.split(/\r?\n/).map((line, lineIndex) =>
@@ -32,6 +90,7 @@ export async function hydrateEvidenceInputs(data, space, task, signal) {
   const docs = new Map(space.docs.map((doc) => [doc.id, doc]));
   let remaining = outputLimit;
   for (const input of task.inputs) {
+    if (input.original) continue;
     const doc = docs.get(input.id);
     const blob = doc?.blob;
     if (!blob || !/^[a-f0-9]{64}$/.test(blob.sha)) continue;

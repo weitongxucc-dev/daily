@@ -83,7 +83,7 @@ import {
   exportGraph, graphSnapshot, initializeGraph,
   proposeGraph, queryGraph, traceProcess,
 } from "./enterprise-graph.mjs";
-import { hydrateEvidenceInputs } from "./fde-inputs.mjs";
+import { hydrateEvidenceInputs, indexReviewWorkbooks, readWorkbook, saveTranscript } from "./fde-inputs.mjs";
 import { createLicense } from "./license.mjs";
 import { turnIslandState, validQuickAnswer } from "./turn-island-state.mjs";
 
@@ -170,6 +170,12 @@ async function run(sid, tid, pendingItem, reviewId) {
     });
     running.set(tid, controller);
     const t = structuredClone(find(find(state.spaces, sid).tasks, tid));
+    if (t.reviewId) {
+      const indexed = await indexReviewWorkbooks(folder, s, t, controller.signal);
+      if (indexed.length) finishRun(sid, tid, epoch, (_, current) => {
+        for (const { id, body, original } of indexed) Object.assign(find(current.inputs, id), { body, original });
+      });
+    }
     const loop = s.loops?.find((loop) => loop.id === t.fde?.loopId);
     if (loop && !t.delegatedItem && !loop.deletedAt && !t.comparisonOf && !t.fde.diagnosis.diagnosisVersion) {
       const latest = fdeContext(s, loop);
@@ -488,6 +494,7 @@ const assets = new Map([
   ["/messages.js", ["messages.js", "text/javascript"]],
   ["/operations.js", ["operations.js", "text/javascript"]],
   ["/planning.js", ["planning.js", "text/javascript"]],
+  ["/original-evidence.js", ["original-evidence.js", "text/javascript"]],
   ["/polls.js", ["polls.js", "text/javascript"]],
   ["/usage.js", ["usage.js", "text/javascript"]],
   ["/review.js", ["review.js", "text/javascript"]],
@@ -625,6 +632,8 @@ function applyHostCommand(currentActor, op, params, requestId, guard) {
         params.id,
         params,
       );
+    } else if (op === "doc.transcript") {
+      key = saveTranscript(find(find(next.spaces, params.space).docs, params.id), params);
     } else if (op === "doc.edit" || op === "doc.restore") {
       key = editLibrary(find(next.spaces, params.space), op, params);
     } else if (op.startsWith("publish.")) {
@@ -921,6 +930,13 @@ async function handle(req, res, paired = false) {
       if (owner) d.privateOwner = owner;
       change((next) => find(next.spaces, s.id).docs.unshift(d));
       return json(res, 201, { id: d.id });
+    }
+    if (req.method === "GET" && path === "/api/workbook") {
+      const s = find(visibleSpaces, url.searchParams.get("space"));
+      const doc = find(s.docs, url.searchParams.get("doc"));
+      check(doc.blob?.sha === url.searchParams.get("sha"), "工作簿原件已变更");
+      const { entries } = await readWorkbook(folder, doc);
+      return json(res, 200, { entries: entries.filter((e) => e.sheet === url.searchParams.get("sheet")) });
     }
     if (req.method === "GET" && path.startsWith("/media/")) {
       const d = visibleSpaces

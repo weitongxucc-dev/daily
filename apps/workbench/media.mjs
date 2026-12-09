@@ -10,6 +10,17 @@ import {
 import { join, extname } from "node:path";
 
 export const maxUpload = 24 * 1024 * 1024;
+function pcmDuration(bytes) {
+  let rate, length;
+  for (let i = 12; i + 8 <= bytes.length;) {
+    const type = bytes.toString("ascii", i, i + 4), size = bytes.readUInt32LE(i + 4);
+    if (i + 8 + size > bytes.length) return;
+    if (type === "fmt " && size >= 16 && [1, 3].includes(bytes.readUInt16LE(i + 8))) rate = bytes.readUInt32LE(i + 16);
+    if (type === "data") length = size;
+    i += size + 8 + size % 2;
+  }
+  if (rate && length) return length / rate;
+}
 function mimeOf(bytes, name) {
   const hex = bytes.subarray(0, 12).toString("hex"),
     prefix = bytes.subarray(0, 12).toString("ascii");
@@ -61,7 +72,7 @@ export function saveMedia(folder, bytes, rawName) {
     title,
     created: new Date().toISOString(),
     body: "附件 " + title + "（" + mime + "，" + bytes.length + " 字节）。",
-    blob: { sha, size: bytes.length, mime },
+    blob: { sha, size: bytes.length, mime, ...(mime === "audio/wav" && { duration: pcmDuration(bytes) }) },
   };
 }
 export function streamMedia(folder, req, res, doc, download) {

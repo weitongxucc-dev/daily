@@ -1423,6 +1423,9 @@ function openDoc(id) {
         (d.blob.size / 1024).toFixed(1) +
         " KiB</small>" +
         preview +
+        (tag === "audio" ? (d.original ? '<details><summary>时间戳转录</summary><p class="prose">' +
+          esc(d.body) + "</p></details>" : "") + (state.actorRole !== "viewer" ?
+          button(d.original ? "修改时间戳转录" : "添加时间戳转录", "editTranscript", d.id) : "") : "") +
         '<footer><a class="btn" href="' +
         src +
         '?download" download>下载原文件</a></footer>',
@@ -2137,6 +2140,20 @@ async function act(name, id) {
     case "doc":
       openDoc(id);
       return;
+    case "editTranscript": {
+      const recording = doc(id);
+      const duration = document.querySelector("#modalForm audio")?.duration;
+      modal("录音时间戳转录", '<label>每行填写时间戳和对应原话<textarea required rows="7" maxlength="60000" name="text" placeholder="00:12 主管原话">' +
+        esc(recording.original ? recording.body : "") + '</textarea></label><p role="alert" data-form-error></p>', async (form) => {
+        const text = form.get("text");
+        if (Number.isFinite(duration) && text.trim().split(/\r?\n/).some((line) =>
+          line.trim().split(/\s/)[0].split(":").reduce((n, part) => n * 60 + Number(part), 0) >= duration))
+          throw Error("有时间戳超过录音时长，请核对原件");
+        await cmd("doc.transcript", { id, text, expectedRevision: recording.revision || 1 });
+        openDoc(id);
+      }, "保存转录");
+      return;
+    }
     case "accept":
     case "pause":
     case "resume":
