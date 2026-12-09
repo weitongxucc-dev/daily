@@ -1,8 +1,13 @@
+import { readFileSync } from "node:fs";
+import { callGraphTool, graphTools } from "./enterprise-graph.mjs";
 import { createInterface } from "node:readline";
 import { toolCatalog } from "./public/tool-catalog.js";
 
 const tool = toolCatalog.find((t) => t.id === process.argv[2]);
-if (!tool) throw Error("未知内置工具");
+const graph = process.argv[2] === "enterprise-graph"
+  ? JSON.parse(readFileSync(process.argv[3], "utf8"))
+  : null;
+if (!tool && !graph) throw Error("未知内置工具");
 function compute(text) {
   const lines = text.split(/\r?\n/);
   if (tool.method === "measure_text")
@@ -52,7 +57,7 @@ function rpc(method, params) {
     return {
       protocolVersion: "2025-06-18",
       capabilities: { tools: {} },
-      serverInfo: { name: tool.id, version: "1.0.0" },
+      serverInfo: { name: tool?.id || "daily-enterprise-graph", version: "1.0.0" },
     };
   }
   if (method === "notifications/initialized") {
@@ -61,6 +66,14 @@ function rpc(method, params) {
   }
   if (method === "ping") return {};
   if (!ready) throw Error("尚未完成 MCP 握手");
+  if (graph && method === "tools/list") return { tools: graphTools };
+  if (graph && method === "tools/call")
+    return {
+      content: [{
+        type: "text",
+        text: JSON.stringify(callGraphTool(graph, params?.name, params?.arguments)),
+      }],
+    };
   if (method === "tools/list")
     return {
       tools: [

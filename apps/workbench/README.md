@@ -15,9 +15,9 @@ macOS 和 Windows 均可使用 `npm run desktop`。用 `node host.mjs` 启动宿
 
 ## 桌面导航
 
-从左侧进入消息、会话、资料库、成员、事项、插件、工作区和自动化。浏览器支持直接打开 `/#members`、`/#plugins`、`/#workspace` 或 `/#automation`。拖动列表右侧边缘可以调宽，Ctrl+B 收起或展开，Ctrl+K 跨模块搜索。在窄屏重复点当前模块可展开列表。「更多」里可以进入发布控制台。
+从左侧进入消息、会话、问题闭环、企业图谱、资料库、成员、事项、插件、工作区和自动化。问题闭环和企业图谱分别支持直接打开 `/#loops` 和 `/#graph`。拖动列表右侧边缘可以调宽，Ctrl+B 收起或展开，Ctrl+K 跨模块搜索。在窄屏重复点当前模块可展开列表。「更多」里可以进入发布控制台。
 
-- 成员页可从 8 个助手团和 19 个角色模板中选择，并为加入空间的助手指定引擎。插件的连接器页展示外部工具目录和两个内置能力说明。详情标明当前接入条件。
+- 成员页提供 9 个助手团和 23 个角色模板。新空间带有 FDE 企业交付小队，已有空间可在助手市场首位安装。空间成员可以继续创建助手、会话和自动化。插件的连接器页展示外部工具目录和两个内置能力说明。详情标明当前接入条件。
 - 工作区的默认目录由 Daily 管理。可以创建文件、文件夹，导入文本目录，编辑记忆，或在本机查看已绑定的 Git 快照。资料库支持个人收藏、分组、回收与恢复，基础表格可录入、分组和筛选。
 - 自动化支持四种示例，以及由表单确认触发时间。事项支持周目标、个人视角、分配规则和工单快照导入。
 
@@ -37,6 +37,14 @@ macOS 和 Windows 均可使用 `npm run desktop`。用 `node host.mjs` 启动宿
 
 资料归档员可完全离线运行，用确定的格式整理材料。研究助手接本机 Codex CLI，写作助手接 Claude Code CLI，沿用已登录的账号。两者支持各自可用的模型和推理档位。Codex 使用 app-server 只读线程；绑定 Git 仓库后，可按路径查找文件，分段读取本轮启动时已提交的 UTF-8 文本，单文件上限 250 KB。Claude 使用限制工具的文本模式。Kimi 通过 ACP 接入本机 CLI。模型可返回最多 32 个文本文件，宿主负责写入任务 worktree 并提交。以实际生成交付确认账号可用性。
 
+## FDE 问题闭环与企业图谱
+
+1. 在「问题闭环」新建一条客户问题，或从消息的「更多」把原始线索送入指定闭环。也可以把消息排入现有会话。来源引用保留在目的位置，私信投递继续遵循原有可见范围。
+2. 用「请助手参与」邀请诊断或取证助手，或直接派发采集卡。将访谈转录、制度文件和台账导入资料库，再在卡片回填时关联。附件解析支持 PDF 文本层与 XLSX。宿主使用本机 `pdftotext` 和 Python 3，按页、行或工作表与单元格标注来源。扫描件需要另行提供 OCR 文本。
+3. 在右侧编辑诊断、软件或非软件方案、业务基线及待拆事项。选定方案后生成带诊断版本和证据快照的本地事项。事项执行可继续走原有的派单、交付稿和审查流程。
+4. 观察期结束后，在闭环录入观察结果、样本数和客户反馈，再由交付人员决定观察、迭代或消项。全部事项完成后，业务决定仍等待交付人员记录。
+5. 在「企业图谱」核对待确认提案、编辑企业事实和查看上下游。已确认的图谱可以导出 JSON 或 Markdown。Agent 用 `daily_graph_query`、`daily_graph_process_trace` 和 `daily_graph_glossary` 读取本空间的确认快照。
+
 ## 本机对话导入
 
 打开会话侧栏的「扫描并导入本机对话」，选中 Claude Code 或 Codex 的项目与会话，再导入当前空间。在会话详情中可查看首句摘要和近期对话预览，或通过事项的「关联会话」把它加入闭环。导入会话按原项目目录分组，续聊时在 Daily 的独立工作目录中携带脱敏摘要和近期片段运行。发送续聊仍需有效邀请码和对应引擎的可用账号。
@@ -51,6 +59,9 @@ macOS 和 Windows 均可使用 `npm run desktop`。用 `node host.mjs` 启动宿
 
 - `GET /api/state` 返回当前身份可见的空间和个人消息偏好，`GET /api/events` 用 SSE 通知版本更新。
 - `POST /api/command` 接受 `op`、`params` 与 `requestId`。空间操作带上 `params.space`。相同请求编号和参数可安全重试，保留最近 4,000 个编号。
+- `GET /api/loops?space=…` 查询问题闭环，可附加 `id` 查看单条。宿主命令提供 `loop.create`、`loop.update`、`loop.delete`、`loop.stage`、`loop.cardAdd`、`loop.cardRespond`、`loop.evidenceAdd`、`loop.diagnosisUpdate`、`loop.generateIssues`、`loop.verify` 和 `loop.startSession`。
+- `GET /api/graph?space=…` 查询确认节点与关系，`/api/graph/trace` 按节点追溯上下游，`/api/graph/export` 提供 `json` 或 `markdown` 导出。图谱写入通过 `graph.nodeSave`、`graph.edgeSave`、`graph.propose`、`graph.confirm` 和 `graph.reject`。
+- `message.toLoop` 和 `message.toSession` 接受来源 `channel`、消息 `id`、目的 `to`，保留来源引用。
 - `POST /api/upload` 上传附件，`/media/<资料ID>` 支持范围读取，`/files/`、`/bundles/` 可下载文本及 Git 交付包。
 - `/p/<发布ID>/` 为当前版本，`/pv/<发布ID>/<版本号>/` 为版本预览。本机和授权设备可访问。静态页面允许 HTML 和 CSS，脚本禁用。
 - 执行 `node cli.mjs help` 查看命令，便携版包含 `daily-cli.cmd`。例如 `daily-cli.cmd spaces` 列出空间，`daily-cli.cmd watch` 监听更新。`cmd` 支持 JSON 或 `@参数文件.json`。

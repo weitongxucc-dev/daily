@@ -159,6 +159,10 @@ export function scopedSpace(s, actorId) {
     tasks: s.tasks.filter(visible),
     docs: s.docs.filter(visible),
     items: (s.items || []).filter(visible),
+    loops: (s.loops || []).filter((loop) => !loop.deletedAt).map((loop) => ({
+      ...loop,
+      intakeMessages: loop.intakeMessages.filter(visible),
+    })),
     schedules: s.schedules.filter(visible),
     publications: (s.publications || []).filter(visible),
   };
@@ -198,7 +202,7 @@ export function authorizeContent(s, actorId, op, p) {
     if (privateOwner && privateOwner !== targetOwner)
       deny("私信内容不能分享到此位置");
   };
-  if (op === "message.forward")
+  if (op === "message.forward" || op === "message.toSession")
     sameAudience(
       current?.privateOwner || room?.privateOwner,
       get(p.to)?.privateOwner,

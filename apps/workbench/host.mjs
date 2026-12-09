@@ -69,6 +69,12 @@ import {
 import { workspaceChanges, deliveryChanges } from "./review.mjs";
 import { readLibrary, editLibrary, librarySummary } from "./library.mjs";
 import { execFileSync } from "node:child_process";
+import { applyCollectionCards, fdeContext, initializeLoops } from "./fde-loops.mjs";
+import {
+  exportGraph, graphSnapshot, initializeGraph,
+  proposeGraph, queryGraph, traceProcess,
+} from "./enterprise-graph.mjs";
+import { hydrateEvidenceInputs } from "./fde-inputs.mjs";
 import { createLicense } from "./license.mjs";
 
 const root = dirname(fileURLToPath(import.meta.url));
@@ -109,6 +115,32 @@ function finishRun(sid, tid, epoch, fn) {
     fn(s, find(s.tasks, tid));
   });
 }
+export function applyFdeResponse(s, t, decision) {
+  const notices = [];
+  if (Object.hasOwn(decision, "collect")) {
+    try {
+      const loop = s.loops.find((entry) => entry.id === t.fde?.loopId);
+      check(loop && !t.privateOwner, "请在共享问题闭环中派发采集卡");
+      const cards = applyCollectionCards(loop, decision.collect, t.id);
+      if (cards.length) notices.push("已派发 " + cards.length + " 张现场采集卡。");
+    } catch (error) {
+      notices.push("采集卡未建立 · " + error.message);
+    }
+  }
+  if (Object.hasOwn(decision, "graphProposals")) {
+    try {
+      check(!t.privateOwner, "请在共享会话中提交企业图谱提案");
+      const proposals = proposeGraph(s, decision.graphProposals, {
+        sourceRunId: t.id, ...(t.fde ? { loopId: t.fde.loopId } : {}),
+      });
+      if (proposals.length) notices.push("已提交 " + proposals.length + " 项图谱提案，等待确认。");
+    } catch (error) {
+      notices.push("图谱提案未建立 · " + error.message);
+    }
+  }
+  return notices;
+}
+
 async function run(sid, tid) {
   const controller = new AbortController();
   running.set(tid, controller);
@@ -122,7 +154,22 @@ async function run(sid, tid) {
       log(t, "宿主已开始执行 · " + t.engine);
     });
     const t = structuredClone(find(find(state.spaces, sid).tasks, tid));
+    const loop = s.loops?.find((loop) => loop.id === t.fde?.loopId);
+    if (loop && !loop.deletedAt && !t.fde.diagnosis.diagnosisVersion) {
+      const latest = fdeContext(s, loop);
+      t.fde = latest.context;
+      const known = new Set(t.inputs.map((d) => d.id));
+      for (const id of latest.docIds) {
+        if (known.has(id)) continue;
+        const { title, body, files = [] } = find(s.docs, id);
+        t.inputs.push({ id, title, body, files });
+      }
+    }
+    t.graphProposalsAllowed = !t.privateOwner;
     await augmentTask(t, controller.signal);
+    const evidenceBot = s.assistants.some((a) => a.id === t.assistant && a.marketRole === "fde-evidence");
+    if ((loop || evidenceBot) && t.engine !== "local")
+      await hydrateEvidenceInputs(folder, s, t, controller.signal);
     if (!executionAvailable()) return;
     const current = find(find(state.spaces, sid).tasks, tid);
     if (current.status !== "running" || current.epoch !== epoch) return;
@@ -180,6 +227,7 @@ async function run(sid, tid) {
           metering((current) =>
             updateMeasurement(current, epoch, reading, rates),
           ),
+        graphSnapshot(s),
       );
       engineCompleted = true;
       controller.steer = null;
@@ -213,6 +261,12 @@ async function run(sid, tid) {
       } catch {}
     }
     finishRun(sid, tid, epoch, (s, t) => {
+      let actionText = "";
+      if (decision && (Object.hasOwn(decision, "collect") || Object.hasOwn(decision, "graphProposals"))) {
+        const notices = applyFdeResponse(s, t, decision);
+        for (const note of notices) log(t, note);
+        actionText = notices.join("\n") || "本轮没有新增采集卡或图谱提案。";
+      }
       if (typeof decision?.handoff === "string" && decision.handoff.trim()) {
         requestHandoff(s, t, decision.handoff.trim().slice(0, 900));
         return;
@@ -235,7 +289,11 @@ async function run(sid, tid) {
         return;
       }
       const delivery =
-        t.engine === "local" ? { body, files: [] } : readDelivery(body);
+        t.engine === "local" ? { body, files: [] }
+          : actionText ? readDelivery(JSON.stringify({
+              delivery: [decision.delivery, actionText].filter((text) => typeof text === "string" && text).join("\n\n"),
+              files: decision.files ?? [],
+            })) : readDelivery(body);
       const commit = checkpoint(
         cwd,
         t.id,
@@ -364,6 +422,9 @@ const assets = new Map([
     "market-catalog.js",
     "market-connectors.js",
     "desk-plans.js",
+    "fde-loops.js",
+    "enterprise-graph.js",
+    "fde.css",
   ].map((file) => [
     "/" + file,
     [file, file.endsWith(".js") ? "text/javascript" : "text/css"],
@@ -385,6 +446,8 @@ const assets = new Map([
 ]);
 const executionCommands = new Set([
   "task.create",
+  "loop.startSession",
+  "message.toSession",
   "task.fork",
   "task.resume",
   "task.revise",
@@ -645,6 +708,36 @@ async function handle(req, res, paired = false) {
         ),
       );
     }
+    if (req.method === "GET" && path === "/api/loops") {
+      const s = find(visibleSpaces, url.searchParams.get("space"));
+      const key = url.searchParams.get("id");
+      return json(res, 200, key ? { loop: find(s.loops, key) } : { loops: s.loops });
+    }
+    if (req.method === "GET" && path.startsWith("/api/graph")) {
+      const s = find(visibleSpaces, url.searchParams.get("space"));
+      const graph = graphSnapshot(s);
+      const q = url.searchParams;
+      if (path === "/api/graph")
+        return json(res, 200, queryGraph(graph, {
+          query: q.get("q") || "", kind: q.get("kind") || "", nodeId: q.get("node") || "",
+          offset: Number(q.get("offset") || 0),
+        }));
+      if (path === "/api/graph/trace")
+        return json(res, 200, traceProcess(graph, {
+          nodeId: q.get("node"), direction: q.get("direction") || "both",
+          depth: Number(q.get("depth") ?? 4),
+        }));
+      if (path === "/api/graph/export") {
+        const format = q.get("format") ?? "json";
+        const body = exportGraph(graph, format);
+        res.writeHead(200, {
+          "Content-Type": format === "json" ? "application/json; charset=utf-8" : "text/markdown; charset=utf-8",
+          "Content-Disposition": 'attachment; filename="daily-enterprise-graph.' +
+            (format === "json" ? "json" : "md") + '"',
+        });
+        return res.end(body);
+      }
+    }
     if (req.method === "GET" && path === "/api/library") {
       const q = new URL(req.url, "http://localhost").searchParams;
       return json(
@@ -780,6 +873,7 @@ async function handle(req, res, paired = false) {
       );
     delete params.actorId;
     delete params.actorName;
+    delete params.sourceMessage;
     check(
       typeof requestId === "string" && /^[a-zA-Z0-9-]{8,80}$/.test(requestId),
       "缺少有效请求编号",
@@ -953,7 +1047,9 @@ export async function startHost({ publicKey, clock } = {}) {
   check(state.format === 1, "不支持的数据版本");
   license = createLicense({ folder, publicKey, clock });
   change((next) => {
-    for (const s of next.spaces)
+    for (const s of next.spaces) {
+      initializeLoops(s);
+      initializeGraph(s);
       for (const t of s.tasks) {
         recoverMeasurements(t);
         if (t.status === "running") {
@@ -962,6 +1058,7 @@ export async function startHost({ publicKey, clock } = {}) {
           log(t, "上次宿主在执行中退出，可从已有记录继续");
         }
       }
+    }
   });
   site = siteListener(() => state.spaces);
   delete process.env.DAILY_WORKBENCH_STRIPE_SECRET;

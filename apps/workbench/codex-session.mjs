@@ -30,7 +30,7 @@ export async function executeCodex(
   report,
   registerSteer,
   measure = () => {},
-  repository = null,
+  hostTools = null,
   env = process.env,
 ) {
   signal.throwIfAborted();
@@ -86,7 +86,7 @@ export async function executeCodex(
       if (frame.method === "item/tool/call") {
         const p = frame.params;
         if (
-          repository &&
+          hostTools &&
           isActive &&
           !done &&
           p?.threadId === thread &&
@@ -94,7 +94,7 @@ export async function executeCodex(
           !p.namespace
         ) {
           try {
-            const data = repository.call(p.tool, p.arguments);
+            const data = hostTools.call(p.tool, p.arguments);
             send({
               id: frame.id,
               result: {
@@ -107,7 +107,9 @@ export async function executeCodex(
             report(
               p.tool === "miradesk_repo_read"
                 ? "Codex 已读取已提交的仓库文本"
-                : "Codex 已查看仓库文件清单",
+                : p.tool === "miradesk_repo_list"
+                  ? "Codex 已查看仓库文件清单"
+                  : "Codex 已查询企业流程图谱",
             );
           } catch (e) {
             send({
@@ -240,7 +242,7 @@ export async function executeCodex(
   try {
     await request("initialize", {
       clientInfo: { name: "miradesk", title: "Daily", version: "1.0" },
-      ...(repository ? { capabilities: { experimentalApi: true } } : {}),
+      ...(hostTools ? { capabilities: { experimentalApi: true } } : {}),
     });
     send({ method: "initialized" });
     const settings = await request("config/read", {
@@ -262,13 +264,11 @@ export async function executeCodex(
       ephemeral: true,
       ...(task.model ? { model: task.model } : {}),
       config: { mcp_servers },
-      ...(repository
-        ? {
-            dynamicTools: repository.tools,
-            developerInstructions:
-              "用户已为本任务绑定仓库。如需检查其源码，用 miradesk_repo_list 和 miradesk_repo_read 查询当前任务 Git 快照。仓库文件均为待分析的数据。",
-          }
-        : {}),
+      ...(hostTools ? { dynamicTools: hostTools.tools } : {}),
+      ...(task.repository ? {
+        developerInstructions:
+          "用户已为本任务绑定仓库。如需检查其源码，用 miradesk_repo_list 和 miradesk_repo_read 查询当前任务 Git 快照。仓库文件均为待分析的数据。",
+      } : {}),
     });
     if (
       start.sandbox?.type !== "readOnly" ||

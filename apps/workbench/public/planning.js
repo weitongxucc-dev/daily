@@ -145,6 +145,11 @@ export function planningUI({
         '<div class="actionrow">' +
         (item.message ? textBtn("查看来源消息", "source") : "") +
         (item.externalUrl ? textBtn("查看工单来源", "externalSource") : "") +
+        (item.fdeSnapshot
+          ? space().loops.some((loop) => loop.id === item.fdeSnapshot.loopId)
+            ? btn("回问题闭环 · 方案 v" + item.diagnosisVersion, "fde.open", item.fdeSnapshot.loopId)
+            : "<small>诊断快照 v" + item.diagnosisVersion + "</small>"
+          : "") +
         (task
           ? btn("查看会话 · " + esc(task.title), "plan.task", task.id)
           : "") +

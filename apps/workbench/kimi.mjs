@@ -10,7 +10,7 @@ export function kimiCommand(env = process.env) {
 // Claim the delegated surfaces so Kimi cannot fall back to its local shell.
 export function kimiTurn(
   target,
-  { cwd, prompt, model, signal, report = () => {}, env = process.env },
+  { cwd, prompt, model, signal, report = () => {}, env = process.env, mcpServers = [] },
 ) {
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {
@@ -134,7 +134,7 @@ export function kimiTurn(
           if (result?.protocolVersion !== 1)
             throw new Error("Kimi ACP 协议版本不兼容");
           report("Kimi ACP 已连接");
-          request("session/new", { cwd, mcpServers: [] });
+          request("session/new", { cwd, mcpServers });
           break;
         case "session/new": {
           if (typeof result?.sessionId !== "string" || !result.sessionId)

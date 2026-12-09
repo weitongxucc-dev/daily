@@ -47,7 +47,7 @@ function options(items, selected, onChange) {
 }
 
 // Construct only known elements; raw HTML, links and image URLs remain text.
-export function markdownPreview(value) {
+export function markdownPreview(value, tableView) {
   const article = el("article", undefined, "markdownPreview");
   const appendInline = (node, text) => {
     const tokens = text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/g);
@@ -74,7 +74,12 @@ export function markdownPreview(value) {
     article.append(p);
     paragraph = [];
   }
-  for (const text of value.split(/\r?\n/)) {
+  const lines = value.split(/\r?\n/);
+  const tableCells = (text) => text.trim().replace(/^\||\|$/g, "").split("|").map((cell) => cell.trim());
+  const rowPattern = /\|/;
+  let tableIndex = 0;
+  for (let line = 0; line < lines.length; line++) {
+    const text = lines[line];
     if (/^\s*```/.test(text)) {
       finishParagraph();
       block = null;
@@ -91,6 +96,41 @@ export function markdownPreview(value) {
     if (code) {
       code.append(document.createTextNode(text + "\n"));
       continue;
+    }
+    const separator = lines[line + 1];
+    if (tableView && rowPattern.test(text) && separator && rowPattern.test(separator)) {
+      const header = tableCells(text), markers = tableCells(separator);
+      if (header.length > 1 && markers.length === header.length &&
+          markers.every((cell) => /^:?-{3,}:?$/.test(cell))) {
+        finishParagraph();
+        block = null;
+        listKind = "";
+        const table = el("table");
+        const tableHead = table.createTHead().insertRow();
+        for (const value of header) {
+          const cell = el("th");
+          cell.scope = "col";
+          appendInline(cell, value);
+          tableHead.append(cell);
+        }
+        const rows = [];
+        line++;
+        while (lines[line + 1] && rowPattern.test(lines[line + 1]) &&
+          tableCells(lines[line + 1]).length === header.length) {
+          rows.push(tableCells(lines[++line]));
+        }
+        const view = tableView(tableIndex++, rows.length);
+        const body = table.createTBody();
+        for (const cells of rows.slice(0, view.visibleRows)) {
+          const row = body.insertRow();
+          for (const cell of cells) appendInline(row.insertCell(), cell);
+        }
+        const wrap = el("div", undefined, "bubble-table");
+        wrap.append(table);
+        article.append(wrap);
+        if (view.controls) article.insertAdjacentHTML("beforeend", view.controls);
+        continue;
+      }
     }
     const heading = /^(#{1,6})\s+(.+)$/.exec(text),
       item = /^\s*(?:([-+*])|\d+\.)\s+(.+)$/.exec(text);

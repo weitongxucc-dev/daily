@@ -31,12 +31,13 @@ export function changeMessage(space, op, params) {
     if (entry.body === params.text.trim()) return entry.id;
     entry.body = params.text.trim();
     entry.editedAt = new Date().toISOString();
-  } else if (op === "message.withdraw") {
+  } else if (op === "message.withdraw" || op === "message.delete") {
     if (entry.poll) {
       delete space.pollBoxes?.[entry.id];
       delete entry.poll;
     }
-    entry.body = "已撤回一条消息";
+    entry.body = op === "message.delete" ? "已删除一条消息" : "已撤回一条消息";
+    if (op === "message.delete") entry.deleted = true;
     entry.withdrawn = true;
     for (const key of [
       "docs",

@@ -95,7 +95,8 @@ try {
   await page.getByRole("button", { name: "回原消息" }).click();
   const sourceMessage = page.locator("#msg-" + source);
   await sourceMessage.hover();
-  await sourceMessage.getByRole("button", { name: "转为事项" }).click();
+  await sourceMessage.getByRole("button", { name: "更多", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "转为事项" }).click();
   await page.getByLabel("事项标题").fill("清理字段");
   await page.getByLabel("截止日期").fill("2027-01-02");
   await page.getByLabel("标签（以逗号分开）").fill("样例");

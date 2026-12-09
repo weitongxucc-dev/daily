@@ -8,8 +8,13 @@ import { directoryRows } from "../public/market-connectors.js";
 test("助手市场从一次宿主命令成团加入；重复、角色重叠及助手改名均不生成副本", () => {
   const state = initial(),
     space = state.spaces[0];
-  assert.equal(roles.length, 19);
-  assert.equal(teams.length, 8);
+  assert.equal(roles.length, 23);
+  assert.equal(teams.length, 9);
+  assert.equal(teams[0].id, "fde");
+  assert.deepEqual(
+    space.assistants.filter((a) => a.marketRole?.startsWith("fde-")).map((a) => a.marketRole),
+    teams[0].roleIds,
+  );
   assert.equal(new Set(directoryRows.map(([id]) => id)).size, 185);
   const install = (kind, id) =>
     runCommand(state, "assistant.installMarket", {
@@ -19,6 +24,8 @@ test("助手市场从一次宿主命令成团加入；重复、角色重叠及�
       engine: "codex",
     });
   const initialAgents = space.assistants.length;
+  install("team", "fde");
+  assert.equal(space.assistants.length, initialAgents);
   install("team", "global");
   install("team", "global");
   assert.equal(space.assistants.length, initialAgents + 4);

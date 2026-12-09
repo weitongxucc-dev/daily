@@ -2,6 +2,8 @@ export const places = [
   ["chat", "消息"],
   ["tasks", "会话"],
   ["docs", "资料库"],
+  ["loops", "问题闭环"],
+  ["graph", "企业图谱"],
   ["members", "成员"],
   ["items", "事项"],
   ["plugins", "插件"],
@@ -13,6 +15,8 @@ export const glyphs = {
   monitor: "M3 4h18v13H3z M12 17v4 M8 21h8",
   chat: "M21 11.4a9 9 0 0 1-9.2 9.3c-1.6 0-3-.3-4.3-.9l-5 1.2 1.3-4.6a9.2 9.2 0 1 1 17.2-5z",
   tasks: "M4 4h16v16H4z M7 8h10 M7 12h5 M8 16h1 M13 16h1",
+  loops: "M20 9a8 8 0 0 0-14-3L3 9m0-5v5h5 M4 15a8 8 0 0 0 14 3l3-3m0 5v-5h-5",
+  graph: "M12 6v5m-6 6v-6h12v6 M9 2h6v4H9z M3 17h6v4H3z M15 17h6v4h-6z",
   members:
     "M3 20v-2c0-4 12-4 12 0v2 M9 4a3.5 3.5 0 1 1 0 7 3.5 3.5 0 1 1 0-7 M16 4a3.5 3.5 0 0 1 0 7 M17 14q5 0 5 5",
   items: "M3 4h5v5H3z M12 7h9 M3 16l2 2 4-5 M12 16h9",

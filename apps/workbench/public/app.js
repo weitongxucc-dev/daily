@@ -21,6 +21,8 @@ import { createLibrary } from "./library.js";
 import { planningUI } from "./planning.js";
 import { pollsUI } from "./polls.js";
 import { createLicenseUI } from "./license-ui.js";
+import { loopPages } from "./fde-loops.js";
+import { graphPages } from "./enterprise-graph.js";
 import { createDiscovery } from "./discovery.js";
 const $ = (q) => document.querySelector(q);
 const esc = (v) =>
@@ -391,24 +393,32 @@ function taskCard(t) {
   );
 }
 const expandedBodies = new Set();
+const expandedTables = new Set();
+const bubbleObserver = new ResizeObserver((entries) => {
+  for (const { target } of entries) {
+    const container = target.parentElement;
+    const toggle = container.nextElementSibling;
+    const overflowing = target.getBoundingClientRect().height > container.clientHeight + 1;
+    toggle.hidden = !overflowing && !container.classList.contains("expanded");
+    container.classList.toggle("clipped", overflowing);
+  }
+});
 function bubble(m) {
-  const long = m.body.length > 1000 || m.body.split("\n").length > 14;
   const expanded = expandedBodies.has(m.id);
-  const text =
-    long && !expanded
-      ? m.body.split("\n").slice(0, 14).join("\n").slice(0, 750)
-      : m.body;
-  const content = markdownPreview(text);
-  return (
-    '<div class="prose bubble' +
-    (m.withdrawn ? " tombstone" : "") +
-    '">' +
-    content.outerHTML +
-    (long
-      ? button(expanded ? "收起" : "展开全文", "body-toggle", m.id, "textbtn")
-      : "") +
-    "</div>"
-  );
+  const content = markdownPreview(m.body, (index, count) => {
+    const key = m.id + ":" + index, open = expandedTables.has(key);
+    return {
+      visibleRows: open ? count : 6,
+      controls: count > 6 ? button(open ? "收起表格" : "展开其余 " + (count - 6) + " 行",
+        "table-toggle", key, "textbtn") : "",
+    };
+  });
+  content.id = "msg-body-" + m.id;
+  return '<div class="prose bubble' + (m.withdrawn ? " tombstone" : "") + '">' +
+    '<div class="bubble-frame' + (expanded ? " expanded" : "") + '">' + content.outerHTML +
+    '</div><button class="textbtn bubble-toggle" type="button" data-act="body-toggle" data-id="' + esc(m.id) +
+    '" aria-controls="' + esc(content.id) + '" aria-expanded="' + expanded + '"' + (expanded ? "" : " hidden") +
+    ">" + (expanded ? "收起全文 ⌃" : "展开全文 ⌄") + "</button></div>";
 }
 function dayLabel(value) {
   const d = new Date(value);
@@ -475,22 +485,20 @@ function message(m) {
         ),
       )
       .join("") +
-    '<div class="msgtools">' +
-    button("回复", "reply", m.id, "textbtn") +
-    button("话题", "thread", m.id, "textbtn") +
-    planning.messageLink(r, m) +
-    (!m.withdrawn
-      ? button(m.pinned ? "取消置顶" : "置顶", "pin", m.id, "textbtn")
-      : "") +
-    (!m.withdrawn ? button("更多", "mail.message", m.id, "textbtn") : "") +
-    (!m.withdrawn && !t && !m.relatedTask
-      ? button("转为任务", "convert", m.id, "textbtn")
-      : "") +
-    "</div></div></article>"
+    (!m.withdrawn ? '<div class="msgtools" role="group" aria-label="消息快捷操作">' +
+      (state.actorRole !== "viewer"
+        ? button("👍 赞", "mail.react", m.id + ":👍", "textbtn") +
+          ib("reply", "引用回复", "reply", m.id)
+        : "") +
+      ib("chat", "在话题中回复", "thread", m.id) +
+      ib("more", "更多", "mail.message", m.id) +
+      "</div>" : "") +
+    "</div></article>"
   );
 }
 function chatView() {
   const r = room(),
+    visibleMessages = r.messages.filter((m) => !m.deleted),
     inputDocs = selectedDocs(),
     a = assistant(r.assistantId),
     parent = r.messages.find((m) => m.id === replyId);
@@ -527,11 +535,10 @@ function chatView() {
         "</div>"
       : "") +
     '<section class="timeline scrollarea">' +
-    (r.messages.length
-      ? r.messages
-          .map(
+    (visibleMessages.length
+      ? visibleMessages.map(
             (m, i) =>
-              (!i || dayLabel(m.at) !== dayLabel(r.messages[i - 1].at)
+              (!i || dayLabel(m.at) !== dayLabel(visibleMessages[i - 1].at)
                 ? '<div class="dayline">' + esc(dayLabel(m.at)) + "</div>"
                 : "") +
               (v.unreadStart === m.id
@@ -895,6 +902,13 @@ function listView() {
   return publisher.catalog();
 }
 const turnModes = new Map();
+function sessionSource(source) {
+  const original = S().channels.find((room) => room.id === source.channel)?.messages
+    .find((message) => message.id === source.id && !message.withdrawn);
+  return original
+    ? button("原消息 · " + esc(source.author), "found", source.channel + ":" + source.id, "quote")
+    : '<small>' + esc(source.author + " · " + date(source.at)) + "</small>";
+}
 function sessionQueue(t) {
   const queue = t.followups || [];
   if (!queue.length && !t.queueHeld) return "";
@@ -928,8 +942,9 @@ function sessionQueue(t) {
         (item, i) =>
           '<li><p class="prose">' +
           esc(item.text) +
-          '</p><div class="actions">' +
-          actions(item, i) +
+          "</p>" +
+          (item.sourceMessage ? sessionSource(item.sourceMessage) : "") +
+          '<div class="actions">' + actions(item, i) +
           "</div></li>",
       )
       .join("") +
@@ -1046,6 +1061,11 @@ function taskView() {
     esc(t.prompt) +
     "</p>" +
     discovery.history(t) +
+    (t.fde && s.loops.some((loop) => loop.id === t.fde.loopId)
+      ? button("回问题闭环", "fde.open", t.fde.loopId) : "") +
+    (t.messageSources?.length ? '<details class="fde-session-sources"><summary>投递来源（' +
+      t.messageSources.length + '）</summary><ul class="fde-rows">' +
+      t.messageSources.map((source) => "<li>" + sessionSource(source) + "</li>").join("") + "</ul></details>" : "") +
     (t.inputs.length
       ? "<h3>任务资料</h3>" +
         t.inputs
@@ -1164,6 +1184,9 @@ function render() {
     end = active?.selectionEnd;
   const oldScope = active?.closest("#rail,#side,#main,#inspect")?.id;
   const oldAction = oldScope && active?.dataset.act;
+  const draftField = active?.form?.id === "fde-diagnosis-form" ? active.name : "";
+  const fdeScroll = new Map([...document.querySelectorAll("[data-fde-scroll]")]
+    .map((pane) => [pane.dataset.fdeScroll, pane.scrollTop]));
   const oldId = active?.dataset.id ?? "";
   const area = $(".scrollarea"),
     prevScroll = area?.scrollTop || 0,
@@ -1200,6 +1223,10 @@ function render() {
       $("#main .scrollarea")?.insertAdjacentHTML("beforebegin", notice);
   }
   $("#inspect").innerHTML = desk.panel(tab);
+  if (!task()) pages[tab]?.bind?.();
+  bubbleObserver.disconnect();
+  for (const body of document.querySelectorAll(".bubble-frame > .markdownPreview"))
+    bubbleObserver.observe(body);
   if (task() && panel === "files")
     reviewDock.mount($("#reviewDockSlot"), S(), task());
   if (tab === "docs" && !task()) library.bindFilters();
@@ -1236,10 +1263,18 @@ function render() {
         : same
           ? prevScroll
           : 0;
+  if (same) {
+    for (const pane of document.querySelectorAll("[data-fde-scroll]"))
+      pane.scrollTop = fdeScroll.get(pane.dataset.fdeScroll) || 0;
+  }
   if (next?.classList.contains("timeline"))
     next.addEventListener("scroll", queueVisibleRead, { passive: true });
   queueVisibleRead();
-  if (
+  if (same && draftField) {
+    const field = document.getElementById("fde-diagnosis-form")?.elements.namedItem(draftField);
+    field?.focus({ preventScroll: true });
+    if (sel !== null && sel !== undefined) field?.setSelectionRange(sel, end);
+  } else if (
     active?.matches("input[type=search],input[type=text],textarea") &&
     focus &&
     same
@@ -1501,6 +1536,8 @@ async function act(name, id) {
     return;
   }
   if (name.startsWith("desk.")) return desk.act(name, id, tab);
+  if (name.startsWith("fde.")) return fdePages.act(name, id);
+  if (name.startsWith("graph.")) return enterprisePages.act(name, id);
   if (name.startsWith("market.")) return marketPages.act(name, id);
   if (name.startsWith("files.")) return filePages.act(name, id);
   if (name.startsWith("plans.")) return planPages.act(name, id);
@@ -1533,9 +1570,23 @@ async function act(name, id) {
         toast("已复制本轮交付");
       }
       return;
-    case "body-toggle":
-      if (expandedBodies.has(id)) expandedBodies.delete(id);
-      else expandedBodies.add(id);
+    case "body-toggle": {
+      const control = document.querySelector('.bubble-toggle[data-id="' + CSS.escape(id) + '"]');
+      if (!control) return;
+      const expanded = !expandedBodies.has(id);
+      if (expanded) expandedBodies.add(id);
+      else expandedBodies.delete(id);
+      control.previousElementSibling.classList.toggle("expanded", expanded);
+      control.setAttribute("aria-expanded", String(expanded));
+      control.textContent = expanded ? "收起全文 ⌃" : "展开全文 ⌄";
+      return;
+    }
+    case "table-toggle":
+      if (expandedTables.has(id)) expandedTables.delete(id);
+      else {
+        expandedTables.add(id);
+        expandedBodies.add(id.split(":")[0]);
+      }
       render();
       return;
     case "emoji-pick":
@@ -1799,6 +1850,7 @@ async function act(name, id) {
     case "pin": {
       const m = r.messages.find((m) => m.id === id);
       await cmd("message.pin", { channel: r.id, id, pinned: !m.pinned });
+      if (d.open) d.close();
       return;
     }
     case "thread": {
@@ -2337,25 +2389,59 @@ async function mailAction(name, id) {
             "</div>"
           : "") +
           '<div class="checks">' +
+          button("复制正文", "mail.copy", id) +
           button(saved ? "取消收藏" : "收藏消息", "mail.save", id) +
           bridges.shareButton(m) +
           (writable
             ? button("转发到其他对话", "mail.forward", id) +
+              button("发给会话", "mail.toSession", id) +
+              button("发给问题闭环", "mail.toLoop", id) +
+              button(m.pinned ? "取消置顶" : "置顶", "pin", id) +
+              planning.messageLink(r, m) +
+              (!m.task && !m.relatedTask ? button("转为任务", "convert", id) : "") +
               button(m.resolved ? "重新打开" : "标为已解决", "mail.resolve", id)
             : "") +
           button("从这里标为未读", "mail.unread", r.id + ":" + id) +
           (owned
             ? (m.poll ? "" : button("编辑正文", "mail.edit", id)) +
-              button("撤回消息", "mail.withdraw", id)
+              button("撤回消息", "mail.withdraw", id) +
+              button("删除消息", "mail.delete", id)
             : "") +
           "</div>",
       );
       return;
     }
+    case "mail.copy":
+      await navigator.clipboard.writeText(msg(r.id, id).body);
+      hide();
+      toast("已复制正文");
+      return;
+    case "mail.toSession":
+    case "mail.toLoop": {
+      const m = msg(r.id, id);
+      const owner = m.privateOwner || r.privateOwner;
+      const isLoop = name === "mail.toLoop";
+      const choices = isLoop
+        ? s.loops.filter((loop) => loop.stage !== "closed")
+        : s.tasks.filter((task) => !["accepted", "archived"].includes(task.status) &&
+          (!owner || (task.privateOwner || s.channels.find((c) => c.id === task.channel)?.privateOwner) === owner));
+      if (!choices.length) throw Error(isLoop ? "请先创建进行中的问题闭环" : "当前可见范围内没有可接收消息的会话");
+      const title = isLoop ? "发给问题闭环" : "发给会话";
+      modal(title, select(isLoop ? "目标闭环" : "目标会话", "to", choices.map((row) => [row.id, row.title])) +
+        (isLoop && owner ? '<p class="fde-muted">这条私信线索仅自己可见。</p>' : "") +
+        '<p class="prose">' + esc(m.body.slice(0, 180)) + '</p><p class="fde-error" data-form-error role="alert"></p>',
+      async (f) => {
+        await cmd(isLoop ? "message.toLoop" : "message.toSession", { channel: r.id, id, to: f.get("to") });
+        toast(isLoop ? "已投递到问题闭环" : "已加入会话队列");
+      }, "投递");
+      return;
+    }
     case "mail.edit":
-    case "mail.withdraw": {
+    case "mail.withdraw":
+    case "mail.delete": {
       const m = msg(r.id, id),
-        withdraw = name === "mail.withdraw";
+        withdraw = name !== "mail.edit",
+        deleting = name === "mail.delete";
       const params = {
         space: s.id,
         channel: r.id,
@@ -2363,16 +2449,17 @@ async function mailAction(name, id) {
         expectedRevision: m.editRevision || 0,
       };
       modal(
-        withdraw ? "撤回这条消息？" : "编辑消息",
+        deleting ? "删除这条消息？" : withdraw ? "撤回这条消息？" : "编辑消息",
         withdraw
-          ? "<p>原位置将显示撤回提示。已有的话题回复、转发和关联任务会保留。</p>"
+          ? deleting ? "<p>消息将从消息流移除，保留已有回复和事项的来源关系。</p>"
+            : "<p>原位置将显示撤回提示。已有的话题回复、转发和关联任务会保留。</p>"
           : field("正文", "text", m.body, true),
         (f) =>
           cmd(
-            withdraw ? "message.withdraw" : "message.edit",
+            name.replace("mail.", "message."),
             withdraw ? params : { ...params, text: f.get("text") },
           ),
-        withdraw ? "撤回" : "保存",
+        deleting ? "删除" : withdraw ? "撤回" : "保存",
       );
       return;
     }
@@ -3063,7 +3150,11 @@ const pageCtx = {
 const filePages = createFilesPages(pageCtx),
   marketPages = createMarketPages(pageCtx),
   planPages = createPlanPages(pageCtx);
+const fdePages = loopPages({ ...pageCtx, date });
+const enterprisePages = graphPages(pageCtx);
 const pages = {
+  loops: fdePages,
+  graph: enterprisePages,
   docs: filePages,
   workspace: filePages,
   members: marketPages,

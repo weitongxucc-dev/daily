@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { taskTools } from "./toolbox.mjs";
 import { catalogRoles, installedRole } from "./public/market-catalog.js";
+import {
+  addLoopIntake, fdeContext, findFde, initializeLoops, linkLoopSession, loopCommand,
+} from "./fde-loops.mjs";
+import { initializeGraph, graphCommand } from "./enterprise-graph.mjs";
 import { itemCommand } from "./planning.mjs";
 import { pollCommand } from "./polls.mjs";
 import { configureRate } from "./usage.mjs";
@@ -80,7 +84,7 @@ export function space(name) {
       "local",
     ),
   ];
-  return {
+  const result = {
     id: id(),
     name,
     assistants,
@@ -92,6 +96,10 @@ export function space(name) {
     docs: [],
     schedules: [],
   };
+  initializeLoops(result);
+  initializeGraph(result);
+  installTemplates(result, "team", "fde", "codex");
+  return result;
 }
 export function initial() {
   return {
@@ -232,6 +240,30 @@ function prioritizeFollowup(t, item) {
       : "已保留当前执行，补充要求将在下一轮优先处理",
   );
 }
+function installTemplates(space, kind, templateId, runner) {
+  const templates = catalogRoles(kind, templateId);
+  for (const template of templates) {
+    if (installedRole(space, template)) continue;
+    const a = assistant(template.name, template.role, runner);
+    a.marketRole = template.id;
+    space.assistants.push(a);
+    space.channels.push(channel(a.name, a.id));
+  }
+  return installedRole(space, templates[0]).id;
+}
+
+export function messageSource(space, input) {
+  const room = find(space.channels, input.channel);
+  const message = find(room.messages, input.id);
+  check(!message.withdrawn, "消息已撤回或删除");
+  return {
+    source: { channel: room.id, id: message.id, author: message.author, at: message.at },
+    body: message.body,
+    docIds: [...new Set([...(message.docs || []), message.artifact].filter(Boolean))],
+    privateOwner: message.privateOwner || room.privateOwner || null,
+  };
+}
+
 export function runCommand(state, op, p) {
   if (op === "space.create") {
     const value = space(string(p.name, "空间名", 64));
@@ -241,10 +273,48 @@ export function runCommand(state, op, p) {
   const s = find(state.spaces, p.space);
   if (op === "usage.rate") return configureRate(s, p);
   if (op.startsWith("poll.")) return pollCommand(s, op, p, message);
-  if (op.startsWith("item.")) return itemCommand(s, op, p, makeTask);
+  if (op.startsWith("item.")) {
+    const result = itemCommand(s, op, p, makeTask);
+    if (op === "item.dispatch") {
+      const item = find(s.items, p.id);
+      if (item.fdeSnapshot) {
+        const loop = findFde(s.loops, item.fdeSnapshot.loopId, "问题闭环");
+        const t = find(s.tasks, result);
+        const { context, docIds } = fdeContext(s, loop, item.fdeSnapshot);
+        t.fde = context;
+        t.inputs.push(...docIds.map((id) => {
+          const { title, body, files = [] } = find(s.docs, id);
+          return { id, title, body, files };
+        }));
+      }
+    }
+    return result;
+  }
+  if (op === "loop.startSession") {
+    const loop = findFde(s.loops, p.id, "问题闭环");
+    check(!loop.deletedAt, "问题闭环已删除");
+    check(loop.stage !== "closed", "请先重开已消项的闭环");
+    const room = find(s.channels, p.channel);
+    check(!room.privateOwner, "请选择空间共享频道");
+    const { context, docIds } = fdeContext(s, loop);
+    const t = makeTask(s, room, find(s.assistants, p.assistant), p.text, docIds, null, p);
+    t.fde = context;
+    linkLoopSession(loop, t.id);
+    return t.id;
+  }
+  if (op.startsWith("loop.")) return loopCommand(s, op, p);
+  if (op.startsWith("graph.")) return graphCommand(s, op, p);
+  if (op === "message.toLoop")
+    return addLoopIntake(findFde(s.loops, p.to, "问题闭环"), messageSource(s, p));
+  if (op === "message.toSession") {
+    const entry = messageSource(s, p);
+    return runCommand(state, "session.enqueue", {
+      ...p, id: p.to, text: entry.body, sourceMessage: entry.source,
+    });
+  }
   if (op.startsWith("mailbox.") || op === "message.react")
     return mailboxCommand(s, op, p);
-  if (["message.edit", "message.withdraw", "message.resolve"].includes(op))
+  if (["message.edit", "message.withdraw", "message.delete", "message.resolve"].includes(op))
     return changeMessage(s, op, p);
   if (op.startsWith("skill.")) return skillCommand(s, op, p);
   if (op === "message.forward") {
@@ -265,16 +335,7 @@ export function runCommand(state, op, p) {
     }).id;
   }
   if (op === "assistant.installMarket") {
-    const templates = catalogRoles(p.kind, p.id);
-    const runner = engine(p.engine);
-    for (const template of templates) {
-      if (installedRole(s, template)) continue;
-      const a = assistant(template.name, template.role, runner);
-      a.marketRole = template.id;
-      s.assistants.push(a);
-      s.channels.push(channel(a.name, a.id));
-    }
-    return installedRole(s, templates[0]).id;
+    return installTemplates(s, p.kind, p.id, engine(p.engine));
   }
   if (op === "assistant.save") {
     const name = string(p.name, "助手名", 48),
@@ -444,6 +505,10 @@ export function runCommand(state, op, p) {
       const queue = (t.followups ??= []);
       check(queue.length < 100, "队列已满，请先处理现有消息");
       const item = { id: id(), text, at: now() };
+      if (p.sourceMessage) {
+        item.sourceMessage = p.sourceMessage;
+        (t.messageSources ??= []).push({ ...p.sourceMessage, queueId: item.id, at: item.at });
+      }
       queue.push(item);
       advanceFollowup(t);
       return item.id;
