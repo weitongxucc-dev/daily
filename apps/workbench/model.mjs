@@ -9,6 +9,7 @@ import {
 } from "./fde-loops.mjs";
 import { initializeGraph, graphCommand } from "./enterprise-graph.mjs";
 import { assignmentFor, delegateCommand, recordReviewDelivery } from "./delegation.mjs";
+import { prepareReviewedDelivery } from "./review-delivery.mjs";
 import { itemCommand, linkReferencedItem } from "./planning.mjs";
 import { pollCommand } from "./polls.mjs";
 import { configureRate } from "./usage.mjs";
@@ -384,6 +385,7 @@ export function runCommand(state, op, p, requireExecution) {
     return entry.id;
   }
   if (op === "usage.rate") return configureRate(s, p);
+  if (op === "item.prepareReviewedDelivery") return prepareReviewedDelivery(s, p);
   if (op.startsWith("poll.")) return pollCommand(s, op, p, message);
   if (["item.decideReview", "item.inviteReviewer", "item.delegate", "item.releaseDelegation", "item.revokeEvidence", "item.cancelDelegation"].includes(op)) return delegateCommand(s, op, p);
   if (op.startsWith("item.")) {

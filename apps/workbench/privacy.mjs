@@ -80,6 +80,7 @@ export function synchronizePrivacy(s) {
   for (const d of s.docs) {
     register(d);
     inherits(d, d.task);
+    inherits(d, d.reviewedSource?.item);
   }
   for (const i of s.items || []) {
     register(i);
@@ -88,6 +89,7 @@ export function synchronizePrivacy(s) {
     inherits(i, i.task);
     inherits(i, i.sourceSession?.task);
     inherits(i, i.sourceSession?.doc);
+    inherits(i, i.reviewedSource?.item);
   }
   for (const j of s.schedules) {
     register(j);
