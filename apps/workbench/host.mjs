@@ -229,7 +229,7 @@ async function run(sid, tid, pendingItem, reviewId) {
       pending = [];
       if (batch.length)
         finishRun(sid, tid, epoch, (_, current) => {
-          for (const entry of batch) log(current, entry, "engine");
+          for (const entry of batch) log(current, entry, "engine", epoch);
         });
     }
     function report(entry) {
@@ -272,7 +272,7 @@ async function run(sid, tid, pendingItem, reviewId) {
         (input) => metering((current) => reserveDiagnostic(current, epoch, input)),
         (reading) => metering((current) => {
           Object.assign(current.diagnosticRuns.find((r) => r.epoch === epoch), reading);
-          updateMeasurement(current, epoch, reading, rates);
+          updateMeasurement(current, epoch, { ...reading, fromResponse: true }, rates);
         })) : await execute(
         t,
         previous,
@@ -398,7 +398,7 @@ async function run(sid, tid, pendingItem, reviewId) {
       const notice = stopped || (t.diagnostic && /^诊断/.test(e.message)) ? e.message : failureNotice(e.message);
       t.status = stopped ? "paused" : "failed";
       if (stopped) t.budgetStop = notice;
-      if (notice === originalReplyFailed) {
+      if (!t.delegatedItem && t.origin && !t.diagnostic) {
         message(find(s.channels, t.channel), notice, "Daily", { reply: t.origin, relatedTask: t.id });
       }
       reportDelegatedRun(s, t, notice);

@@ -28,10 +28,12 @@ test("restored drafts, mismatched epochs and interrupted runs never borrow a pre
 test("metering uses only completed measurements for the recorded run", () => {
   const run = { epoch: 3, started: "2026-12-08T08:00:00Z", finished: "2026-12-08T08:00:09Z",
     status: "completed", counts: { input: 12, output: 0 } };
-  assert.equal(measuredRun({ usage: [run] }, { runEpoch: 3 }), "用时 9 秒 · 输入 12 / 输出 0 token");
+  assert.equal(measuredRun({ usage: [run] }, { runEpoch: 3 }), "配置模型 未记录 · 实际模型未上报 · 用时 9 秒 · 输入 12 / 输出 0 token");
   assert.equal(measuredRun({ usage: [run] }, {}), "");
   assert.equal(measuredRun({ usage: [{ ...run, status: "failed" }] }, { runEpoch: 3 }), "");
-  assert.equal(measuredRun({ usage: [{ ...run, counts: null }] }, { runEpoch: 3 }), "用时 9 秒");
+  assert.equal(measuredRun({ usage: [{ ...run, counts: null }] }, { runEpoch: 3, model: "旧配置" }), "配置模型 旧配置 · 实际模型未上报 · 用时 9 秒 · 用量未上报");
+  const receipt = { ...run, requestedModel: "alias", reportedModel: "provider-v2" };
+  assert.match(measuredRun({ usage: [receipt] }, { runEpoch: 3 }), /配置模型 alias · 实际模型 provider-v2/);
 });
 test("projection excludes raw errors, unknown streams and adapter payloads before sending to clients", () => {
   const events = [event("reasoning SECRET", "engine"), event("SECRET", "reasoning"),

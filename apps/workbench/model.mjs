@@ -777,6 +777,8 @@ export function runCommand(state, op, p, requireExecution) {
       t.epoch++;
       t.status = "paused";
       log(t, "已暂停，可从已保存的上下文重新执行");
+      if (t.origin && !t.delegatedItem && !t.diagnostic)
+        message(find(s.channels, t.channel), "本轮已暂停，可在工作会话中继续执行。", "Daily", { reply: t.origin, relatedTask: t.id });
       break;
     case "task.answer": {
       check(t.status === "waiting" && t.question, "此问题已经处理");

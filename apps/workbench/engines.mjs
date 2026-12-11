@@ -8,7 +8,8 @@ import { callGraphTool, graphTools, nodeKinds, edgeKinds } from "./enterprise-gr
 import { spawn, spawnSync } from "node:child_process";
 import { executeCodex } from "./codex-session.mjs";
 import { repositoryReader } from "./worktrees.mjs";
-import { engineEvents } from "./engine-events.mjs";
+import { engineEvents, unknownModel } from "./engine-events.mjs";
+import { modelUnavailable } from "./public/agent-turn.js";
 import { kimiCommand, kimiTurn } from "./kimi.mjs";
 import { resolveLocalAgent } from "./scanner.mjs";
 
@@ -259,7 +260,11 @@ async function executeEngine(task, previous, cwd, signal, report, registerSteer,
       signal.removeEventListener("abort", abort);
       if (signal.aborted || expired)
         return reject(new Error(expired ? "引擎执行超时" : "本轮已中止"));
-      if (code !== 0)
+      if (code !== 0) {
+        try { events.finish(); } catch (error) {
+          if (error.message === modelUnavailable) return reject(error);
+        }
+        if (unknownModel.test(stderr)) return reject(new Error(modelUnavailable));
         return reject(
           new Error(
             task.engine +
@@ -271,6 +276,7 @@ async function executeEngine(task, previous, cwd, signal, report, registerSteer,
                 : "请检查本机引擎、网络及可用额度。"),
           ),
         );
+      }
       try {
         const text = events.finish();
         if (typeof text !== "string" || !text.trim() || text.length > 200000)
