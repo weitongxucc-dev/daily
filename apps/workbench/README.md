@@ -38,7 +38,7 @@ Windows 联验通过两套隔离宿主完成。配对管理员从搜索进入邀
 
 ```powershell
 npm.cmd --prefix apps/workbench run build:win
-$env:MIRADESK_TEST_EXE = (Resolve-Path 'apps/workbench/release/Daily-0.4.2-win-x64/Daily.exe').Path
+$env:MIRADESK_TEST_EXE = (Resolve-Path 'apps/workbench/release/Daily-0.4.3-win-x64/Daily.exe').Path
 node apps/workbench/test/settings-pages.mjs
 ```
 
@@ -67,7 +67,7 @@ Windows Electron 使用临时空间和离线资料归档员完成了 W-17 合成
 ## FDE 问题闭环与企业图谱
 
 1. 在「问题闭环」新建一条客户问题，或从消息的「更多」把原始线索送入指定闭环。也可以把消息排入现有会话。来源引用保留在目的位置，私信投递继续遵循原有可见范围。
-2. 用「请助手参与」邀请诊断或取证助手，或直接派发采集卡。将访谈转录、制度文件和台账导入资料库，再在卡片回填时关联。附件解析支持 PDF 文本层与 XLSX。宿主使用本机 `pdftotext` 和 Python 3，按页、行或工作表与单元格标注来源。扫描件需要另行提供 OCR 文本。
+2. 用「请助手参与」邀请诊断或取证助手，或直接派发采集卡。将访谈转录、制度文件和台账导入资料库，再在卡片回填时关联。附件解析支持 PDF 文本层与 XLSX。宿主使用本机 `pdftotext` 和 Python 3，按页、行或工作表与单元格标注来源。Windows 会优先使用 PATH 中的 PDF 取文工具，也能读取 Git for Windows 标准安装目录自带的版本。扫描件需要另行提供 OCR 文本。
 3. 在右侧编辑诊断、软件或非软件方案、业务基线及待拆事项。选定方案后生成带诊断版本和证据快照的本地事项。事项执行可继续走原有的派单、交付稿和审查流程。
 4. 观察期结束后，在闭环录入观察结果、样本数和客户反馈，再由交付人员决定观察、迭代或消项。全部事项完成后，业务决定仍等待交付人员记录。
 5. 在「企业图谱」核对待确认提案、编辑企业事实和查看上下游。已确认的图谱可以导出 JSON 或 Markdown。Agent 用 `daily_graph_query`、`daily_graph_process_trace` 和 `daily_graph_glossary` 读取本空间的确认快照。
@@ -94,7 +94,7 @@ llama-server -m "C:\models\review.gguf" -a daily-review --host 127.0.0.1 --port 
 
 ```powershell
 npm.cmd --prefix apps/workbench run build:win
-$env:MIRADESK_TEST_EXE = (Resolve-Path 'apps/workbench/release/Daily-0.4.2-win-x64/Daily.exe').Path
+$env:MIRADESK_TEST_EXE = (Resolve-Path 'apps/workbench/release/Daily-0.4.3-win-x64/Daily.exe').Path
 $env:DAILY_TEST_DIAGNOSIS_MODEL = 'daily-review'
 node apps/workbench/test/desktop-pages.mjs
 ```
@@ -120,7 +120,7 @@ Windows 桌面验收使用隔离宿主和合成台账。脚本依次验证待审
 
 ```powershell
 npm.cmd --prefix apps/workbench run build:win
-$env:MIRADESK_TEST_EXE = (Resolve-Path 'apps/workbench/release/Daily-0.4.2-win-x64/Daily.exe').Path
+$env:MIRADESK_TEST_EXE = (Resolve-Path 'apps/workbench/release/Daily-0.4.3-win-x64/Daily.exe').Path
 node apps/workbench/test/review-write-ui.mjs
 ```
 

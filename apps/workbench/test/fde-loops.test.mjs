@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -365,13 +365,31 @@ test("重启真实宿主恢复闭环、采集答复、事项快照、确认图�
   }
 });
 
+test("Windows 优先使用 PATH 中的 PDF 取文工具，也可发现 Git 安装目录", { skip: process.platform !== "win32" }, async () => {
+  const { pdfTextCommand } = await import("../fde-inputs.mjs");
+  const root = mkdtempSync(join(tmpdir(), "daily-pdf-command-"));
+  try {
+    const env = { ProgramFiles: root, PATH: "" };
+    assert.equal(pdfTextCommand(env), "pdftotext");
+    for (const folder of [join(root, "Git", "mingw64", "bin"), join(root, "Git", "ucrt64", "bin"), join(root, "PDF Tools")]) {
+      mkdirSync(folder, { recursive: true });
+      const file = join(folder, "pdftotext.exe");
+      writeFileSync(file, "");
+      if (folder.endsWith("PDF Tools")) env.PATH = '"' + folder + '"';
+      assert.equal(pdfTextCommand(env), file);
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("取证读取实际 PDF 文本层和 XLSX 单元格并保留原始资料 ID", async (t) => {
   const { spawnSync } = await import("node:child_process");
   const { mkdirSync, readFileSync } = await import("node:fs");
-  const { hydrateEvidenceInputs } = await import("../fde-inputs.mjs");
+  const { hydrateEvidenceInputs, pdfTextCommand } = await import("../fde-inputs.mjs");
   const { saveMedia } = await import("../media.mjs");
   const python = process.platform === "win32" ? "python" : "python3";
-  if (spawnSync(python, ["-V"]).error || spawnSync("pdftotext", ["-v"]).error) {
+  if (spawnSync(python, ["-V"]).error || spawnSync(pdfTextCommand(), ["-v"]).error) {
     t.skip("测试需可用的 pdftotext 与 Python 3");
     return;
   }

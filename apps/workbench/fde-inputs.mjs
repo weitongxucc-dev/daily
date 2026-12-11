@@ -1,11 +1,25 @@
 import { execFile } from "node:child_process";
-import { join } from "node:path";
+import { existsSync } from "node:fs";
+import { delimiter, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 const exec = promisify(execFile);
 const parser = fileURLToPath(new URL("./fde-xlsx.py", import.meta.url));
 const outputLimit = 60000;
+
+export function pdfTextCommand(env = process.env) {
+  if (process.platform !== "win32") return "pdftotext";
+  const folders = (env.PATH || env.Path || "").split(delimiter)
+    .map(folder => folder.trim().replace(/^"|"$/g, ""));
+  if (env.ProgramFiles && isAbsolute(env.ProgramFiles)) {
+    for (const runtime of ["ucrt64", "mingw64"]) {
+      folders.push(join(env.ProgramFiles, "Git", runtime, "bin"));
+    }
+  }
+  return folders.filter(isAbsolute).map(folder => join(folder, "pdftotext.exe"))
+    .find(file => existsSync(file)) || "pdftotext";
+}
 
 export async function readWorkbook(folder, doc, signal) {
   if (!/^[a-f0-9]{64}$/.test(doc?.blob?.sha) || !/\.xlsx$/i.test(doc.title)) throw Error("工作簿原件不可用");
@@ -160,7 +174,7 @@ function formatPDF(text) {
 async function attachmentText(doc, file, signal) {
   const options = { signal, timeout: 15000, windowsHide: true, maxBuffer: 1024 * 1024 };
   if (doc.blob.mime === "application/pdf") {
-    const { stdout } = await exec("pdftotext", ["-f", "1", "-l", "30", "-layout", "-enc", "UTF-8", file, "-"], options);
+    const { stdout } = await exec(pdfTextCommand(), ["-f", "1", "-l", "30", "-layout", "-enc", "UTF-8", file, "-"], options);
     if (!stdout.trim()) return "PDF 没有可提取的文本层，请在资料库补充 OCR 文本或人工转录。";
     return "PDF 文本层 · 前 30 页以内。P 和 L 分别为页码和提取后的行号。\n" + formatPDF(stdout);
   }
