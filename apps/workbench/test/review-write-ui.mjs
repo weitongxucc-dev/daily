@@ -7,7 +7,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { _electron } from "playwright-core";
 import { workbenchWindow } from "./main-window.mjs";
-import { fixtureTLS, seedEvidence, until } from "./network-fixture.mjs";
+import { fixtureTLS, seedOriginals, until } from "./network-fixture.mjs";
+import { checkpoint, captureFailure } from "./journey-receipt.mjs";
 import { verifyReceiptBrowser } from "./client-receipts-ui.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -114,24 +115,61 @@ try {
     DAILY_WORKBENCH_TLS_CERT: tls.cert, DAILY_WORKBENCH_TLS_KEY: tls.key, DAILY_WORKBENCH_SITE_PORT: "" };
   delete env.ELECTRON_RUN_AS_NODE;
   await startHost();
-  space = (await snapshot()).id;
-  const grant = await seedEvidence({ snapshot, command, upload });
+  const blank = await snapshot();
+  space = blank.id;
+  assert.equal(blank.tasks.length, 0);
+  assert.equal(blank.items.length, 0);
+  await desktop();
+  if (binary) assert.equal(await app.evaluate(({ app }) => app.isPackaged), true);
+  checkpoint("空白顾问空间", { space, items: 0, sessions: 0 });
+  const grant = await seedOriginals({ snapshot, command, upload });
   workbook = grant.workbook.doc;
   reviewer = grant.assistant;
   const docs = [grant.interview.doc, workbook];
-  topic = await command("message.send", { channel: grant.channel, text: "W-17 原话题：核对首次人工响应" });
-  item = await command("item.create", { channel: grant.channel, message: topic, title: "W-17 审批复核" });
+  stage = "在频道将访谈和表格附到原话题";
+  const main = page.locator("#main");
+  await page.locator('#rail [data-id="chat"]').click();
+  await page.locator("#side").getByRole("button", { name: /工作频道/ }).first().click();
+  await main.locator('[data-act="attach"]').click();
+  await dialog().getByLabel("I-01.wav", { exact: true }).check();
+  await dialog().getByLabel("W-17.xlsx", { exact: true }).check();
+  await dialog().getByRole("button", { name: "确定", exact: true }).click();
+  const question = "核对访谈与工单中的首次人工响应，保留出处。";
+  await main.getByRole("textbox", { name: "消息或任务要求" }).fill(question);
+  await main.getByRole("button", { name: "发送", exact: true }).click();
+  const source = await until(async () => (await snapshot()).channels.find(c => c.id === grant.channel).messages.find(m => m.body === question), Boolean);
+  topic = source.id;
+  assert.deepEqual(source.docs.toSorted(), docs.toSorted());
+  assert.equal((await snapshot()).items.length, 0);
+  checkpoint(stage, { topic, interview: docs[0], workbook });
+  stage = "从原消息转为事项并邀请审查";
+  const message = page.locator("#msg-" + topic);
+  await message.hover();
+  await message.getByRole("button", { name: "更多", exact: true }).click();
+  await dialog().getByRole("button", { name: "转为事项", exact: true }).click();
+  await dialog().getByLabel("事项标题").fill("W-17 审批复核");
+  await dialog().getByRole("button", { name: "创建事项" }).click();
+  item = await until(async () => (await snapshot()).items.find(i => i.message === topic)?.id, Boolean);
+  await dialog().getByRole("button", { name: "评论", exact: true }).click();
+  const reviewerName = blank.assistants.find(a => a.id === reviewer).name;
+  await dialog().getByLabel("评论", { exact: true }).fill("@" + reviewerName + " 核对 W-17 首次人工响应。");
+  await dialog().getByRole("button", { name: "发表", exact: true }).click();
+  await dialog().getByLabel("I-01.wav · v2").check();
+  await dialog().getByLabel("W-17.xlsx · v1").check();
+  await dialog().getByRole("button", { name: "确认邀请" }).click();
+  const reviewId = await until(async () => (await snapshot()).items.find(i => i.id === item).reviews?.[0]?.id, Boolean);
+  const run = await until(async () => (await snapshot()).tasks.find(t => t.reviewId === reviewId && t.versions.length)?.id, Boolean);
+  const review = { id: reviewId, run };
+  checkpoint(stage, { item, topic, review: reviewId, run });
 
   stage = "桌面提交待审批";
-  const review = await invite(docs);
-  await desktop();
-  await fromTopic();
   await dialog().getByRole("button", { name: "申请本机写入" }).click();
   await dialog().getByLabel("工单编号").fill("W-17");
   await dialog().getByRole("button", { name: "提交审批" }).click();
   await dialog().getByText("W-17 · 待审批").waitFor();
   const pending = (await snapshot()).items.find(i => i.id === item).reviewWrites[0];
   const id = pending.id;
+  checkpoint(stage, { item, write: id });
   assert.equal(pending.review, review.id);
   assert.deepEqual(calls(), []);
   assert.deepEqual(receipts(), []);
@@ -162,6 +200,7 @@ try {
   await startHost();
   await until(snapshot, s => writeOn(s, id).status === "completed");
   const result = await assertFinished(id);
+  checkpoint(stage, { write: id, evidence: result.evidence, receipt: result.receipt, origin: topic, calls: calls().length });
   const params = { id: item, write: id };
   assert.equal(await command("item.approveReviewWrite", params, approvedRequest), id);
   assert.equal(await command("item.approveReviewWrite", params), id);
@@ -209,6 +248,8 @@ try {
   const verdict = await decide(review, false);
   assert.equal(verdict.before.summary, hypothesis);
   assert.ok(verdict.citations.some(c => c.cell === "C2" && c.quote === "09:12"));
+  checkpoint("对照旧诊断并采纳审查稿", { item, topic, review: review.id, draft: verdict.draft, decision: verdict.id,
+    workbook, cells: verdict.citations.filter(c => c.cell).map(c => c.cell) });
   await dialog().getByRole("button", { name:"根据定案准备交付" }).click();
   await dialog().getByRole("button", { name:"打开交付稿" }).waitFor();
   const savedDelivery = (await getItem()).decisions.at(-1).delivery;
@@ -226,10 +267,12 @@ try {
   assert.deepEqual(doc.reviewedSource.decisions, partial ? [verdict.id, partial.id] : [verdict.id]);
   assert.equal(doc.reviewedSource.solution, solution.id);
   assert.equal(reopened.channels.flatMap(c => c.messages).find(m => m.id === solution.message).reply, topic);
+  stage = "客户签收固定 v2，负责人查看回执";
   const signed = await verifyReceiptBrowser({ base, space, cmd: command, data,
     reviewed: { id:doc.id, title:doc.title, summary, binary } });
   assert.equal(signed.doc, doc.id);
   assert.equal(signed.sourceRevision, 2);
+  checkpoint("客户签收固定稿", { item, topic, decision: verdict.id, solution: solution.id, doc: doc.id, revision: signed.sourceRevision, customer: signed.actorId });
   console.log("同单固定稿次签收", JSON.stringify({ item, topic, draft:verdict.draft, review:review.id,
     decision:verdict.id, solution:solution.id, doc:doc.id, evidence: result.evidence, write:id,
     signedBy:signed.actorId, version:signed.version, customerQuote:signed.quote }));
@@ -291,8 +334,10 @@ try {
   assert.equal((await getWrite(failed)).evidence, undefined);
   assert.equal((await getWrite(failed)).receipt, undefined);
   assert.deepEqual(pageErrors, []);
+  checkpoint("取消、失败及不确定写入验证", { item, canceled, failed, calls: calls().length });
   console.log("PASS 已知失败可重试；冲突文件保持原样，结果待确认只核对回执，不重新写入");
 } catch (error) {
+  await captureFailure(page, stage);
   console.error(stage);
   throw error;
 } finally {
