@@ -162,7 +162,7 @@ function App() {
           <span className="brand-mark" aria-hidden="true">
             D
           </span>
-          <strong>Daily</strong>
+          <strong>Daily 研究与审计原型</strong>
         </div>
         <div className="breadcrumbs">
           <span className="workspace-name" title={workspaceRoot}>
@@ -260,7 +260,7 @@ function App() {
               <p className="empty-state">
                 {desktop
                   ? "请先在当前项目创建任务，或通过命令检索打开已有任务。"
-                  : "在 Daily 桌面端打开工作区后可查看本地任务。"}
+                  : "在 Daily 研究与审计原型中打开工作区后可查看本地任务。"}
               </p>
             )}
             {activeView === "issue" && issue && desktop && (

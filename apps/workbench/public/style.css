@@ -848,6 +848,38 @@ dialog textarea {
   padding: 8px 10px;
   border-radius: 6px;
 }
+.assistant-picker-results {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+  max-block-size: min(52vh, 24rem);
+  overflow: auto;
+  padding: 2px;
+}
+.assistant-picker-row.btn {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px;
+  text-align: start;
+  white-space: normal;
+}
+.assistant-picker-row strong,
+.assistant-picker-row small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.assistant-picker-row small {
+  margin-top: 4px;
+  color: var(--mute);
+  line-height: 1.45;
+}
+.assistant-picker-dm {
+  color: var(--accent);
+  white-space: nowrap;
+}
 dialog select[multiple] {
   min-height: 70px;
 }

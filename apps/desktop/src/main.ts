@@ -6,7 +6,6 @@ import { assertTrustedIpcSender } from "./main/ipc-security.ts";
 import type { AgentCreateInput, AgentUpdateInput } from "../../../packages/runtime/src/agent-store.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const isDevelopment = Boolean(process.env.VITE_DEV_SERVER_URL);
 let mainWindow: BrowserWindow | undefined;
 let runtimeService: DailyRuntimeService;
 
@@ -20,7 +19,7 @@ function createWindow() {
     height: 940,
     minWidth: 1120,
     minHeight: 720,
-    title: "Daily",
+    title: "Daily 研究与审计原型",
     backgroundColor: "#f6f7f9",
     webPreferences: {
       contextIsolation: true,
@@ -29,11 +28,7 @@ function createWindow() {
     },
   });
 
-  if (isDevelopment) {
-    void window.loadURL(process.env.VITE_DEV_SERVER_URL!);
-  } else {
-    void window.loadFile(path.join(__dirname, "../../../../apps/desktop/dist/index.html"));
-  }
+  void window.loadFile(path.join(__dirname, "../../../../apps/desktop/dist/index.html"));
 
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith("https://")) {
@@ -51,7 +46,7 @@ else void app.whenReady().then(() => {
   ipcMain.handle("app:get-runtime", () => ({
     platform: process.platform,
     version: app.getVersion(),
-    mode: isDevelopment ? "development" : "production",
+    mode: "production",
   }));
   ipcMain.handle("rea:get-config", (event) => {
     assertTrustedSender(event);
