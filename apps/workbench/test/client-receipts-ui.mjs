@@ -5,13 +5,15 @@ import { _electron } from "playwright-core";
 import { workbenchWindow } from "./main-window.mjs";
 import { interviewBody, sampleBody, corrected } from "./response-time-case.mjs";
 
-export async function verifyReceiptBrowser({ base, space, cmd, data }) {
+export async function verifyReceiptBrowser({ base, space, cmd, data, reviewed }) {
   const cwd = fileURLToPath(new URL("..", import.meta.url));
   const customer = await cmd("member.save", { name: "客户复核员", role: "viewer" });
-  const title = "资料库定稿 · 首次响应诊断 I-01 / W-17";
-  const docId = await cmd("doc.save", { title, body: interviewBody });
-  const evidence = sampleBody.split("\n")[1];
-  await cmd("doc.edit", { id: docId, expectedRevision: 1, title,
+  const title = reviewed?.title ?? "资料库定稿 · 首次响应诊断 I-01 / W-17";
+  const docId = reviewed?.id ?? await cmd("doc.save", { title, body: interviewBody });
+  const evidence = reviewed?.summary ?? sampleBody.split("\n")[1];
+  const diagnosis = reviewed?.summary ?? corrected;
+  const line = reviewed ? 1 : 3;
+  if (!reviewed) await cmd("doc.edit", { id: docId, expectedRevision: 1, title,
     body: [interviewBody, sampleBody, corrected].join("\n") });
   async function snapshot() {
     const state = await (await fetch(base + "/api/state")).json();
@@ -20,7 +22,7 @@ export async function verifyReceiptBrowser({ base, space, cmd, data }) {
   async function publication() {
     return (await snapshot()).publications.find((p) => p.clientDelivery && p.versions[0].doc === docId);
   }
-  const app = await _electron.launch({ cwd, executablePath: process.env.DAILY_RECEIPT_BROWSER,
+  const app = await _electron.launch({ cwd, executablePath: reviewed?.binary || process.env.DAILY_RECEIPT_BROWSER,
     args: [".", "--disable-gpu", "--user-data-dir=" + join(data, "receipt-ui")],
     env: { ...process.env, DAILY_WORKBENCH_PORT: new URL(base).port, DAILY_WORKBENCH_DATA: data } });
   try {
@@ -40,6 +42,14 @@ export async function verifyReceiptBrowser({ base, space, cmd, data }) {
     };
     await docs.click();
     await results.getByRole("button", { name: title, exact: true }).click();
+    if (reviewed) {
+      await btn("编辑 Markdown").click();
+      const body = await dialog.getByLabel("Markdown 正文").inputValue();
+      assert.ok(body.includes(evidence) && body.includes("记录!B2") && body.includes("记录!C2"));
+      await dialog.getByLabel("Markdown 正文").fill(body + "\n\n客户确认范围：单笔工单。");
+      await btn("保存版本").click();
+      await dialog.getByText(/草稿 v2/).waitFor();
+    }
     await btn("标为定稿").click();
     await btn("确认定稿").click();
     await dialog.getByText(/定稿 v2 · 我/).waitFor();
@@ -80,7 +90,7 @@ export async function verifyReceiptBrowser({ base, space, cmd, data }) {
     const page = await waiting;
     await page.getByLabel("本机显示的配对码").fill(codes[1]);
     await page.getByRole("button", { name: "连接", exact: true }).click();
-    await page.getByText(corrected, { exact: true }).waitFor();
+    await page.getByText(diagnosis, { exact: true }).waitFor();
     assert.equal(page.url(), codes[2]);
     assert.ok(!(await page.locator("body").innerText()).includes("内部 v3"));
     await btn("关闭").click();
@@ -97,7 +107,7 @@ export async function verifyReceiptBrowser({ base, space, cmd, data }) {
     assert.equal((await page.reload()).status(), 200);
     await page.getByText(evidence, { exact: true }).waitFor();
     assert.ok(!(await page.locator("body").innerText()).includes("内部 v3"));
-    await page.getByLabel("原文行号").fill("3");
+    await page.getByLabel("原文行号").fill(String(line));
     await page.getByLabel("理由").fill("据 W-17 的两个时间戳签收，整体超时率待补样本。");
     const submitted = page.waitForResponse((r) => r.url() === codes[2] && r.request().method() === "POST");
     await page.getByRole("button", { name: "签收此稿" }).click();
@@ -125,11 +135,12 @@ export async function verifyReceiptBrowser({ base, space, cmd, data }) {
     const archiveWindow = owner.waitForEvent("popup");
     await row.getByRole("link", { name: "回看冻结原稿" }).click();
     const archive = await archiveWindow;
-    await archive.getByText(corrected, { exact: true }).waitFor();
-    assert.equal(await archive.locator("ol li").nth(2).innerText(), evidence);
+    await archive.getByText(diagnosis, { exact: true }).waitFor();
+    assert.equal(await archive.locator("ol li").nth(line - 1).innerText(), evidence);
     assert.ok(!(await archive.locator("body").innerText()).includes("内部 v3"));
     assert.equal((await page.reload()).status(), 410);
-    assert.ok(!(await page.locator("body").innerText()).includes(corrected));
+    assert.ok(!(await page.locator("body").innerText()).includes(diagnosis));
+    return receipt;
   } finally {
     await app.close();
   }

@@ -256,6 +256,9 @@ export function planningUI({
         "</div>" +
         '<div class="actionrow">' +
         (item.message ? textBtn("查看来源消息", "source") : "") +
+        (item.reviewedSource ? btn("查看研究定案", "plan.history", item.reviewedSource.item) +
+          btn("打开交付稿", "doc", item.reviewedSource.doc) +
+          item.reviewedSource.evidence.map((id) => btn("查看执行证据 · " + esc(space().docs.find(d => d.id === id)?.title || "回执"), "doc", id)).join("") : "") +
         (item.sourceDelivery ? btn("查看第 " + item.sourceDelivery.version + " 稿 · 第 " +
           (item.sourceDelivery.line + 1) + " 行", "doc", item.sourceDelivery.doc) : "") +
         (item.sourceSession?.doc ? btn("转为事项时的第 " + item.sourceSession.version + " 稿", "doc", item.sourceSession.doc) : "") +
@@ -423,7 +426,9 @@ export function planningUI({
         '</strong><p class="prose">' + esc(c.quote) + "</p>" +
         btn(c.kind === "audio" ? "定位到录音" : c.kind === "sheet" ? "定位到单元格" : "核对原文位置",
           "plan.citation", item.id + ":" + d.id + ":" + index) + "</blockquote>").join("") +
-      btn("打开第 " + d.draftVersion + " 稿审查意见", "doc", d.draft) + "</article>").join("");
+      btn("打开第 " + d.draftVersion + " 稿审查意见", "doc", d.draft) +
+      (d.delivery ? btn("查看方案交付", "plan.detail", d.delivery.item) :
+        d === item.decisions.at(-1) && item.mayDecideReview ? btn("根据定案准备交付", "plan.prepareDelivery", item.id + ":" + d.id) : "") + "</article>").join("");
     modal(label(item) + " · 诊断对照", history + btn("返回事项", "plan.detail", item.id));
   }
 
@@ -529,6 +534,11 @@ export function planningUI({
       case "plan.decision":
         decisionForm(item, item.reviews.find((r) => r.id === id.split(":")[1]), id.split(":")[2]);
         return;
+      case "plan.prepareDelivery": {
+        const solution = await cmd("item.prepareReviewedDelivery", { id: item.id, decision: id.split(":")[1], expectedRevision: item.revision });
+        detail(itemBy(solution));
+        return;
+      }
       case "plan.draftHistory":
         decisionHistory(item, id.split(":")[1]);
         return;
