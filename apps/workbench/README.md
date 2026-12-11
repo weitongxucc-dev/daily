@@ -29,6 +29,10 @@ macOS 和 Windows 均可使用 `npm run desktop`。用 `node host.mjs` 启动宿
 
 Windows x64 便携版已用隔离空间核验。宿主将字号设为 125% 后重载，根字号为 20px，并通过设备表单签发配对码。两个独立 Chrome 会话通过回环 HTTPS 配对。管理员用方向键选中助手模型并保存，访客搜索同一词只看到用量筛选。访客保存的个人关键词在管理员会话中为空。管理员降为访客时，已打开的模型表单退回原搜索词。输入「终端字体」显示空结果，可清除后继续。[管理员搜索结果](../../docs/screenshots/settings-search-admin.png) · [访客搜索结果](../../docs/screenshots/settings-search-viewer.png)
 
+在「空间与组网」，管理员可搜索并聚焦对端名片、允许派单的成员、来源邀请，以及当前连接可用的撤权、离网和批准回传按钮。组网面板打开时降级为协作者或访客，原搜索词保留，管理控件移除，仍可刷新当前身份可见的状态。
+
+Windows 联验通过两套隔离宿主完成。配对管理员从搜索进入邀请表单，并用对端名片成功发出邀请。打开组网面板后依次降为协作者、访客，同一 Chrome 会话重送先前成功的邀请请求。复用原请求编号和换用新编号均返回 HTTP 403，宿主仅保留原邀请记录。两个宿主在同一台 Windows 电脑上经回环 HTTPS 连接。[组网邀请字段](../../docs/screenshots/settings-network-admin.png) · [降级后的组网面板](../../docs/screenshots/settings-network-demoted.png)
+
 可用已安装的 Chrome、OpenSSL 与工作台桌面依赖复跑。测试创建临时空间及角色，退出时清理。Windows 便携版在仓库根目录运行以下命令。
 
 ```powershell

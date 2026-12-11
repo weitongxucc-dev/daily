@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, _electron } from "playwright-core";
 import { workbenchWindow } from "./main-window.mjs";
+import { host as networkHost } from "./network-fixture.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const binary = process.env.MIRADESK_TEST_EXE;
@@ -19,7 +20,7 @@ if (shots) mkdirSync(shots, { recursive: true });
 const snapshot = (page, name) => shots && page.locator("#dialog").screenshot({ path: join(shots, name + ".png") });
 const openssl = existsSync("C:/Program Files/Git/usr/bin/openssl.exe") ? "C:/Program Files/Git/usr/bin/openssl.exe" : "openssl";
 const errors = [];
-let host, app, browser;
+let host, peer, app, browser;
 try {
   const cert = join(data, "cert.pem"), key = join(data, "key.pem");
   execFileSync(openssl, ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=127.0.0.1",
@@ -163,19 +164,69 @@ try {
   await enter(admin, "关键词", '[name="words"]');
   assert.equal(await admin.locator('[name="words"]').inputValue(), "");
   await enter(admin, "默认模型", '#assistantModelFields [name="model"]');
-  const adminMember = (await state()).spaces[0].members.find(m => m.role === "admin");
-  const downgrade = await owner.request.post(base + "/api/command", { data: {
-    requestId: crypto.randomUUID(), op: "member.save",
-    params: { space: (await state()).spaces[0].id, id: adminMember.id, name: adminMember.name, role: "viewer" },
-  } });
-  assert.ok(downgrade.ok());
+  const mainSpace = (await state()).spaces[0];
+  const adminMember = mainSpace.members.find(m => m.role === "admin");
+  async function changeRole(role) {
+    const response = await owner.request.post(base + "/api/command", { data: {
+      requestId: crypto.randomUUID(), op: "member.save",
+      params: { space: mainSpace.id, id: adminMember.id, name: adminMember.name, role },
+    } });
+    assert.ok(response.ok());
+    await admin.waitForFunction(async (role) => (await (await fetch("/api/state")).json()).actorRole === role, role);
+  }
+  await changeRole("viewer");
   await admin.getByText("没有匹配的设置", { exact: true }).waitFor();
   assert.equal(await query(admin).inputValue(), "默认模型");
   assert.equal(await admin.locator('#assistantModelFields [name="model"]').count(), 0);
   console.log("PASS 管理员降为访客后退出已打开的模型表单，并按保留的搜索词重新筛选");
+
+  await changeRole("admin");
+  await admin.getByText("没有匹配的设置", { exact: true }).waitFor({ state: "hidden" });
+  await enter(admin, "接受邀请", '[name="invitation"]');
+  await enter(admin, "组网状态", '[data-act="mesh.refresh"]');
+  await enter(admin, "组网邀请", '[name="peer"]');
+  await snapshot(admin, "settings-network-admin");
+  peer = await networkHost("settings-peer");
+  const peerCard = (await peer.snapshot()).network.card;
+  await admin.locator('[name="peer"]').fill(JSON.stringify(peerCard));
+  const created = admin.waitForResponse(res => res.url().endsWith("/api/command") &&
+    res.request().postDataJSON()?.op === "mesh.invite");
+  await admin.getByRole("button", { name: "生成邀请" }).click();
+  const response = await created;
+  assert.equal(response.status(), 200);
+  const invitationRequest = response.request().postDataJSON();
+  const { id: linkId } = await response.json();
+  const networkButton = '[data-act="mesh.revokeExecute"][data-id="' + linkId + '"]';
+  await enter(admin, "撤销执行授权", networkButton);
+  await admin.locator(networkButton).press("Enter");
+  await admin.getByRole("heading", { name: "撤销执行授权", exact: true }).waitFor();
+  await back(admin, "撤销执行授权");
+  await enter(admin, "撤销执行授权", networkButton);
+  await changeRole("member");
+  await admin.getByText("没有匹配的设置", { exact: true }).waitFor();
+  for (const role of ["member", "viewer"]) {
+    if (role === "viewer") await changeRole(role);
+    await admin.getByRole("heading", { name: "空间与组网" }).waitFor();
+    assert.equal(await query(admin).inputValue(), "撤销执行授权");
+    assert.equal(await admin.locator('[data-act^="mesh."]:not([data-act="mesh.refresh"])').count(), 0);
+    for (const request of [invitationRequest, { ...invitationRequest, requestId: crypto.randomUUID() }]) {
+      const rejected = await admin.evaluate(async (data) => {
+        const res = await fetch("/api/command", { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(data) });
+        const identity = await (await fetch("/api/state")).json();
+        return { status: res.status, actorId: identity.actorId, role: identity.actorRole };
+      }, request);
+      assert.deepEqual(rejected, { status: 403, actorId: adminMember.id, role });
+    }
+    assert.deepEqual((await state()).spaces[0].network.links.map(link => link.id), [linkId]);
+  }
+  await snapshot(admin, "settings-network-demoted");
+  await enter(admin, "组网状态", '[data-act="mesh.refresh"]');
+  console.log("PASS 组网邀请和接收字段、撤销执行授权按钮可定位。降级后保留搜索词，原会话的原请求及新编号请求均返回 403。");
   assert.deepEqual(errors, []);
   console.log("PASS HTTPS 访客筛选用量、查看全局授权、保存个人关键词；身份间隔离，受限字段隐藏");
 } finally {
+  await peer?.close();
   await browser?.close();
   await app?.close();
   if (host && host.exitCode === null && host.signalCode === null) {

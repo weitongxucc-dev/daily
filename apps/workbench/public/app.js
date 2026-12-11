@@ -236,7 +236,14 @@ async function load() {
   sid = S().id;
   roomId = room().id;
   render();
-  if (recheckSettings) await operations.settings(recheckSettings.value);
+  if (recheckSettings) {
+    if ($("#dialog [data-network-panel]")) {
+      mesh.panel();
+      $("#settingsQuery").focus();
+    } else {
+      await operations.settings(recheckSettings.value);
+    }
+  }
   planning.refreshDetail();
 }
 async function cmd(op, p = {}) {
@@ -3272,7 +3279,7 @@ function applyFontSize() {
 }
 applyFontSize();
 document.documentElement.dataset.theme = localStorage.theme || "auto";
-const mesh = spaceNetworkUI({ state: () => state, space: S, room, modal, button, esc, select, field, cmd, reload: load });
+const mesh = spaceNetworkUI({ state: () => state, space: S, room, modal, settingsModal, button, esc, select, field, cmd, reload: load });
 const bridges = bridgesUI({
   settingsModal,
   state: () => state,
