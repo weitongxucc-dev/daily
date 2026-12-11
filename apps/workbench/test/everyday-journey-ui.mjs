@@ -23,6 +23,18 @@ try {
   assert.equal(await app.evaluate(({ app }) => app.isPackaged), true);
   page = await workbenchWindow(app, h.base);
   page.setDefaultTimeout(12000);
+  stage = "正式主窗与状态岛核对本机 IPC";
+  const keys = await page.evaluate(() => window.dailyDesktopKeys.windowShortcut());
+  assert.equal(keys.key, "Control+Alt+D");
+  const visible = await page.evaluate(() => window.dailyIslandSettings.visible());
+  assert.equal(typeof visible, "boolean");
+  const islandWindow = await until(() => app.windows().find(w => w.url() === h.base + "/island.html"), Boolean);
+  assert.equal(await islandWindow.evaluate(() => window.dailyIsland.visible()), visible);
+  // A fresh profile has never opened a Notepad draft. The native review service
+  // returns this domain error only after authorizing the main workbench caller.
+  await assert.rejects(page.evaluate(space => window.miraDeskReview.preview(space, crypto.randomUUID()), initial.id),
+    /请先用记事本打开这份资料/);
+  checkpoint(stage, { islandEnabled: visible });
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   const main = page.locator("#main"), dialog = page.locator("#dialog");
