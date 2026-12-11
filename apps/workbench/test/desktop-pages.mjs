@@ -316,6 +316,47 @@ try {
   await page.getByRole("tab", { name: "动态" }).click();
   await page.locator('#mkNotebook [data-act="task"][data-id="' + task + '"]').click();
   await page.locator("#session-prompt").waitFor();
+  stage = "从事项委派助手并撤回证据";
+  const upstream = await command("item.create", { channel: s.channels[0].id, title: "确认抽样范围" });
+  const openItem = async (key) => {
+    await nav("items").click();
+    await page.locator('#main [data-act="plan.detail"][data-id="' + key + '"]').first().click();
+  };
+  for (const after of ["", upstream]) {
+    const title = after ? "复核工单样本" : "汇总工单样本";
+    const origin = await command("message.send", { channel: s.channels[0].id, text: title });
+    const item = await command("item.create", { channel: s.channels[0].id, message: origin, title });
+    await openItem(item);
+    await form.getByRole("button", { name: "派给助手" }).click();
+    await form.getByLabel("执行助手").selectOption(local.id);
+    await form.getByLabel("前置事项").selectOption(after);
+    await form.getByLabel("协作备忘录 · v1", { exact: true }).check();
+    if (after && shots) await page.screenshot({ path: join(shots, "local-delegation.png") });
+    await form.getByRole("button", { name: "确认委派" }).click();
+    await form.getByRole("heading", { name: "本机委派" }).waitFor();
+    if (after) {
+      await form.getByRole("button", { name: "撤回授权" }).click();
+      await form.getByText(/已撤权/).first().waitFor();
+    }
+    await form.getByRole("button", { name: "关闭", exact: true }).click();
+    if (after) {
+      await openItem(upstream);
+      await form.getByRole("button", { name: "完成事项", exact: true }).click();
+      await form.getByRole("button", { name: "重新打开" }).waitFor();
+      await form.getByRole("button", { name: "关闭", exact: true }).click();
+    }
+    await page.waitForFunction(async ({ origin, blocked }) => {
+      const s = (await (await fetch("/api/state")).json()).spaces[0];
+      return s.channels[0].messages.some((m) => m.reply === origin &&
+        (blocked ? m.body.includes("授权已撤回") : m.artifact));
+    }, { origin, blocked: !!after });
+    if (after) {
+      await openItem(item);
+      await form.getByText(/证据授权已撤回/).first().waitFor();
+      if (shots) await page.screenshot({ path: join(shots, "local-delegation-blocked.png") });
+      await form.getByRole("button", { name: "关闭", exact: true }).click();
+    }
+  }
   stage = "窄屏";
   await page.setViewportSize({ width: 390, height: 844 });
   for (const view of Object.keys(pages)) {
@@ -330,7 +371,7 @@ try {
   }
   assert.deepEqual(errors, []);
   console.log(
-    "Verified eight desktop pages and narrow layouts, direct progress replies, per-draft activity, delivery in the source conversation, handoff/recovery, missing-engine errors, chat search and topics.",
+    "Verified named item delegation, revoked evidence, delivery in the original topic, eight desktop pages and narrow layouts, direct progress replies, per-draft activity, delivery in the source conversation, handoff/recovery, missing-engine errors, chat search and topics.",
   );
 } catch (error) {
   console.error(stage, error);

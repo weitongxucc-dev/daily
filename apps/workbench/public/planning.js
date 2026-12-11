@@ -108,9 +108,26 @@ export function planningUI({
     const task = item.task && space().tasks.find((t) => t.id === item.task);
     const textBtn = (title, act) => btn(title, "plan." + act, item.id);
     const open = ["todo", "doing", "review"].includes(item.status);
+    const d = item.delegation;
+    const pending = d?.state === "pending";
+    const canManage = pending && canWrite() && [d.actor, "owner"].includes(state().actorId || "owner");
+    const grants = (d?.grants || []).map((g) => {
+      const doc = space().docs.find((row) => row.id === g.doc);
+      return "<li>" + esc(doc?.title || "资料不可用") + " · v" + esc(String(g.revision)) +
+        (g.revoked ? " · 已撤权" : canManage ? btn("撤回授权", "plan.revokeEvidence", item.id + ":" + g.doc) : "") + "</li>";
+    }).join("");
+    const delegatedTask = d?.task && space().tasks.find((t) => t.id === d.task);
+    const taskState = { running: "执行中", review: "待过目", accepted: "已验收", failed: "执行失败",
+      queued: "排队中", paused: "已暂停", waiting: "等待答复", archived: "已归档", ready: "可继续" };
+    const delegation = d ? "<section><h3>本机委派</h3><p>" + esc(d.actorName) + " → " + esc(ownerName(d.assistant)) +
+      " · " + esc(pending ? d.reason || "等待宿主开工" : d.state === "canceled" ? "已撤销" :
+        d.state === "failed" ? d.reason : taskState[delegatedTask?.status] || "已开工") + "</p>" +
+      (d.after && itemBy(d.after) ? "<p>前置事项 " + link(itemBy(d.after)) + "</p>" : "") +
+      (grants ? "<ul>" + grants + "</ul>" : "") +
+      (canManage ? textBtn("撤销委派", "cancelDelegation") : "") + "</section>" : "";
     const actions = canWrite()
       ? '<div class="actionrow">' +
-        textBtn("编辑", "edit") +
+        (pending ? "" : textBtn("编辑", "edit")) +
         textBtn("评论", "comment") +
         (open
           ? ["todo", "doing", "review"]
@@ -119,11 +136,10 @@ export function planningUI({
                 btn("移到" + states[k], "plan.move", item.id + ":" + k),
               )
               .join("") +
-            textBtn("完成事项", "resolve") +
-            textBtn("取消事项", "cancel")
+            (pending ? "" : textBtn("完成事项", "resolve") + textBtn("取消事项", "cancel"))
           : textBtn("重新打开", "reopen")) +
-        (open && !task ? textBtn("派给助手", "dispatch") : "") +
-        textBtn(task ? "更改会话关联" : "关联现有会话", "link") +
+        (open && !task && !pending ? textBtn("派给助手", "dispatch") : "") +
+        (pending ? "" : textBtn(task ? "更改会话关联" : "关联现有会话", "link")) +
         "</div>"
       : "";
     modal(
@@ -156,7 +172,7 @@ export function planningUI({
           ? btn("查看会话 · " + esc(task.title), "plan.task", task.id)
           : "") +
         "</div>" +
-        actions +
+        delegation + actions +
         '<h3>事项动态</h3><ol class="events">' +
         item.log
           .map(
@@ -172,6 +188,24 @@ export function planningUI({
           .join("") +
         "</ol>",
     );
+    const form = document.querySelector("#modalForm");
+    form.dataset.itemDetail = item.id;
+    form.dataset.itemVersion = [item.revision, delegatedTask?.status].join("/");
+  }
+  function refreshDetail() {
+    const form = document.querySelector("#dialog[open] [data-item-detail]");
+    if (!form) return;
+    const item = itemBy(form.dataset.itemDetail);
+    if (!item) return close();
+    const task = space().tasks.find((t) => t.id === item.delegation?.task);
+    if (form.dataset.itemVersion === [item.revision, task?.status].join("/")) return;
+    const focus = document.activeElement?.closest("button")?.dataset;
+    detail(item);
+    if (focus?.act) {
+      const current = Array.from(document.querySelectorAll("#modalForm button")).find((b) =>
+        b.dataset.act === focus.act && b.dataset.id === focus.id);
+      current?.focus();
+    }
   }
   function board() {
     const opts = options(),
@@ -366,7 +400,23 @@ export function planningUI({
           "发表",
         );
         return;
-      case "plan.dispatch":
+      case "plan.cancelDelegation":
+      case "plan.revokeEvidence":
+        await cmd(name === "plan.revokeEvidence" ? "item.revokeEvidence" : "item.cancelDelegation", {
+          id: item.id, doc: id.split(":")[1], expectedRevision: item.revision,
+        });
+        detail(itemBy(item.id));
+        return;
+      case "plan.dispatch": {
+        const audience = space().channels.find((r) => r.id === item.channel)?.privateOwner;
+        const docs = space().docs.filter((d) => !d.privateOwner || d.privateOwner === audience);
+        const cited = new Set(item.fdeSnapshot?.evidence.map((e) => e.sourceDocId));
+        const evidence = docs.map((d) => {
+          const key = "grant-" + esc(d.id);
+          return '<label for="' + key + '"><input id="' + key + '" type="checkbox" name="doc" value="' +
+            esc(d.id) + '"' + (cited.has(d.id) ? " checked" : "") + "> " + esc(d.title) + " · v" + esc(String(d.task ? d.version : d.revision || 1)) +
+            (cited.has(d.id) ? " · 诊断引用" : "") + "</label>";
+        }).join("");
         modal(
           "派发 " + label(item),
           select(
@@ -374,19 +424,21 @@ export function planningUI({
             "assistant",
             space().assistants.map((a) => [a.id, a.name]),
             item.owner,
-          ),
+          ) + select("前置事项", "after", [["", "立即开工"], ...items().filter((i) =>
+            i.id !== id && i.channel === item.channel && i.status !== "canceled" &&
+            (!i.privateOwner || i.privateOwner === audience)).map((i) => [i.id, label(i) + " · " + i.title])]) +
+          '<fieldset class="checks"><legend>本次授权的证据</legend>' + (evidence || "没有可选资料") +
+          '</fieldset><p role="alert" data-form-error></p>',
           async (f) => {
-            const key = await cmd("item.dispatch", {
-              id,
-              assistant: f.get("assistant"),
-              expectedRevision: item.revision,
-            });
-            close();
-            goTask(key);
+            await cmd("item.delegate", { id, assistant: f.get("assistant"), after: f.get("after"),
+              docs: f.getAll("doc"), revisions: Object.fromEntries(docs.filter((d) => f.getAll("doc").includes(d.id))
+                .map((d) => [d.id, d.task ? d.version : d.revision || 1])), expectedRevision: item.revision });
+            detail(itemBy(id));
           },
-          "派发任务",
+          "确认委派",
         );
         return;
+      }
       case "plan.link":
         modal(
           "关联会话",
@@ -426,5 +478,5 @@ export function planningUI({
       }
     }
   }
-  return { act, board, session, messageLink };
+  return { act, board, session, messageLink, refreshDetail };
 }

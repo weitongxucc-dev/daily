@@ -54,7 +54,7 @@ export function linkReferencedItem(space, task, prompt, actor) {
   if (refs.size !== 1) return;
   const item = space.items?.find((row) => refs.has(row.seq) && row.channel === task.channel &&
     (!row.privateOwner || row.privateOwner === (actor.actorId || "owner")));
-  if (!item || item.task || !open.includes(item.status)) return;
+  if (!item || item.task || item.delegation?.state === "pending" || !open.includes(item.status)) return;
   itemCommand(space, "item.link", { id: item.id, task: task.id, actorName: actor.actorName });
 }
 
@@ -80,6 +80,8 @@ export function itemCommand(space, op, p, makeTask) {
     const rows = p.selection.map((entry) => {
       const row = items.find((item) => item.id === entry?.id);
       requireValue(row && (!row.privateOwner || row.privateOwner === (p.actorId || "owner")), "事项不可访问");
+      requireValue(row.delegation?.state !== "pending" || p.owner === undefined || p.owner === row.owner,
+        "请先撤销委派再更换负责人");
       requireValue(!seen.has(row.id), "同一事项不能重复选择");
       seen.add(row.id);
       requireValue(open.includes(row.status) && row.revision === entry.revision,
@@ -309,6 +311,9 @@ export function itemCommand(space, op, p, makeTask) {
       p.expectedRevision === item.revision,
       "事项已被更新，请重新打开后再试",
     );
+  if (item.delegation?.state === "pending" &&
+      (["item.link", "item.resolve", "item.dispatch", "item.update"].includes(op)))
+    throw Error("请先撤销委派再修改事项或会话关联");
   switch (op) {
     case "item.goalLink":
       item.goal = p.goal ? find(space.itemGoals, p.goal, "目标").id : null;
@@ -372,7 +377,7 @@ export function itemCommand(space, op, p, makeTask) {
         a,
         prompt.length <= 16000 ? prompt : item.title,
         [],
-        source && !source.task ? source : null,
+        source,
         p,
       );
       if (prompt.length > 16000) task.notes.push(item.body);

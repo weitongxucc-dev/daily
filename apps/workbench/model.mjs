@@ -7,6 +7,7 @@ import {
   addLoopIntake, fdeContext, findFde, initializeLoops, linkLoopSession, loopCommand,
 } from "./fde-loops.mjs";
 import { initializeGraph, graphCommand } from "./enterprise-graph.mjs";
+import { delegateCommand } from "./delegation.mjs";
 import { itemCommand, linkReferencedItem } from "./planning.mjs";
 import { pollCommand } from "./polls.mjs";
 import { configureRate } from "./usage.mjs";
@@ -118,7 +119,8 @@ export function log(task, body, kind = "event", runEpoch) {
 export function requestHandoff(s, t, step) {
   const instruction = string(step, "需要本人操作的步骤", 900);
   const room = find(s.channels, t.channel);
-  const author = room.messages.find((m) => m.id === t.origin)?.authorId;
+  const delegation = t.delegatedItem && s.items?.find((i) => i.id === t.delegatedItem)?.delegation;
+  const author = delegation?.task === t.id ? delegation.actor : room.messages.find((m) => m.id === t.origin)?.authorId;
   t.question = {
     id: id(),
     kind: "handoff",
@@ -375,6 +377,7 @@ export function runCommand(state, op, p, requireExecution) {
   }
   if (op === "usage.rate") return configureRate(s, p);
   if (op.startsWith("poll.")) return pollCommand(s, op, p, message);
+  if (["item.delegate", "item.revokeEvidence", "item.cancelDelegation"].includes(op)) return delegateCommand(s, op, p);
   if (op.startsWith("item.")) {
     const result = itemCommand(s, op, p, makeTask);
     if (op === "item.dispatch") {
