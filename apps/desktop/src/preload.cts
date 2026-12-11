@@ -40,6 +40,7 @@ contextBridge.exposeInMainWorld("dailyDesktop", {
   getContextPackage: (contextPackageId: string) => ipcRenderer.invoke("context:get", contextPackageId),
   listIssueConflicts: (issueId: string) => ipcRenderer.invoke("context:conflicts", issueId),
   getContextConflictSources: (input: { contextPackageId: string; conflictId: string }) => ipcRenderer.invoke("context:conflict-sources", input),
+  recordContextConflict: (input: { contextPackageId: string; statement: string; findingIds: string[] }) => ipcRenderer.invoke("context:record-conflict", input),
   reviewContextConflict: (input: { contextPackageId: string; conflictId: string; status: "open" | "pending" | "in_review" | "resolved" | "accepted_uncertainty"; reviewerId?: string; reviewedAt?: string; resolution?: string; selectedViewId?: string; confidenceAfter?: number; reason?: string; reviewId?: string }) => ipcRenderer.invoke("context:conflict-review", input),
   listLocalIssues: () => ipcRenderer.invoke("issue:list-local"),
   getWorkspace: () => ipcRenderer.invoke("workspace:get"),
