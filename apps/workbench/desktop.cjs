@@ -5,6 +5,7 @@ const { randomUUID } = require("node:crypto");
 const { readFileSync, renameSync, writeFileSync } = require("node:fs");
 const { productName, version: build } = require("./package.json");
 const defaults = require("./local-defaults.cjs");
+const { matchesDesktopSender } = require("./desktop-ipc.cjs");
 const origin = "http://127.0.0.1:" + defaults.port;
 async function healthy() {
   try {
@@ -134,11 +135,8 @@ function createTurnIsland(main) {
   const channels = [];
   function bind(channel, operation, { mainAllowed = false, invoke = false } = {}) {
     const desktopOnly = (event, ...args) => {
-      const sender = event.sender;
-      if (!event.senderFrame || event.senderFrame !== sender.mainFrame) return;
-      const senderURL = event.senderFrame.url.split("#")[0];
-      if (sender === win.webContents && senderURL === url) return operation(...args);
-      if (mainAllowed && sender === main.webContents && senderURL === origin + "/")
+      if (matchesDesktopSender(event, win.webContents, url)) return operation(...args);
+      if (mainAllowed && matchesDesktopSender(event, main.webContents, origin + "/"))
         return operation(...args);
     };
     channels.push({ channel, invoke, listener: desktopOnly });
@@ -306,11 +304,7 @@ async function open() {
     });
     for (const operation of ["open", "preview", "confirm"])
       ipcMain.handle("desk-review:" + operation, (event, ...args) => {
-        if (
-          event.sender !== win.webContents ||
-          event.senderFrame !== win.webContents.mainFrame ||
-          event.senderFrame.url.split("#")[0] !== origin + "/"
-        )
+        if (!matchesDesktopSender(event, win.webContents, origin + "/"))
           throw Error("系统审稿仅限本机桌面的主工作台");
         return review[operation](...args);
       });
@@ -381,8 +375,7 @@ async function open() {
     }
   });
   ipcMain.handle("daily:window-shortcut", (event) => {
-    if (event.sender === win.webContents && event.senderFrame === win.webContents.mainFrame &&
-        event.senderFrame.url.split("#")[0] === origin + "/")
+    if (matchesDesktopSender(event, win.webContents, origin + "/"))
       return { key: toggleKey, registered: toggleRegistered, captureKey, captureRegistered };
   });
   win.once("closed", () => {

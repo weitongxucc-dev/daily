@@ -25,6 +25,7 @@ cpSync(dirname(binary), dest, { recursive: true });
 renameSync(join(dest, "electron.exe"), join(dest, "Daily.exe"));
 const files = [
   "desktop.cjs",
+  "desktop-ipc.cjs",
   "local-defaults.cjs",
   "review-preload.cjs",
   "island-preload.cjs",
