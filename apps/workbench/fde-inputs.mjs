@@ -36,7 +36,7 @@ export async function indexReviewWorkbooks(folder, space, task, signal) {
       continue;
     }
     const { entries, truncated } = indexedSheet;
-    input.original = { kind: "sheet", sha: doc.blob.sha, entries };
+    input.original = { kind: "sheet", sha: doc.blob.sha, entries, ...(truncated && { truncated: true }) };
     input.body += "\n" + entries.map((e) => e.sheet + "!" + e.cell + " = " + e.quote).join("\n");
     if (truncated) input.body += "\n工作簿索引已截取，请分批核对。";
     indexed.push(input);
@@ -44,9 +44,23 @@ export async function indexReviewWorkbooks(folder, space, task, signal) {
   return indexed;
 }
 
-export function saveTranscript(doc, p) {
+export function requireTranscriptRevision(doc, revision) {
   if (!doc?.blob?.mime.startsWith("audio/")) throw Error("请选择录音原件");
-  if (p.expectedRevision !== (doc.revision || 1)) throw Error("转录版本已变更，请重新打开");
+  if (revision !== (doc.revision || 1))
+    throw Object.assign(Error("转录版本已变更，请重新打开"), { httpStatus: 409 });
+}
+
+function storeTranscript(doc, entries, source) {
+  const body = entries.map((e) => e.stamp + " " + e.quote).join("\n");
+  if (!body || body.length > outputLimit) throw Error("转录正文须为 1 至 60000 字");
+  doc.original = { kind: "audio", sha: doc.blob.sha, entries, ...(source && { source }) };
+  doc.body = body;
+  doc.revision = (doc.revision || 1) + 1;
+  return doc.id;
+}
+
+export function saveTranscript(doc, p) {
+  requireTranscriptRevision(doc, p.expectedRevision);
   if (typeof p.text !== "string" || !p.text.trim() || p.text.length > outputLimit) throw Error("请输入 1 至 60000 字的时间戳转录");
   let previous = -1;
   const entries = p.text.trim().split(/\r?\n/).filter((line) => line.trim()).map((line) => {
@@ -59,10 +73,32 @@ export function saveTranscript(doc, p) {
     previous = seconds;
     return { seconds, stamp: line.trim().split(/\s/, 1)[0], quote: m[5].trim() };
   });
-  doc.original = { kind: "audio", sha: doc.blob.sha, entries };
-  doc.body = entries.map((e) => e.stamp + " " + e.quote).join("\n");
-  doc.revision = (doc.revision || 1) + 1;
-  return doc.id;
+  return storeTranscript(doc, entries);
+}
+
+function audioStamp(ms) {
+  const minutes = Math.floor(ms / 60000);
+  return String(minutes).padStart(2, "0") + ":" +
+    String(Math.floor(ms / 1000) % 60).padStart(2, "0") + "." + String(ms % 1000).padStart(3, "0");
+}
+
+export function saveRecognizedTranscript(doc, revision, sha, segments) {
+  requireTranscriptRevision(doc, revision);
+  if (doc.blob.sha !== sha) throw Object.assign(Error("录音原件已变更，请重新打开"), { httpStatus: 409 });
+  if (!Array.isArray(segments) || !segments.length) throw Error("未识别到语音，请检查录音或手动转录");
+  let priorStart = -1;
+  const sourceEnd = Math.round(doc.blob.duration * 1000);
+  const entries = segments.map(({ start, end, text }) => {
+    const startMs = Math.round(start * 1000);
+    const endMs = Math.min(Math.round(end * 1000), Number.isFinite(sourceEnd) ? sourceEnd : Infinity);
+    const quote = typeof text === "string" && text.replace(/\s+/g, " ").trim();
+    if (!Number.isFinite(start) || start < 0 || !Number.isFinite(end) || !quote || startMs <= priorStart ||
+        endMs <= startMs || endMs >= 60000000) throw Error("本地识别返回了无效的时间段");
+    priorStart = startMs;
+    return { seconds: startMs / 1000, endSeconds: endMs / 1000,
+      stamp: audioStamp(startMs), endStamp: audioStamp(endMs), quote };
+  });
+  return storeTranscript(doc, entries, "faster-whisper");
 }
 
 function formatPDF(text) {

@@ -67,6 +67,12 @@ node apps/workbench/test/settings-pages.mjs
 4. 观察期结束后，在闭环录入观察结果、样本数和客户反馈，再由交付人员决定观察、迭代或消项。全部事项完成后，业务决定仍等待交付人员记录。
 5. 在「企业图谱」核对待确认提案、编辑企业事实和查看上下游。已确认的图谱可以导出 JSON 或 Markdown。Agent 用 `daily_graph_query`、`daily_graph_process_trace` 和 `daily_graph_glossary` 读取本空间的确认快照。
 
+### 录音本地转写
+
+在宿主安装 Python 3 和 `faster-whisper`，准备含 `model.bin`、`config.json` 和 `tokenizer.json` 的本地 CTranslate2 模型目录。启动宿主前设置 `DAILY_WORKBENCH_ASR_MODEL` 为该目录的绝对路径。可用 `DAILY_WORKBENCH_ASR_PYTHON` 指定 Python 环境，`DAILY_WORKBENCH_ASR_LANGUAGE=zh` 固定普通话识别，默认自动识别语言。
+
+在资料库上传并打开 WAV 或 MP3，选择「本地转写 → 开始转写」。宿主在 CPU 上识别，将带起止时间的分段存回同一资料。邀请审查时选择该录音的新版本，负责人可以从定案引文跳到原件的分段起点。录音上传上限为 24 MiB，单次转写最多一小时，宿主一次处理一段录音。保留手动转录入口供校对。[#23 实测与复跑](../../docs/acceptance/issue23-local-interview-transcription.md)
+
 ### 工单诊断 Provider
 
 在宿主机器启动加载了指令模型的 `llama-server`。例如使用以下命令将自己的 GGUF 模型命名为 `daily-review`。
@@ -86,6 +92,31 @@ npm.cmd --prefix apps/workbench run build:win
 $env:MIRADESK_TEST_EXE = (Resolve-Path 'apps/workbench/release/Daily-0.4.0-win-x64/Daily.exe').Path
 $env:DAILY_TEST_DIAGNOSIS_MODEL = 'daily-review'
 node apps/workbench/test/desktop-pages.mjs
+```
+
+## 工单复核写入审批
+
+在原话题打开关联事项。邀请本地审查助手并授权有转录的访谈和 XLSX 台账。台账第一行需包含「工单」「提交」「首次人工响应」「时限（分钟）」，同一工单须唯一。审查交付后，在「协助审查 → 申请本机写入」填入工单编号并选台账。事项负责人或代为确认的委派人可核对待审批卡上的提交时间、首次响应时间、时限、工作表和单元格，然后批准或取消。
+
+宿主将批准后的复核写入数据目录的 `approved-review-writes/<写入编号>.json`。重启后可以从原话题继续处理同一编号。写入成功时，宿主一次性登记一份 Evidence 并在同一原话题回复回执。出现「写入失败」时，卡片显示错误码和原因。确认未写入时可重试，结果待确认时可核对已有回执。卡片保留处理人、状态和时间。
+
+`POST /api/command` 的写入作业沿用事项权限和 `requestId`。每个命令返回 `id`，即写入编号。
+
+| `op` | `params` |
+| --- | --- |
+| `item.requestReviewWrite` | `{ space, id: itemId, reviewId, doc: workbookDocId, ticket: "W-17" }` |
+| `item.approveReviewWrite` | `{ space, id: itemId, write: writeId }` |
+| `item.cancelReviewWrite` | `{ space, id: itemId, write: writeId }` |
+| `item.retryReviewWrite` | `{ space, id: itemId, write: writeId }` |
+
+从 `GET /api/state` 的 `spaces[].items[].reviewWrites[]` 读取 `status`、`history`、`source`、`result`、`error`、`evidence` 与 `receipt`。W-17 验收输入的台账第 2 行记录 09:00 提交、09:12 首次人工响应、时限 30 分钟。Evidence 内容由 `GET /files/<evidence>` 读取，`receipt` 指向原话题的回复消息。当前写入工具面向宿主管理的本地台账。
+
+Windows 桌面验收使用隔离宿主和合成台账。脚本依次验证待审批时重启、文件落盘后回传前中断、重复批准、取消再重启、写入失败和冲突文件。复跑需要 Python 3 并已安装工作台桌面依赖。可设置 `MIRADESK_TEST_SCREENSHOTS` 保存截图。[待审批](../../docs/screenshots/review-write-awaiting.png) · [恢复后的 Evidence 和回执](../../docs/screenshots/review-write-recovered.png)
+
+```powershell
+npm.cmd --prefix apps/workbench run build:win
+$env:MIRADESK_TEST_EXE = (Resolve-Path 'apps/workbench/release/Daily-0.4.0-win-x64/Daily.exe').Path
+node apps/workbench/test/review-write-ui.mjs
 ```
 
 ## 本机对话导入

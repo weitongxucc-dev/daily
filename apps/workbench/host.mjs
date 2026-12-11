@@ -41,6 +41,7 @@ import {
   now,
 } from "./model.mjs";
 import { execute, availability } from "./engines.mjs";
+import { pumpReviewWrites, reviewWriteCommand, reviewWriteItem, reviewWriteOperations } from "./review-write.mjs";
 import { budgetUsed, DiagnosticBudgetStop, reserveDiagnostic, runDiagnostic } from "./diagnostic-provider.mjs";
 import { failureNotice } from "./public/agent-turn.js";
 import { effectiveFieldActions } from "./public/assistant-profile.js";
@@ -86,7 +87,11 @@ import {
   exportGraph, graphSnapshot, initializeGraph,
   proposeGraph, queryGraph, traceProcess,
 } from "./enterprise-graph.mjs";
-import { hydrateEvidenceInputs, indexReviewWorkbooks, readWorkbook, saveTranscript } from "./fde-inputs.mjs";
+import {
+  hydrateEvidenceInputs, indexReviewWorkbooks, readWorkbook,
+  requireTranscriptRevision, saveRecognizedTranscript, saveTranscript,
+} from "./fde-inputs.mjs";
+import { transcribeLocally } from "./local-asr.mjs";
 import { createLicense } from "./license.mjs";
 import { turnIslandState, validQuickAnswer } from "./turn-island-state.mjs";
 
@@ -100,6 +105,7 @@ const file = join(folder, "workspace.json");
 let state, license, site, pairing, islandDropKey, network;
 const clients = new Set();
 const running = new Map();
+let transcription;
 function persist(next) {
   next.revision++;
   const temp = file + ".tmp";
@@ -403,7 +409,9 @@ function executionAvailable() {
   return false;
 }
 function pump() {
-  if (!executionAvailable()) return;
+  const canExecute = executionAvailable();
+  pumpReviewWrites({ folder, state, change, canExecute });
+  if (!canExecute) return;
   for (const s of state.spaces)
     for (const t of s.tasks) {
       if (running.has(t.id) && t.status !== "running")
@@ -475,7 +483,7 @@ function pump() {
 }
 function tick() {
   network?.pump();
-  if (!executionAvailable()) return;
+  if (!license.status().canExecute) return pump();
   const time = Date.now();
   if (
     state.spaces.some((s) => s.schedules.some((j) => j.active && j.at <= time))
@@ -603,6 +611,41 @@ function json(res, status, value) {
   res.writeHead(status, { "content-type": "application/json; charset=utf-8" });
   res.end(JSON.stringify(value));
 }
+function rememberRequest(next, requestId, signature, result) {
+  next.requests[requestId] = { signature, result };
+  const keys = Object.keys(next.requests);
+  if (keys.length > 4000) delete next.requests[keys[0]];
+}
+
+function transcribeDocument(actor, params, requestId, signature) {
+  if (transcription) {
+    if (transcription.requestId === requestId && transcription.signature === signature) return transcription.result;
+    throw Object.assign(Error("宿主正在转写另一段录音，请稍后再试"), { httpStatus: 409 });
+  }
+  const { space, id, expectedRevision } = params;
+  const doc = find(find(state.spaces, space).docs, id);
+  requireTranscriptRevision(doc, expectedRevision);
+  const sha = doc.blob.sha;
+  const result = (async () => {
+    try {
+      const segments = await transcribeLocally(folder, sha);
+      authorizeContent(find(state.spaces, space), actor.id, "doc.transcribe", params);
+      check(!Object.hasOwn(state.requests, requestId), "请求编号已用于其他操作");
+      const saved = change((next) => {
+        const target = find(find(next.spaces, space).docs, id);
+        const key = saveRecognizedTranscript(target, expectedRevision, sha, segments);
+        rememberRequest(next, requestId, signature, key);
+        return key;
+      });
+      return { id: saved, revision: state.revision };
+    } finally {
+      transcription = undefined;
+    }
+  })();
+  transcription = { requestId, signature, result };
+  return result;
+}
+
 function applyHostCommand(currentActor, op, params, requestId, guard) {
   check(
     typeof op === "string" &&
@@ -612,6 +655,8 @@ function applyHostCommand(currentActor, op, params, requestId, guard) {
     "命令格式无效",
   );
   authorize(currentActor, op, params);
+  if (op === "doc.transcribe" && !currentActor.local)
+    throw Object.assign(Error("请在宿主电脑上启动本地转写"), { httpStatus: 403 });
   if (op === "item.inviteReviewer" && params.mcpBinding && !currentActor.local)
     throw Error("请在宿主电脑上授权本次审查调用 MCP");
   if (op !== "space.create")
@@ -621,6 +666,7 @@ function applyHostCommand(currentActor, op, params, requestId, guard) {
       op,
       params,
     );
+  if (reviewWriteOperations.has(op)) reviewWriteItem(find(state.spaces, params.space), params.id, currentActor.id);
   delete params.actorId;
   delete params.actorName;
   delete params.sourceMessage;
@@ -645,6 +691,7 @@ function applyHostCommand(currentActor, op, params, requestId, guard) {
     return { id: cached.result, revision: state.revision };
   }
   guard?.();
+  if (op === "doc.transcribe") return transcribeDocument(currentActor, params, requestId, signature);
   params.actorId = currentActor.id;
   params.actorName = currentActor.name;
   const result = change((next) => {
@@ -656,6 +703,8 @@ function applyHostCommand(currentActor, op, params, requestId, guard) {
         op,
         params,
       );
+    } else if (reviewWriteOperations.has(op)) {
+      key = reviewWriteCommand(find(next.spaces, params.space), op, params);
     } else if (op.startsWith("mesh.")) {
       key = network.command(next, currentActor, op, params);
     } else if (op.startsWith("cross.")) {
@@ -730,9 +779,7 @@ function applyHostCommand(currentActor, op, params, requestId, guard) {
     ) {
       key = manageSpace(find(next.spaces, params.space), op, params);
     } else key = runCommand(next, op, params, () => license.requireExecution());
-    next.requests[requestId] = { signature, result: key };
-    const keys = Object.keys(next.requests);
-    if (keys.length > 4000) delete next.requests[keys[0]];
+    rememberRequest(next, requestId, signature, key);
     return key;
   });
   if (op === "member.remove") pairing?.removeMember(params.space, params.id);
@@ -1276,7 +1323,7 @@ async function handle(req, res, paired = false) {
     );
     const { op, params = {}, requestId } = await readJson(req, 1800000);
     if (op === "mesh.release") await network.checkRelease(identity(state, paired), params);
-    return json(res, 200, applyHostCommand(identity(state, paired), op, params, requestId));
+    return json(res, 200, await applyHostCommand(identity(state, paired), op, params, requestId));
   } catch (e) {
     if (paired?.clientLink && !res.headersSent) {
       res.writeHead(e.httpStatus || 400, { "Content-Type": "text/plain; charset=utf-8" });

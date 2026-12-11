@@ -1417,7 +1417,7 @@ function goTask(id) {
 }
 function jump(id) {
   requestAnimationFrame(() =>
-    document.getElementById("msg-" + id)?.scrollIntoView({ block: "center" }),
+    (document.getElementById("thread-msg-" + id) || document.getElementById("msg-" + id))?.scrollIntoView({ block: "center" }),
   );
 }
 function openDoc(id) {
@@ -1454,7 +1454,10 @@ function openDoc(id) {
         " KiB</small>" +
         preview +
         (tag === "audio" ? (d.original ? '<details><summary>时间戳转录</summary><p class="prose">' +
-          esc(d.body) + "</p></details>" : "") + (state.actorRole !== "viewer" ?
+          esc(d.original.entries.map((entry) => entry.stamp + (entry.endStamp ? " – " + entry.endStamp : "") +
+            " " + entry.quote).join("\n")) + "</p></details>" : "") +
+          (state.localClient ? button(d.original ? "重新本地转写" : "本地转写", "transcribeAudio", d.id) : "") +
+          (state.actorRole !== "viewer" ?
           button(d.original ? "修改时间戳转录" : "添加时间戳转录", "editTranscript", d.id) : "") : "") +
         '<footer><a class="btn" href="' +
         src +
@@ -2171,6 +2174,26 @@ async function act(name, id) {
     case "doc":
       openDoc(id);
       return;
+    case "transcribeAudio": {
+      const recording = doc(id);
+      modal("本地转写", "<p>宿主将使用本地模型识别录音，并按起止时间保存分段。" +
+        (recording.original ? "转写成功后将替换该资料当前转录。已引用的原文仍保留在对应审查记录中。" : "") +
+        '</p><p role="status" data-asr-progress></p><p role="alert" data-form-error></p>',
+        async () => {
+          const progress = document.querySelector("[data-asr-progress]");
+          progress.textContent = "正在识别录音…";
+          try {
+            await cmd("doc.transcribe", { id, expectedRevision: recording.revision || 1 });
+            if (progress.isConnected) {
+              openDoc(id);
+              document.querySelector("#modalForm details")?.setAttribute("open", "");
+            }
+          } finally {
+            progress.textContent = "";
+          }
+        }, "开始转写");
+      return;
+    }
     case "editTranscript": {
       const recording = doc(id);
       const duration = document.querySelector("#modalForm audio")?.duration;
@@ -2832,7 +2855,7 @@ function renderThreadDock() {
       .map(
         (m) => {
           const delivery = messageDelivery(m);
-          return '<article class="threadmsg"><b>' +
+          return '<article class="threadmsg" id="thread-msg-' + esc(m.id) + '"><b>' +
           esc(m.author) +
           "</b> <time>" +
           time(m.at) +
@@ -3350,6 +3373,7 @@ const planning = planningUI({
   select,
   head,
   goRoom,
+  openThread: (id) => act("thread", id),
   goTask,
   jump,
   render,

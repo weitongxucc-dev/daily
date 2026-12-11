@@ -21,7 +21,7 @@
 
 | Issue | 优先级 | 状态 | 试点交付 |
 | --- | --- | --- | --- |
-| [#32 跨宿主委派、授权与回传](https://github.com/weitongxucc-dev/daily/issues/32) | P1 | 首次响应试点通过 | Windows 派单、macOS 取证。断线重发只开工一次，执行前撤权为零次开工，批准后撤销回传为零条送达。离网审批修订另在 Windows 的两个独立宿主上复验。 |
+| [#32 跨宿主委派、授权与回传](https://github.com/weitongxucc-dev/daily/issues/32) | P1 | Windows / macOS 实机通过 | 同一张 I-01 / W-17 工单断线重发只开工一次，待审离网后重连保持原 Run，执行前撤权为零次开工，批准后撤销回传为零条送达。[两端记录](acceptance/mac-field-network-receipt.md) |
 
 2026-12-11，Windows 与 MacBook Air 使用两个独立的 Daily 数据目录和 HTTPS 宿主，访谈 I-01 与工作簿 W-17 在受托端建档。第一次在 Mac 宿主停止时对同一话题重复派单，恢复后核对一次，批准前再次重启 Mac 宿主。原话题只收到一条汇总「W-17 首次人工响应 12 分钟，时限 30 分钟。证据 I-01、W-17」。另一名项目成员看不到这条记录。
 
@@ -59,7 +59,7 @@
 | [#26 原话题进度与答复](https://github.com/weitongxucc-dev/daily/issues/26) | P0 | 进行中 | 多位助手收到同一条派活后，在原话题问进度能逐位得到宿主记录。读者能读结论、展开实际动作、打开对应稿次。 |
 | [#27 网页稿现场观察](https://github.com/weitongxucc-dev/daily/issues/27) | P0 | 进行中 | 顾问在指定静态网页稿上分别记录预期和实测，将支持、反证或局限带回对应问题；后续改稿仍可复核原观察。 |
 | [#28 验收运行中的网页](https://github.com/weitongxucc-dev/daily/issues/28) | P1 | 待开始 | 在 #27 的稿次和来源基础上，区分正在运行的服务与静态稿，验证可访问性、服务停止及重新连接后的行为。 |
-| [#29 客户签收指定稿次](https://github.com/weitongxucc-dev/daily/issues/29) | P1 | 桌面验收通过 | Windows Electron 与独立客户会话通过回环 HTTPS 验收。内部写入 v3 后客户仍可引用 v2 的 W-17 原文签收；撤回后负责人能核对冻结的第 3 行、签收人和理由。[签收与退回记录](acceptance/issue29-client-receipts.md) |
+| [#29 客户签收指定稿次](https://github.com/weitongxucc-dev/daily/issues/29) | P1 | 跨机签收通过 | 内部写入 v3 后，Mac 具名测试客户签收同一工单定稿 v2 的 W-17 原文。Windows 回查文档、收件人、阅读和签收时间与第 3 行引文。[跨机签收](acceptance/mac-field-network-receipt.md) · [退回及撤销回归](acceptance/issue29-client-receipts.md) |
 
 前三项在独立分支开发。真实模型的现场诊断仍由 #16 验收，macOS 的系统字体、窗口行为和发行签名分别由 #20、#21 验收。#27 的内部观察和 #29 的客户签收是两条独立记录。
 
