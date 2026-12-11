@@ -64,6 +64,8 @@ const files = [
   "diagnostic-provider.mjs",
   "fde-loops.mjs",
   "fde-inputs.mjs",
+  "local-asr.mjs",
+  "local-asr.py",
   "fde-xlsx.py",
   "enterprise-graph.mjs",
   "polls.mjs",
