@@ -16,6 +16,7 @@ import {
   writeFileSync,
   renameSync,
   mkdirSync,
+  mkdtempSync,
   rmSync,
   constants,
   openSync,
@@ -88,7 +89,7 @@ import {
   proposeGraph, queryGraph, traceProcess,
 } from "./enterprise-graph.mjs";
 import {
-  hydrateEvidenceInputs, indexReviewWorkbooks, readWorkbook,
+  hydrateEvidenceInputs, indexReviewWorkbooks, readWorkbook, citedDelivery,
   requireTranscriptRevision, saveRecognizedTranscript, saveTranscript,
 } from "./fde-inputs.mjs";
 import { transcribeLocally } from "./local-asr.mjs";
@@ -181,7 +182,7 @@ async function run(sid, tid, pendingItem, reviewId) {
     });
     running.set(tid, controller);
     const t = structuredClone(find(find(state.spaces, sid).tasks, tid));
-    if (t.reviewId) {
+    if (t.reviewId || t.chatAttachments) {
       const indexed = await indexReviewWorkbooks(folder, s, t, controller.signal);
       if (indexed.length) finishRun(sid, tid, epoch, (_, current) => {
         for (const { id, body, original } of indexed) Object.assign(find(current.inputs, id), { body, original });
@@ -198,6 +199,7 @@ async function run(sid, tid, pendingItem, reviewId) {
         t.inputs.push({ id, title, body, files });
       }
     }
+    if (controller.signal.aborted || find(find(state.spaces, sid).tasks, tid).epoch !== epoch) return;
     const permitted = effectiveFieldActions(s, t);
     t.collectionAllowed = !t.privateOwner && !t.comparisonOf && permitted.includes("collect");
     t.graphProposalsAllowed = !t.privateOwner && !t.comparisonOf && permitted.includes("propose");
@@ -209,7 +211,10 @@ async function run(sid, tid, pendingItem, reviewId) {
     const current = find(find(state.spaces, sid).tasks, tid);
     if (current.status !== "running" || current.epoch !== epoch) return;
     const cwd = checkout(folder, sid, t);
-    const prior = t.versions.length ? find(s.docs, t.versions.at(-1)) : null;
+    // Revisions and the old Git checkout can contain quotes from a revoked input.
+    // Keep the archived delivery for its readers; never feed it to a new run.
+    const restricted = Boolean(t.revokedInputs?.length);
+    const prior = !restricted && t.versions.length ? find(s.docs, t.versions.at(-1)) : null;
     const previous = prior
       ? prior.body +
         (prior.files?.length ? "\n" + JSON.stringify(prior.files) : "")
@@ -236,6 +241,8 @@ async function run(sid, tid, pendingItem, reviewId) {
         }, 400);
     }
     if (!executionAvailable()) return;
+    const freshDirectory = restricted ? mkdtempSync(join(tmpdir(), "daily-reauthorized-")) : null;
+    if (restricted) t.repository = null;
     let body, budgetStopped = false,
       measured = false,
       engineCompleted = false;
@@ -267,7 +274,7 @@ async function run(sid, tid, pendingItem, reviewId) {
         })) : await execute(
         t,
         previous,
-        cwd,
+        freshDirectory || cwd,
         controller.signal,
         report,
         (steer) => {
@@ -278,7 +285,7 @@ async function run(sid, tid, pendingItem, reviewId) {
           metering((current) =>
             updateMeasurement(current, epoch, reading, rates),
           ),
-        t.delegatedItem ? null : graphSnapshot(s),
+        t.delegatedItem || restricted ? null : graphSnapshot(s),
       );
       engineCompleted = true;
       controller.steer = null;
@@ -303,6 +310,7 @@ async function run(sid, tid, pendingItem, reviewId) {
                 : "failed",
           ),
         );
+      if (freshDirectory) rmSync(freshDirectory, { recursive: true, force: true, maxRetries: 3 });
       clearTimeout(flushTimer);
       flush();
     }
@@ -318,6 +326,7 @@ async function run(sid, tid, pendingItem, reviewId) {
         );
       } catch {}
     }
+    const issuedInputs = t.inputs;
     finishRun(sid, tid, epoch, (s, t) => {
       let actionText = "";
       if (decision && (Object.hasOwn(decision, "collect") || Object.hasOwn(decision, "graphProposals"))) {
@@ -353,6 +362,8 @@ async function run(sid, tid, pendingItem, reviewId) {
               delivery: [decision.delivery, actionText].filter((text) => typeof text === "string" && text).join("\n\n"),
               files: decision.files ?? [],
             })) : readDelivery(body);
+      const sources = t.chatAttachments ? citedDelivery(delivery.body, issuedInputs) : null;
+      if (sources) delivery.body = sources.text;
       const commit = checkpoint(
         cwd,
         t.id,
@@ -361,7 +372,8 @@ async function run(sid, tid, pendingItem, reviewId) {
         delivery.files,
       );
       complete(s, t, delivery.body, delivery.files);
-      Object.assign(find(s.docs, t.versions.at(-1)), { commit, runEpoch: epoch, ...usedModel });
+      Object.assign(find(s.docs, t.versions.at(-1)), { commit, runEpoch: epoch, ...usedModel,
+        ...(sources?.citations.length && { citations: sources.citations }) });
       if (t.diagnostic) Object.assign(find(s.docs, t.versions.at(-1)), {
         diagnostic: { ...t.diagnostic }, measurement: { ...t.diagnosticRuns.find((r) => r.epoch === epoch) }
       });
@@ -772,7 +784,9 @@ function applyHostCommand(currentActor, op, params, requestId, guard) {
       t.notes = [...(source.notes || [])];
       log(t, "从第 " + source.version + " 稿恢复，保留原版本");
       complete(s, t, source.body, source.files || []);
-      find(s.docs, t.versions.at(-1)).commit = commit;
+      const restored = find(s.docs, t.versions.at(-1));
+      restored.commit = commit;
+      if (source.citations) restored.citations = structuredClone(source.citations);
       key = t.id;
     } else if (
       ["member.save", "member.remove", "space.profile"].includes(op)
@@ -1414,7 +1428,16 @@ export async function startHost({ publicKey, clock } = {}) {
     for (const s of next.spaces) {
       initializeLoops(s);
       initializeGraph(s);
+      const chatOrigins = new Map();
+      for (const room of s.channels) {
+        for (const message of room.messages) {
+          if (message.relatedTask && message.reply && message.body === "已接单。")
+            chatOrigins.set(message.relatedTask, message.reply);
+        }
+      }
       for (const t of s.tasks) {
+        if (t.chatAttachments === undefined && !t.delegatedItem && chatOrigins.get(t.id) === t.origin && t.origin)
+          t.chatAttachments = true;
         recoverMeasurements(t);
         if (t.status === "running") {
           t.status = "paused";

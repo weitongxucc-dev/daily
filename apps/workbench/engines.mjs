@@ -1,4 +1,5 @@
 import { responseTimeEvidence } from "./response-time.mjs";
+import { originalPrompt } from "./fde-inputs.mjs";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -64,12 +65,15 @@ export function promptFor(task, previous) {
           preview: task.externalSession.preview,
         })
       : "原任务：" + task.prompt,
+    task.chatAttachments && task.inputs.some(d => d.original?.entries.length)
+      ? "依据附件作答，每个用于判断的录音段和工作表单元格都要在正文引用其完整【出处序号.条目】标记。标记只能从以下资料逐字复制。缺少证据时说明缺口。"
+      : "",
     ...task.inputs.map(
-      (d) =>
+      (d, index) =>
         "资料《" +
         d.title +
         "》" + (d.id ? "（资料 ID " + d.id + "）" : "") + "\n" +
-        d.body +
+        (task.chatAttachments ? originalPrompt(d, index) : d.body) +
         (d.files?.length ? "\n" + JSON.stringify(d.files) : ""),
     ),
     previous ? "前一稿：\n" + previous : "",
@@ -142,8 +146,8 @@ async function executeEngine(task, previous, cwd, signal, report, registerSteer,
   if (task.engine === "local") {
     signal.throwIfAborted();
     if (task.responseTimeEvidence) return responseTimeReview(task.responseTimeEvidence);
-    const sources = task.inputs.flatMap((source) => {
-      const body = source.body || "";
+    const sources = task.inputs.flatMap((source, index) => {
+      const body = (task.chatAttachments ? originalPrompt(source, index) : source.body) || "";
       const heading = /^#{1,6}[ \t]+([^\r\n]+)/.exec(body.trimStart());
       return heading && heading[1].trim() === source.title ? [body] : ["## " + source.title, body];
     });

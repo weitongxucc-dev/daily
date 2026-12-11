@@ -4,10 +4,48 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { beginDelegation } from "../delegation.mjs";
-import { indexReviewWorkbooks, saveRecognizedTranscript, saveTranscript } from "../fde-inputs.mjs";
+import { citedDelivery, originalPrompt, indexReviewWorkbooks, saveRecognizedTranscript, saveTranscript } from "../fde-inputs.mjs";
 import { saveMedia } from "../media.mjs";
 import { initial, runCommand, makeTask, complete } from "../model.mjs";
 import { excelWorkbook } from "../public/office-export.js";
+
+test("回复的出处标签只解析本轮冻结条目，去重并保留所引版本", () => {
+  const audio = { id: "a", title: "访谈", revision: 2, original: { sha: "old", kind: "audio",
+    entries: [{ stamp: "00:03", seconds: 3, quote: "当时的访谈" }] } };
+  const inputs = [audio, { id: "s", title: "台账", revision: 1, original: { sha: "sheet", kind: "sheet",
+    entries: [{ sheet: "台账", cell: "C2", quote: "09:12" }] } }];
+  assert.match(originalPrompt(inputs[1], 1), /【出处2\.1】 台账!C2 = 09:12/);
+  const draft = citedDelivery("访谈【出处1.1】，台账【出处2.1】【出处2.1】，不存在【出处2.9】", inputs);
+  assert.equal(draft.citations.length, 2);
+  assert.equal(draft.citations[0].revision, 2);
+  assert.equal(draft.citations[1].cell, "C2");
+  assert.match(draft.text, /不存在〔出处未核实〕/);
+  audio.original.entries[0].quote = "后续订正";
+  assert.equal(draft.citations[0].quote, "当时的访谈");
+});
+
+test("仅派活人或空间所有者可以在本会话撤回附件，正在执行的旧轮次失效", () => {
+  const state = initial(), s = state.spaces[0];
+  const cmd = (op, p) => runCommand(state, op, { space: s.id, ...p });
+  const assistant = s.assistants.find(a => a.engine === "local");
+  const room = s.channels.find(c => !c.assistantId);
+  const d = cmd("doc.save", { title: "台账.xlsx", body: "占位" });
+  s.docs.find(doc => doc.id === d).blob = { sha: "sheet" };
+  const origin = cmd("message.post", { channel: room.id, text: "@" + assistant.name + " 核对附件", docs: [d], actorId: "requester" });
+  const task = s.tasks.find(t => t.origin === origin);
+  task.status = "running";
+  const args = { id: task.id, doc: d };
+  assert.throws(() => cmd("session.revokeAttachment", { ...args, actorId: "another" }), /仅派活人/);
+  const oldEpoch = task.epoch;
+  cmd("session.revokeAttachment", { ...args, actorId: "requester" });
+  assert.equal(task.status, "paused");
+  assert.ok(task.epoch > oldEpoch);
+  assert.equal(task.inputs.length, 0);
+  cmd("session.revokeAttachment", args);
+  assert.deepEqual(task.revokedInputs, [d]);
+  assert.throws(() => cmd("task.fork", { id: task.id, compareModel: true }), /撤权/);
+  assert.throws(() => cmd("message.post", { channel: room.id, reply: origin, text: "再核对", docs: [d], actorId: "requester" }), /撤回/);
+});
 
 test("原件引文只接受当次审查的时间点和工作表坐标，后改转录保留旧引文", async () => {
   const dir = mkdtempSync(join(tmpdir(), "daily-original-"));

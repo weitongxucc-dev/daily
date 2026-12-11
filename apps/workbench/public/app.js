@@ -28,6 +28,7 @@ import { pollsUI } from "./polls.js";
 import { createLicenseUI } from "./license-ui.js";
 import { loopPages } from "./fde-loops.js";
 import { sessionStudy } from "./session-study.js";
+import { locationLabel, openOriginal } from "./original-evidence.js";
 import { turnActivity, measuredRun, publicEventText, failureNotice } from "./agent-turn.js";
 import { cropCapture } from "./session-capture.js";
 import { graphPages } from "./enterprise-graph.js";
@@ -474,6 +475,12 @@ function conversationLinks(m) {
     links += '<div class="contextchip">' + esc(m.consult.recipientName) + " · " + response + "</div>";
   }
   if (m.relatedTask) links += button(m.handoff ? "查看交接会话" : "查看工作会话", "task", m.relatedTask);
+  const delivery = messageDelivery(m);
+  const run = delivery && S().tasks.find(t => t.id === delivery.task);
+  for (const [index, cite] of (delivery?.citations || []).entries()) {
+    if (!doc(cite.doc) || run?.revokedInputs?.includes(cite.doc)) continue;
+    links += button(esc(cite.title + " · " + locationLabel(cite)), "chat.citation", delivery.id + ":" + index);
+  }
   return links + planning.reviewAction(m);
 }
 function messageDelivery(m) {
@@ -1219,7 +1226,10 @@ function taskView() {
     (t.inputs.length
       ? "<h3>任务资料</h3>" +
         t.inputs
-          .map((d) => button(icon("docs") + " " + esc(d.title), "doc", d.id))
+          .map((d) => button(icon("docs") + " " + esc(d.title), "doc", d.id) +
+            (t.chatAttachments && doc(d.id)?.blob && state.actorRole !== "viewer" &&
+              (messageReader() === "owner" || origin?.messages.find(m => m.id === t.origin)?.authorId === messageReader())
+              ? button("撤回 " + esc(d.title) + " 的会话授权", "chat.revokeAttachment", t.id + ":" + d.id, "textbtn") : ""))
           .join("")
       : "") +
     (t.status === "waiting" ? '<div class="turn-attention"><strong>' +
@@ -2237,6 +2247,20 @@ async function act(name, id) {
         },
         "确定",
       );
+      return;
+    }
+    case "chat.citation": {
+      const [draft, offset] = id.split(":");
+      const delivery = doc(draft), cite = delivery?.citations?.[Number(offset)];
+      const run = S().tasks.find(t => t.id === delivery?.task);
+      if (!cite || !run || run.revokedInputs?.includes(cite.doc)) return toast("本会话无法访问该原件");
+      await openOriginal(cite, S(), { modal, esc, back: "" });
+      return;
+    }
+    case "chat.revokeAttachment": {
+      const [session, source] = id.split(":");
+      await cmd("session.revokeAttachment", { id: session, doc: source });
+      toast("附件已从本会话后续轮次移除");
       return;
     }
     case "doc":

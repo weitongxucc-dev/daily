@@ -17,7 +17,7 @@ export async function until(read, accept) {
   do { value = await read(); if (accept(value)) return value; await delay(150); } while (Date.now() < end);
   throw Error("等待双端状态超时：" + JSON.stringify(value));
 }
-export async function host(label, address = "127.0.0.1") {
+export async function host(label, address = "127.0.0.1", hostPath) {
   const folder = mkdtempSync(join(tmpdir(), "daily-network-" + label + "-"));
   const exe = process.platform === "win32" && existsSync("C:/Program Files/Git/usr/bin/openssl.exe")
     ? "C:/Program Files/Git/usr/bin/openssl.exe" : "openssl";
@@ -35,7 +35,7 @@ export async function host(label, address = "127.0.0.1") {
   await new Promise((resolve) => socket.close(resolve));
   let child, base, space;
   async function start() {
-    child = spawn(process.execPath, ["test/host-fixture.mjs","--regression-license"], { cwd: root, windowsHide: true,
+    child = spawn(process.execPath, ["test/host-fixture.mjs","--regression-license", ...(hostPath ? [hostPath] : [])], { cwd: root, windowsHide: true,
       stdio: ["ignore","pipe","pipe"], env: { ...process.env, DAILY_WORKBENCH_DATA: folder, DAILY_WORKBENCH_PORT: "0",
         DAILY_WORKBENCH_LAN_IP: address, DAILY_WORKBENCH_LAN_PORT: String(port), DAILY_WORKBENCH_TLS_CERT: cert,
         DAILY_WORKBENCH_TLS_KEY: key } });
