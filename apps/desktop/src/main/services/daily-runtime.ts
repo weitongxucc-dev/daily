@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { safeStorage } from "electron";
 import { GitHubConnector, GitHubHttpTransport, GitHubReadOnlyConnector, LocalFilesConnector, MockReaTransport, ReaCliTransport, ReaConnector } from "../../../../../packages/connectors/src/index.ts";
@@ -18,6 +18,8 @@ import { systemClock } from "../../../../../packages/runtime/src/index.ts";
 import { ContextPackageBuilder } from "../../../../../packages/runtime/src/context.ts";
 import { JsonFileContextPackageStore, JsonFileEvidenceStore } from "../../../../../packages/runtime/src/domain-store.ts";
 import { JsonFileArtifactStore, JsonFileVerificationStore } from "../../../../../packages/runtime/src/delivery-store.ts";
+import { McpConnectorRegistry } from "../../../../../packages/connectors/src/mcp.ts";
+import { checkTool, registerTool, toolBinding, type McpToolBinding } from "../../../../../packages/connectors/src/registered-tool.ts";
 import { createQueuedRun, createQueuedSquadRun } from "../../../../../packages/runtime/src/index.ts";
 import { JsonFileSquadRunStore, JsonFileSquadStore } from "../../../../../packages/runtime/src/squad-store.ts";
 import { SquadRunCoordinator, type SquadAgentTask } from "../../../../../packages/runtime/src/squad-coordinator.ts";
@@ -272,6 +274,9 @@ export class DailyRuntimeService {
   private githubWrite: GitHubConnector;
   private readonly localFiles = new LocalFilesConnector();
   private readonly connectors: Map<string, ConnectorClient>;
+  private readonly mcpRegistry = new McpConnectorRegistry();
+  private readonly mcpPath: string;
+  private mcpBindings: McpToolBinding[] = [];
   private readonly coordinator: SingleAgentRunCoordinator;
   private readonly squadCoordinator: SquadRunCoordinator;
   private workspaceRoot?: string;
@@ -309,6 +314,11 @@ export class DailyRuntimeService {
     this.github = this.createGitHubConnector(options.githubBaseUrl, options.githubMaxPages);
     this.githubWrite = this.createGitHubWriteConnector(options.githubBaseUrl);
     this.connectors = new Map([["local-files", this.localFiles], ["rea", this.rea], ["github-readonly", this.github], ["github", this.githubWrite]]);
+    this.mcpPath = path.join(dataDirectory, "mcp-tools.json");
+    if (existsSync(this.mcpPath)) {
+      const rows: McpToolBinding[] = JSON.parse(readFileSync(this.mcpPath, "utf8"));
+      this.installMcpTools(rows.map(toolBinding));
+    }
     this.coordinator = new SingleAgentRunCoordinator(this.runs, this.evidence, this.connectors, systemClock, this.pendingExecutions);
     this.squadCoordinator = new SquadRunCoordinator(this.runs, this.squadRuns, this.coordinator);
     this.restoreGitHubConfig();
@@ -573,6 +583,51 @@ export class DailyRuntimeService {
     return { ...this.workspace.get(), workspaceRoot: this.workspaceRoot, selectedProjectId: this.selectedProjectId };
   }
 
+  listMcpTools() { return structuredClone(this.mcpBindings); }
+
+  async addMcpTool(input: Pick<McpToolBinding, "name" | "url" | "tool" | "args">) {
+    const binding = toolBinding({ ...input, id: "mcp:" + randomUUID(), enabled: true });
+    await checkTool(binding);
+    if (this.mcpBindings.length >= 64) throw Error("最多配置 64 项 MCP 工具");
+    this.saveMcpTools([...this.mcpBindings, binding]);
+    return this.listMcpTools();
+  }
+
+  toggleMcpTool(id: string, enabled: boolean) {
+    if (typeof enabled !== "boolean" || !this.mcpBindings.some((b) => b.id === id)) throw Error("MCP 工具配置无效");
+    this.saveMcpTools(this.mcpBindings.map((b) => b.id === id ? { ...b, enabled } : b));
+    return this.listMcpTools();
+  }
+
+  private saveMcpTools(rows: McpToolBinding[]) {
+    writeFileSync(this.mcpPath + ".tmp", JSON.stringify(rows), { mode: 0o600 });
+    renameSync(this.mcpPath + ".tmp", this.mcpPath);
+    this.installMcpTools(rows);
+  }
+
+  private installMcpTools(rows: McpToolBinding[]) {
+    for (const old of this.mcpBindings) {
+      this.connectors.delete(old.id);
+      this.mcpRegistry.unregister(old.id);
+    }
+    this.mcpBindings = rows;
+    for (const binding of rows.filter((b) => b.enabled)) {
+      registerTool(this.mcpRegistry, binding, () => this.mcpBindings.find((b) => b.id === binding.id));
+      this.connectors.set(binding.id, this.mcpRegistry.get(binding.id)!);
+    }
+  }
+
+  private agentRoute(agent: Agent) {
+    const bindingId = agent.connectorIds.find((id) => id.startsWith("mcp:"));
+    if (bindingId) {
+      const binding = this.mcpBindings.find((b) => b.id === bindingId);
+      if (!binding?.enabled) throw Error("MCP 工具已停用或移除");
+      return { connectorId: bindingId, capability: binding.tool, args: binding.args };
+    }
+    const connectorId = agent.connectorIds.find((id) => this.connectors.has(id)) ?? "local-files";
+    return { connectorId, capability: connectorId === "rea" ? "analyze" : "inspect" };
+  }
+
   async listConnectorStatuses() {
     const entries = await Promise.all([...this.connectors.entries()].map(async ([id, connector]) => {
       const definition = connector.describe();
@@ -649,20 +704,19 @@ export class DailyRuntimeService {
     const agent = this.agents.get(agentId);
     if (!agent) throw new Error(`Agent not found: ${agentId}`);
     const agentContext = toAgentExecutionContext(agent);
-    const connectorId = agent.connectorIds.find((id) => this.connectors.has(id)) ?? "local-files";
-    const capability = connectorId === "rea" ? "analyze" : "inspect";
+    const { connectorId, capability, args } = this.agentRoute(agent);
     const run = createQueuedRun({
       id: randomUUID(),
       issueId: input.issueId,
       agentId,
-      idempotencyKey: `${input.issueId}:rea:${Date.now()}`,
+      idempotencyKey: `${input.issueId}:${connectorId}:${randomUUID()}`,
       trigger: { kind: "manual", actorId: "desktop-user" },
     });
     const result = await this.coordinator.execute({
       run,
       connectorId,
       capability,
-      input: { targetPath, question: input.question, agent: agentContext },
+      input: args ?? { targetPath, question: input.question, agent: agentContext },
       context: {
         workspaceId: this.workspace.get().workspace.id,
         issueId: input.issueId,
@@ -777,8 +831,7 @@ export class DailyRuntimeService {
     if (!agent) throw new Error(`Agent not found: ${input.agentId}`);
     const role = configuredSquad?.members.find((member) => member.agentId === input.agentId)?.role ?? agent.name;
     const targetPath = resolveAuthorizedTargetPath(input.targetPath || "workspace://current-project", this.workspaceRoot);
-    const connectorId = agent.connectorIds.find((id) => this.connectors.has(id)) ?? "local-files";
-    const capability = connectorId === "rea" ? "analyze" : "inspect";
+    const { connectorId, capability, args } = this.agentRoute(agent);
     const agentContext = toAgentExecutionContext(agent);
     const inputContextDigest = issue.inputContextPackageIds
       .map((id) => this.contextPackages.get(id)?.digest)
@@ -789,7 +842,7 @@ export class DailyRuntimeService {
       order,
       connectorId,
       capability,
-      input: { targetPath, question: input.question, agent: agentContext },
+      input: args ?? { targetPath, question: input.question, agent: agentContext },
       context: {
         workspaceId: this.workspace.get().workspace.id,
         issueId: issue.id,
@@ -878,15 +931,15 @@ export class DailyRuntimeService {
       const agent = this.agents.get(agentId);
       if (!agent) throw new Error(`Agent not found: ${agentId}`);
       const member = configuredSquad?.members.find((item) => item.agentId === agentId);
-      const connectorId = agent.connectorIds.find((id) => this.connectors.has(id)) ?? "local-files";
+      const { connectorId, capability, args } = this.agentRoute(agent);
       const agentContext = toAgentExecutionContext(agent);
       return {
         agentId,
         role: member?.role ?? agent.name,
         order: member?.order ?? order,
         connectorId,
-        capability: connectorId === "rea" ? "analyze" : "inspect",
-        input: { targetPath: resolveAuthorizedTargetPath(input.targetPath || "workspace://current-project", this.workspaceRoot), question: input.question, agent: agentContext },
+        capability,
+        input: args ?? { targetPath: resolveAuthorizedTargetPath(input.targetPath || "workspace://current-project", this.workspaceRoot), question: input.question, agent: agentContext },
         context: {
           workspaceId: this.workspace.get().workspace.id,
           issueId: issue.id,

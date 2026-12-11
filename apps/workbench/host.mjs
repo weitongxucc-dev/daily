@@ -4,7 +4,7 @@ import net from "node:net";
 import defaults from "./local-defaults.cjs";
 import { bridgeCommand } from "./bridges.mjs";
 import { augmentTask, invokeTool, manageTool } from "./toolbox.mjs";
-import { connectorCommand, useConnector } from "./mcp-http.mjs";
+import { callReviewTool, connectorCommand, useConnector } from "./mcp-http.mjs";
 import { allowSiteVersion, siteListener } from "./site-listener.mjs";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import {
@@ -241,6 +241,15 @@ async function run(sid, tid, pendingItem, reviewId) {
       }
       if (t.diagnostic && budgetUsed(t) >= t.diagnostic.maxTokens)
         throw new DiagnosticBudgetStop("预算停止 · 本次审查累计 token 已用完或已预留。");
+      if (t.mcpBinding) {
+        const receipt = await callReviewTool(t, () => find(state.spaces, sid), controller.signal);
+        controller.signal.throwIfAborted();
+        finishRun(sid, tid, epoch, (_, current) => {
+          (current.mcpReceipts ??= []).push(receipt);
+          log(current, "已调用 MCP · " + receipt.name, "event", epoch);
+        });
+        t.inputs.push({ title: receipt.name + " · MCP 回执", body: receipt.text });
+      }
       body = t.diagnostic ? await runDiagnostic(t, previous, controller.signal,
         (input) => metering((current) => reserveDiagnostic(current, epoch, input)),
         (reading) => metering((current) => {
@@ -538,6 +547,7 @@ const executionCommands = new Set([
   "session.jump",
   "item.dispatch",
   "item.delegate",
+  "item.releaseDelegation",
   "item.inviteReviewer",
   "schedule.run",
 ]);
@@ -595,6 +605,8 @@ function applyHostCommand(currentActor, op, params, requestId, guard) {
     "命令格式无效",
   );
   authorize(currentActor, op, params);
+  if (op === "item.inviteReviewer" && params.mcpBinding && !currentActor.local)
+    throw Error("请在宿主电脑上授权本次审查调用 MCP");
   if (op !== "space.create")
     authorizeContent(
       find(state.spaces, params.space),

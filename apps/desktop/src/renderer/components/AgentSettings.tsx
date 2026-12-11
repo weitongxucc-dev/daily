@@ -1,8 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { AgentFormInput, ConnectorStatus, Desktop } from "../types";
 import { Modal } from "./Modal";
 
 export function SettingsModal({
+  desktop,
+  onConnectorsChanged,
   settings,
   health,
   connectors,
@@ -11,6 +13,8 @@ export function SettingsModal({
   onSave,
   onHealthCheck,
 }: {
+  desktop: Desktop;
+  onConnectorsChanged: () => Promise<void>;
   settings: ReaCliSettings;
   health?: ReaHealthStatus;
   connectors?: ConnectorStatus[];
@@ -54,7 +58,8 @@ export function SettingsModal({
           </div>
         ))}
       </div>
-      <form
+      <McpSettings desktop={desktop} changed={onConnectorsChanged} />
+      <form aria-labelledby="rea-heading"
         onSubmit={(event) => {
           event.preventDefault();
           void onSave({
@@ -69,7 +74,7 @@ export function SettingsModal({
           });
         }}
       >
-        <h2>REA CLI</h2>
+        <h2 id="rea-heading">REA CLI</h2>
         <p className="modal-copy">配置本机可执行文件。请通过设备侧的凭据配置提供密钥，命令与参数仅填写非敏感值。</p>
         <label>
           命令
@@ -126,6 +131,60 @@ export function SettingsModal({
       </form>
     </Modal>
   );
+}
+
+function McpSettings({ desktop, changed }: { desktop: Desktop; changed: () => Promise<void> }) {
+  const [tools, setTools] = useState<Awaited<ReturnType<Desktop["listMcpTools"]>>>([]);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let active = true;
+    desktop.listMcpTools().then((rows) => { if (active) setTools(rows); })
+      .catch(() => { if (active) setError("无法读取工具配置"); });
+    return () => { active = false; };
+  }, [desktop]);
+
+  async function save(update: () => ReturnType<Desktop["listMcpTools"]>, form?: HTMLFormElement) {
+    setPending(true);
+    setError("");
+    try {
+      setTools(await update());
+      form?.reset();
+      await changed();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "保存失败");
+    } finally {
+      setPending(false);
+    }
+  }
+  return <section>
+    <h2 id="mcp-heading">MCP 审查工具</h2>
+    <p>添加服务提供的只读工具，再到 Agent 设置中分配。执行时仅发送下列固定参数。</p>
+    {tools.map((tool) => <div key={tool.id} className="connector-status-row">
+      <div>
+        <strong>{tool.name}</strong>
+        <small>{tool.tool} · {tool.enabled ? "已启用" : "已停用"}</small>
+        <details><summary>查看配置</summary><p>{tool.url}</p><pre>{JSON.stringify(tool.args, null, 2)}</pre></details>
+      </div>
+      <button type="button" disabled={pending} onClick={() => void save(() => desktop.toggleMcpTool(tool.id, !tool.enabled))}>
+        {tool.enabled ? "停用" : "启用"}
+      </button>
+    </div>)}
+    <form aria-labelledby="mcp-heading" onSubmit={(event) => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const data = new FormData(form);
+      void save(() => desktop.addMcpTool({ name: String(data.get("name")), url: String(data.get("url")),
+        tool: String(data.get("tool")), args: JSON.parse(String(data.get("args"))) }), form);
+    }}>
+      <label>显示名称<input required name="name" maxLength={128} /></label>
+      <label>Streamable HTTP 地址<input required name="url" type="url" /></label>
+      <label>工具名<input required name="tool" /></label>
+      <label>发送给服务的 JSON 参数<textarea required name="args" defaultValue="{}" /></label>
+      {error && <p role="alert">{error}</p>}
+      <button type="submit" className="primary-button" disabled={pending}>验证并添加工具</button>
+    </form>
+  </section>;
 }
 
 const fallbackConnectors = [

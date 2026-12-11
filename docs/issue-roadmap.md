@@ -83,7 +83,7 @@
 | [DAILY-010](https://github.com/weitongxucc-dev/daily/issues/10) | 进行中 | 多项目与桌面工作区管理 | `apps/desktop` 已支持 Project 切换与持久化；`apps/workbench` 已支持多空间隔离与并行问题闭环，待补跨项目迁移验收。 |
 | [DAILY-011](https://github.com/weitongxucc-dev/daily/issues/11) | 进行中 | 桌面真实验收和回归套件 | 已完成 Node 级 IPC sender 校验与验收计划文档；真实 macOS Electron 实机验收并入 `DAILY-020`。 |
 | [DAILY-012](https://github.com/weitongxucc-dev/daily/issues/12) | 进行中 | 交付物扩展 | 工作台功能分支已有 Word 文档、Excel 表格导出和稿次批注。可复跑 `office-export.test.mjs`；PDF、PPTX 的交付导出与版本审计仍待验收。 |
-| [DAILY-016](https://github.com/weitongxucc-dev/daily/issues/16) | 进行中 | 打通 A1–A2 真实 AI 参谋诊断链路与委派协同逻辑 | 在统一工作台 FDE 闭环（`DAILY-019`）与核心领域模型（`DAILY-014`）基础上，完成真实案例的连续诊断、反证修订与委派协同实机验收。 |
+| [DAILY-016](https://github.com/weitongxucc-dev/daily/issues/16) | 已完成 | 打通 A1–A2 真实 AI 参谋诊断链路与委派协同逻辑 | Windows Daily 在同一张 I-01 / W-17 合成工单完成派单、独立审查、MCP 调用、负责人定案和引文定位，见下方整单验收记录。 |
 | [DAILY-017](https://github.com/weitongxucc-dev/daily/issues/17) | 待开始 | 落地 Supabase 云端权威数据层与本地/云端双 Runtime 架构 | 设计文档见 `docs/superpowers/specs/2026-12-07-cloud-supabase-design.md`；与统一工作台的可选云同步路线统一由 `DAILY-024` 衔接推进。 |
 | [DAILY-018](https://github.com/weitongxucc-dev/daily/issues/18) | 进行中 | 建立内部 FDE 运营体系（试点 SOP、效果指标埋点、模板资产化与数据合规治理） | `12ebccb` 已输出 `docs/operations/` 全部三份规范文档；待与统一工作台客户端埋点和预算看板联动落地。 |
 
@@ -138,7 +138,9 @@ Windows 便携版用同一份合成工单完成了两次负责人判断。I-01 �
 
 表格按原行提供单元格地址与值。宿主另算同一行时分值的同日差，帮助模型区分耗时与时限。模型仍可能误判，负责人在定案前可以回看原件。[审查稿](screenshots/diagnostic-review.png) · [预算停止](screenshots/diagnostic-budget.png)
 
-**#16 后续** 继续 MCP Registry 与 Runtime 的联调。跨宿主执行按 #32 单独验收。
+**#16 MCP Registry 已在 Windows 桌面分支验收。** 在 T-7「核对首次响应」中，向响应时限审查员授权 I-01 访谈 v2 和 W-17 表格 v1，再从桌面选用本机的只读 HTTP 工具 `response_time`。服务端只收到预设的工单号、09:00 和 09:12，共一次 `tools/call`。Qwen3-4B 审查出稿，工单可展开回执「W-17 首次响应 12 分钟」。停用后，旧授权被宿主拒绝；同一助手仅凭同两份材料再次出稿，新增调用和回执均为零。[工单实机回执](screenshots/review-mcp-receipt.png)
+
+Electron 桌面客户端的 Connector Gateway 也已接入 DailyRuntimeService。同一核算工具实际产出 Evidence，停用并重启后再次执行仍被拒绝。另有握手期间撤权的回归用例。跨宿主执行按 #32 单独验收。
 
 **试点复盘** 从第一例登记基线和观察日期。报告“达到约定目标的问题数 / 已有基线且到观察期的问题数”，另列尚未到期和到期缺数据的数量。逐例记录人工接力次数及原因；真实模型能取得用量时，一并记录诊断耗时与调用成本。到期缺数据的案例保留在分母中。
 
@@ -153,3 +155,16 @@ Windows 便携版用同一份合成工单完成了两次负责人判断。I-01 �
 - `DAILY-011`：已新增 `docs/desktop-smoke-test-plan.md` 与 IPC sender 回归检查（提交 `33bd9f0`）；真实 Electron 验收由 `DAILY-020` 承接。
 - `DAILY-013` / `DAILY-014` / `DAILY-015` / `DAILY-018`：已于 `12ebccb` 合入 `main`，通过 `npm test`（32/32）、`npm run typecheck` 与 `npm run build:desktop`。
 - `DAILY-019`：Wave 1–2（T1–T5）已于 `a12cd1b` 合入 `main`，通过 `npm run test:workbench`（71/71）、根级 `npm test`、`npm run typecheck`、`npm run build:desktop` 及宿主活体接口冒烟。
+
+### #16 整单验收（2026-12-11）
+
+在 Windows Daily 便携版的隔离空间重建 T-7「核对首次响应」。从事项里将 I-01 和 W-17 授权给执行助手，选中储备并指定前置事项。储备时没有主会话，手动放行后仍等待前置事项。完成前置事项后，宿主只启动一个主会话，交付回复原消息。后续各次评论邀审均保留该负责人和主会话。
+
+| #16 完成条件 | 同一工单的观察结果 |
+| --- | --- |
+| 可配置的真实模型、温度、预算和带引文的追问 | 本机 Qwen3-4B 的两次审查温度分别为 0.2 和 0.6，预算均为 2048 token。仅凭访谈的第一稿给出「证据不足」并提出追问；加入日志及书面时限后，第二次审查指出 W-17 是反例。另两次邀请分别在输入超过预算和模型触及输出上限时暂停，均未产生新稿。 |
+| 文档、带时间戳的访谈和表格定位 | 从 v3 定案打开书面口径的第 2 行、播放 I-01 原录音 00:03、核对 W-17 原工作簿「记录」表 B2（09:00）和 C2（09:12）。[诊断对照](screenshots/issue16-diagnosis-chain.png) · [原录音](screenshots/original-interview.png) · [工作簿](screenshots/original-workbook.png) |
+| MCP Registry、Runtime 和桌面配置 | 从工作台配置只读 HTTP 工具，授权给审查助手，服务端实际收到一次 response_time 调用。负责人选中的稿件属于产生该回执的审查会话。停用后，宿主拒绝使用旧绑定，相同材料再次审查的调用和回执数均为零。另在 Runtime 桌面入口验证配置、证据写入和重启后的停用状态。[工具回执](screenshots/review-mcp-receipt.png) |
+| 指派、解阻和独立审查 | 储备、放行和前置完成依次生效。评论点名创建独立审查，每次可回溯到自己的授权材料。空间所有者代表委派负责人采纳该稿，记录 v2 → v3 的理由：12 分钟低于 30 分钟，一条反例足以排除「全部超时」，整体超时率仍需全量记录。 |
+
+可复验入口为 [Windows 工单全流程](../apps/workbench/test/desktop-pages.mjs) 和 [Runtime 桌面配置与重启](../apps/workbench/test/runtime-mcp-desktop.mjs)。运行第一项时指定打包后的 Daily.exe，以及指向本机 llama-server 的 DAILY_DIAGNOSIS_URL 和已加载模型的 DAILY_TEST_DIAGNOSIS_MODEL。两项均在独立临时空间执行。

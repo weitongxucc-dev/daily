@@ -381,7 +381,7 @@ export function runCommand(state, op, p, requireExecution) {
   }
   if (op === "usage.rate") return configureRate(s, p);
   if (op.startsWith("poll.")) return pollCommand(s, op, p, message);
-  if (["item.decideReview", "item.inviteReviewer", "item.delegate", "item.revokeEvidence", "item.cancelDelegation"].includes(op)) return delegateCommand(s, op, p);
+  if (["item.decideReview", "item.inviteReviewer", "item.delegate", "item.releaseDelegation", "item.revokeEvidence", "item.cancelDelegation"].includes(op)) return delegateCommand(s, op, p);
   if (op.startsWith("item.")) {
     const result = itemCommand(s, op, p, makeTask);
     if (op === "item.dispatch") {

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { reviewConfig } from "./diagnostic-provider.mjs";
+import { reviewTool } from "./mcp-http.mjs";
 import { fdeContext, fdeText, reviseDiagnosisSummary } from "./fde-loops.mjs";
 
 const unresolved = (item) => ["todo", "doing", "review"].includes(item.status);
@@ -59,6 +60,7 @@ export function delegationReason(space, item, d = item.delegation) {
   if (!actorCanSee(room, d.actor, room?.privateOwner) || !actorCanSee(item, d.actor, room?.privateOwner) ||
       !actorCanSee(source, d.actor, room?.privateOwner) || source.withdrawn) return "来源消息不可用";
   if (!space.assistants.some((a) => a.id === d.assistant)) return "执行助手不可用";
+  if (d.held) return "储备中，等待放行";
   if (d.after) {
     const prior = space.items.find((i) => i.id === d.after);
     if (!actorCanSee(prior, d.actor, room.privateOwner) || prior.channel !== room.id) return "前置事项不可访问";
@@ -81,7 +83,12 @@ export function delegateCommand(space, op, p) {
   if (!review && op !== "item.delegate") {
     if (prior?.state !== "pending") throw Error("委派已开工或已结束");
     if (actor !== prior.actor && actor !== "owner") throw Error("仅发起人或空间所有者可以修改委派");
-    if (op === "item.revokeEvidence") {
+    if (op === "item.releaseDelegation") {
+      if (p.reviewId || !prior.held) throw Error("仅可放行储备中的主委派");
+      delete prior.held;
+      prior.reason = delegationReason(space, item, prior);
+      reply(space, item, "已放行委派 · " + (prior.reason || "等待宿主开工"));
+    } else if (op === "item.revokeEvidence") {
       const grant = prior.grants.find((g) => g.doc === p.doc);
       if (!grant) throw Error("该资料未获授权");
       if (!grant.revoked) {
@@ -120,8 +127,13 @@ export function delegateCommand(space, op, p) {
   });
   const d = { state: "pending", actor, actorName: p.actorName || "我", assistant: assistant.id,
     after: p.after || null, grants, reason: "", created: new Date().toISOString() };
+  if (!review && p.held === true) d.held = true;
   if (review) Object.assign(d, { id: randomUUID(), text: p.text.trim() });
   if (review && p.diagnostic !== undefined) d.diagnostic = reviewConfig(p.diagnostic);
+  if (review && p.mcpBinding) {
+    if (!reviewTool(space, p.mcpBinding, assistant.id)?.enabled) throw Error("审查助手未获此 MCP 工具授权");
+    d.mcpBinding = p.mcpBinding;
+  }
   const problem = grantProblem(space, item, d);
   if (problem) throw Error(problem);
   const primary = !item.message && item.task && space.tasks.find((t) => t.id === item.task && t.channel === room.id);
@@ -234,6 +246,7 @@ export function beginDelegation(space, item, makeTask, reviewId) {
   t.delegatedItem = item.id;
   if (reviewId) {
     t.reviewId = reviewId;
+    if (d.mcpBinding) t.mcpBinding = d.mcpBinding;
     if (d.diagnostic) Object.assign(t, { diagnostic: { ...d.diagnostic }, engine: "llamacpp", model: d.diagnostic.model, effort: "" });
     t.fieldActions = [];
   } else {

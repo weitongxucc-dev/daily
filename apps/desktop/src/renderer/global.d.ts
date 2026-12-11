@@ -186,6 +186,9 @@ declare global {
       getReaCliConfig: () => Promise<ReaCliSettings>;
       configureReaCli: (input: { command: string; args?: string[]; cwd?: string; timeoutMs?: number; maxOutputBytes?: number; env?: Record<string, string> }) => Promise<ReaCliSettings>;
       checkReaHealth: () => Promise<ReaHealthStatus>;
+      listMcpTools: () => Promise<Array<{ id: string; name: string; url: string; tool: string; args: Record<string, unknown>; enabled: boolean }>>;
+      addMcpTool: (input: {name: string; url: string; tool: string; args: Record<string, unknown>}) => ReturnType<NonNullable<Window["dailyDesktop"]>["listMcpTools"]>;
+      toggleMcpTool: (id: string, enabled: boolean) => ReturnType<NonNullable<Window["dailyDesktop"]>["listMcpTools"]>;
       listConnectors: () => Promise<Array<{ id: string; name: string; kind: string; capabilities: Array<{ name: string; access: string; requiresApproval: boolean }>; ok: boolean; message?: string }>>;
       getGitHubConnection?: () => Promise<GitHubConnectionStatus>;
       getGitHubConfig?: () => Promise<GitHubConnectionStatus>;

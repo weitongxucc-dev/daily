@@ -9,7 +9,8 @@
     "esModuleInterop": true,
     "skipLibCheck": true,
     "allowImportingTsExtensions": true,
+    "allowArbitraryExtensions": true,
     "noEmit": true
   },
-  "include": ["src/renderer/**/*.ts", "src/renderer/**/*.tsx", "src/preload.ts"]
+  "include": ["src/renderer/**/*.ts", "src/renderer/**/*.tsx", "src/preload.cts"]
 }

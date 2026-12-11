@@ -25,7 +25,7 @@ function createWindow() {
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
-      preload: path.join(__dirname, "preload.js"),
+      preload: path.join(__dirname, "preload.cjs"),
     },
   });
 
@@ -64,6 +64,9 @@ app.whenReady().then(() => {
     assertTrustedSender(event);
     return runtimeService.checkReaHealth();
   });
+  ipcMain.handle("mcp:list", (event) => { assertTrustedSender(event); return runtimeService.listMcpTools(); });
+  ipcMain.handle("mcp:add", (event, input) => { assertTrustedSender(event); return runtimeService.addMcpTool(input); });
+  ipcMain.handle("mcp:toggle", (event, id, enabled) => { assertTrustedSender(event); return runtimeService.toggleMcpTool(id, enabled); });
   ipcMain.handle("connectors:list", async (event) => {
     assertTrustedSender(event);
     return runtimeService.listConnectorStatuses();

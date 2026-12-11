@@ -16,6 +16,7 @@ export function publicEventText(event) {
 }
 
 export function failureNotice(error = "") {
+  if (error === "MCP 工具已停用或移除") return error;
   if (error === "诊断服务未加载所选模型" || error === "诊断服务连接失败，请检查宿主上的 llama-server 和端口")
     return error;
   if (/本机未找到.*CLI/.test(error)) return "本机未找到所选引擎的 CLI，请安装并登录后继续执行。";

@@ -53,7 +53,7 @@ test("诊断请求采用冻结的模型和温度，按服务端用量结算，�
       (reading) => Object.assign(task.diagnosticRuns.at(-1), reading));
   }
   const task = newTask();
-  assert.match(await run(task), /引文 · 访谈.wav · 00:03 已确认/);
+  assert.match(await run(task), /引文 · 访谈.wav · 第 1 行 · 00:03 已确认/);
   const request = calls.at(-1).body;
   assert.deepEqual(request.prompt, ids);
   assert.equal(request.model, config.model);

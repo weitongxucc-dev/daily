@@ -136,6 +136,7 @@ export function useWorkspace(
     issueTypes,
     agents,
     connectorStatuses,
+    async refreshConnectors() { if (desktop) setConnectorStatuses(await desktop.listConnectors()); },
     deliverables,
     reaSettings,
     reaHealth,

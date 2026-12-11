@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import {once} from "node:events";
-import {useConnector,connectorCommand} from "../mcp-http.mjs";
+import {useConnector,connectorCommand,callReviewTool} from "../mcp-http.mjs";
 test("外部 MCP 服务完成协商、分页面目录、SSE 调用并回收会话，只可执行目录中的只读工具",async()=>{
  const seen=[];const server=http.createServer(async(req,res)=>{
  if(req.method==="DELETE"){seen.push("close");res.writeHead(204).end();return;}
@@ -25,4 +25,34 @@ test("外部 MCP 服务完成协商、分页面目录、SSE 调用并回收会�
  assert.throws(()=>connectorCommand(s,"connector.add",{name:"其他",url:"http://example.com"}));
  connectorCommand(s,"connector.remove",{id});assert.equal(s.connectors.length,0);
  }finally{await new Promise(r=>server.close(r));}
+});
+
+test("目录握手期间撤回审查授权，宿主不会发出 tools/call", async () => {
+  const assistant = "reviewer";
+  const space = { id: "space", assistants: [{ id: assistant }] };
+  let calls = 0, serverId, binding;
+  const server = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const { method, id } = JSON.parse(Buffer.concat(chunks));
+    const reply = (result) => res.writeHead(200, { "content-type": "application/json" })
+      .end(JSON.stringify({ id, jsonrpc: "2.0", result }));
+    if (method === "initialize") return reply({ protocolVersion: "2025-06-18", capabilities: { tools: {} } });
+    if (method === "notifications/initialized") return res.writeHead(202).end();
+    if (method === "tools/list") {
+      connectorCommand(space, "connector.toggle", { id: serverId, binding, enabled: false });
+      return reply({ tools: [{ name: "inspect", annotations: { readOnlyHint: true } }] });
+    }
+    if (method === "tools/call") calls++;
+    res.writeHead(400).end();
+  }).listen(0, "127.0.0.1");
+  await once(server, "listening");
+  try {
+    serverId = connectorCommand(space, "connector.add", { name: "只读", url: "http://127.0.0.1:" + server.address().port });
+    binding = connectorCommand(space, "connector.bind", { id: serverId, tool: "inspect", assistant, args: {} });
+    const task = { assistant, mcpBinding: binding, id: "review", epoch: 1 };
+    await assert.rejects(callReviewTool(task, () => space), /MCP 工具已停用或移除/);
+    await assert.rejects(callReviewTool({ ...task, assistant: "other" }, () => space), /MCP 工具已停用或移除/);
+    assert.equal(calls, 0);
+  } finally { await new Promise((done) => server.close(done)); }
 });

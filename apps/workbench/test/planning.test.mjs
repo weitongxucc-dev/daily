@@ -66,6 +66,27 @@ test("消息转事项重复操作复用编号，事项校验空间、日期与�
   assert.equal(s.items.find((x) => x.id === second).seq, 2);
 });
 
+test("储备需由有权人放行，放行后仍须满足前置条件和证据授权", () => {
+  const { s, channel, run } = fixture();
+  s.members = [{ id: "member-1", role: "member" }];
+  const after = run("item.create", { channel: channel.id, title: "核对来源" });
+  const id = run("item.create", { channel: channel.id, title: "复核工单" });
+  const doc = run("doc.save", { title: "原件", body: "抽样记录" });
+  run("item.delegate", { id, assistant: s.assistants[0].id, docs: [doc], held: true, after });
+  const item = s.items.find((i) => i.id === id);
+  assert.match(delegationReason(s, item), /储备/);
+  assert.throws(() => run("item.releaseDelegation", { id, actorId: "another" }), /发起人/);
+  assert.throws(() => run("item.releaseDelegation", { id, expectedRevision: 0 }), /已被更新/);
+  run("item.revokeEvidence", { id, doc });
+  run("item.releaseDelegation", { id, expectedRevision: item.revision });
+  assert.match(delegationReason(s, item), /等待前置事项/);
+  assert.throws(() => run("item.releaseDelegation", { id }), /仅可放行/);
+  run("item.resolve", { id: after });
+  assert.match(delegationReason(s, item), /授权已撤回/);
+  assert.throws(() => beginDelegation(s, item, makeTask), /开工条件/);
+  assert.equal(s.tasks.length, 0);
+});
+
 test("委派限本话题受众，拒绝私有证据、陈旧版本、循环依赖和代他人改授权", () => {
   const { s, channel, run } = fixture();
   s.members = [{ id: "member-1", role: "member", name: "小陆" }];
