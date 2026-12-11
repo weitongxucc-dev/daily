@@ -1,8 +1,10 @@
-# DAILY-011 桌面真实验收与回归 Smoke 计划
+# DAILY-011 研究与审计原型桌面验收
 
 ## 目标
 
-这份计划为 Daily 桌面边界提供一条可重复的最小验收路径。验收对象是 Electron 主进程、Preload 桥接、Renderer 交互、本地 Runtime 持久化和文件导出之间的边界，主流程从本地 Issue 进入 Run，再经过 Evidence 与 Context Package 审核，最后导出 Markdown Deliverable。
+这份计划用于 `apps/desktop` 的 Daily 研究与审计原型。验收对象是 Electron 主进程、Preload 桥接、Renderer 交互、本地 Runtime 持久化和文件导出之间的边界，主流程从本地 Issue 进入 Run，再经过 Evidence 与 Context Package 审核，最后导出 Markdown Deliverable。
+
+正式工作台从仓库根目录启动。[正式工作台启动](../README.md#启动正式-daily-工作台)
 
 验收不依赖 Plane、GitHub、REA 安装或远程账号。默认使用 Daily 的 Mock REA 或 Local Files 路径，外部服务只作为额外集成测试。
 
@@ -10,7 +12,7 @@
 
 | 层级 | 入口与命令 | 可以证明的内容 | 不能替代的内容 |
 | --- | --- | --- | --- |
-| 真实 Electron 交互 | `npm --prefix apps/desktop run dev`，或构建后 `npm --prefix apps/desktop run start` | BrowserWindow、真实 Preload、contextIsolation、Renderer 点击和表单、IPC、系统目录选择与保存对话框、同一用户数据目录重启 | 不能只凭页面显示推断所有 Runtime 状态，需在重启后重新读取并记录本地对象 |
+| 真实 Electron 交互 | `npm run build:desktop` 后运行 `npm --prefix apps/desktop start` | BrowserWindow、真实 Preload、contextIsolation、Renderer 点击和表单、IPC、系统目录选择与保存对话框、同一用户数据目录重启 | 不能只凭页面显示推断所有 Runtime 状态，需在重启后重新读取并记录本地对象 |
 | Node 模拟 | `npm run test:runtime`，重点是 `packages/runtime/src/p0.3-acceptance.test.ts` | 本地 Store、Mock REA、失败 Run、Evidence/Context 审核、Solution Issue 血缘、Deliverable 内容与导出、部分恢复和错误边界 | 不创建 BrowserWindow，不运行 contextBridge，不触发真实对话框，也不能证明 IPC sender 校验 |
 | 构建与静态检查 | `npm run typecheck`、`npm run build:desktop`、`git diff --check` | TypeScript 类型、主进程编译、Renderer 打包和补丁格式 | 构建通过不等于 UI 可用，也不等于真实 Electron 验收通过 |
 
@@ -20,7 +22,7 @@
 
 ### 前置条件
 
-- Node 与 npm 可用，首次运行先执行 `npm install`。
+- Node 与 npm 可用，首次运行先执行 `npm --prefix apps/desktop ci --workspaces=false`。
 - 在仓库根目录执行命令，避免从 `apps/desktop` 目录运行时解析路径不同。
 - 准备一个新的空目录作为选中的本地 Workspace。目录内可放入一个无敏感信息的 `README.md`，用于验证 Local Files 读取范围。
 - 为每轮真实 Electron 验收使用新的 Electron 用户数据目录，或在验收报告中记录当前 `app.getPath("userData")`。应用数据位于该目录下的 `daily/`，其中包括 `issues.json`、`runs.json`、`evidence.json`、`context-packages.json`、`deliverables.json`、`audit.json` 和 `workspace-config.json`。
@@ -28,24 +30,18 @@
 
 ### 启动命令
 
-开发模式使用下面的命令，Electron 主进程会等待 Vite 开发服务器后打开窗口。
-
-```sh
-npm --prefix apps/desktop run dev
-```
-
-构建后的启动顺序如下。`build:desktop` 会生成主进程和 Renderer 产物，`start` 通过 Electron 打开产物。
+原型构建后通过 Electron 打开，窗口标题为「Daily 研究与审计原型」。单独预览 Renderer 可用 `npm --prefix apps/desktop run web`。
 
 ```sh
 npm run build:desktop
-npm --prefix apps/desktop run start
+npm --prefix apps/desktop start
 ```
 
 需要隔离用户数据时，把 Electron 的 `--user-data-dir` 参数传给 `start`，并在报告中记录该临时目录。示例命令如下。
 
 ```sh
 SMOKE_PROFILE="$(mktemp -d)"
-npm --prefix apps/desktop run start -- --user-data-dir="$SMOKE_PROFILE"
+npm --prefix apps/desktop start -- --user-data-dir="$SMOKE_PROFILE"
 ```
 
 应用退出后再次使用相同的 `SMOKE_PROFILE` 启动，用于重启恢复检查。不要删除该目录后再宣称验证了恢复。
