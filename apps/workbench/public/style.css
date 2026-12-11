@@ -1507,3 +1507,18 @@ dialog:has(.original-sheet) { width: min(48rem, 94vw); }
 .original-sheet :is(th,td) { padding: .5rem; border: 1px solid var(--border); text-align: start; }
 .original-sheet th { background: var(--panel); }
 .original-sheet [data-selected-cell] { outline: 2px solid var(--accent); outline-offset: -2px; font-weight: bold; }
+
+.settings-search {
+  margin-bottom: 12px;
+}
+.settings-search .op-nav .btn {
+  justify-content: space-between;
+  gap: 12px;
+  text-align: start;
+}
+.settings-search small {
+  color: var(--mute);
+}
+#settingsLinks[hidden] {
+  display: none;
+}

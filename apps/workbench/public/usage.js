@@ -157,7 +157,7 @@ export function usageUI({
     ];
     modal(
       "用量与费用估算",
-      "<p>" +
+      "<p data-usage-summary>" +
         summary.map(esc).join(" · ") +
         '</p><div class="actions">' +
         btn(

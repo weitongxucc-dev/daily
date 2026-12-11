@@ -229,11 +229,13 @@ async function load() {
   if (!res.ok) throw new Error("宿主连接失败");
   const next = await res.json();
   if (state && next.revision < state.revision) return;
+  const recheckSettings = state && state.actorRole !== next.actorRole && $("#dialog").open && $("#settingsQuery");
   state = next;
   polls.schedule();
   sid = S().id;
   roomId = room().id;
   render();
+  if (recheckSettings) await operations.settings(recheckSettings.value);
   planning.refreshDetail();
 }
 async function cmd(op, p = {}) {
@@ -2016,7 +2018,7 @@ async function act(name, id) {
       return;
     case "agent": {
       const a = assistant(id);
-      modal(
+      settingsModal(
         a ? "编辑助手" : "新建助手",
         field("名字", "name", a?.name) +
           field("职责", "role", a?.role, true) +
@@ -2076,7 +2078,7 @@ async function act(name, id) {
       return;
     case "key-help": {
       const shortcut = await window.dailyDesktopKeys?.windowShortcut();
-      modal("键盘快捷键", "<dl><dt>Ctrl / ⌘ + K</dt><dd>查找页面、资料、消息与现场证据</dd>" +
+      settingsModal("键盘快捷键", "<dl><dt>Ctrl / ⌘ + K</dt><dd>查找页面、资料、消息与现场证据</dd>" +
         (shortcut ? "<dt>" + esc(shortcut.key.replace("Control", "Ctrl")) + "</dt><dd>" +
           (shortcut.registered ? "从其他应用唤起或收起 Daily" : "全局唤起未能注册，请检查系统按键占用") + "</dd>" : "") +
         (shortcut ? "<dt>" + esc(shortcut.captureKey.replace("Control", "Ctrl")) + "</dt><dd>" +
@@ -2274,7 +2276,7 @@ async function act(name, id) {
     case "settings":
       return operations.settings();
     case "appearance":
-      modal(
+      settingsModal(
         "外观与引擎",
         select(
           "外观",
@@ -2285,11 +2287,13 @@ async function act(name, id) {
             ["dark", "深色"],
           ],
           localStorage.theme || "auto",
-        ) +
+        ) + select("界面字号", "fontSize", fontSizes, selectedFontSize()) +
           (state.localClient
             ? '<h3>本机引擎</h3><div data-engine-status>正在检测本机引擎…</div>'
             : ""),
         (f) => {
+          localStorage.fontSize = f.get("fontSize");
+          applyFontSize();
           localStorage.theme = f.get("theme");
           document.documentElement.dataset.theme = f.get("theme");
         },
@@ -2738,7 +2742,7 @@ async function mailAction(name, id) {
       return;
     }
     case "mail.keywords":
-      modal(
+      settingsModal(
         "收件箱关键词",
         '<label>每行一个关键词，最多 16 个<textarea name="words" rows="5" autofocus>' +
           esc((readerPrefs(s, reader).keywords || []).join("\n")) +
@@ -3257,8 +3261,17 @@ document.addEventListener("keydown", (e) => {
     e.target.form.requestSubmit();
   }
 });
+const fontSizes = [["100%", "默认 · 100%"], ["112.5%", "较大 · 112.5%"], ["125%", "大 · 125%"]];
+function selectedFontSize() {
+  return fontSizes.some(([size]) => size === localStorage.fontSize) ? localStorage.fontSize : "100%";
+}
+function applyFontSize() {
+  document.documentElement.style.fontSize = selectedFontSize();
+}
+applyFontSize();
 document.documentElement.dataset.theme = localStorage.theme || "auto";
 const bridges = bridgesUI({
+  settingsModal,
   state: () => state,
   space: S,
   room,
@@ -3276,11 +3289,15 @@ const toolbox = toolboxUI({
   button,
   esc,
   field,
-  modal,
+  modal: settingsModal,
   cmd,
   toast,
 });
+function settingsModal(...args) {
+  return operations.section(...args);
+}
 const operations = operationsUI({
+  run: act,
   state: () => state,
   space: S,
   esc,
@@ -3327,6 +3344,7 @@ const discovery = createDiscovery({
   state: () => state, space: S, esc, date, modal, load, goTask, toast,
 });
 const desk = createShell({
+  settingsModal,
   S,
   state: () => state,
   icon,
@@ -3492,7 +3510,7 @@ const licenseUI = createLicenseUI({
   local: () => state?.localClient,
   esc,
   button,
-  modal,
+  modal: settingsModal,
   render,
   toast,
 });
@@ -3508,7 +3526,7 @@ const usage = usageUI({
   space: S,
   esc,
   btn: button,
-  modal,
+  modal: settingsModal,
   select,
   cmd,
   goTask,
