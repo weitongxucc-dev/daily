@@ -217,7 +217,10 @@ function toast(message) {
   clearTimeout(toast.timer);
   toast.timer = setTimeout(() => $("#toast").classList.remove("visible"), 4200);
 }
+let stateRequest = 0;
+let appliedStateRequest = 0;
 async function load() {
+  const request = ++stateRequest;
   const res = await fetch("/api/state");
   if (
     (res.status === 401 || res.status === 403) &&
@@ -228,14 +231,24 @@ async function load() {
   }
   if (!res.ok) throw new Error("宿主连接失败");
   const next = await res.json();
-  if (state && next.revision < state.revision) return;
-  const recheckSettings = state && state.actorRole !== next.actorRole && $("#dialog").open && $("#settingsQuery");
+  if (request < appliedStateRequest) return;
+  const identityChanged = state && (next.actorId !== state.actorId || next.actorRole !== state.actorRole);
+  if (!identityChanged && state && next.revision < state.revision) return;
+  let settingsQuery;
+  if (identityChanged) {
+    if (state.actorId === next.actorId && $("#dialog").open) {
+      settingsQuery = $("#settingsQuery")?.value;
+    }
+    $("#dialog").close();
+    $("#dialogContent").replaceChildren();
+  }
+  appliedStateRequest = request;
   state = next;
   polls.schedule();
   sid = S().id;
   roomId = room().id;
   render();
-  if (recheckSettings) await operations.settings(recheckSettings.value);
+  if (settingsQuery !== undefined) await operations.settings(settingsQuery);
   planning.refreshDetail();
 }
 async function cmd(op, p = {}) {

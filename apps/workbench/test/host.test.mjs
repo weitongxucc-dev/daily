@@ -183,6 +183,7 @@ test("派单、回传、返工、归档、定时、版本派生、重启与请�
     await cmd("task.revise", { space, id: tid, text: "补充验收时间" });
     result = await waitFor(tid, "review", 2);
     const latest = result.t.versions[1];
+    await cmd("doc.finalize", { space, id: latest, revision: 2, expectedFinal: null });
     const output = await fetch(host.base + "/files/" + latest);
     assert.match(await output.text(), /补充验收时间/);
     const zip = await fetch(host.base + "/bundles/" + latest);
@@ -280,6 +281,9 @@ test("派单、回传、返工、归档、定时、版本派生、重启与请�
         (t) => t.id === tid && t.status === "archived",
       ),
     );
+    const reopened = (await state()).spaces[0];
+    assert.deepEqual(reopened.docs.filter((d) => d.libraryFinal).map((d) => [d.id, d.libraryFinal.revision]), [[latest, 2]]);
+    assert.equal(reopened.tasks.find((t) => t.id === tid).versions.length, 3);
     assert.ok(
       JSON.parse(readFileSync(join(data, "workspace.json"))).revision > 5,
     );

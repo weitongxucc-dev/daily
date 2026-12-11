@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { editLibrary, readLibrary, librarySummary } from "../library.mjs";
+import { editLibrary, readLibrary, librarySummary, libraryCatalog, finalizeLibrary } from "../library.mjs";
 
 test("资料编辑保留 Markdown 空白，以独立版本核对并恢复原稿", () => {
   const doc = {
@@ -86,4 +86,34 @@ test("资料版本操作限定至所选空间的独立文本，不可改写交�
     );
   }
   assert.equal(space.docs[0].body, "原始交付");
+});
+
+test("内部定稿固定文本修订，拒绝过期操作，区分共享资料的编辑和定稿权限", () => {
+  const d = { id: "note", title: "首次响应诊断", body: "I-01 初稿" };
+  const space = { docs: [d] };
+  const actor = { id: "consultant", role: "admin", name: "顾问" };
+  const pin = { id: d.id, revision: 2, expectedFinal: null };
+  editLibrary(space, "doc.edit", { id: d.id, expectedRevision: 1, title: d.title, body: "W-17 核实稿" });
+  for (const role of ["viewer", "member"])
+    assert.throws(() => finalizeLibrary(space, { ...actor, role }, pin), { httpStatus: 403 });
+  finalizeLibrary(space, actor, pin);
+  assert.equal(d.libraryFinal.actorId, actor.id);
+  editLibrary(space, "doc.edit", { id: d.id, expectedRevision: 2, title: "内部续稿", body: "v3 草稿" });
+  const reopened = JSON.parse(JSON.stringify(space));
+  assert.deepEqual(librarySummary(reopened.docs[0]).finalText, { title: "首次响应诊断", body: "W-17 核实稿" });
+  assert.throws(() => finalizeLibrary(space, actor, { ...pin, revision: 3 }), { httpStatus: 409 });
+  assert.throws(() => finalizeLibrary(space, actor, { ...pin, expectedFinal: 2 }), { httpStatus: 409 });
+  finalizeLibrary(space, actor, { ...pin, revision: 3, expectedFinal: 2 });
+  assert.equal(d.libraryFinal.revision, 3);
+});
+
+test("旧交付按初始材料找回项目，跨项目输入保留助手工作区归属", () => {
+  const docs = [{ id: "I", fileWorkspace: "project" }, { id: "W", fileWorkspace: "another" },
+    { id: "v2", task: "review", version: 2 }];
+  const task = { id: "review", inputs: [{ id: "I" }, { id: "W" }], initialInputCount: 1 };
+  const read = () => libraryCatalog({ docs, tasks: [task] }).at(-1);
+  assert.equal(read().fileWorkspace, "project");
+  task.initialInputCount = 2;
+  assert.equal(read().fileWorkspace, undefined);
+  assert.equal(docs.at(-1).fileWorkspace, undefined);
 });
