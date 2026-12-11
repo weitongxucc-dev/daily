@@ -6,7 +6,7 @@
 
 状态只使用四种值：`已完成`、`进行中`、`待开始`、`搁置`。实现任务完成后补充验证命令和提交引用，再更新状态。
 
-## 当前主线：Daily 统一工作台（`apps/workbench/` · Mac 优先）
+## 当前主线：Daily 统一工作台（`apps/workbench/` · 本轮 Windows 优先）
 
 | 编号 | 优先级 | 状态 | 任务 | 完成条件与进展 |
 | --- | --- | --- | --- | --- |
@@ -18,17 +18,17 @@
 | [DAILY-024](https://github.com/weitongxucc-dev/daily/issues/24) | P2 | 待开始 | 多设备与团队可选云同步（衔接 `DAILY-017` 云端设计） | 保持本地优先与断网可读导出，按企业空间增量同步问题闭环、企业流程图谱、话题与产物索引；凭据与私钥始终留存本地 `safeStorage` 永不上云；验证跨设备查看同一证据。 |
 | [DAILY-052](https://github.com/weitongxucc-dev/daily/issues/52) | P0 | 已完成 | 查看助手交付与转为正式事项 | Windows Electron 已验证从原话题、会话和事项列表阅读交付，正式事项保持为零。显式转换后可返回来源话题、助手会话与转换时的稿次，重复转换复用同一编号。回归见 [explicit-item-tracking-ui.mjs](../apps/workbench/test/explicit-item-tracking-ui.mjs)，入口实现见 `c6d92e3`。 |
 
-### 正式工作台验收排期（12 月 11 日）
+### 正式工作台验收排期（12 月 12 日）
 
-基线为 `main` 的 `da4bf7d`。日常交办和客户交付各从正式桌面独立验收。日常交办只需选助手、发资料、阅读交付和继续追问；整段操作可以保持零个正式事项。
+本轮 Windows 0.4.4 由 [PR #60](https://github.com/weitongxucc-dev/daily/pull/60) 集成。日常交办和客户交付各从正式桌面独立验收。日常交办只需选助手、发资料、阅读交付和继续追问；整段操作可以保持零个正式事项。
 
 | 顺序 | Issue | 交付与验收 |
 | --- | --- | --- |
 | 已完成 · 日常交办 | [#54](https://github.com/weitongxucc-dev/daily/issues/54) | Windows Daily 0.4.2 的私信和频道 @助手分别只附两份原件。四轮真实模型回复验证了录音 00:03、工作表 B2/C2 定位，收回表格后续问说明缺少取证依据。期间正式事项数为零。[模型回执、截图及复跑方法](acceptance/issue54-chat-originals.md) |
 | 已完成 · 正式台交付 | #5、#6 | 单助手和双助手各从一张 I-01/W-17 工单完成研究、审批恢复、定案和签收。受控文件写入一次；配对客户签收 v2 后仍可从原话题区分签收版本与内部 v3。[实机记录和截图](acceptance/issue05-06-official-workbench.md) |
-| 并行三 · P0 | #20、PR #49 | 在许鑫的 MacBook Air 点红灯关主窗，从岛回到原会话，再验证焦点、穿透、拖入、真实模型及其余清单。macOS 宿主联通与 Windows 岛路由已有独立记录。 |
+| 暂缓 · Mac 实机 | #20、PR #49 | 在许鑫的 MacBook Air 点红灯关主窗，从岛回到原会话，再验证焦点、穿透、拖入、真实模型及其余清单。macOS 宿主联通与 Windows 岛路由已有独立记录。 |
 | 正式台已复验 | #33、#34 | Windows 设置页实测及真实 HTTPS 身份切换；资料库同项目多会话、筛选零结果、v2 定稿、v3 新稿及来源归档重开。另用配对浏览器验证管理员定稿、降权后公开计数与来源、403。 |
-| 真实助手与回归 | #2、#3、#11 | #2 核对模型配置、失败、实际模型与用量；#3 验空白工作区、重启与重新选择；#11 保留自由交办与现场交付两条正式桌面回归入口。 |
+| Windows 正式包 | #2、#3、#11 | 核对空白空间、进程重启和原话题恢复。模型失败后手动恢复，核对实际模型、用量与引文。分别验收日常交办与带签收的顾问交付。[首用回执](acceptance/issue03-windows-first-use.md) · [双路径回执](acceptance/issue11-windows-workbench-journeys.md) |
 | 近期试点 | #18、#10 | 新顾问独立交办并完成一次交付，记录采纳、改稿及卡住位置。签收后按基线和观察期登记实际效果、验收人与遗留项。核对跨客户资料隔离。 |
 | 现场采集 | #7、#8、#23 | #7 管 MCP 授权、调用、故障与停用，#8 管资料接入、可读范围与引用，#23 用一个企业只读源连接采集卡和图谱。 |
 | 由交付形态触发 | #4、#9、#12、#28、#35 | 试点需要结构化跟踪时补自定义事项。按客户实际接收的格式验收导出；软件交付验收 GitHub 和运行页面；持续改版的小应用验收稳定的版本引用。 |
@@ -98,8 +98,8 @@
 | 编号 | 状态 | 任务 | 完成条件与当前衔接 |
 | --- | --- | --- | --- |
 | [DAILY-001](https://github.com/weitongxucc-dev/daily/issues/1) | 已完成 | 隔离 Plane 兼容代码 | Daily 核心 contracts、runtime、preload 和默认 Renderer 不依赖 Plane。无 Plane 配置时核心测试和桌面启动均通过。 |
-| [DAILY-002](https://github.com/weitongxucc-dev/daily/issues/2) | 进行中 | 接入真实 Agent Provider | `packages/runtime` 已完成 REA CLI 适配；统一工作台（`DAILY-019`）已接入 Claude Code / Codex / Kimi Code，待在 `DAILY-020` 完成真实 macOS 桌面会话验收。 |
-| [DAILY-003](https://github.com/weitongxucc-dev/daily/issues/3) | 进行中 | 以本地 Workspace 数据替代演示数据 | `apps/desktop` 与 `apps/workbench` 均已切换真实本地存储，待在目标 Mac 设备完成真实 Electron 重启恢复验收（衔接 `DAILY-020`）。 |
+| [DAILY-002](https://github.com/weitongxucc-dev/daily/issues/2) | 已完成 | 接入真实 Agent Provider | Windows 正式包从原话题修正模型并恢复，服务与桌面回执一致。Claude、Codex、Kimi 各自仅获得所需的凭据配置。[同包复验](acceptance/issue11-windows-workbench-journeys.md#总控同包复验) |
+| [DAILY-003](https://github.com/weitongxucc-dev/daily/issues/3) | 已完成 | 以本地 Workspace 数据替代演示数据 | Windows 空白空间、切换、完整重启及读取失败恢复均已从正式桌面复验。[同包复验](acceptance/issue11-windows-workbench-journeys.md#总控同包复验) |
 | [DAILY-004](https://github.com/weitongxucc-dev/daily/issues/4) | 进行中 | 完善 Issue 生命周期和自定义类型 | `packages/runtime` 已落地状态校验、自定义字段、父 Issue 约束与回归测试；完整字段/关系交互视图待补齐。 |
 | [DAILY-005](https://github.com/weitongxucc-dev/daily/issues/5) | 已完成 | 完成研究到交付的上下文传递 | 正式工作台从已定案的研究生成方案和交付稿。重启后保留来源工单、证据和签收版本。[总控实测](https://github.com/weitongxucc-dev/daily/issues/5#issuecomment-7622091760) |
 | [DAILY-006](https://github.com/weitongxucc-dev/daily/issues/6) | 已完成 | 落实审批、取消和失败恢复 | Windows 正式工作台在等待批准、落盘后回执前两个时点中断。单助手和双助手分别验证恢复、取消、失败重试与结果核对。[总控实测](https://github.com/weitongxucc-dev/daily/issues/6#issuecomment-7622103101) |
@@ -115,7 +115,7 @@
 | [DAILY-008](https://github.com/weitongxucc-dev/daily/issues/8) | 待开始 | 研究资料连接器 | `apps/workbench` 已补齐 PDF/XLSX 原文取证；访谈录音转写与更多企业知识库输入由 `DAILY-023` 承接推进。 |
 | [DAILY-009](https://github.com/weitongxucc-dev/daily/issues/9) | 进行中 | 软件开发交付连接器 | 已补齐 GitHub 写入 Transport（分支、PR、CI Checks）与 Artifact/Verification Store，待补齐真实端到端 UI 验收。 |
 | [DAILY-010](https://github.com/weitongxucc-dev/daily/issues/10) | 进行中 | 多项目与桌面工作区管理 | `apps/desktop` 已支持 Project 切换与持久化；`apps/workbench` 已支持多空间隔离与并行问题闭环，待补跨项目迁移验收。 |
-| [DAILY-011](https://github.com/weitongxucc-dev/daily/issues/11) | 进行中 | 桌面真实验收和回归套件 | 已完成 Node 级 IPC sender 校验与验收计划文档；真实 macOS Electron 实机验收并入 `DAILY-020`。 |
+| [DAILY-011](https://github.com/weitongxucc-dev/daily/issues/11) | 已完成 | 桌面真实验收和回归套件 | Windows 正式包保存双路径回执，含无 Plane 的两稿私信、恢复后一次写入、测试客户签收固定 v2。[同包复验](acceptance/issue11-windows-workbench-journeys.md#总控同包复验) |
 | [DAILY-012](https://github.com/weitongxucc-dev/daily/issues/12) | 进行中 | 交付物扩展 | 工作台功能分支已有 Word 文档、Excel 表格导出和稿次批注。可复跑 `office-export.test.mjs`；PDF、PPTX 的交付导出与版本审计仍待验收。 |
 | [DAILY-016](https://github.com/weitongxucc-dev/daily/issues/16) | 已完成 | 打通 A1–A2 真实 AI 参谋诊断链路与委派协同逻辑 | Windows Daily 在同一张 I-01 / W-17 合成工单完成派单、独立审查、MCP 调用、负责人定案和引文定位，见下方整单验收记录。 |
 | [DAILY-017](https://github.com/weitongxucc-dev/daily/issues/17) | 待开始 | 本地优先宿主与可选空间同步契约 | P2；定义同步对象、权限撤回、冲突与断网验收。后续 #24 使用该契约实现多设备可选同步。 |
