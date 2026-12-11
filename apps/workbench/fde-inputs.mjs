@@ -47,6 +47,29 @@ export async function indexReviewWorkbooks(folder, space, task, signal) {
 
 // Labels identify only entries in this run's frozen inputs. The model cannot
 // supply a file path, a quote or an original-file URL.
+export function usesOriginalEvidence(task) {
+  return Boolean(task.chatAttachments && (task.revokedInputs?.length ||
+    (!task.fde && task.inputs.some(input => ["audio", "sheet"].includes(input.original?.kind)))));
+}
+
+// Detect a provider action envelope in prose without interpreting Markdown
+// code samples as attempted calls. Unknown operations are never executed.
+export function containsModelAction(body) {
+  let fence = "";
+  for (const line of body.split(/\r?\n/)) {
+    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (fence) {
+      if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) fence = "";
+      continue;
+    }
+    if (marker) { fence = marker[1]; continue; }
+    if (/^(?: {4}|\t)/.test(line)) continue;
+    const prose = line.replace(/(`+)[^`]*?\1/g, "");
+    if (/<[|｜]{1,2}DSML[|｜]{1,2}\s*(?:(?:(?:tool|function)_?)?calls\s*>|invoke\s+name\s*=)/i.test(prose)) return true;
+  }
+  return false;
+}
+
 export function originalPrompt(input, index) {
   if (!input.original?.entries.length) return input.body;
   return input.original.entries.map((entry, offset) => {

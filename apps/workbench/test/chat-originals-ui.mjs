@@ -79,7 +79,8 @@ try {
     const revoke = main.getByRole("button", { name: "撤回 W-17.xlsx 的会话授权", exact: true });
     await revoke.click();
     await revoke.waitFor({ state: "detached" });
-    await h.command("task.note", { id: task.id, text: "仅依据仍获授权的原件再次复核。缺少工单时明确写出缺口，直接提交文字说明。" });
+    await main.getByRole("textbox", { name: "补充要求" }).fill("仅依据仍获授权的原件再次复核。缺少工单时明确写出缺口，直接提交文字说明。");
+    await main.getByRole("button", { name: "提交补充", exact: true }).click();
     const follow = await delivered(room.id, 2);
     assert.equal(follow.task.inputs.some(i => i.id === fixture.workbook.doc), false);
     assert.ok(follow.task.revokedInputs.includes(fixture.workbook.doc));

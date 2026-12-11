@@ -36,6 +36,7 @@ import {
   log,
   find,
   makeTask,
+  message,
   requestHandoff,
   check,
   id,
@@ -44,7 +45,7 @@ import {
 import { execute, availability } from "./engines.mjs";
 import { pumpReviewWrites, reviewWriteCommand, reviewWriteItem, reviewWriteOperations } from "./review-write.mjs";
 import { budgetUsed, DiagnosticBudgetStop, reserveDiagnostic, runDiagnostic } from "./diagnostic-provider.mjs";
-import { failureNotice } from "./public/agent-turn.js";
+import { failureNotice, originalReplyFailed } from "./public/agent-turn.js";
 import { effectiveFieldActions } from "./public/assistant-profile.js";
 import {
   importExternalSessions,
@@ -89,7 +90,7 @@ import {
   proposeGraph, queryGraph, traceProcess,
 } from "./enterprise-graph.mjs";
 import {
-  hydrateEvidenceInputs, indexReviewWorkbooks, readWorkbook, citedDelivery,
+  hydrateEvidenceInputs, indexReviewWorkbooks, readWorkbook, citedDelivery, usesOriginalEvidence, containsModelAction,
   requireTranscriptRevision, saveRecognizedTranscript, saveTranscript,
 } from "./fde-inputs.mjs";
 import { transcribeLocally } from "./local-asr.mjs";
@@ -189,7 +190,8 @@ async function run(sid, tid, pendingItem, reviewId) {
       });
     }
     const loop = s.loops?.find((loop) => loop.id === t.fde?.loopId);
-    if (loop && !t.delegatedItem && !loop.deletedAt && !t.comparisonOf && !t.fde.diagnosis.diagnosisVersion) {
+    const originalsOnly = usesOriginalEvidence(t);
+    if (!originalsOnly && loop && !t.delegatedItem && !loop.deletedAt && !t.comparisonOf && !t.fde.diagnosis.diagnosisVersion) {
       const latest = fdeContext(s, loop);
       t.fde = latest.context;
       const known = new Set(t.inputs.map((d) => d.id));
@@ -203,9 +205,9 @@ async function run(sid, tid, pendingItem, reviewId) {
     const permitted = effectiveFieldActions(s, t);
     t.collectionAllowed = !t.privateOwner && !t.comparisonOf && permitted.includes("collect");
     t.graphProposalsAllowed = !t.privateOwner && !t.comparisonOf && permitted.includes("propose");
-    if (!t.diagnostic) await augmentTask(t, controller.signal);
+    if (!t.diagnostic && !originalsOnly) await augmentTask(t, controller.signal);
     const evidenceBot = s.assistants.some((a) => a.id === t.assistant && a.marketRole === "fde-evidence");
-    if ((loop || evidenceBot || t.delegatedItem) && t.engine !== "local")
+    if ((originalsOnly || loop || evidenceBot || t.delegatedItem) && t.engine !== "local")
       await hydrateEvidenceInputs(folder, s, t, controller.signal);
     if (!executionAvailable()) return;
     const current = find(find(state.spaces, sid).tasks, tid);
@@ -213,8 +215,8 @@ async function run(sid, tid, pendingItem, reviewId) {
     const cwd = checkout(folder, sid, t);
     // Revisions and the old Git checkout can contain quotes from a revoked input.
     // Keep the archived delivery for its readers; never feed it to a new run.
-    const restricted = Boolean(t.revokedInputs?.length);
-    const prior = !restricted && t.versions.length ? find(s.docs, t.versions.at(-1)) : null;
+    const restricted = originalsOnly || Boolean(t.revokedInputs?.length);
+    const prior = !t.revokedInputs?.length && t.versions.length ? find(s.docs, t.versions.at(-1)) : null;
     const previous = prior
       ? prior.body +
         (prior.files?.length ? "\n" + JSON.stringify(prior.files) : "")
@@ -257,7 +259,7 @@ async function run(sid, tid, pendingItem, reviewId) {
       }
       if (t.diagnostic && budgetUsed(t) >= t.diagnostic.maxTokens)
         throw new DiagnosticBudgetStop("预算停止 · 本次审查累计 token 已用完或已预留。");
-      if (t.mcpBinding) {
+      if (!originalsOnly && t.mcpBinding) {
         const receipt = await callReviewTool(t, () => find(state.spaces, sid), controller.signal);
         controller.signal.throwIfAborted();
         finishRun(sid, tid, epoch, (_, current) => {
@@ -287,6 +289,7 @@ async function run(sid, tid, pendingItem, reviewId) {
           ),
         t.delegatedItem || restricted ? null : graphSnapshot(s),
       );
+      if (originalsOnly && t.engine !== "local" && containsModelAction(readDelivery(body).body)) throw Error(originalReplyFailed);
       engineCompleted = true;
       controller.steer = null;
       await controller.sending;
@@ -317,7 +320,7 @@ async function run(sid, tid, pendingItem, reviewId) {
     if (!executionAvailable()) return;
     const usedModel = { model: t.model || "", effort: t.effort || "" };
     let decision;
-    if (!t.diagnostic && t.engine !== "local") {
+    if (!t.diagnostic && !originalsOnly && t.engine !== "local") {
       try {
         decision = JSON.parse(
           body
@@ -395,6 +398,9 @@ async function run(sid, tid, pendingItem, reviewId) {
       const notice = stopped || (t.diagnostic && /^诊断/.test(e.message)) ? e.message : failureNotice(e.message);
       t.status = stopped ? "paused" : "failed";
       if (stopped) t.budgetStop = notice;
+      if (notice === originalReplyFailed) {
+        message(find(s.channels, t.channel), notice, "Daily", { reply: t.origin, relatedTask: t.id });
+      }
       reportDelegatedRun(s, t, notice);
       log(t, notice, stopped ? "event" : "error");
     });

@@ -15,13 +15,17 @@
 
 [私信交付截图](../screenshots/chat-originals-dm.png) · [表格原件定位截图](../screenshots/chat-originals-cell.png)
 
+## 畸形回复回归
+
+集成时曾观察到频道撤权后模型返回 DSML 工具指令。0.4.2 对获准音频和工作表的核对轮次禁用外部工具，限定本轮模型输入。回归通过隔离宿主与受控引擎重放该响应，验证 Daily 在原话题告知用户没有生成核对稿，会话标记为失败，交付数量不变，也不自动重试。Markdown 里的代码示例仍可交付。普通 PDF 文件交付、现场任务和未撤权会话的前稿另有回归覆盖。
+
 ## 复跑
 
 在已配置真实模型及相应运行引擎的 Windows 环境，从仓库根目录执行。脚本使用隔离的临时宿主与桌面配置。下面的模型名填写该环境实际配置的名称。
 
 ```powershell
 npm.cmd --prefix apps/workbench run build:win
-$env:MIRADESK_TEST_EXE = (Resolve-Path 'apps/workbench/release/Daily-0.4.1-win-x64/Daily.exe').Path
+$env:MIRADESK_TEST_EXE = (Resolve-Path 'apps/workbench/release/Daily-0.4.2-win-x64/Daily.exe').Path
 $env:DAILY_TEST_MODEL = '<已配置的模型名>'
 $env:DAILY_TEST_ENGINE = 'claude'
 node apps/workbench/test/chat-originals-ui.mjs

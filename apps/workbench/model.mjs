@@ -142,7 +142,7 @@ export function requestHandoff(s, t, step) {
     handoff: t.question.id,
   });
 }
-function message(room, body, author = "我", extra = {}) {
+export function message(room, body, author = "我", extra = {}) {
   const entry = { id: id(), at: now(), body, author, ...extra };
   room.messages.push(entry);
   return entry;

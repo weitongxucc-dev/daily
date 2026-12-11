@@ -1,13 +1,72 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { delimiter, dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { beginDelegation } from "../delegation.mjs";
 import { citedDelivery, originalPrompt, indexReviewWorkbooks, saveRecognizedTranscript, saveTranscript } from "../fde-inputs.mjs";
 import { saveMedia } from "../media.mjs";
+import { containsModelAction, usesOriginalEvidence } from "../fde-inputs.mjs";
+import { promptFor } from "../engines.mjs";
+import { originalReplyFailed } from "../public/agent-turn.js";
+import { host, seedEvidence, until } from "./network-fixture.mjs";
 import { initial, runCommand, makeTask, complete } from "../model.mjs";
 import { excelWorkbook } from "../public/office-export.js";
+
+test("普通文件交付和现场任务保留原运行方式，附件核对保留角色和未撤权前稿", () => {
+  const task = { chatAttachments: true, role: "访谈核对员", prompt: "核对原件", notes: [], inputs: [
+    { title: "流程.pdf", sha: "pdf", body: "制度", files: [] },
+  ] };
+  assert.equal(usesOriginalEvidence(task), false);
+  assert.match(promptFor(task, "上一稿"), /files/);
+  task.inputs = [{ title: "访谈", original: { kind: "audio", entries: [{ stamp: "00:03", quote: "回忆" }] } }];
+  assert.equal(usesOriginalEvidence({ ...task, fde: { loopId: "field" } }), false);
+  const prompt = promptFor(task, "上一稿");
+  assert.match(prompt, /访谈核对员/);
+  assert.match(prompt, /上一稿/);
+  assert.match(prompt, /"files"/);
+  assert.doesNotMatch(promptFor({ ...task, revokedInputs: ["table"] }, "已撤回的数据"), /已撤回的数据/);
+});
+
+const dsml = '<｜｜DSML｜｜ calls><｜｜DSML｜｜ invoke name="bash">';
+
+test("原件问答中的模型工具指令不进入交付，Markdown 代码示例可原样引用", async () => {
+  assert.ok(containsModelAction("先找一下。\n" + dsml));
+  for (const code of ["`" + dsml + "`", "```xml\n" + dsml + "\n```", "~~~xml\n" + dsml + "\n~~~", "    " + dsml])
+    assert.equal(containsModelAction(code), false);
+  const folder = mkdtempSync(join(tmpdir(), "daily-original-provider-"));
+  const windows = process.platform === "win32";
+  const cli = windows ? join(folder, "node_modules", "@anthropic-ai", "claude-code", "cli.js") : join(folder, "claude");
+  const oldPath = process.env.PATH;
+  let h;
+  try {
+    mkdirSync(dirname(cli), { recursive: true });
+    writeFileSync(cli, '#!/usr/bin/env node\n' +
+      'const args = process.argv.slice(2);\n' +
+      'if (!args.includes("--strict-mcp-config") || args.includes("--mcp-config") || args[args.indexOf("--tools")+1] !== "") process.exit(2);\n' +
+      'process.stdin.resume().once("end", () => console.log(JSON.stringify({type:"result",subtype:"success",result:' + JSON.stringify(dsml) + '})));');
+    if (!windows) chmodSync(cli, 0o755);
+    process.env.PATH = folder + delimiter + oldPath;
+    h = await host("original-invalid-reply");
+    const fixture = await seedEvidence(h);
+    const assistant = await h.command("assistant.save", { name: "核对员", engine: "claude", model: "test",
+      role: "核对附件", fieldActions: [] });
+    const dm = (await h.snapshot()).channels.find(c => c.assistantId === assistant);
+    const origin = await h.command("message.post", { channel: dm.id, text: "核对原件", docs: [fixture.workbook.doc] });
+    const s = await until(h.snapshot, s => s.tasks.some(t => t.origin === origin && t.status === "failed"));
+    const task = s.tasks.find(t => t.origin === origin);
+    const reply = s.channels.find(c => c.id === dm.id).messages.find(m => m.reply === origin && m.author === "Daily");
+    assert.deepEqual(task.versions, []);
+    assert.equal(reply.body, originalReplyFailed);
+    assert.equal(reply.artifact, undefined);
+    assert.equal(s.docs.some(d => d.task === task.id), false);
+    assert.ok(!JSON.stringify(s).includes(dsml));
+  } finally {
+    process.env.PATH = oldPath;
+    if (h) await h.close();
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
 
 test("回复的出处标签只解析本轮冻结条目，去重并保留所引版本", () => {
   const audio = { id: "a", title: "访谈", revision: 2, original: { sha: "old", kind: "audio",
