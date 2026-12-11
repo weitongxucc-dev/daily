@@ -8,6 +8,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { once } from "node:events";
 import { randomUUID } from "node:crypto";
 import { initial, runCommand } from "../model.mjs";
+import { interviewBody, sampleBody, baseline, corrected, rationale, reviewQuestions } from "./response-time-case.mjs";
 import { readDelivery } from "../deliveries.mjs";
 import { checkout, checkpoint, importRepository } from "../worktrees.mjs";
 const root = new URL("../", import.meta.url);
@@ -425,11 +426,11 @@ test("独立审查在原话题交付两次意见，重启重送保留负责人�
     const message = await cmd("message.send", { channel, text: "工单首次响应是否全部超时？" });
     const id = await cmd("item.create", { title: "核对首次响应", channel, message, owner });
     const primary = await cmd("item.dispatch", { id, assistant: owner });
-    const interview = await cmd("doc.save", { title: "访谈记录", body: "I-01 第1段：主管回忆，昨日每条工单的首次人工响应都超过了30分钟。访谈未附工单日志。" });
-    const sample = await cmd("doc.save", { title: "工单摘录", body: "W-17 第2行：提交09:00，首次人工响应09:12。当日时限为30分钟。" });
+    const interview = await cmd("doc.save", { title: "访谈记录", body: interviewBody });
+    const sample = await cmd("doc.save", { title: "工单摘录", body: sampleBody });
     const rounds = [
-      { docs: [interview], text: "根据访谈写出待验证假设，并列出一个区分性追问。标明访谈编号和段落。请直接出审查意见。" },
-      { docs: [interview, sample], text: "核对全部超时的说法。说明新样本支持还是推翻这个判断，计算响应耗时，指出样本的局限。引用访谈编号、工单编号和原文位置。直接出审查意见。" },
+      { docs: [interview], text: reviewQuestions[0] },
+      { docs: [interview, sample], text: reviewQuestions[1] },
     ];
     const versions = [];
     for (const round of rounds) {
@@ -468,6 +469,24 @@ test("独立审查在原话题交付两次意见，重启重送保留负责人�
     assert.equal(current.channels[0].messages.find((m) => m.id === message).task, primary);
     assert.equal(current.tasks.filter((t) => t.reviewId).length, 2);
     assert.equal(new Set(versions).size, 2);
+    const request = randomUUID();
+    const decision = { id, reviewId: item.reviews[1].id, draft: versions[1], expectedRevision: item.revision,
+      expectedDiagnosisVersion: 0, baseline, summary: corrected, outcome: "adopt", reason: rationale,
+      citations: [{ doc: interview, line: 1 }, { doc: sample, line: 2 }] };
+    await assert.rejects(cmd("item.decideReview", { ...decision, draft: versions[0] }), /审查/);
+    await assert.rejects(cmd("item.decideReview", { ...decision, citations: [{ doc: sample, line: 3 }] }), /原文/);
+    const key = await cmd("item.decideReview", decision, request);
+    await host.stop();
+    host = await start(data);
+    assert.equal(await cmd("item.decideReview", decision, request), key);
+    await assert.rejects(cmd("item.decideReview", decision), /更新/);
+    const persisted = await space(), stored = persisted.items.find((row) => row.id === id);
+    assert.equal(stored.decisions.length, 1);
+    const [d] = stored.decisions;
+    assert.deepEqual([d.actor, d.before, d.after, d.reason, d.draft, d.citations[1].quote], [
+      "owner", { version: 1, summary: baseline }, { version: 2, summary: corrected }, rationale, versions[1], sampleBody.split("\n")[1]]);
+    assert.deepEqual([stored.owner, stored.task, stored.status], [owner, primary, "doing"]);
+    assert.equal(persisted.channels[0].messages.filter((m) => m.reply === message && m.body.includes(rationale)).length, 1);
   } finally {
     await host.stop();
     rmSync(data, { recursive: true, force: true, maxRetries: 4, retryDelay: 150 });

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { fdeContext } from "./fde-loops.mjs";
+import { fdeContext, fdeText, reviseDiagnosisSummary } from "./fde-loops.mjs";
 
 const unresolved = (item) => ["todo", "doing", "review"].includes(item.status);
 const revision = (doc) => doc.task ? doc.version : doc.revision || 1;
@@ -74,6 +74,7 @@ export function delegateCommand(space, op, p) {
   if (!room || !actorCanSee(room, actor, room.privateOwner) || !actorCanSee(item, actor, room.privateOwner))
     throw Error("事项不可访问");
   if (p.expectedRevision !== undefined && p.expectedRevision !== item.revision) throw Error("事项已被更新，请重新打开");
+  if (op === "item.decideReview") return decideReview(space, item, room, actor, p);
   const review = op === "item.inviteReviewer";
   const prior = assignmentFor(item, p.reviewId);
   if (!review && op !== "item.delegate") {
@@ -140,6 +141,60 @@ export function delegateCommand(space, op, p) {
   d.reason = delegationReason(space, item);
   reply(space, item, "已委派给" + assistant.name + " · " + (d.reason || "等待宿主开工"));
   return item.id;
+}
+
+export function mayDecideReview(space, item, actor) {
+  const assistantOwned = space.assistants.some((a) => a.id === item.owner);
+  const human = actor === "owner" || space.members?.some((m) => m.id === actor && ["admin", "member"].includes(m.role));
+  const proxy = assistantOwned && item.delegation?.assistant === item.owner && item.delegation.actor === actor;
+  return human && (actor === item.owner || ((!item.owner || assistantOwned) && actor === "owner") || proxy);
+}
+
+function decideReview(space, item, room, actor, p) {
+  if (!mayDecideReview(space, item, actor))
+    throw Error("仅事项负责人或代为确认的委派人可以定案");
+  if (!unresolved(item) || p.expectedRevision !== item.revision) throw Error("请重新打开待处理事项");
+  const origin = room.messages.find((m) => m.id === item.message);
+  if (!actorCanSee(origin, actor, room.privateOwner) || origin.withdrawn) throw Error("来源消息不可用");
+
+  const review = item.reviews?.find((r) => r.id === p.reviewId && r.state === "started");
+  const task = review && space.tasks.find((t) => t.id === review.task && t.reviewId === review.id &&
+    t.delegatedItem === item.id && t.channel === room.id);
+  const draft = space.docs.find((d) => d.id === p.draft);
+  if (!actorCanSee(task, actor, room.privateOwner) || !actorCanSee(draft, actor, room.privateOwner) ||
+      draft.task !== task.id || task.versions[draft.version - 1] !== draft.id)
+    throw Error("请选择本次审查的具体交付稿");
+  if (!Array.isArray(p.citations) || !p.citations.length || p.citations.length > 100) throw Error("请选择证据原文");
+  const seen = new Set();
+  const citations = p.citations.map((ref) => {
+    const grant = review.grants.find((g) => g.doc === ref?.doc && !g.revoked);
+    const source = task.inputs.find((s) => s.id === ref?.doc);
+    const live = space.docs.find((d) => d.id === ref?.doc);
+    if (!grant || !source || !actorCanSee(live, actor, room.privateOwner)) throw Error("证据不在本次审查授权内");
+    const line = ref.line;
+    const quote = Number.isSafeInteger(line) && line > 0 && source.body.split(/\r?\n/)[line - 1];
+    if (!quote || !quote.trim() || seen.has(source.id + ":" + line)) throw Error("证据原文行无效或重复");
+    seen.add(source.id + ":" + line);
+    return { doc: source.id, title: source.title, revision: grant.revision, line, quote };
+  });
+  if (!["adopt", "partial", "retain"].includes(p.outcome)) throw Error("请选择采纳结论");
+  const reason = fdeText(p.reason, "定案理由", 4000);
+  const loop = item.fdeSnapshot && space.loops?.find((l) => l.id === item.fdeSnapshot.loopId);
+  if (item.fdeSnapshot && (!loop || room.privateOwner || item.privateOwner)) throw Error("来源闭环不可用于此定案");
+  const previous = loop?.diagnosisDoc || item.decisions?.at(-1)?.after;
+  const before = previous ? { version: previous.version, summary: previous.summary } :
+    { version: 1, summary: fdeText(p.baseline, "原诊断", 12000) };
+  if (p.expectedDiagnosisVersion !== (previous?.version ?? 0)) throw Error("诊断已更新，请重新打开");
+  const summary = p.outcome === "retain" ? before.summary : fdeText(p.summary, "定案后诊断", 12000);
+  const after = { version: before.version + Number(summary !== before.summary), summary };
+  if (loop) reviseDiagnosisSummary(loop, before.version, summary);
+  const decision = { id: randomUUID(), reviewId: review.id, task: task.id, draft: draft.id,
+    draftVersion: draft.version, assistant: review.assistant, citations, outcome: p.outcome, reason, before, after,
+    actor, actorName: actor === "owner" ? "空间所有者" : p.actorName, at: new Date().toISOString() };
+  (item.decisions ??= []).push(decision);
+  reply(space, item, decision.actorName + "确认诊断 v" + after.version + " · " +
+    ({ adopt: "采纳", partial: "部分采纳", retain: "保留原判断" })[p.outcome] + "第 " + draft.version + " 稿审查意见：" + reason, task.id);
+  return decision.id;
 }
 
 export function reportDelegationBlock(space, item, reason, d = item.delegation) {

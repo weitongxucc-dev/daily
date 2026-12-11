@@ -7,6 +7,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { _electron } from "playwright-core";
 import { workbenchWindow } from "./main-window.mjs";
+import { interviewBody, sampleBody, baseline, hypothesis, corrected, rationale, reviewQuestions } from "./response-time-case.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const binary = process.env.MIRADESK_TEST_EXE;
@@ -380,6 +381,61 @@ try {
   if (shots) await page.screenshot({ path: join(shots, "item-reviewer-comment.png"), animations: "disabled" });
   await form.getByRole("button", { name: "查看审查会话" }).click();
   await page.locator(".session-items").getByRole("button", { name: /汇总工单样本/ }).waitFor();
+  stage = "负责人核对 I-01 与 W-17 后定案";
+  const engine = process.env.DAILY_TEST_REVIEW_ENGINE || "local";
+  await command("assistant.save", { name: "响应时限审查员", role: "用提供的日志和访谈核对首次人工响应时限。", engine });
+  const origin = await command("message.send", { channel: s.channels[0].id, text: "昨日的工单是否全部超时？" });
+  const key = await command("item.create", { channel: s.channels[0].id, message: origin, title: "核对首次响应", owner: "owner" });
+  await command("doc.save", { title: "主管访谈 I-01", body: interviewBody });
+  await command("doc.save", { title: "工单日志 W-17", body: sampleBody });
+  for (const [index, question] of reviewQuestions.entries()) {
+    stage = "工单响应审查与定案 · 第 " + (index + 1) + " 次";
+    await openItem(key);
+    await form.getByRole("button", { name: "评论", exact: true }).click();
+    await form.getByLabel("评论", { exact: true }).fill("@响应时限审查员 " + question);
+    await form.getByRole("button", { name: "发表", exact: true }).click();
+    await form.getByLabel("主管访谈 I-01 · v1").check();
+    if (index) await form.getByLabel("工单日志 W-17 · v1").check();
+    await form.getByRole("button", { name: "确认邀请" }).click();
+    await form.getByRole("heading", { name: "协助审查" }).waitFor();
+    const reviewId = (await snapshot()).items.find((row) => row.id === key).reviews[index].id;
+    await page.waitForFunction(async (id) => {
+      const s = (await (await fetch("/api/state")).json()).spaces[0];
+      const t = s.tasks.find((row) => row.reviewId === id);
+      if (t?.status === "failed") throw Error(t.events.at(-1).body);
+      return !!t?.versions.length;
+    }, reviewId, { timeout: 180000 });
+    await form.locator('[data-act="plan.decision"][data-id="' + key + ':' + reviewId + '"]').click();
+    await form.getByText("查看所选稿原文").click();
+    const draftBody = await form.locator("[data-draft-body]").innerText();
+    assert.match(draftBody, /I[-‑–]?01/i);
+    if (index && engine !== "local") assert.match(draftBody, /12\s*分|十二分钟/);
+    await form.getByLabel("主管访谈 I-01 · v1").selectOption("1");
+    if (index) await form.getByLabel("工单日志 W-17 · v1").selectOption("2");
+    else await form.getByLabel("修改前诊断").fill(baseline);
+    await form.getByLabel("处理意见").selectOption(index ? "adopt" : "partial");
+    await form.getByLabel("定案理由").fill(index ? rationale : "访谈没有附日志，先将主管的回忆记录为待验证假设。");
+    await form.getByLabel("定案后诊断").fill(index ? corrected : hypothesis);
+    await form.getByRole("button", { name: "确认定案" }).click();
+    await form.getByRole("heading", { name: /诊断对照/ }).waitFor();
+    const record = form.locator(".diagnosis-record").first();
+    assert.match(await record.innerText(), index ? /定案后 · v3/ : /定案后 · v2/);
+    if (index) {
+      assert.ok((await record.innerText()).includes(sampleBody.split("\n")[1]));
+      assert.ok((await record.innerText()).includes(hypothesis));
+      assert.ok((await record.innerText()).includes(corrected));
+      if (shots) await page.screenshot({ path: join(shots, "owner-diagnosis-decision.png"), animations: "disabled" });
+      await record.locator("blockquote").filter({ hasText: "工单日志 W-17" }).getByRole("button", { name: "核对原文位置" }).click();
+      assert.ok((await form.locator("mark").innerText()).includes(sampleBody.split("\n")[1]));
+      await form.getByRole("button", { name: "返回诊断对照" }).click();
+      const persisted = (await snapshot()).items.find((row) => row.id === key);
+      assert.equal(await record.getByRole("button", { name: "打开第 1 稿审查意见" }).getAttribute("data-id"), persisted.decisions[1].draft);
+      assert.equal(persisted.decisions.length, 2);
+      await record.getByRole("button", { name: "打开第 1 稿审查意见" }).click();
+      await form.getByRole("heading", { name: /审查 T-/ }).waitFor();
+    }
+    await form.getByRole("button", { name: "关闭", exact: true }).click();
+  }
   stage = "窄屏";
   await page.setViewportSize({ width: 390, height: 844 });
   for (const view of Object.keys(pages)) {

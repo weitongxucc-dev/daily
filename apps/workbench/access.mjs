@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { projectPoll } from "./polls.mjs";
 import { scopedSpace } from "./privacy.mjs";
 import { projectTaskEvents } from "./public/agent-turn.js";
+import { mayDecideReview } from "./delegation.mjs";
 
 const roles = new Set(["admin", "member", "viewer"]);
 const personal = new Set([
@@ -112,6 +113,7 @@ export function publicSpace(space, actor) {
   return {
     ...shared,
     tasks: space.tasks.map(projectTaskEvents),
+    items: space.items.map((item) => ({ ...item, mayDecideReview: mayDecideReview(space, item, actor.id) })),
     itemViews: itemViews.filter((view) => view.author === actor.id),
     channels: space.channels.map((room) => ({
       ...projection(room),
