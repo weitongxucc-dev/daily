@@ -323,6 +323,18 @@ export class DailyRuntimeService {
     this.squadCoordinator = new SquadRunCoordinator(this.runs, this.squadRuns, this.coordinator);
     this.restoreGitHubConfig();
     this.restoreWorkspaceConfig();
+    for (const squad of this.squadRuns.list()) {
+      if (squad.status === "cancelled" && squad.childRunIds.some(id => {
+        const run = this.runs.get(id);
+        return run && ["queued", "dispatched", "running", "awaiting_approval"].includes(run.status);
+      }) && squad.childRunIds.every(id => this.coordinator.canCancel(id))) this.squadCoordinator.cancel(squad.id);
+    }
+    for (const run of this.runs.list()) {
+      if (run.status === "completed" && run.approval.status === "approved" &&
+          this.issues.get(run.issueId) && run.connectorCallIds.length) {
+        this.finishDesktopRun(this.coordinator.result(run.id));
+      }
+    }
   }
 
   getReaCliSettings(): ReaCliSettings {
@@ -757,44 +769,73 @@ export class DailyRuntimeService {
   }
 
   async approveRun(input: RunApprovalInput) {
-    const existingRun = this.runs.get(input.runId);
-    if (!existingRun) throw new Error(`Run not found: ${input.runId}`);
-    const issue = this.issues.get(existingRun.issueId);
-    if (!issue) throw new Error(`Issue not found: ${existingRun.issueId}`);
-    const pendingExecution = this.pendingExecutions.get(existingRun.id);
-    if (pendingExecution?.connectorId === "github") {
-      const result = await this.coordinator.approveAndResume(input.runId, {
-        approverId: input.approverId?.trim() || "desktop-user",
-        reason: input.reason,
-      });
-      return { ...result, ...this.recordGitHubDelivery(result.run, pendingExecution.capability as GitHubDeliveryInput["capability"], result.connectorCall.output, input.approverId?.trim() || "desktop-user") };
+    const run = this.runs.get(input.runId);
+    if (!run) throw new Error(`Run not found: ${input.runId}`);
+    if (run.status !== "completed") this.checkSquadActive(run);
+    if (run.status === "completed" && run.approval.status === "approved") {
+      return this.finishDesktopRun(this.coordinator.result(run.id));
     }
-    if (existingRun.squadRunId) {
-      const result = await this.squadCoordinator.approveChildRun(existingRun.squadRunId, existingRun.id, {
-        approverId: input.approverId?.trim() || "desktop-user",
-        reason: input.reason,
+    try {
+      const result = await this.coordinator.approveAndResume(run.id, {
+        approverId: input.approverId?.trim() || "desktop-user", reason: input.reason,
       });
-      const contextPackage = result.squadRun.status === "completed" ? this.summarizeSquadRun(result.squadRun.id).contextPackage : undefined;
-      return { ...result, contextPackage };
+      return this.finishDesktopRun(result);
+    } finally {
+      if (run.squadRunId) this.summarizeSquadRun(run.squadRunId);
     }
-    const agentId = existingRun.agentId ?? issue.agentId ?? "agent-investigator";
-    const result = await this.coordinator.approveAndResume(input.runId, {
-      approverId: input.approverId?.trim() || "desktop-user",
-      reason: input.reason,
+  }
+
+  private checkSquadActive(run: Run) {
+    if (run.squadRunId && this.squadRuns.get(run.squadRunId)?.status === "cancelled") {
+      throw new Error("Squad 已取消，子 Run is not awaiting approval");
+    }
+  }
+
+  async resumeRun(runId: string) {
+    const run = this.runs.get(runId);
+    if (run && run.status !== "completed") this.checkSquadActive(run);
+    const result = await this.coordinator.resume(runId);
+    return this.finishDesktopRun(result);
+  }
+
+  getRunAudit(runId: string) {
+    return {
+      calls: this.runs.listConnectorCalls(runId),
+      events: this.runs.events().filter(event => event.entityId === runId)
+        .map(({ type, eventId }) => ({ type, eventId })),
+      canCancel: this.coordinator.canCancel(runId),
+    };
+  }
+
+  private finishDesktopRun(result: Awaited<ReturnType<SingleAgentRunCoordinator["resume"]>>) {
+    const { run, connectorCall } = result;
+    if (run.squadRunId) {
+      const squad = this.squadRuns.get(run.squadRunId);
+      if (squad?.status === "failed" && run.status !== "failed" && run.status !== "cancelled") {
+        this.squadRuns.transition(squad.id, "queued");
+        this.squadRuns.transition(squad.id, "running");
+      }
+      const summary = this.summarizeSquadRun(run.squadRunId);
+      return { ...summary, ...result };
+    }
+    if (run.status !== "completed") return { ...result, contextPackage: undefined };
+    if (connectorCall.connectorId === "github") {
+      return { ...result, ...this.recordGitHubDelivery(run, connectorCall.capability as GitHubDeliveryInput["capability"],
+        connectorCall.output, run.approval.approverId || "desktop-user") };
+    }
+    const issue = this.issues.get(run.issueId);
+    if (!issue) throw new Error(`Issue not found: ${run.issueId}`);
+    const id = `context-${run.id}`;
+    const contextPackage = this.contextPackages.get(id) ?? this.buildContextPackage({
+      id, issueId: issue.id, objective: issue.description ?? issue.title, evidence: result.evidence,
+      createdBy: run.agentId ?? issue.agentId ?? "agent-investigator", createdAt: new Date().toISOString(), runId: run.id,
     });
-    const contextPackage = this.buildContextPackage({
-      id: `context-${result.run.id}`,
-      issueId: issue.id,
-      objective: issue.description ?? issue.title,
-      evidence: result.evidence,
-      createdBy: agentId,
-      createdAt: new Date().toISOString(),
-      runId: result.run.id,
-    });
-    this.issues.update(issue.id, {
-      runIds: issue.runIds.includes(result.run.id) ? issue.runIds : [...issue.runIds, result.run.id],
-      outputContextPackageIds: [...issue.outputContextPackageIds, contextPackage.id],
-    });
+    if (!issue.runIds.includes(run.id) || !issue.outputContextPackageIds.includes(contextPackage.id)) {
+      this.issues.update(issue.id, {
+        runIds: [...new Set([...issue.runIds, run.id])],
+        outputContextPackageIds: [...new Set([...issue.outputContextPackageIds, contextPackage.id])],
+      });
+    }
     return { ...result, contextPackage };
   }
 
@@ -821,7 +862,7 @@ export class DailyRuntimeService {
       strategy,
       idempotencyKey: input.idempotencyKey?.trim() || id,
     });
-    return this.squadRuns.create(squadRun);
+    return this.squadRuns.create({ ...squadRun, inputAgentIds: agentIds });
   }
 
   /** Execute one child Agent Run from an existing local Squad Run. */
@@ -874,7 +915,7 @@ export class DailyRuntimeService {
     const issue = this.issues.get(squadRun.issueId);
     if (!issue) throw new Error(`Issue not found: ${squadRun.issueId}`);
     const configuredSquad = squadRun.squadId ? this.squads.get(squadRun.squadId) : undefined;
-    const expectedCount = configuredSquad?.members.length ?? issue.agentIds?.length ?? (issue.agentId ? 1 : 0);
+    const expectedCount = squadRun.inputAgentIds?.length ?? configuredSquad?.members.length ?? issue.agentIds?.length ?? (issue.agentId ? 1 : 0);
     const result = this.squadCoordinator.summarize(squadRunId, expectedCount);
     if (result.squadRun.status !== "completed") return { ...result, contextPackage: undefined };
     const evidence = result.summaryOutputEvidenceIds
@@ -899,6 +940,11 @@ export class DailyRuntimeService {
 
   getSquadRun(squadRunId: string) {
     return this.squadRuns.get(squadRunId);
+  }
+
+  getLatestSquadStatus(issueId: string) {
+    const latest = this.squadRuns.list().filter(run => run.issueId === issueId).at(-1);
+    return latest ? this.getSquadStatus(latest.id) : undefined;
   }
 
   getSquadStatus(squadRunId: string) {
@@ -935,8 +981,25 @@ export class DailyRuntimeService {
     const configuredSquad = squadRun.squadId ? this.squads.get(squadRun.squadId) : undefined;
     const agentIds = configuredSquad?.members.map((member) => member.agentId)
       ?? (issue.agentIds?.length ? issue.agentIds : issue.agentId ? [issue.agentId] : []);
-    if (agentIds.length === 0) throw new Error(`Issue has no Agent assignments: ${issue.id}`);
-    return agentIds.map((agentId, order) => {
+    const children = squadRun.childRunIds.map(id => this.runs.get(id)).filter((run): run is Run => Boolean(run));
+    const fixed = new Map(children.filter(run => run.agentId).map(run => [run.agentId!, run]));
+    const plannedAgents = squadRun.inputAgentIds ?? agentIds;
+    if (plannedAgents.length === 0) throw new Error(`Issue has no Agent assignments: ${issue.id}`);
+    return plannedAgents.map((agentId, order) => {
+      const child = fixed.get(agentId);
+      const staged = child && this.pendingExecutions.get(child.id);
+      if (child && staged) {
+        return { ...staged, agentId, runId: child.id, role: child.role ?? agentId,
+          order: child.sequence ?? order, inputContextDigest: child.inputContextDigest };
+      }
+      if (child?.status === "completed") {
+        // Completed children carry their own lineage and are never dispatched again.
+        const call = this.runs.listConnectorCalls(child.id).at(-1);
+        if (call) return { agentId, runId: child.id, role: child.role ?? agentId, order: child.sequence ?? order,
+          connectorId: call.connectorId, capability: call.capability, input: null, inputContextDigest: child.inputContextDigest,
+          context: { workspaceId: this.workspace.get().workspace.id, issueId: issue.id, actorId: "desktop-user",
+            idempotencyKey: child.idempotencyKey } };
+      }
       const agent = this.agents.get(agentId);
       if (!agent) throw new Error(`Agent not found: ${agentId}`);
       const member = configuredSquad?.members.find((item) => item.agentId === agentId);
@@ -944,9 +1007,10 @@ export class DailyRuntimeService {
       const agentContext = toAgentExecutionContext(agent);
       return {
         agentId,
-        role: member?.role ?? agent.name,
-        order: member?.order ?? order,
-        inputContextDigest: this.inputContextDigest(issue),
+        runId: child?.id,
+        role: child?.role ?? member?.role ?? agent.name,
+        order: child?.sequence ?? member?.order ?? order,
+        inputContextDigest: child ? child.inputContextDigest : this.inputContextDigest(issue),
         connectorId,
         capability,
         input: args ?? { targetPath: resolveAuthorizedTargetPath(input.targetPath || "workspace://current-project", this.workspaceRoot), question: input.question, agent: agentContext },
@@ -973,25 +1037,24 @@ export class DailyRuntimeService {
   }
 
   cancelRun(runId: string, reason?: string) {
-    return this.runs.cancel(runId, reason);
+    const run = this.coordinator.cancel(runId, reason);
+    if (run.squadRunId) this.summarizeSquadRun(run.squadRunId);
+    return run;
   }
 
   async retryRun(runId: string, reason?: string) {
     const pending = this.pendingExecutions.get(runId);
     if (!pending) throw new Error(`Pending execution not found for Run: ${runId}`);
-    const run = this.runs.retry(runId, reason);
-    const result = await this.coordinator.execute({
-      run,
-      connectorId: pending.connectorId,
-      capability: pending.capability,
-      input: pending.input,
-      context: pending.context,
-      agentId: pending.agentId,
-    });
-    if (pending.connectorId === "github" && result.run.status === "completed") {
-      return { ...result, ...this.recordGitHubDelivery(result.run, pending.capability as GitHubDeliveryInput["capability"], result.connectorCall.output, "desktop-user") };
+    const current = this.runs.get(runId);
+    if (!current || current.error?.retryable === false || current.approval.status === "rejected") {
+      throw new Error("此 Run 不能重试，请查看审批记录或核对写入结果。");
     }
-    return result;
+    this.checkSquadActive(current);
+    const run = this.runs.retry(runId, reason);
+    return this.finishDesktopRun(await this.coordinator.execute(this.coordinator.staged({
+      run, connectorId: pending.connectorId, capability: pending.capability,
+      input: pending.input, context: pending.context, agentId: pending.agentId,
+    })));
   }
 
   private buildContextPackage(input: ContextPackageInput) {
@@ -1000,6 +1063,7 @@ export class DailyRuntimeService {
       id: `audit-context-created-${saved.id}`, action: "context.created", entityType: "context_package",
       entityId: saved.id, issueId: input.issueId, actorId: input.createdBy, occurredAt: input.createdAt,
       details: { contextVersion: saved.version, contextDigest: saved.digest, evidenceIds: saved.evidenceRefs,
+        workspaceId: this.workspace.get().workspace.id,
         runIds: [...new Set((saved.conclusionSources ?? []).flatMap((source) => source.runId ? [source.runId] : []))] },
     });
     return saved;
@@ -1780,10 +1844,12 @@ function renderMarkdownDeliverable(title: string, contextPackage: ContextPackage
       (review?.resolution || conflict.resolution ? `\n  ${review?.resolution ?? conflict.resolution}` : "") +
       (selected ? `\n  采纳观点：${selected.statement.replaceAll("\n", "\n  ")}` : "");
   });
+  const runIds = [...new Set((contextPackage.conclusionSources ?? []).flatMap(source => source.runId ? [source.runId] : []))];
   const sources = [
     `Issue: ${issue.id}`, `Source Issues: ${contextPackage.sourceIssueIds.join(", ")}`,
     `Context Package: ${contextPackage.id} v${contextPackage.version}`, `Digest: ${contextPackage.digest}`,
     `Evidence: ${contextPackage.evidenceRefs.join(", ")}`,
+    ...(runIds.length ? [`Runs: ${runIds.join(", ")}`] : []),
   ];
   return [
     `# ${title}`, "## Objective", contextPackage.objective ?? "No objective recorded.",

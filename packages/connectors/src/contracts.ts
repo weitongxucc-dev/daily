@@ -103,11 +103,15 @@ export interface ConnectorErrorShape {
   message: string;
   retryable: boolean;
   details?: Record<string, unknown>;
+  /** The connector can prove that the write did not take effect. */
+  effect?: "not_applied";
 }
 
 export interface ConnectorClient {
   describe(): ConnectorDefinition;
   health(): Promise<{ ok: boolean; message?: string }>;
+  /** Look up the receipt for the same idempotency key without performing a write. */
+  reconcile?<TInput, TOutput>(request: ConnectorCallRequest<TInput>): Promise<ConnectorCallResponse<TOutput> | undefined>;
   call<TInput, TOutput>(
     request: ConnectorCallRequest<TInput>,
   ): Promise<ConnectorCallResponse<TOutput>>;

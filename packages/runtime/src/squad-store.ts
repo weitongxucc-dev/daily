@@ -348,6 +348,7 @@ function cloneSquad(squad: Squad): Squad {
 function cloneSquadRun(run: SquadRun): SquadRun {
   return {
     ...run,
+    inputAgentIds: run.inputAgentIds && [...run.inputAgentIds],
     childRunIds: [...run.childRunIds],
     childRunStatuses: { ...(run.childRunStatuses ?? {}) },
     childRunErrors: cloneRunErrors(run.childRunErrors ?? {}),

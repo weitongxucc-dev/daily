@@ -48,7 +48,9 @@ function App() {
   const issue = projectIssues.find((item) => item.id === issueId) ?? projectIssues[0];
   const activity = useIssueActivity(desktop, issue, revision, recentSquad, notify);
   const targetedRunId = runIds[activity.issueId];
-  const run = targetedRunId ? activity.runs.find((item) => item.id === targetedRunId) : activity.runs.at(-1);
+  const run = targetedRunId ? activity.runs.find((item) => item.id === targetedRunId) :
+    activity.runs.filter(item => item.status === "awaiting_approval").at(-1) ??
+    activity.runs.filter(item => item.error?.code === "connector_outcome_unknown" || item.status === "running").at(-1) ?? activity.runs.at(-1);
   const runControlsBusy = busy || activity.runsRevision !== revision;
   const squad = activity.squad ?? (recentSquad?.squadRun.issueId === issue?.id ? recentSquad : undefined);
   const canCreate = Boolean(desktop && project);

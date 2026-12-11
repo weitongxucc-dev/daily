@@ -207,6 +207,7 @@ export interface SquadRun {
   parentRunId?: Id;
   strategy: SquadExecutionStrategy;
   status: SquadRunStatus;
+  inputAgentIds?: Id[];
   childRunIds: Id[];
   /** The last known status for each child, retained for recovery before child Runs are loaded. */
   childRunStatuses: Record<Id, RunStatus>;
@@ -311,6 +312,7 @@ export interface ConnectorCall {
   runId: Id;
   connectorId: Id;
   capability: string;
+  effect?: 'read' | 'write';
   status: 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
   input: JsonValue;
   output?: JsonValue;
@@ -528,6 +530,7 @@ export interface ConnectorCapability {
 }
 
 export type DomainEvent =
+  | { type: 'run.recovery_checked'; eventId: Id; entityId: Id; payload: { runId: Id } }
   | { type: 'run.queued' | 'run.dispatched' | 'run.started' | 'run.awaiting_approval' | 'run.completed' | 'run.failed' | 'run.cancelled'; eventId: string; entityId: Id; payload: { runId: Id; reason?: string } }
   | { type: 'run.retrying'; eventId: string; entityId: Id; payload: { runId: Id; retryCount: number; reason?: string } }
   | { type: 'squad.run.queued' | 'squad.run.started' | 'squad.run.resumed' | 'squad.run.completed' | 'squad.run.failed' | 'squad.run.cancelled'; eventId: string; entityId: Id; payload: { squadRunId: Id; reason?: string } }
