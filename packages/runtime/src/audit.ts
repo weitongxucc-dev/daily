@@ -6,7 +6,7 @@ export type AuditEntityType = "issue" | "evidence" | "context_package" | "delive
 
 export interface AuditRecord {
   id: Id;
-  action: "issue.created" | "evidence.reviewed" | "context.reviewed" | "context.conflict.reviewed" | "deliverable.created" | "deliverable.exported" | "artifact.created" | "verification.created";
+  action: "issue.created" | "evidence.reviewed" | "context.created" | "context.reviewed" | "context.conflict.recorded" | "context.conflict.reviewed" | "deliverable.created" | "deliverable.exported" | "artifact.created" | "verification.created";
   entityType: AuditEntityType;
   entityId: Id;
   issueId?: Id;

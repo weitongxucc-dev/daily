@@ -169,6 +169,11 @@ declare global {
     id: string;
     digest: string;
     status: string;
+    version?: number;
+    sourceIssueIds?: string[];
+    evidenceRefs?: string[];
+    blockingConflictIds?: string[];
+    findings?: Array<{ id: string; statement: string; evidenceIds: string[] }>;
     freshness?: string;
     objective?: string;
     contradictions?: ContextConflict[];
@@ -212,19 +217,26 @@ declare global {
         evidence: Array<{ id: string; status: string }>;
         contextPackage?: { id: string; digest: string; evidenceRefs: string[]; status: string };
       }>;
+      resumeRun: (runId: string) => ReturnType<NonNullable<Window["dailyDesktop"]>["approveRun"]>;
+      getRunAudit: (runId: string) => Promise<{ canCancel: boolean; events: Array<{ type: string; eventId: string }>;
+        calls: Array<{ id: string; status: string; connectorId: string; capability: string; input?: unknown; startedAt?: string; finishedAt?: string;
+          approval: { status: string; approverId?: string; decidedAt?: string; reason?: string };
+          error?: { code: string; message: string; retryable: boolean } }> }>;
       getRun: (runId: string) => Promise<{ id: string; status: string } | undefined>;
       cancelRun?: (input: { runId: string; reason?: string }) => Promise<{ id: string; status: string; outputEvidenceIds: string[]; startedAt?: string; finishedAt?: string; error?: { code: string; message: string; retryable: boolean } }>;
       retryRun?: (input: { runId: string; reason?: string }) => Promise<{ run: { id: string; issueId: string; agentId?: string; status: string; outputEvidenceIds: string[]; startedAt?: string; finishedAt?: string }; connectorCall: { status: string; output?: unknown }; evidence: Array<{ id: string; status: string }>; artifact?: { id: string; kind: string; name: string; uri?: string }; verification?: { id: string; kind: string; status: string; summary: string } }>;
       createSquadRun: (input: { issueId: string; strategy?: "sequential" | "parallel"; squadRunId?: string; parentRunId?: string; idempotencyKey?: string }) => Promise<SquadRunRecord>;
       executeSquadAgent: (input: { squadRunId: string; agentId: string; question: string; targetPath: string; actorId?: string }) => Promise<{ run: SquadChildRunRecord; evidence: Array<{ id: string; status: string }>; squadRun: SquadRunRecord }>;
       summarizeSquadRun: (squadRunId: string) => Promise<{ squadRun: SquadRunRecord; childRuns: SquadChildRunRecord[]; summaryOutputEvidenceIds: string[]; errors: Array<{ agentId: string; runId: string; error: { code: string; message: string; retryable: boolean } }>; contextPackage?: { id: string; digest: string; evidenceRefs: string[]; status: string } }>;
+      getLatestSquadStatus: (issueId: string) => ReturnType<NonNullable<Window["dailyDesktop"]>["getSquadStatus"]>;
       getSquadStatus: (squadRunId: string) => Promise<{ squadRun: SquadRunRecord; childRuns: SquadChildRunRecord[]; summaryOutputEvidenceIds: string[] } | undefined>;
       resumeSquadRun?: (input: { squadRunId: string; question: string; targetPath: string; actorId?: string }) => Promise<{ squadRun: SquadRunRecord; childRuns: SquadChildRunRecord[]; summaryOutputEvidenceIds: string[]; contextPackage?: ContextPackageRecord }>;
       retrySquadRun?: (input: { squadRunId: string; question: string; targetPath: string; actorId?: string }) => Promise<{ squadRun: SquadRunRecord; childRuns: SquadChildRunRecord[]; summaryOutputEvidenceIds: string[]; contextPackage?: ContextPackageRecord }>;
       cancelSquadRun?: (input: { squadRunId: string; reason?: string }) => Promise<{ squadRun: SquadRunRecord; childRuns: SquadChildRunRecord[]; summaryOutputEvidenceIds: string[] }>;
-      getContextPackage: (contextPackageId: string) => Promise<{ id: string; digest: string; evidenceRefs: string[]; status: string } | undefined>;
+      getContextPackage: (contextPackageId: string) => Promise<ContextPackageRecord | undefined>;
       listIssueConflicts?: (issueId: string) => Promise<IssueContextConflictRecord[]>;
       getContextConflictSources?: (input: { contextPackageId: string; conflictId: string }) => Promise<ContextConflictSourcesRecord>;
+      recordContextConflict?: (input: { contextPackageId: string; statement: string; findingIds: string[] }) => Promise<ContextPackageRecord>;
       reviewContextConflict?: (input: { contextPackageId: string; conflictId: string; status: "open" | "pending" | "in_review" | "resolved" | "accepted_uncertainty"; resolution?: string; selectedViewId?: string; confidenceAfter?: number }) => Promise<ContextPackageRecord>;
       listLocalIssues: () => Promise<Array<{ id: string; projectId: string; stageId?: string; typeId: string; title: string; description?: string; status: string; agentId?: string; agentIds?: string[]; squadId?: string; customFields: Record<string, unknown>; outputContextPackageIds: string[]; runIds: string[]; updatedAt: string }>>;
       getWorkspace: () => Promise<{ workspace: { id: string; name: string }; projects: Array<{ id: string; name: string; stageIds: string[]; issueTypeIds: string[] }>; stages: Array<{ id: string; name: string; position: number }>; issueTypes: Array<{ id: string; name: string; fieldDefinitions: Array<{ id: string; name: string; label: string; type: string; required: boolean }> }>; workspaceRoot?: string; selectedProjectId?: string }>;
@@ -246,6 +258,7 @@ declare global {
       listAuditRecords: (entityId?: string) => Promise<Array<{ id: string; action: string; entityType: string; entityId: string; issueId?: string; actorId: string; occurredAt: string; details?: Record<string, unknown> }>>;
       createLocalIssue: (input: { projectId?: string; title: string; description: string; typeId: string; stageId?: string; agentId?: string }) => Promise<{ id: string; title: string; description?: string; typeId: string; status: string; projectId: string; agentId?: string; outputContextPackageIds: string[]; runIds: string[] }>;
       listIssueRuns: (issueId: string) => Promise<Array<{
+        approval?: { status: string };
         id: string;
         issueId: string;
         agentId?: string;

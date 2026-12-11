@@ -17,10 +17,11 @@
 
 ## 仓库结构与开发命令
 
-- `apps/desktop/src/renderer` 是界面，`apps/desktop/src/main` 是 Electron 主进程，`apps/desktop/src/preload.cts` 是类型化桥接层。
+- `apps/workbench` 是正式 Daily 工作台。仓库根目录的 `npm start` 打开正式桌面窗口，单独启动宿主用 `npm run workbench:host`，测试用 `npm run test:workbench`。[工作台启动与使用](apps/workbench/README.md)
+- `apps/desktop` 是 Daily 研究与审计原型，承担 #5 和 #6 的独立 Electron 验收。该目录的 `src/renderer`、`src/main.ts` 和 `src/preload.cts` 分别提供界面、主进程和类型化桥接。原型构建用 `npm run build:desktop`，显式启动用 `npm --prefix apps/desktop start`。
 - `packages/contracts` 保存领域契约，`packages/runtime` 保存本地 Issue、Run、Evidence 和 Context Package，`packages/connectors` 保存工具连接器。
 - `packages/plane-adapter` 与 `packages/plane-reuse` 属于隔离的 Plane 参考和兼容层，`upstream/plane` 是上游源码快照，不能定义 Daily 核心对象或启动路径。
-- `npm test` 运行测试，`npm run typecheck` 执行 TypeScript 检查，`npm run build:desktop` 构建桌面端。开发时可运行 `npm --prefix apps/desktop run dev`，仅预览渲染层可运行 `npm --prefix apps/desktop run web`。
+- `npm test` 运行根级测试，`npm run typecheck` 执行 TypeScript 检查。用 `npm --prefix apps/desktop run web` 可预览原型渲染层。
 
 ## 按需读取文档
 

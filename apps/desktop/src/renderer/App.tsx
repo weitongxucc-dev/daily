@@ -48,7 +48,9 @@ function App() {
   const issue = projectIssues.find((item) => item.id === issueId) ?? projectIssues[0];
   const activity = useIssueActivity(desktop, issue, revision, recentSquad, notify);
   const targetedRunId = runIds[activity.issueId];
-  const run = targetedRunId ? activity.runs.find((item) => item.id === targetedRunId) : activity.runs.at(-1);
+  const run = targetedRunId ? activity.runs.find((item) => item.id === targetedRunId) :
+    activity.runs.filter(item => item.status === "awaiting_approval").at(-1) ??
+    activity.runs.filter(item => item.error?.code === "connector_outcome_unknown" || item.status === "running").at(-1) ?? activity.runs.at(-1);
   const runControlsBusy = busy || activity.runsRevision !== revision;
   const squad = activity.squad ?? (recentSquad?.squadRun.issueId === issue?.id ? recentSquad : undefined);
   const canCreate = Boolean(desktop && project);
@@ -160,7 +162,7 @@ function App() {
           <span className="brand-mark" aria-hidden="true">
             D
           </span>
-          <strong>Daily</strong>
+          <strong>Daily 研究与审计原型</strong>
         </div>
         <div className="breadcrumbs">
           <span className="workspace-name" title={workspaceRoot}>
@@ -258,7 +260,7 @@ function App() {
               <p className="empty-state">
                 {desktop
                   ? "请先在当前项目创建任务，或通过命令检索打开已有任务。"
-                  : "在 Daily 桌面端打开工作区后可查看本地任务。"}
+                  : "在 Daily 研究与审计原型中打开工作区后可查看本地任务。"}
               </p>
             )}
             {activeView === "issue" && issue && desktop && (
@@ -302,11 +304,22 @@ function App() {
                   if (squad) void execution.controlSquad(action, issue, squad);
                 }}
                 onConflict={desktop.reviewContextConflict ? reviewConflict : undefined}
-                onReviewContext={(contextPackageId) =>
-                  void perform("批准上下文包", async () => {
-                    await desktop.reviewContextPackage({ contextPackageId, status: "approved" });
+                onRecordConflict={desktop.recordContextConflict ? async (input) => {
+                  return perform("记录上下文冲突", async () => {
+                    await desktop.recordContextConflict!(input);
                     refresh();
-                    notify("success", "上下文包已批准。");
+                    notify("success", "冲突已记录。");
+                  });
+                } : undefined}
+                onOpenSource={(sourceId) => {
+                  const source = allIssues.find((item) => item.id === sourceId);
+                  if (source) void openIssue(source);
+                }}
+                onReviewContext={(contextPackageId, status) =>
+                  void perform("更新上下文审核", async () => {
+                    await desktop.reviewContextPackage({ contextPackageId, status });
+                    refresh();
+                    notify("success", status === "approved" ? "上下文包已批准。" : "上下文已重新打开审核。");
                   })
                 }
                 onDeliverable={(contextPackageId) =>
@@ -329,6 +342,7 @@ function App() {
                       title: `方案交接：${issue.title}`,
                     });
                     refresh();
+                    setIssueId(created.id);
                     notify("success", `已创建交接任务 ${created.identifier}。`);
                   })
                 }

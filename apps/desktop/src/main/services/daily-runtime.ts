@@ -15,7 +15,7 @@ import { JsonFileRunStore } from "../../../../../packages/runtime/src/file-store
 import { SingleAgentRunCoordinator, evidenceFromDraft } from "../../../../../packages/runtime/src/coordinator.ts";
 import { JsonFilePendingExecutionStore } from "../../../../../packages/runtime/src/pending-execution-store.ts";
 import { systemClock } from "../../../../../packages/runtime/src/index.ts";
-import { ContextPackageBuilder } from "../../../../../packages/runtime/src/context.ts";
+import { ContextPackageBuilder, recordContextConflict, unresolvedContextConflicts, type ContextPackageInput } from "../../../../../packages/runtime/src/context.ts";
 import { JsonFileContextPackageStore, JsonFileEvidenceStore } from "../../../../../packages/runtime/src/domain-store.ts";
 import { JsonFileArtifactStore, JsonFileVerificationStore } from "../../../../../packages/runtime/src/delivery-store.ts";
 import { McpConnectorRegistry } from "../../../../../packages/connectors/src/mcp.ts";
@@ -323,6 +323,18 @@ export class DailyRuntimeService {
     this.squadCoordinator = new SquadRunCoordinator(this.runs, this.squadRuns, this.coordinator);
     this.restoreGitHubConfig();
     this.restoreWorkspaceConfig();
+    for (const squad of this.squadRuns.list()) {
+      if (squad.status === "cancelled" && squad.childRunIds.some(id => {
+        const run = this.runs.get(id);
+        return run && ["queued", "dispatched", "running", "awaiting_approval"].includes(run.status);
+      }) && squad.childRunIds.every(id => this.coordinator.canCancel(id))) this.squadCoordinator.cancel(squad.id);
+    }
+    for (const run of this.runs.list()) {
+      if (run.status === "completed" && run.approval.status === "approved" &&
+          this.issues.get(run.issueId) && run.connectorCallIds.length) {
+        this.finishDesktopRun(this.coordinator.result(run.id));
+      }
+    }
   }
 
   getReaCliSettings(): ReaCliSettings {
@@ -493,7 +505,7 @@ export class DailyRuntimeService {
       },
       agentId: "agent-investigator",
     });
-    const contextPackage = this.contextBuilder.build({
+    const contextPackage = this.buildContextPackage({
       id: `context-${result.run.id}`,
       issueId: input.issueId,
       objective: input.question,
@@ -524,6 +536,7 @@ export class DailyRuntimeService {
       issueId: issue.id,
       agentId,
       idempotencyKey: `github-delivery:${issue.id}:${input.capability}:${Date.now()}`,
+      inputContextDigest: this.inputContextDigest(issue),
       trigger: { kind: "manual", actorId: input.actorId ?? "desktop-user" },
     });
     const result = await this.coordinator.execute({
@@ -569,7 +582,7 @@ export class DailyRuntimeService {
     };
     const savedArtifact = this.artifacts.create(artifact);
     this.issues.update(issue.id, { artifactIds: [...new Set([...issue.artifactIds, savedArtifact.id])] });
-    this.audit.append({ id: `audit-artifact-created-${savedArtifact.id}`, action: "artifact.created", entityType: "artifact", entityId: savedArtifact.id, issueId: issue.id, actorId: actorId, occurredAt: savedArtifact.createdAt, details: { capability, runId: run.id } });
+    this.audit.append({ id: `audit-artifact-created-${savedArtifact.id}`, action: "artifact.created", entityType: "artifact", entityId: savedArtifact.id, issueId: issue.id, actorId: actorId, occurredAt: savedArtifact.createdAt, details: { capability, runId: run.id, ...(run.inputContextDigest && { contextDigest: run.inputContextDigest }) } });
     let verification: Verification | undefined;
     if (capability === "get_checks") {
       const status = outputRecord.conclusion === "success" || outputRecord.status === "completed" ? "passed" : outputRecord.conclusion === "failure" ? "failed" : "inconclusive";
@@ -697,6 +710,11 @@ export class DailyRuntimeService {
     return this.getWorkspace();
   }
 
+  private inputContextDigest(issue: Issue | undefined): string | undefined {
+    return issue?.inputContextPackageIds.map((id) => this.contextPackages.get(id)?.digest)
+      .find((digest): digest is string => Boolean(digest));
+  }
+
   async startRun(input: DesktopRunInput) {
     const targetPath = resolveAuthorizedTargetPath(input.targetPath, this.workspaceRoot);
     const issue = this.issues.get(input.issueId);
@@ -710,6 +728,7 @@ export class DailyRuntimeService {
       issueId: input.issueId,
       agentId,
       idempotencyKey: `${input.issueId}:${connectorId}:${randomUUID()}`,
+      inputContextDigest: this.inputContextDigest(issue),
       trigger: { kind: "manual", actorId: "desktop-user" },
     });
     const result = await this.coordinator.execute({
@@ -731,13 +750,14 @@ export class DailyRuntimeService {
       if (localIssue && !localIssue.runIds.includes(result.run.id)) this.issues.update(input.issueId, { runIds: [...localIssue.runIds, result.run.id] });
       return { ...result, contextPackage: undefined };
     }
-    const contextPackage = this.contextBuilder.build({
+    const contextPackage = this.buildContextPackage({
       id: `context-${result.run.id}`,
       issueId: input.issueId,
       objective: input.question,
       evidence: result.evidence,
       createdBy: agentId,
       createdAt: new Date().toISOString(),
+      runId: result.run.id,
     });
     if (localIssue) {
       this.issues.update(input.issueId, {
@@ -749,43 +769,73 @@ export class DailyRuntimeService {
   }
 
   async approveRun(input: RunApprovalInput) {
-    const existingRun = this.runs.get(input.runId);
-    if (!existingRun) throw new Error(`Run not found: ${input.runId}`);
-    const issue = this.issues.get(existingRun.issueId);
-    if (!issue) throw new Error(`Issue not found: ${existingRun.issueId}`);
-    const pendingExecution = this.pendingExecutions.get(existingRun.id);
-    if (pendingExecution?.connectorId === "github") {
-      const result = await this.coordinator.approveAndResume(input.runId, {
-        approverId: input.approverId?.trim() || "desktop-user",
-        reason: input.reason,
-      });
-      return { ...result, ...this.recordGitHubDelivery(result.run, pendingExecution.capability as GitHubDeliveryInput["capability"], result.connectorCall.output, input.approverId?.trim() || "desktop-user") };
+    const run = this.runs.get(input.runId);
+    if (!run) throw new Error(`Run not found: ${input.runId}`);
+    if (run.status !== "completed") this.checkSquadActive(run);
+    if (run.status === "completed" && run.approval.status === "approved") {
+      return this.finishDesktopRun(this.coordinator.result(run.id));
     }
-    if (existingRun.squadRunId) {
-      const result = await this.squadCoordinator.approveChildRun(existingRun.squadRunId, existingRun.id, {
-        approverId: input.approverId?.trim() || "desktop-user",
-        reason: input.reason,
+    try {
+      const result = await this.coordinator.approveAndResume(run.id, {
+        approverId: input.approverId?.trim() || "desktop-user", reason: input.reason,
       });
-      const contextPackage = result.squadRun.status === "completed" ? this.summarizeSquadRun(result.squadRun.id).contextPackage : undefined;
-      return { ...result, contextPackage };
+      return this.finishDesktopRun(result);
+    } finally {
+      if (run.squadRunId) this.summarizeSquadRun(run.squadRunId);
     }
-    const agentId = existingRun.agentId ?? issue.agentId ?? "agent-investigator";
-    const result = await this.coordinator.approveAndResume(input.runId, {
-      approverId: input.approverId?.trim() || "desktop-user",
-      reason: input.reason,
+  }
+
+  private checkSquadActive(run: Run) {
+    if (run.squadRunId && this.squadRuns.get(run.squadRunId)?.status === "cancelled") {
+      throw new Error("Squad 已取消，子 Run is not awaiting approval");
+    }
+  }
+
+  async resumeRun(runId: string) {
+    const run = this.runs.get(runId);
+    if (run && run.status !== "completed") this.checkSquadActive(run);
+    const result = await this.coordinator.resume(runId);
+    return this.finishDesktopRun(result);
+  }
+
+  getRunAudit(runId: string) {
+    return {
+      calls: this.runs.listConnectorCalls(runId),
+      events: this.runs.events().filter(event => event.entityId === runId)
+        .map(({ type, eventId }) => ({ type, eventId })),
+      canCancel: this.coordinator.canCancel(runId),
+    };
+  }
+
+  private finishDesktopRun(result: Awaited<ReturnType<SingleAgentRunCoordinator["resume"]>>) {
+    const { run, connectorCall } = result;
+    if (run.squadRunId) {
+      const squad = this.squadRuns.get(run.squadRunId);
+      if (squad?.status === "failed" && run.status !== "failed" && run.status !== "cancelled") {
+        this.squadRuns.transition(squad.id, "queued");
+        this.squadRuns.transition(squad.id, "running");
+      }
+      const summary = this.summarizeSquadRun(run.squadRunId);
+      return { ...summary, ...result };
+    }
+    if (run.status !== "completed") return { ...result, contextPackage: undefined };
+    if (connectorCall.connectorId === "github") {
+      return { ...result, ...this.recordGitHubDelivery(run, connectorCall.capability as GitHubDeliveryInput["capability"],
+        connectorCall.output, run.approval.approverId || "desktop-user") };
+    }
+    const issue = this.issues.get(run.issueId);
+    if (!issue) throw new Error(`Issue not found: ${run.issueId}`);
+    const id = `context-${run.id}`;
+    const contextPackage = this.contextPackages.get(id) ?? this.buildContextPackage({
+      id, issueId: issue.id, objective: issue.description ?? issue.title, evidence: result.evidence,
+      createdBy: run.agentId ?? issue.agentId ?? "agent-investigator", createdAt: new Date().toISOString(), runId: run.id,
     });
-    const contextPackage = this.contextBuilder.build({
-      id: `context-${result.run.id}`,
-      issueId: issue.id,
-      objective: issue.description ?? issue.title,
-      evidence: result.evidence,
-      createdBy: agentId,
-      createdAt: new Date().toISOString(),
-    });
-    this.issues.update(issue.id, {
-      runIds: issue.runIds.includes(result.run.id) ? issue.runIds : [...issue.runIds, result.run.id],
-      outputContextPackageIds: [...issue.outputContextPackageIds, contextPackage.id],
-    });
+    if (!issue.runIds.includes(run.id) || !issue.outputContextPackageIds.includes(contextPackage.id)) {
+      this.issues.update(issue.id, {
+        runIds: [...new Set([...issue.runIds, run.id])],
+        outputContextPackageIds: [...new Set([...issue.outputContextPackageIds, contextPackage.id])],
+      });
+    }
     return { ...result, contextPackage };
   }
 
@@ -812,7 +862,7 @@ export class DailyRuntimeService {
       strategy,
       idempotencyKey: input.idempotencyKey?.trim() || id,
     });
-    return this.squadRuns.create(squadRun);
+    return this.squadRuns.create({ ...squadRun, inputAgentIds: agentIds });
   }
 
   /** Execute one child Agent Run from an existing local Squad Run. */
@@ -833,9 +883,7 @@ export class DailyRuntimeService {
     const targetPath = resolveAuthorizedTargetPath(input.targetPath || "workspace://current-project", this.workspaceRoot);
     const { connectorId, capability, args } = this.agentRoute(agent);
     const agentContext = toAgentExecutionContext(agent);
-    const inputContextDigest = issue.inputContextPackageIds
-      .map((id) => this.contextPackages.get(id)?.digest)
-      .find((digest): digest is string => Boolean(digest));
+    const inputContextDigest = this.inputContextDigest(issue);
     const assignment: SquadAgentTask = {
       agentId: input.agentId,
       role,
@@ -867,14 +915,16 @@ export class DailyRuntimeService {
     const issue = this.issues.get(squadRun.issueId);
     if (!issue) throw new Error(`Issue not found: ${squadRun.issueId}`);
     const configuredSquad = squadRun.squadId ? this.squads.get(squadRun.squadId) : undefined;
-    const expectedCount = configuredSquad?.members.length ?? issue.agentIds?.length ?? (issue.agentId ? 1 : 0);
+    const expectedCount = squadRun.inputAgentIds?.length ?? configuredSquad?.members.length ?? issue.agentIds?.length ?? (issue.agentId ? 1 : 0);
     const result = this.squadCoordinator.summarize(squadRunId, expectedCount);
     if (result.squadRun.status !== "completed") return { ...result, contextPackage: undefined };
     const evidence = result.summaryOutputEvidenceIds
       .map((id) => this.evidence.get(id))
       .filter((item): item is Evidence => Boolean(item));
-    const contextPackage = this.contextBuilder.build({
-      id: `context-${squadRunId}`,
+    const contextId = `context-${squadRunId}`;
+    const contextPackage = this.contextPackages.get(contextId) ?? this.buildContextPackage({
+      id: contextId,
+      evidenceRuns: result.childRuns,
       issueId: issue.id,
       objective: issue.description ?? issue.title,
       evidence,
@@ -890,6 +940,11 @@ export class DailyRuntimeService {
 
   getSquadRun(squadRunId: string) {
     return this.squadRuns.get(squadRunId);
+  }
+
+  getLatestSquadStatus(issueId: string) {
+    const latest = this.squadRuns.list().filter(run => run.issueId === issueId).at(-1);
+    return latest ? this.getSquadStatus(latest.id) : undefined;
   }
 
   getSquadStatus(squadRunId: string) {
@@ -926,8 +981,25 @@ export class DailyRuntimeService {
     const configuredSquad = squadRun.squadId ? this.squads.get(squadRun.squadId) : undefined;
     const agentIds = configuredSquad?.members.map((member) => member.agentId)
       ?? (issue.agentIds?.length ? issue.agentIds : issue.agentId ? [issue.agentId] : []);
-    if (agentIds.length === 0) throw new Error(`Issue has no Agent assignments: ${issue.id}`);
-    return agentIds.map((agentId, order) => {
+    const children = squadRun.childRunIds.map(id => this.runs.get(id)).filter((run): run is Run => Boolean(run));
+    const fixed = new Map(children.filter(run => run.agentId).map(run => [run.agentId!, run]));
+    const plannedAgents = squadRun.inputAgentIds ?? agentIds;
+    if (plannedAgents.length === 0) throw new Error(`Issue has no Agent assignments: ${issue.id}`);
+    return plannedAgents.map((agentId, order) => {
+      const child = fixed.get(agentId);
+      const staged = child && this.pendingExecutions.get(child.id);
+      if (child && staged) {
+        return { ...staged, agentId, runId: child.id, role: child.role ?? agentId,
+          order: child.sequence ?? order, inputContextDigest: child.inputContextDigest };
+      }
+      if (child?.status === "completed") {
+        // Completed children carry their own lineage and are never dispatched again.
+        const call = this.runs.listConnectorCalls(child.id).at(-1);
+        if (call) return { agentId, runId: child.id, role: child.role ?? agentId, order: child.sequence ?? order,
+          connectorId: call.connectorId, capability: call.capability, input: null, inputContextDigest: child.inputContextDigest,
+          context: { workspaceId: this.workspace.get().workspace.id, issueId: issue.id, actorId: "desktop-user",
+            idempotencyKey: child.idempotencyKey } };
+      }
       const agent = this.agents.get(agentId);
       if (!agent) throw new Error(`Agent not found: ${agentId}`);
       const member = configuredSquad?.members.find((item) => item.agentId === agentId);
@@ -935,8 +1007,10 @@ export class DailyRuntimeService {
       const agentContext = toAgentExecutionContext(agent);
       return {
         agentId,
-        role: member?.role ?? agent.name,
-        order: member?.order ?? order,
+        runId: child?.id,
+        role: child?.role ?? member?.role ?? agent.name,
+        order: child?.sequence ?? member?.order ?? order,
+        inputContextDigest: child ? child.inputContextDigest : this.inputContextDigest(issue),
         connectorId,
         capability,
         input: args ?? { targetPath: resolveAuthorizedTargetPath(input.targetPath || "workspace://current-project", this.workspaceRoot), question: input.question, agent: agentContext },
@@ -963,29 +1037,54 @@ export class DailyRuntimeService {
   }
 
   cancelRun(runId: string, reason?: string) {
-    return this.runs.cancel(runId, reason);
+    const run = this.coordinator.cancel(runId, reason);
+    if (run.squadRunId) this.summarizeSquadRun(run.squadRunId);
+    return run;
   }
 
   async retryRun(runId: string, reason?: string) {
     const pending = this.pendingExecutions.get(runId);
     if (!pending) throw new Error(`Pending execution not found for Run: ${runId}`);
-    const run = this.runs.retry(runId, reason);
-    const result = await this.coordinator.execute({
-      run,
-      connectorId: pending.connectorId,
-      capability: pending.capability,
-      input: pending.input,
-      context: pending.context,
-      agentId: pending.agentId,
-    });
-    if (pending.connectorId === "github" && result.run.status === "completed") {
-      return { ...result, ...this.recordGitHubDelivery(result.run, pending.capability as GitHubDeliveryInput["capability"], result.connectorCall.output, "desktop-user") };
+    const current = this.runs.get(runId);
+    if (!current || current.error?.retryable === false || current.approval.status === "rejected") {
+      throw new Error("此 Run 不能重试，请查看审批记录或核对写入结果。");
     }
-    return result;
+    this.checkSquadActive(current);
+    const run = this.runs.retry(runId, reason);
+    return this.finishDesktopRun(await this.coordinator.execute(this.coordinator.staged({
+      run, connectorId: pending.connectorId, capability: pending.capability,
+      input: pending.input, context: pending.context, agentId: pending.agentId,
+    })));
+  }
+
+  private buildContextPackage(input: ContextPackageInput) {
+    const saved = this.contextBuilder.build(input);
+    this.audit.append({
+      id: `audit-context-created-${saved.id}`, action: "context.created", entityType: "context_package",
+      entityId: saved.id, issueId: input.issueId, actorId: input.createdBy, occurredAt: input.createdAt,
+      details: { contextVersion: saved.version, contextDigest: saved.digest, evidenceIds: saved.evidenceRefs,
+        workspaceId: this.workspace.get().workspace.id,
+        runIds: [...new Set((saved.conclusionSources ?? []).flatMap((source) => source.runId ? [source.runId] : []))] },
+    });
+    return saved;
   }
 
   getContextPackage(contextPackageId: string) {
-    return this.contextPackages.get(contextPackageId);
+    const context = this.contextPackages.get(contextPackageId);
+    return context && { ...context, blockingConflictIds: unresolvedContextConflicts(context) };
+  }
+
+  recordContextConflict(input: { contextPackageId: string; statement: string; findingIds: string[] }) {
+    const context = this.contextPackages.get(input.contextPackageId);
+    if (!context) throw new Error("上下文不存在");
+    const conflictId = `conflict-${randomUUID()}`;
+    const saved = this.contextPackages.save(recordContextConflict(context, { ...input, id: conflictId }));
+    this.audit.append({
+      id: `audit-${conflictId}`, action: "context.conflict.recorded", entityType: "context_package",
+      entityId: context.id, issueId: context.sourceIssueIds[0], actorId: "desktop-user",
+      occurredAt: new Date().toISOString(), details: { conflictId, findingIds: input.findingIds },
+    });
+    return saved;
   }
 
   /** Lists every open or previously reviewed conflict linked to an Issue. */
@@ -1013,6 +1112,7 @@ export class DailyRuntimeService {
           ...(contradiction?.evidenceIds ?? []),
           ...views.flatMap((view) => view.evidenceIds),
         ])];
+        const reviews = (contextPackage.conflictReviews ?? []).filter((review) => review.conflictId === conflictId);
         const conflict: Contradiction = contradiction
           ? {
             ...contradiction,
@@ -1024,6 +1124,8 @@ export class DailyRuntimeService {
             statement: views[0]?.statement ?? "",
             evidenceIds,
             status: "open",
+            reviewStatus: reviews.at(-1)?.status,
+            resolution: reviews.at(-1)?.resolution,
             viewIds: views.map((view) => view.id),
           };
         return {
@@ -1032,9 +1134,7 @@ export class DailyRuntimeService {
           contextPackageVersion: contextPackage.version,
           conflict,
           views,
-          reviews: (contextPackage.conflictReviews ?? [])
-            .filter((review) => review.conflictId === conflict.id)
-            .map((review) => ({ ...review })),
+          reviews,
           sourceContextPackageIds: [...(contextPackage.sourceContextPackageIds ?? [])],
           sourceIssueIds: [...(contextPackage.sourceIssueIds ?? [])],
           evidenceIds,
@@ -1120,6 +1220,13 @@ export class DailyRuntimeService {
   reviewContextPackage(contextPackageId: string, status: "in_review" | "approved" | "superseded", reviewerId = "desktop-user", reason?: string) {
     const contextPackage = this.contextPackages.get(contextPackageId);
     if (!contextPackage) throw new Error(`Context Package not found: ${contextPackageId}`);
+    if (!["in_review", "approved", "superseded"].includes(status)) throw new Error("无效的上下文审核状态");
+    const blockingConflicts = unresolvedContextConflicts(contextPackage);
+    if (status === "approved" && blockingConflicts.length) throw new Error("请先处理全部上下文冲突");
+    if (contextPackage.status === "superseded" || contextPackage.status === "archived" ||
+        (contextPackage.status === "approved" && status === "in_review" && !blockingConflicts.length))
+      throw new Error("此上下文的审核已锁定");
+    if (contextPackage.status === status) return contextPackage;
     const reviewed = this.contextPackages.update(contextPackageId, { status, reviewedBy: reviewerId, freshness: status === "approved" ? "current" : contextPackage.freshness });
     this.audit.append({
       id: `audit-context-${randomUUID()}`,
@@ -1129,7 +1236,8 @@ export class DailyRuntimeService {
       issueId: contextPackage.sourceIssueIds[0],
       actorId: reviewerId,
       occurredAt: new Date().toISOString(),
-      details: { status, ...(reason ? { reason } : {}) },
+      details: { status, contextVersion: reviewed.version, contextDigest: reviewed.digest,
+        evidenceIds: reviewed.evidenceRefs, ...(reason ? { reason } : {}) },
     });
     return reviewed;
   }
@@ -1138,7 +1246,12 @@ export class DailyRuntimeService {
     const contextPackage = this.contextPackages.get(contextPackageId);
     if (!contextPackage) throw new Error(`Context Package not found: ${contextPackageId}`);
     if (contextPackage.status !== "approved") throw new Error("Approve the Context Package before generating a Deliverable");
-    const content = renderMarkdownDeliverable(title, contextPackage);
+    if (unresolvedContextConflicts(contextPackage).length) throw new Error("请先处理全部上下文冲突");
+    const issue = this.issues.get(issueId);
+    if (!issue) throw new Error(`Issue not found: ${issueId}`);
+    if (!issue.inputContextPackageIds.includes(contextPackage.id) && !contextPackage.sourceIssueIds.includes(issueId))
+      throw new Error("此上下文与目标 Issue 无关");
+    const content = renderMarkdownDeliverable(title, contextPackage, issue);
     const now = new Date().toISOString();
     const deliverable = this.deliverables.save({
       id: `deliverable-${randomUUID()}`,
@@ -1159,7 +1272,9 @@ export class DailyRuntimeService {
       issueId,
       actorId: "desktop-user",
       occurredAt: now,
-      details: { format: deliverable.format, contextPackageIds: deliverable.sourceContextPackageIds },
+      details: { format: deliverable.format, contextPackageIds: deliverable.sourceContextPackageIds,
+        sourceIssueIds: contextPackage.sourceIssueIds, contextVersion: contextPackage.version,
+        contextDigest: contextPackage.digest, evidenceIds: contextPackage.evidenceRefs },
     });
     return deliverable;
   }
@@ -1214,6 +1329,10 @@ export class DailyRuntimeService {
       const stage = workspace.stages.find((item) => item.id === input.stageId);
       if (!stage || stage.projectId !== issue.projectId) throw new Error(`Stage not found in Issue project: ${input.stageId}`);
     }
+    if (issue.inputContextPackageIds.length && input.parentIssueId !== undefined &&
+        (input.parentIssueId ?? undefined) !== issue.parentIssueId) {
+      throw new Error("方案任务已绑定审核来源，无法更换上游 Issue");
+    }
     if (input.parentIssueId !== undefined && input.parentIssueId !== null) {
       if (input.parentIssueId === issue.id) throw new Error("An Issue cannot be its own parent");
       const parent = this.issues.get(input.parentIssueId);
@@ -1237,7 +1356,12 @@ export class DailyRuntimeService {
   }
 
   listIssueEvidence(issueId: string) {
-    const evidenceIds = new Set(this.listIssueRuns(issueId).flatMap((run) => run.outputEvidenceIds));
+    const issue = this.issues.get(issueId);
+    const evidenceIds = new Set([
+      ...this.listIssueRuns(issueId).flatMap((run) => run.outputEvidenceIds),
+      ...[...(issue?.inputContextPackageIds ?? []), ...(issue?.outputContextPackageIds ?? [])]
+        .flatMap((id) => this.contextPackages.get(id)?.evidenceRefs ?? []),
+    ]);
     return this.evidence.list().filter((item) => evidenceIds.has(item.id));
   }
 
@@ -1279,6 +1403,7 @@ export class DailyRuntimeService {
     const contextPackage = this.contextPackages.get(input.contextPackageId);
     if (!contextPackage) throw new Error(`Context Package not found: ${input.contextPackageId}`);
     if (contextPackage.status !== "approved") throw new Error("Approve the Context Package before creating a solution Issue");
+    if (unresolvedContextConflicts(contextPackage).length) throw new Error("请先处理全部上下文冲突");
     if (!contextPackage.sourceIssueIds.includes(sourceIssue.id)) throw new Error("Context Package is not linked to the source Issue");
     const workspace = this.workspace.get();
     const projectId = input.projectId ?? sourceIssue.projectId;
@@ -1304,7 +1429,8 @@ export class DailyRuntimeService {
       issueId: saved.id,
       actorId: "desktop-user",
       occurredAt: now,
-      details: { sourceIssueId: input.sourceIssueId, contextPackageId: contextPackage.id, projectId: saved.projectId },
+      details: { sourceIssueId: input.sourceIssueId, contextPackageId: contextPackage.id, projectId: saved.projectId,
+        contextVersion: contextPackage.version, contextDigest: contextPackage.digest, evidenceIds: contextPackage.evidenceRefs },
     });
     return { id: saved.id, identifier: saved.id, name: saved.title, sourceIssueId: input.sourceIssueId, contextPackageId: contextPackage.id };
   }
@@ -1704,11 +1830,30 @@ function createDefaultIssue(id: string, typeId: string, title: string, status: I
   };
 }
 
-function renderMarkdownDeliverable(title: string, contextPackage: { objective?: string; digest: string; findings: Array<{ statement: string; evidenceIds: string[]; observationType: string; confidence?: number }>; unresolvedQuestions: string[]; recommendations: string[] }): string {
+function renderMarkdownDeliverable(title: string, contextPackage: ContextPackage, issue: Issue): string {
   const findings = contextPackage.findings.length > 0
-    ? contextPackage.findings.map((finding) => `- ${finding.statement} _(Evidence: ${finding.evidenceIds.join(", ")}; ${finding.observationType}${finding.confidence === undefined ? "" : `; confidence ${Math.round(finding.confidence * 100)}%`})`).join("\n")
+    ? contextPackage.findings.map((finding) => `- ${finding.statement.replaceAll("\n", "\n  ")} _(Evidence: ${finding.evidenceIds.join(", ")}; ${finding.observationType}${finding.confidence === undefined ? "" : `; confidence ${Math.round(finding.confidence * 100)}%`})`).join("\n")
     : "- No reviewed findings yet.";
   const questions = contextPackage.unresolvedQuestions.length > 0 ? contextPackage.unresolvedQuestions.map((question) => `- ${question}`).join("\n") : "- None recorded.";
   const recommendations = contextPackage.recommendations.length > 0 ? contextPackage.recommendations.map((recommendation) => `- ${recommendation}`).join("\n") : "- No recommendations recorded.";
-  return `# ${title}\n\n## Objective\n\n${contextPackage.objective ?? "No objective recorded."}\n\n## Findings\n\n${findings}\n\n## Unresolved questions\n\n${questions}\n\n## Recommendations\n\n${recommendations}\n\n## Source\n\nContext Package: ${contextPackage.digest}\n`;
+  const decisions = new Map((contextPackage.conflictReviews ?? []).map((review) => [review.conflictId, review]));
+  const conflicts = contextPackage.contradictions.map((conflict) => {
+    const review = decisions.get(conflict.id);
+    const selected = contextPackage.conflictingViews?.find((view) => view.id === review?.selectedViewId && view.conflictId === conflict.id);
+    return `- ${conflict.statement} · ${review?.status ?? conflict.status}` +
+      (review?.resolution || conflict.resolution ? `\n  ${review?.resolution ?? conflict.resolution}` : "") +
+      (selected ? `\n  采纳观点：${selected.statement.replaceAll("\n", "\n  ")}` : "");
+  });
+  const runIds = [...new Set((contextPackage.conclusionSources ?? []).flatMap(source => source.runId ? [source.runId] : []))];
+  const sources = [
+    `Issue: ${issue.id}`, `Source Issues: ${contextPackage.sourceIssueIds.join(", ")}`,
+    `Context Package: ${contextPackage.id} v${contextPackage.version}`, `Digest: ${contextPackage.digest}`,
+    `Evidence: ${contextPackage.evidenceRefs.join(", ")}`,
+    ...(runIds.length ? [`Runs: ${runIds.join(", ")}`] : []),
+  ];
+  return [
+    `# ${title}`, "## Objective", contextPackage.objective ?? "No objective recorded.",
+    "## Source", sources.join("\n"), ...(conflicts.length ? ["## Conflict decisions", conflicts.join("\n")] : []),
+    "## Evidence observations", findings, "## Unresolved questions", questions, "## Recommendations", recommendations,
+  ].join("\n\n") + "\n";
 }

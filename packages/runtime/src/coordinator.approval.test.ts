@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ConnectorClient, ConnectorCallRequest, ConnectorCallResponse } from "../../connectors/src/contracts.ts";
+import { ConnectorError, type ConnectorClient, type ConnectorCallRequest, type ConnectorCallResponse } from "../../connectors/src/contracts.ts";
 import type { Run } from "../../contracts/src/index.ts";
 import { InMemoryRunStore, createQueuedRun } from "./index.ts";
 import { InMemoryEvidenceStore, SingleAgentRunCoordinator } from "./coordinator.ts";
@@ -11,7 +11,7 @@ import { JsonFilePendingExecutionStore } from "./pending-execution-store.ts";
 
 const clock = { now: () => "2026-12-06T00:00:00.000Z" };
 
-function connector(requiresApproval: boolean, call: (request: ConnectorCallRequest) => Promise<ConnectorCallResponse>): ConnectorClient {
+function connector(requiresApproval: boolean, call: (request: ConnectorCallRequest) => Promise<ConnectorCallResponse>, access = requiresApproval ? "write" as const : "read" as const): ConnectorClient {
   return {
     describe: () => ({
       id: "approval-test",
@@ -23,7 +23,7 @@ function connector(requiresApproval: boolean, call: (request: ConnectorCallReque
       capabilities: [{
         name: "write",
         description: "test write",
-        access: "write",
+        access,
         inputSchema: {},
         outputSchema: {},
         producesEvidence: false,
@@ -58,7 +58,7 @@ const noApprovalPolicy = { default: "none" as const, highRiskActions: [], allowA
     connectorId: "approval-test",
     capability: "write",
     input: { value: "safe" },
-    context: { workspaceId: "workspace-1", actorId: "user-1", idempotencyKey: "run-no-approval:1", agent: { id: "agent-1", name: "Agent", instructions: "", approvalPolicy: policy } },
+    context: { workspaceId: "workspace-1", actorId: "user-1", idempotencyKey: "run-no-approval:1", agent: { id: "agent-1", name: "Agent", instructions: "", approvalPolicy: noApprovalPolicy } },
   });
   assert.equal(calls, 1);
   assert.equal(result.run.status, "completed");
@@ -165,4 +165,84 @@ const noApprovalPolicy = { default: "none" as const, highRiskActions: [], allowA
   assert.equal(failed?.status, "failed");
   assert.equal(failed?.error?.message.includes("super-secret"), false);
   assert.equal(failed?.error?.code, "connector_failed");
+}
+
+for (const access of ["write", "read"] as const) {
+  let calls = 0;
+  const runtime = new SingleAgentRunCoordinator(new InMemoryRunStore(clock), new InMemoryEvidenceStore(),
+    new Map([["approval-test", connector(false, async () => { calls++; return { callId: "receipt", output: null }; }, access)]]), clock);
+  const current = run("gate-" + access);
+  const result = await runtime.execute({
+    run: current, connectorId: "approval-test", capability: "write", input: null,
+    context: { workspaceId: "workspace-1", actorId: "user-1", idempotencyKey: current.idempotencyKey,
+      agent: { id: "agent-1", name: "Agent", instructions: "", approvalPolicy: {
+        ...noApprovalPolicy, highRiskActions: access === "read" ? ["approval-test:write"] : [],
+      } } },
+  });
+  assert.equal(result.run.status, "awaiting_approval");
+  assert.equal(calls, 0);
+}
+
+{
+  const directory = mkdtempSync(join(tmpdir(), "daily-queued-approval-"));
+  try {
+    const runsPath = join(directory, "runs.json");
+    const pendingPath = join(directory, "pending.json");
+    const current = run("queued-approval-interrupted");
+    let calls = 0;
+    const tool = connector(false, async () => {
+      calls++;
+      if (calls === 1) throw new ConnectorError({ code: "fixture_not_applied", message: "Retryable test failure",
+        retryable: true, effect: "not_applied" });
+      return { callId: "recovered-receipt", output: { ok: true } };
+    }, "write");
+    const open = () => {
+      const runs = new JsonFileRunStore(runsPath, clock);
+      return { runs, coordinator: new SingleAgentRunCoordinator(runs, new InMemoryEvidenceStore(),
+        new Map([["approval-test", tool]]), clock, new JsonFilePendingExecutionStore(pendingPath)) };
+    };
+    const { runs, coordinator } = open();
+    const input = { run: current, connectorId: "approval-test", capability: "write", input: null,
+      context: { workspaceId: "workspace-1", actorId: "user-1", idempotencyKey: current.idempotencyKey } };
+    coordinator.stage(input);
+    runs.create(current);
+    const first = open();
+    assert.equal((await first.coordinator.resume(current.id)).run.status, "awaiting_approval");
+    assert.equal(calls, 0);
+    await assert.rejects(first.coordinator.approveAndResume(current.id, { approverId: "reviewer" }), /Retryable test failure/);
+    first.runs.retry(current.id);
+    first.runs.transition(current.id, "dispatched");
+    const afterRetry = open();
+    const gated = await afterRetry.coordinator.resume(current.id);
+    assert.equal(gated.run.status, "awaiting_approval");
+    assert.equal(calls, 1);
+    assert.equal(gated.run.approval.status, "pending");
+    assert.equal((await afterRetry.coordinator.approveAndResume(current.id, { approverId: "reviewer" })).run.status, "completed");
+    assert.equal(calls, 2);
+    assert.equal(afterRetry.runs.list().length, 1);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+{
+  const current = run("cancel-supported-read");
+  const tool = connector(false, async request => {
+    assert.ok(request.context.signal);
+    return new Promise((_, reject) => request.context.signal!.addEventListener("abort",
+      () => reject(Error("read cancelled")), { once: true }));
+  });
+  const describe = tool.describe.bind(tool);
+  tool.describe = () => ({ ...describe(), capabilities: describe().capabilities.map(capability => ({
+    ...capability, supportsCancellation: true,
+  })) });
+  const runs = new InMemoryRunStore(clock);
+  const coordinator = new SingleAgentRunCoordinator(runs, new InMemoryEvidenceStore(), new Map([["approval-test", tool]]), clock);
+  const launched = coordinator.execute({ run: current, connectorId: "approval-test", capability: "write", input: null,
+    context: { workspaceId: "workspace-1", actorId: "user-1", idempotencyKey: current.idempotencyKey } });
+  coordinator.cancel(current.id);
+  const result = await launched;
+  assert.equal(result.run.status, "cancelled");
+  assert.equal(result.connectorCall.status, "cancelled");
+  assert.deepEqual(result.evidence, []);
 }

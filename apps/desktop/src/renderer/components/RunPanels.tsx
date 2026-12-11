@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { EvidenceItem, RunRecord, SquadState } from "../types";
 import { agentName, displayStatus, formatRunTime, runAgentName } from "../utils";
 import { EvidenceRow } from "./ReviewPanels";
@@ -83,14 +83,27 @@ type RunControl = {
   busy: boolean;
   canCancel: boolean;
   canRetry: boolean;
-  onAction: (action: "approve" | "cancel" | "retry", run: RunRecord) => void;
+  onAction: (action: "approve" | "cancel" | "retry" | "resume", run: RunRecord) => void;
 };
 
 export function RunTarget({ run, agents, controls }: { run: RunRecord; agents: DailyAgent[]; controls: RunControl }) {
+  const [audit, setAudit] = useState<Awaited<ReturnType<NonNullable<Window["dailyDesktop"]>["getRunAudit"]>>>();
+  const [auditFailed, setAuditFailed] = useState(false);
+  useEffect(() => {
+    let active = true;
+    setAudit(undefined);
+    setAuditFailed(false);
+    void window.dailyDesktop?.getRunAudit(run.id)
+      .then(value => { if (active) setAudit(value); })
+      .catch(() => { if (active) setAuditFailed(true); });
+    return () => { active = false; };
+  }, [run.id, run.status, run.finishedAt]);
   const canApprove = run.status === "awaiting_approval";
-  const canCancel = controls.canCancel && ["queued", "running", "awaiting_approval"].includes(run.status);
-  const canRetry = controls.canRetry && ["failed", "cancelled", "blocked"].includes(run.status);
-  if (!canApprove && !canCancel && !canRetry) return null;
+  const canResume = run.status === "running" || run.error?.code === "connector_outcome_unknown" ||
+    (!run.squadRunId && ["queued", "dispatched"].includes(run.status));
+  const canCancel = controls.canCancel && audit?.canCancel && ["queued", "dispatched", "running", "awaiting_approval"].includes(run.status);
+  const canRetry = controls.canRetry && run.approval?.status !== "rejected" && run.error?.retryable !== false &&
+    ["failed", "cancelled", "blocked"].includes(run.status);
 
   return (
     <section className={`panel run-target ${canApprove ? "awaiting-approval" : ""}`}>
@@ -114,7 +127,19 @@ export function RunTarget({ run, agents, controls }: { run: RunRecord; agents: D
             <dd>{runAgentName(run, agents)}</dd>
           </div>
         </dl>
-        {run.error && <p className="inline-error">{run.error.message}</p>}
+        {run.error && <p className="inline-error"><code>{run.error.code}</code> · {run.error.message}</p>}
+        {auditFailed && <p className="inline-error">无法读取执行审计。</p>}
+        {audit && <details open={canApprove || undefined}><summary>审批与执行审计</summary>
+          <ul>{audit.calls.map(call => <li key={call.id}>
+            <code>{call.id}</code> · {call.connectorId}/{call.capability} · {displayStatus(call.status)}
+            {call.approval.approverId && <> · {call.approval.approverId} · {formatRunTime(call.approval.decidedAt)}</>}
+            {call.error && <> · <code>{call.error.code}</code></>}
+            {canApprove && call.status === "queued" && <details><summary>审批参数</summary>
+              <pre>{JSON.stringify(call.input, null, 2)}</pre>
+            </details>}
+          </li>)}</ul>
+          <ul>{audit.events.map(event => <li key={event.eventId}><code>{event.type}</code></li>)}</ul>
+        </details>}
         <div className="detail-actions">
           {canApprove && (
             <button
@@ -125,6 +150,10 @@ export function RunTarget({ run, agents, controls }: { run: RunRecord; agents: D
             >
               批准并继续
             </button>
+          )}
+          {canResume && (
+            <button className="secondary-button" type="button" disabled={controls.busy}
+              onClick={() => controls.onAction("resume", run)}>{audit?.canCancel ? "恢复 Run" : "核对写入回执"}</button>
           )}
           {canRetry && (
             <button

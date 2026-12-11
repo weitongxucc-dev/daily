@@ -31,7 +31,7 @@ function fixture(t: TestContext, requiresApproval = true) {
       return {
         id: "test-connector", name: "Test", kind: "custom", version: "1", dataLocality: "local", runtimeRequirements: [],
         capabilities: [{
-          name: "write", description: "Fake external write", access: "write", inputSchema: {}, outputSchema: {},
+          name: "write", description: "Fake external write", access: requiresApproval ? "write" : "read", inputSchema: {}, outputSchema: {},
           requiresApproval, producesEvidence: false, supportsCancellation: false, supportsPagination: false,
         }],
       };
@@ -57,7 +57,7 @@ function fixture(t: TestContext, requiresApproval = true) {
         id: "agent-1", name: "Writer", instructions: "Create a reviewable draft.",
         model: { provider: "test", model: "test", extra: { Authorization: `Bearer ${authorization}`, region: "local" } },
         budget: { maxTokens: 300 },
-        approvalPolicy: { default: "human" as const, highRiskActions: [], allowAgentToCreateIssues: false },
+        approvalPolicy: { default: requiresApproval ? "human" as const : "none" as const, highRiskActions: [], allowAgentToCreateIssues: false },
       },
     },
     agentId: "agent-1",

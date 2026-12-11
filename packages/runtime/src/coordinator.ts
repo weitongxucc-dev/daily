@@ -73,7 +73,7 @@ export class SingleAgentRunCoordinator {
   private readonly clock: Clock;
   private readonly pendingExecutions: PendingExecutionStore;
   private readonly resolvePendingPayload?: PendingExecutionResolver;
-  private readonly activeRuns = new Set<Id>();
+  private readonly activeRuns = new Map<Id, AbortController>();
 
   constructor(
     runs: RunStore,
@@ -92,7 +92,84 @@ export class SingleAgentRunCoordinator {
   }
 
   async execute<TInput, TOutput>(input: SingleAgentRunInput<TInput>): Promise<SingleAgentRunResult> {
+    const current = this.runs.get(input.run.id);
+    if (current && this.pendingExecutions.get(current.id) &&
+        (["queued", "dispatched", "running"].includes(current.status) ||
+          this.lastCall(current)?.error?.code === "connector_outcome_unknown")) {
+      return this.resume(current.id);
+    }
     return this.executeInternal<TInput, TOutput>(input);
+  }
+
+  stage(input: SingleAgentRunInput): void {
+    const { run, connectorId, capability, agentId, context } = input;
+    if (!this.pendingExecutions.get(run.id)) {
+      this.pendingExecutions.save({ runId: run.id, connectorId, capability, agentId, context, input: toJsonValue(input.input) });
+    }
+  }
+
+  staged(input: SingleAgentRunInput): SingleAgentRunInput {
+    const pending = this.pendingExecutions.get(input.run.id);
+    return pending ? { run: input.run, ...pending, ...this.requirePayload(pending) } : input;
+  }
+
+  result(runId: Id): SingleAgentRunResult {
+    const run = this.runs.get(runId);
+    const connectorCall = run && this.lastCall(run);
+    if (!run || !connectorCall) throw new Error(`Run has no connector receipt: ${runId}`);
+    const ids = new Set(connectorCall.evidenceIds);
+    return { run, connectorCall, evidence: this.evidence.list().filter(item => ids.has(item.id)) };
+  }
+
+  canCancel(runId: Id): boolean {
+    const run = this.runs.get(runId);
+    const call = run && this.lastCall(run);
+    return !(call && (call.error?.code === "connector_outcome_unknown" ||
+      (run?.status === "running" && call.status === "running" && call.effect !== "read")));
+  }
+
+  cancel(runId: Id, reason?: string): Run {
+    const run = this.runs.get(runId);
+    if (run?.status === "awaiting_approval") return this.rejectApproval(runId, { approverId: "desktop-user", reason });
+    if (!this.canCancel(runId)) throw new Error("connector_outcome_unknown: 核对写入结果后才能取消。");
+    const result = this.runs.cancel(runId, reason === undefined ? undefined : redactText(reason, new Set()));
+    this.activeRuns.get(runId)?.abort();
+    const call = this.lastCall(result);
+    if (call?.status === "running") this.runs.recordConnectorCall?.({ ...call, status: "cancelled", finishedAt: this.clock.now() });
+    return result;
+  }
+
+  async resume(runId: Id): Promise<SingleAgentRunResult> {
+    const run = this.runs.get(runId);
+    if (!run) throw new Error(`Run not found: ${runId}`);
+    if (run.status === "completed") return this.result(runId);
+    if (!["queued", "dispatched", "running", "failed"].includes(run.status)) throw new Error(`Run cannot be resumed: ${run.status}`);
+    if (this.activeRuns.has(runId)) throw new Error(`Run is already executing: ${runId}`);
+    const pending = this.pendingExecutions.get(runId);
+    if (!pending) throw new Error(`Pending execution not found: ${runId}`);
+    const input = { run, ...pending, ...this.requirePayload(pending) };
+    const call = this.lastCall(run);
+    const uncertain = call?.status === "running" || call?.error?.code === "connector_outcome_unknown";
+    if (call && uncertain && call.effect !== "read") {
+      const connector = this.connectors.get(call.connectorId);
+      if (!connector) throw new Error(`Connector not found: ${call.connectorId}`);
+      if (run.status === "failed") this.runs.transition(run.id, "queued");
+      if (this.runs.get(run.id)?.status === "queued") this.runs.transition(run.id, "dispatched");
+      if (this.runs.get(run.id)?.status === "dispatched") this.runs.transition(run.id, "running");
+      this.runs.appendEvent({ type: "run.recovery_checked", eventId: `${call.id}:recovery_checked`,
+        entityId: run.id, payload: { runId: run.id } });
+      return this.invoke(input, { ...call, status: "running", error: undefined, finishedAt: undefined }, connector, true);
+    }
+    if (run.status === "failed") throw new Error(`Run cannot be resumed: ${run.status}`);
+    // Approval is persisted separately from starting the connector. Only the
+    // current attempt may use it, including a crash before the call was started.
+    const approvedAttempt = run.status === "running" && run.approval.status === "approved" &&
+      call?.id === callId(run, pending.connectorId, pending.capability);
+    return this.executeInternal(input, approvedAttempt ? run.approval : undefined);
+  }
+
+  private lastCall(run: Run): ConnectorCall | undefined {
+    return this.runs.listConnectorCalls?.(run.id).find(call => call.id === run.connectorCallIds.at(-1));
   }
 
   /** Approve a gated call and resume it through the normal connector path. */
@@ -192,14 +269,13 @@ export class SingleAgentRunCoordinator {
     }
     const current = existing ?? input.run;
     if (current.status === "completed") throw new Error(`Run already completed: ${current.id}`);
-    // A persisted running Run may have been interrupted by a client restart.
-    // Re-issuing the connector call is safe because the request carries the
-    // same idempotency key and the Run store deduplicates its lineage.
     if (!["queued", "dispatched", "running"].includes(current.status)) throw new Error(`Run is not executable from status: ${current.status}`);
     if (current.approval.status === "rejected" && pending) throw new Error(`Pending execution was rejected: ${current.id}`);
     const connector = this.connectors.get(input.connectorId);
     if (!connector) throw new Error(`Connector not found: ${input.connectorId}`);
     const capability = connector.describe().capabilities.find((item) => item.name === input.capability);
+    if (!capability) throw new ConnectorError({ code: "capability_not_found",
+      message: `Connector capability not found: ${input.capability}`, retryable: false });
     let request: { input: unknown; context: SingleAgentRunInput["context"] } = input;
     if (!approval && pending?.requiresRecovery && pending.connectorId === input.connectorId && pending.capability === input.capability) {
       const summary = summarizePendingPayload({ input: toJsonValue(input.input), context: input.context });
@@ -208,8 +284,13 @@ export class SingleAgentRunCoordinator {
       }
       request = this.requirePayload(pending);
     }
-    if (!existing && this.runs.create(input.run).id !== input.run.id) {
-      throw new Error(`Run idempotency key already belongs to another Run: ${input.run.id}`);
+    if (!existing) {
+      const duplicate = this.runs.getByIdempotencyKey(input.run.idempotencyKey);
+      if (duplicate && duplicate.id !== input.run.id) {
+        throw new Error(`Run idempotency key already belongs to another Run: ${input.run.id}`);
+      }
+      this.stage({ ...input, ...request });
+      this.runs.create(input.run);
     }
     if (current.status === "queued") {
       this.runs.appendEvent({ type: "run.queued", eventId: `${current.id}:queued`, entityId: current.id, payload: { runId: current.id } });
@@ -222,7 +303,11 @@ export class SingleAgentRunCoordinator {
     }
 
     // A fresh retry of an approval-gated operation requires a fresh decision.
-    const approvalRequired = !approval && (capability?.requiresApproval === true || current.approval.status === "rejected");
+    const policy = request.context.agent?.approvalPolicy;
+    const highRisk = policy?.highRiskActions.some(action => action === input.capability ||
+      action === `${input.connectorId}:${input.capability}`);
+    const approvalRequired = !approval && (capability.requiresApproval || capability.access !== "read" || policy?.default === "human" ||
+      highRisk || current.approval.required);
     const rawInput = toJsonValue(request.input);
     const credentials = credentialValues([rawInput, toJsonValue(request.context)]);
     const connectorCall: ConnectorCall = {
@@ -230,6 +315,7 @@ export class SingleAgentRunCoordinator {
       runId: input.run.id,
       connectorId: input.connectorId,
       capability: input.capability,
+      effect: this.lastCall(current)?.effect === "write" || capability.access !== "read" ? "write" : "read",
       status: approvalRequired ? "queued" : "running",
       input: redactJson(rawInput, credentials),
       evidenceIds: [],
@@ -250,33 +336,56 @@ export class SingleAgentRunCoordinator {
     if (approvalRequired) {
       this.runs.setApproval?.(input.run.id, connectorCall.approval);
       this.runs.transition(input.run.id, "awaiting_approval");
-      this.runs.appendEvent({ type: "run.awaiting_approval", eventId: `${input.run.id}:awaiting_approval`, entityId: input.run.id, payload: { runId: input.run.id, reason: "Connector capability requires human approval" } });
+      this.runs.appendEvent({ type: "run.awaiting_approval", eventId: `${connectorCall.id}:awaiting_approval`, entityId: input.run.id, payload: { runId: input.run.id, reason: "Connector capability requires human approval" } });
       return { run: this.runs.get(input.run.id)!, connectorCall, evidence: [] };
     }
 
-    this.activeRuns.add(input.run.id);
+    return this.invoke<TOutput>(input, connectorCall, connector, false, request);
+  }
+
+  private async invoke<TOutput>(
+    input: SingleAgentRunInput, connectorCall: ConnectorCall, connector: ConnectorClient, reconcile: boolean,
+    request: Pick<SingleAgentRunInput, "input" | "context"> = input,
+  ): Promise<SingleAgentRunResult> {
+    const controller = new AbortController();
+    this.activeRuns.set(input.run.id, controller);
+    const credentials = credentialValues([toJsonValue(request.input), toJsonValue(request.context)]);
     try {
       let savedEvidence: Evidence[];
       let output: JsonValue;
       try {
-        const response = await connector.call<TInput, TOutput>({
-          capability: input.capability,
-          input: request.input as TInput,
-          context: { ...request.context, runId: input.run.id },
-        });
+        const context = { ...request.context, runId: input.run.id };
+        const supportsCancellation = connectorCall.effect === "read" && connector.describe().capabilities
+          .some(capability => capability.name === input.capability && capability.supportsCancellation);
+        if (supportsCancellation) {
+          context.signal = context.signal ? AbortSignal.any([context.signal, controller.signal]) : controller.signal;
+        }
+        const callRequest = { capability: input.capability, input: request.input, context };
+        const response = reconcile
+          ? await connector.reconcile?.<unknown, TOutput>(callRequest)
+          : await connector.call<unknown, TOutput>(callRequest);
+        if (!response) throw new ConnectorError({ code: "connector_outcome_unknown",
+          message: "宿主未能核对写入回执。可以再次核对，原写入不会被重送。", retryable: false });
+        if (this.runs.get(input.run.id)?.status === "cancelled") return this.result(input.run.id);
         const evidence = (response.evidence ?? []).map((draft) => evidenceFromDraft(draft, input.run.id, input.agentId, this.clock));
         savedEvidence = evidence.map((item) => this.evidence.save(item));
         output = toJsonValue(response.output);
       } catch (error) {
+        if (this.runs.get(input.run.id)?.status === "cancelled") return this.result(input.run.id);
         const failure = sanitizedError(error, credentials);
         connectorCall.status = "failed";
         connectorCall.finishedAt = this.clock.now();
-        connectorCall.error = { code: "connector_failed", message: failure.message, retryable: true };
+        const known = failure instanceof ConnectorError ? failure.shape : undefined;
+        const uncertain = reconcile || (connectorCall.effect !== "read" && known?.effect !== "not_applied");
+        connectorCall.error = uncertain ? { code: "connector_outcome_unknown",
+          message: "写入结果待确认 · " + failure.message, retryable: false } :
+          { code: known?.code ?? "connector_failed", message: failure.message, retryable: known?.retryable ?? true };
         const failed = this.finishCall(connectorCall);
         if (failed.status === "cancelled") {
           this.pendingExecutions.delete(input.run.id);
           return { run: failed, connectorCall, evidence: [] };
         }
+        if (reconcile) return { run: failed, connectorCall, evidence: [] };
         throw failure;
       }
       connectorCall.status = "completed";

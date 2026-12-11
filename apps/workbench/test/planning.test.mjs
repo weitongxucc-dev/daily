@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { beginDelegation, delegationReason } from "../delegation.mjs";
-import { initial, makeTask, runCommand } from "../model.mjs";
+import { complete, initial, makeTask, runCommand } from "../model.mjs";
 
 function fixture() {
   const db = initial(),
@@ -64,6 +64,27 @@ test("消息转事项重复操作复用编号，事项校验空间、日期与�
   );
   const second = run("item.create", { ...params, message: null });
   assert.equal(s.items.find((x) => x.id === second).seq, 2);
+});
+
+test("共用原话题的两个会话分别转为事项，重试复用编号并保留转换时的稿次", () => {
+  const { s, channel, run } = fixture();
+  const first = makeTask(s, channel, s.assistants[0], "核对 W-17");
+  const origin = channel.messages.find((m) => m.id === first.origin);
+  const second = makeTask(s, channel, s.assistants[1], "复核 I-01", [], origin);
+  complete(s, first, "首响 12 分钟");
+  const initialDraft = first.versions[0];
+  const tracked = run("item.trackTask", { task: first.id });
+  complete(s, first, "补充访谈出处");
+  const sibling = run("item.trackTask", { task: second.id });
+  assert.notEqual(tracked, sibling);
+  const item = s.items.find((row) => row.id === tracked);
+  assert.equal(item.owner, first.assistant);
+  assert.equal(item.message, origin.id);
+  assert.deepEqual(item.sourceSession, { task: first.id, doc: initialDraft, version: 1 });
+  run("item.link", { id: tracked, task: null });
+  assert.equal(run("item.trackTask", { task: first.id }), tracked);
+  assert.equal(s.items.length, 2);
+  assert.equal(s.itemSequence, 2);
 });
 
 test("储备需由有权人放行，放行后仍须满足前置条件和证据授权", () => {

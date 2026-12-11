@@ -6,7 +6,6 @@ import { assertTrustedIpcSender } from "./main/ipc-security.ts";
 import type { AgentCreateInput, AgentUpdateInput } from "../../../packages/runtime/src/agent-store.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const isDevelopment = Boolean(process.env.VITE_DEV_SERVER_URL);
 let mainWindow: BrowserWindow | undefined;
 let runtimeService: DailyRuntimeService;
 
@@ -20,7 +19,7 @@ function createWindow() {
     height: 940,
     minWidth: 1120,
     minHeight: 720,
-    title: "Daily",
+    title: "Daily 研究与审计原型",
     backgroundColor: "#f6f7f9",
     webPreferences: {
       contextIsolation: true,
@@ -29,11 +28,7 @@ function createWindow() {
     },
   });
 
-  if (isDevelopment) {
-    void window.loadURL(process.env.VITE_DEV_SERVER_URL!);
-  } else {
-    void window.loadFile(path.join(__dirname, "../../../../apps/desktop/dist/index.html"));
-  }
+  void window.loadFile(path.join(__dirname, "../../../../apps/desktop/dist/index.html"));
 
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith("https://")) {
@@ -45,12 +40,13 @@ function createWindow() {
   return window;
 }
 
-app.whenReady().then(() => {
+if (!app.requestSingleInstanceLock()) app.quit();
+else void app.whenReady().then(() => {
   runtimeService = new DailyRuntimeService(path.join(app.getPath("userData"), "daily"));
   ipcMain.handle("app:get-runtime", () => ({
     platform: process.platform,
     version: app.getVersion(),
-    mode: isDevelopment ? "development" : "production",
+    mode: "production",
   }));
   ipcMain.handle("rea:get-config", (event) => {
     assertTrustedSender(event);
@@ -132,6 +128,14 @@ app.whenReady().then(() => {
     assertTrustedSender(event);
     return runtimeService.approveRun(input);
   });
+  ipcMain.handle("run:resume", (event, runId: string) => {
+    assertTrustedSender(event);
+    return runtimeService.resumeRun(runId);
+  });
+  ipcMain.handle("run:audit", (event, runId: string) => {
+    assertTrustedSender(event);
+    return runtimeService.getRunAudit(runId);
+  });
   ipcMain.handle("run:get", (event, runId: string) => {
     assertTrustedSender(event);
     return runtimeService.getRun(runId);
@@ -155,6 +159,10 @@ app.whenReady().then(() => {
   ipcMain.handle("squad:summarize", (event, squadRunId: string) => {
     assertTrustedSender(event);
     return runtimeService.summarizeSquadRun(squadRunId);
+  });
+  ipcMain.handle("squad:get-latest", (event, issueId: string) => {
+    assertTrustedSender(event);
+    return runtimeService.getLatestSquadStatus(issueId);
   });
   ipcMain.handle("squad:get-status", (event, squadRunId: string) => {
     assertTrustedSender(event);
@@ -183,6 +191,10 @@ app.whenReady().then(() => {
   ipcMain.handle("context:conflict-sources", (event, input: { contextPackageId: string; conflictId: string }) => {
     assertTrustedSender(event);
     return runtimeService.getContextConflictSources(input.contextPackageId, input.conflictId);
+  });
+  ipcMain.handle("context:record-conflict", (event, input: Parameters<DailyRuntimeService["recordContextConflict"]>[0]) => {
+    assertTrustedSender(event);
+    return runtimeService.recordContextConflict(input);
   });
   ipcMain.handle("context:conflict-review", (event, input: Parameters<DailyRuntimeService["reviewContextConflict"]>[0]) => {
     assertTrustedSender(event);

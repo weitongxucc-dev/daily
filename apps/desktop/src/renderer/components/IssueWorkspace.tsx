@@ -2,7 +2,7 @@ import type { ComponentProps } from "react";
 import type { Desktop, Issue, IssueStatus, IssueType, SquadState } from "../types";
 import type { useIssueActivity } from "../useIssueActivity";
 import { displayStatus, issueStatuses } from "../utils";
-import { ContextConflictPanel, EvidenceRow, IssueTraceabilityPanel } from "./ReviewPanels";
+import { ContextConflictPanel, EvidenceRow, IssueTraceabilityPanel, RecordConflictForm } from "./ReviewPanels";
 import { GitHubDeliveryPanel } from "./GitHubPanels";
 import { RunHistory, RunTarget, SquadRunPanel } from "./RunPanels";
 
@@ -30,7 +30,9 @@ type IssueWorkspaceProps = {
   squadControls: ComponentProps<typeof SquadRunPanel>["controls"];
   onSquadControl: ComponentProps<typeof SquadRunPanel>["onControl"];
   onConflict?: (input: Parameters<NonNullable<Desktop["reviewContextConflict"]>>[0]) => Promise<void>;
-  onReviewContext: (id: string) => void;
+  onRecordConflict?: ComponentProps<typeof RecordConflictForm>["onRecord"];
+  onOpenSource: (id: string) => void;
+  onReviewContext: (id: string, status: "approved" | "in_review") => void;
   onDeliverable: (id: string) => void;
   onHandoff: (id: string) => void;
 };
@@ -59,16 +61,15 @@ export function IssueWorkspace({
   squadControls,
   onSquadControl,
   onConflict,
+  onRecordConflict,
+  onOpenSource,
   onReviewContext,
   onDeliverable,
   onHandoff,
 }: IssueWorkspaceProps) {
   const criteria = issue.completionCriteria ?? [];
-  const { evidence, artifacts, verifications, conflicts } = activity;
-  const context = activity.context?.id === issue.outputContextPackageIds?.at(-1) ? activity.context : undefined;
+  const { evidence, artifacts, verifications, conflicts, contexts } = activity;
   const run = runSelection.selectedRun;
-  const conflictPackageIds = [...new Set(conflicts.map((item) => item.contextPackageId))];
-  const contextPackageIds = context ? [...new Set([context.id, ...conflictPackageIds])] : conflictPackageIds;
 
   return (
     <div className="detail-page">
@@ -140,7 +141,7 @@ export function IssueWorkspace({
           <p className="empty-state">此 Issue 尚未记录完成条件。</p>
         )}
       </section>
-      <IssueTraceabilityPanel issue={issue} artifacts={artifacts} verifications={verifications} />
+      <IssueTraceabilityPanel issue={issue} artifacts={artifacts} verifications={verifications} onOpenSource={onOpenSource} />
       {(onGitHubConfig || onGitHubResearch) && (
         <section className="panel">
           <div className="panel-heading">
@@ -216,49 +217,50 @@ export function IssueWorkspace({
             <p>经审核的输出上下文可用于生成交付物或交接任务。</p>
           </div>
         </div>
-        {contextPackageIds.length === 0 && <p className="empty-state">暂无可审核的上下文包。</p>}
-        {contextPackageIds.map((id) => (
-          <div className="context-package" key={id}>
-            <div className="context-package-header">
-              <code>{id}</code>
-              {context?.id === id && <span className="type-chip">{displayStatus(context.status)}</span>}
-            </div>
-            {context?.id === id && (
+        {contexts.length === 0 && <p className="empty-state">暂无可审核的上下文包。</p>}
+        {contexts.map((context) => {
+          const { id } = context;
+          const isInput = issue.inputContextPackageIds?.includes(id);
+          const editable = !isInput && (context.status === "draft" || context.status === "in_review");
+          const blocked = Boolean(context.blockingConflictIds?.length);
+          return (
+            <div className="context-package" key={id}>
+              <div className="context-package-header">
+                <code>{id}</code>
+                <span className="type-chip">{isInput ? "输入" : "输出"} · v{context.version ?? 1} · {displayStatus(context.status)}</span>
+              </div>
+              <p className="meta">来源任务 {(context.sourceIssueIds ?? []).join("、")} · {(context.evidenceRefs ?? []).length} 条证据</p>
+              {Boolean(context.findings?.length) && (
+                <details>
+                  <summary>查看证据发现</summary>
+                  <ul>{context.findings?.map((finding) => (
+                    <li key={finding.id}><p style={{ whiteSpace: "pre-wrap" }}>{finding.statement}</p>
+                      <code>{finding.evidenceIds.join("、")}</code></li>
+                  ))}</ul>
+                </details>
+              )}
+              {blocked && <p role="status">请先处理全部上下文冲突。</p>}
               <div className="detail-actions">
-                {context.status !== "approved" && (
-                  <button
-                    className="secondary-button"
-                    type="button"
-                    disabled={busy || context.status === "superseded"}
-                    onClick={() => onReviewContext(id)}
-                  >
-                    批准上下文
-                  </button>
+                {editable && <button className="secondary-button" type="button" disabled={busy || blocked} onClick={() => onReviewContext(id, "approved")}>批准上下文</button>}
+                {!isInput && context.status === "approved" && blocked && (
+                  <button className="secondary-button" type="button" disabled={busy} onClick={() => onReviewContext(id, "in_review")}>重新审核</button>
                 )}
-                {context.status === "approved" && (
+                {context.status === "approved" && !blocked && (
                   <>
-                    <button
-                      className="secondary-button"
-                      type="button"
-                      disabled={busy}
-                      onClick={() => onDeliverable(id)}
-                    >
-                      生成 Markdown
-                    </button>
-                    <button className="secondary-button" type="button" disabled={busy} onClick={() => onHandoff(id)}>
-                      创建交接任务
-                    </button>
+                    <button className="secondary-button" type="button" disabled={busy} onClick={() => onDeliverable(id)}>生成 Markdown</button>
+                    {!isInput && <button className="secondary-button" type="button" disabled={busy} onClick={() => onHandoff(id)}>创建交接任务</button>}
                   </>
                 )}
               </div>
-            )}
-            <ContextConflictPanel
-              items={conflicts.filter((item) => item.contextPackageId === id)}
-              busy={busy}
-              onReview={onConflict}
-            />
-          </div>
-        ))}
+              {editable && onRecordConflict && <RecordConflictForm context={context} busy={busy} onRecord={onRecordConflict} />}
+              <ContextConflictPanel
+                items={conflicts.filter((item) => item.contextPackageId === id)}
+                busy={busy}
+                onReview={editable ? onConflict : undefined}
+              />
+            </div>
+          );
+        })}
       </section>
     </div>
   );

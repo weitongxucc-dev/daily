@@ -403,7 +403,7 @@ export function createPlanPages({
   function itemRows() {
     const s = S(),
       items = s.items || [],
-      tasks = new Set(items.flatMap((i) => [i.task, ...(i.reviews || []).map((r) => r.task)]));
+      tasks = new Set(items.flatMap((i) => [i.task, i.sourceSession?.task, ...(i.reviews || []).map((r) => r.task)]));
     // Existing tasks also remain accessible when upgrading a workspace predating the items page.
     return [
       ...items,
@@ -464,7 +464,7 @@ export function createPlanPages({
   }
   function intro() {
     return (
-      '<div class="dp-intro"><h3>事项：团队在做的每件事</h3><p>派给助手的工作会自动记为事项；也可以手动记下要做的事。用目标把相关事项归在一起，跟进进度。</p>' +
+      '<div class="dp-intro"><h3>事项：团队在做的每件事</h3><p>需要持续跟进的工作，可以从助手会话转为事项，也可以在这里新建。用目标归集相关事项。</p>' +
       (writes()
         ? '<div class="dp-tiles">' +
           introTile(
@@ -556,17 +556,12 @@ export function createPlanPages({
                     ].join(" · "),
                   ) +
                   "</small>",
-                i.virtual
-                  ? writes()
-                    ? "plans.trackTask"
-                    : "task"
-                  : "plan.detail",
+                i.virtual ? "task" : "plan.detail",
                 i.id,
                 "dp-itemopen",
               ) +
-              (writes() && goals.length
-                ? b("设置目标", "plans.setGoal", i.id)
-                : "") +
+              (writes() && i.virtual ? b("转为事项", "plan.fromTask", i.id) : "") +
+              (writes() && !i.virtual && goals.length ? b("设置目标", "plans.setGoal", i.id) : "") +
               "</div>",
           )
           .join("") || "<p>没有符合条件的事项</p>") +
@@ -600,12 +595,7 @@ export function createPlanPages({
         p.items = "board";
         render();
         break;
-      case "plans.trackTask":
-        await planning.act(
-          "plan.detail",
-          await cmd("item.trackTask", { task: id }),
-        );
-        break;
+
       case "plans.createJob":
         modal(
           "新建自动化",
@@ -694,7 +684,7 @@ export function createPlanPages({
         break;
       }
       case "plans.link": {
-        const choices = itemRows().filter((i) => i.goal !== id);
+        const choices = (s.items || []).filter((i) => i.goal !== id);
         if (!choices.length) {
           toast("请先创建一项尚未关联此目标的事项");
           break;
@@ -708,11 +698,8 @@ export function createPlanPages({
           ),
           async (f) => {
             const row = choices.find((i) => i.id === f.get("item"));
-            const key = row.virtual
-              ? await cmd("item.trackTask", { task: row.id })
-              : row.id;
             return cmd("item.goalLink", {
-              id: key,
+              id: row.id,
               goal: id,
               expectedRevision: row.revision,
             });
@@ -721,7 +708,7 @@ export function createPlanPages({
         break;
       }
       case "plans.setGoal": {
-        const i = itemRows().find((i) => i.id === id),
+        const i = s.items.find((i) => i.id === id),
           goals = s.itemGoals || [];
         modal(
           "设置目标",
@@ -730,11 +717,8 @@ export function createPlanPages({
             ...goals.map((g) => [g.id, g.title]),
           ]),
           async (f) => {
-            const key = i.virtual
-              ? await cmd("item.trackTask", { task: id })
-              : id;
             return cmd("item.goalLink", {
-              id: key,
+              id,
               goal: f.get("goal"),
               expectedRevision: i.revision,
             });

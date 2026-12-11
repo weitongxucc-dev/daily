@@ -125,6 +125,7 @@ let state,
   online = false,
   showInspect = true;
 const drafts = new Map();
+let assistantEntry;
 const attachmentDrafts = new Map();
 const attachmentKey = () => sid + ":" + room().id;
 const selectedDocs = (key = attachmentKey()) => attachmentDrafts.get(key) || [];
@@ -473,7 +474,7 @@ function conversationLinks(m) {
     links += '<div class="contextchip">' + esc(m.consult.recipientName) + " · " + response + "</div>";
   }
   if (m.relatedTask) links += button(m.handoff ? "查看交接会话" : "查看工作会话", "task", m.relatedTask);
-  return links;
+  return links + planning.reviewAction(m);
 }
 function messageDelivery(m) {
   return !m.withdrawn && m.artifact ? doc(m.artifact) : null;
@@ -573,12 +574,53 @@ function message(m) {
     "</div></article>"
   );
 }
+function assistantsWithPrivateChat() {
+  const rooms = new Map(S().channels.filter((channel) => channel.assistantId)
+    .map((channel) => [channel.assistantId, channel]));
+  return S().assistants.flatMap((profile) => {
+    const channel = rooms.get(profile.id);
+    return channel ? [{ profile, channel }] : [];
+  });
+}
+function pickAssistant() {
+  if (state.actorRole === "viewer" || room().assistantId) return;
+  modal("按职责找助手",
+    '<label>搜索助手或职责<input id="assistantPickerSearch" type="search" placeholder="例如写作、取证、归档" autofocus></label>' +
+    '<div class="assistant-picker-results" role="group" aria-label="可私信的助手"></div>' +
+    '<footer>' + button("取消", "dismiss") + '</footer>');
+  const search = $("#assistantPickerSearch");
+  const results = $("#modalForm .assistant-picker-results");
+  const draw = () => {
+    const terms = search.value.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+    results.innerHTML = assistantsWithPrivateChat().filter(({ profile }) => {
+      const haystack = (profile.name + " " + profile.role).toLocaleLowerCase();
+      return terms.every((term) => haystack.includes(term));
+    }).map(({ profile, channel }) => button(
+      '<span><strong>' + esc(profile.name) + '</strong><small>' + esc(profile.role) + '</small></span>' +
+      '<span class="assistant-picker-dm">发私信</span>',
+      "assistant-choice", channel.id, "btn assistant-picker-row",
+    )).join("") || '<p role="status">没有匹配的助手。试试其他名字或职责。</p>';
+  };
+  search.addEventListener("input", draw);
+  search.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.isComposing) return;
+    const matches = results.querySelectorAll("button");
+    if (matches.length === 1) {
+      event.preventDefault();
+      matches[0].click();
+    }
+  });
+  draw();
+}
 function chatView() {
   const r = room(),
     visibleMessages = r.messages.filter((m) => !m.deleted),
     inputDocs = selectedDocs(),
     a = assistant(r.assistantId),
     parent = r.messages.find((m) => m.id === replyId);
+  const returnChannel = assistantEntry?.space === S().id && assistantEntry.target === r.id &&
+    S().channels.find((channel) => channel.id === assistantEntry.source);
+  const showAssistantEntry = !visibleMessages.length && !a && state.actorRole !== "viewer";
   if (messageView().page !== "room") return mailboxPage();
   const v = messageView();
   if (v.visit !== r.id) {
@@ -597,7 +639,8 @@ function chatView() {
     head(
       r.name,
       a ? "你的助手私信 · " + a.role : "空间中的讨论、任务和交付",
-      (v.unreadStart ? button("跳到未读", "jump", v.unreadStart, "textbtn") : "") +
+      (returnChannel ? button("返回原频道", "assistant-return", returnChannel.id, "textbtn") : "") +
+        (v.unreadStart ? button("跳到未读", "jump", v.unreadStart, "textbtn") : "") +
         ib("inbox", "收件箱", "mail.page", "inbox") +
         ib("search", "搜索当前对话", "mail.search") +
         ib("docs", "对话资料", "mail.info", r.id + ":media") +
@@ -627,10 +670,13 @@ function chatView() {
           .join("")
       : empty(
           a ? "agents" : "hash",
-          a ? "与" + a.name + "协作" : "工作频道",
-          a ? a.role : "从这里发起讨论，或把一件事交给空间里的助手。",
-          button(icon("tasks") + " 派发任务", "assign", "", "btn primary") +
-            button("查看助手", "tab", "agents"),
+          a ? "给" + a.name + "发条消息" : showAssistantEntry ? "要请哪位助手帮忙？" : r.name,
+          a ? a.role : showAssistantEntry ? "选好助手后，在私信里说说你要做什么。" : "这个频道还没有消息。",
+          showAssistantEntry
+            ? (assistantsWithPrivateChat().length
+              ? button(icon("agents") + " 按职责找助手", "assistant-open", "", "btn primary")
+              : button("查看助手", "tab", "agents", "btn primary"))
+            : "",
         )) +
     "</section>" +
     '<form class="composer" id="composer">' +
@@ -648,7 +694,11 @@ function chatView() {
         "</div>"
       : "") +
     '<textarea id="draft" aria-label="消息或任务要求" rows="2" placeholder="' +
-    (a ? "问问职责、说「找回上周那份方案」，或交给" + esc(a.name) + "一件事…" : "写消息，或 @助手名 派活…") +
+    (a
+      ? (returnChannel || !visibleMessages.length
+        ? "用一句话告诉" + esc(a.name) + "你想做什么…"
+        : "问问职责、说「找回上周那份方案」，或交给" + esc(a.name) + "一件事…")
+      : "写消息，或 @助手名 派活…") +
     '">' +
     esc(drafts.get(r.id) || "") +
     '</textarea><div id="draftMentions" class="checks" aria-label="提及助手" hidden></div><div class="composefoot">' +
@@ -1654,6 +1704,24 @@ async function act(name, id) {
   if (name.startsWith("mail.")) return mailAction(name, id);
   if (name.startsWith("rules.")) return rulesAction(name, id);
   switch (name) {
+    case "assistant-open":
+      return pickAssistant();
+    case "assistant-choice": {
+      if (state.actorRole === "viewer" || r.assistantId || !d.open || !$("#assistantPickerSearch") ||
+          !assistantsWithPrivateChat().some(({ channel }) => channel.id === id)) return;
+      assistantEntry = { space: s.id, source: r.id, target: id };
+      goRoom(id);
+      $("#draft")?.focus();
+      return;
+    }
+    case "assistant-return":
+      if (assistantEntry?.space === s.id && assistantEntry.target === r.id &&
+          assistantEntry.source === id && s.channels.some((channel) => channel.id === id)) {
+        assistantEntry = undefined;
+        goRoom(id);
+        $("#draft")?.focus();
+      }
+      return;
     case "discovery.open":
       return discovery.open();
     case "turn-jump":
