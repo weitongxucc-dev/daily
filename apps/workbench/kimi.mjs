@@ -1,5 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
 import { resolveLocalAgent } from "./scanner.mjs";
+import { providerEnvironment } from "./provider-env.mjs";
 
 export function kimiCommand(env = process.env) {
   const target = resolveLocalAgent("kimi", { env });
@@ -10,13 +11,13 @@ export function kimiCommand(env = process.env) {
 // Claim the delegated surfaces so Kimi cannot fall back to its local shell.
 export function kimiTurn(
   target,
-  { cwd, prompt, model, signal, report = () => {}, env = process.env, mcpServers = [] },
+  { cwd, prompt, model, signal, report = () => {}, mcpServers = [] },
 ) {
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {
     const child = spawn(target.command, target.args, {
       cwd,
-      env,
+      env: providerEnvironment("kimi", target),
       windowsHide: true,
       stdio: ["pipe", "pipe", "pipe"],
     });

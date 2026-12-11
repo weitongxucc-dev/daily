@@ -2,6 +2,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { providerEnvironment } from "./provider-env.mjs";
 
 const disabled = [
   "apps",
@@ -31,7 +32,6 @@ export async function executeCodex(
   registerSteer,
   measure = () => {},
   hostTools = null,
-  env = process.env,
 ) {
   signal.throwIfAborted();
   const scratch = mkdtempSync(join(tmpdir(), "miradesk-codex-"));
@@ -47,7 +47,7 @@ export async function executeCodex(
       "-c",
       "project_doc_max_bytes=0",
     ],
-    { cwd: scratch, env, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] },
+    { cwd: scratch, env: providerEnvironment("codex", target), windowsHide: true, stdio: ["pipe", "pipe", "pipe"] },
   );
   const waiting = new Map();
   let next = 0,
