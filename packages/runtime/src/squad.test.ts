@@ -28,7 +28,9 @@ const connector: ConnectorClient = {
     version: '1',
     dataLocality: 'local',
     runtimeRequirements: [],
-    capabilities: [],
+    capabilities: [{ name: 'run', description: 'Read agent evidence', access: 'read',
+      inputSchema: {}, outputSchema: {}, requiresApproval: false, producesEvidence: true,
+      supportsCancellation: false, supportsPagination: false }],
   }),
   health: async () => ({ ok: true }),
   call: async <TInput, TOutput>(request: ConnectorCallRequest<TInput>): Promise<ConnectorCallResponse<TOutput>> => {

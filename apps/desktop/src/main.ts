@@ -45,7 +45,8 @@ function createWindow() {
   return window;
 }
 
-app.whenReady().then(() => {
+if (!app.requestSingleInstanceLock()) app.quit();
+else void app.whenReady().then(() => {
   runtimeService = new DailyRuntimeService(path.join(app.getPath("userData"), "daily"));
   ipcMain.handle("app:get-runtime", () => ({
     platform: process.platform,
@@ -132,6 +133,14 @@ app.whenReady().then(() => {
     assertTrustedSender(event);
     return runtimeService.approveRun(input);
   });
+  ipcMain.handle("run:resume", (event, runId: string) => {
+    assertTrustedSender(event);
+    return runtimeService.resumeRun(runId);
+  });
+  ipcMain.handle("run:audit", (event, runId: string) => {
+    assertTrustedSender(event);
+    return runtimeService.getRunAudit(runId);
+  });
   ipcMain.handle("run:get", (event, runId: string) => {
     assertTrustedSender(event);
     return runtimeService.getRun(runId);
@@ -155,6 +164,10 @@ app.whenReady().then(() => {
   ipcMain.handle("squad:summarize", (event, squadRunId: string) => {
     assertTrustedSender(event);
     return runtimeService.summarizeSquadRun(squadRunId);
+  });
+  ipcMain.handle("squad:get-latest", (event, issueId: string) => {
+    assertTrustedSender(event);
+    return runtimeService.getLatestSquadStatus(issueId);
   });
   ipcMain.handle("squad:get-status", (event, squadRunId: string) => {
     assertTrustedSender(event);

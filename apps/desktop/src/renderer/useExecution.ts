@@ -40,12 +40,14 @@ export function useExecution(
         reportRun(result.run);
       });
     },
-    control(action: "approve" | "cancel" | "retry", run: RunRecord) {
+    control(action: "approve" | "cancel" | "retry" | "resume", run: RunRecord) {
       if (!desktop) return;
       if (action === "approve")
         return execute("批准 Run", async () =>
           reportRun((await desktop.approveRun({ runId: run.id, approverId: "desktop-user" })).run),
         );
+      if (action === "resume")
+        return execute("恢复 Run", async () => reportRun((await desktop.resumeRun(run.id)).run));
       const cancel = desktop.cancelRun;
       if (action === "cancel" && cancel)
         return execute("取消 Run", async () =>
@@ -84,25 +86,10 @@ export function useExecution(
         await desktop.assignIssueAgents({ issueId: issue.id, agentIds, strategy });
         const created = await desktop.createSquadRun({ issueId: issue.id, strategy });
         setSquad({ squadRun: created, childRuns: [], summaryOutputEvidenceIds: [] });
-        const run = (agentId: string) =>
-          desktop.executeSquadAgent({
-            squadRunId: created.id,
-            agentId,
-            question: issue.description,
-            targetPath: "workspace://current-project",
-            actorId: "desktop-user",
-          });
-        if (strategy === "parallel") {
-          const outcomes = await Promise.allSettled(agentIds.map(run));
-          if (outcomes.some((result) => result.status === "rejected")) {
-            notify("error", "部分小组执行请求失败，请查看子 Run 状态。");
-          }
-        } else {
-          for (const agentId of agentIds) {
-            if ((await run(agentId)).run.status === "awaiting_approval") break;
-          }
-        }
-        const summary = await desktop.summarizeSquadRun(created.id);
+        const summary = await desktop.resumeSquadRun?.({
+          squadRunId: created.id, question: issue.description, targetPath: "workspace://current-project", actorId: "desktop-user",
+        });
+        if (!summary) return;
         setSquad(summary);
         const pending = summary.childRuns.find((child) => child.status === "awaiting_approval");
         if (pending) publish({ ...pending, issueId: issue.id });

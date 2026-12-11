@@ -96,6 +96,24 @@ try {
   assert.equal(writes[1]?.init?.method, "POST");
   assert.equal((writes[1]?.init?.headers as Headers).get("Authorization"), "Bearer write-secret");
   assert.equal(String(writes[1]?.init?.body).includes("write-secret"), false);
+  const savedBody = JSON.parse(String(writes.at(-1)?.init?.body)).body;
+  const reads: string[] = [];
+  const recovery = new GitHubConnector(new GitHubHttpTransport({ httpClient: async (url, init) => {
+    assert.equal(init?.method, "GET");
+    reads.push(url);
+    return response([
+      { body: "another delivery", number: 6, html_url: "https://github.test/acme/app/pull/6", state: "open" },
+      { body: savedBody, number: 7, html_url: "https://github.test/acme/app/pull/7", state: "closed" },
+    ]);
+  } }));
+  const request = { capability: "create_pull_request", input: { repository: "acme/app", head: "feature", base: "main" }, context };
+  const recovered = await recovery.reconcile<unknown, { number: number }>(request);
+  assert.equal(recovered?.output.number, 7);
+  assert.equal(recovered?.evidence?.length, 1);
+  assert.equal(new URL(reads[0]).searchParams.get("state"), "all");
+  assert.equal(new URL(reads[0]).searchParams.get("head"), "acme:feature");
+  assert.equal(await recovery.reconcile({ ...request, context: { ...context, idempotencyKey: "different" } }), undefined);
+
 } catch (error) {
   console.error(error);
   process.exitCode = 1;

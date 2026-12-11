@@ -34,6 +34,7 @@ export interface GitHubTransport {
     base: string;
     draft?: boolean;
   }, context?: ConnectorContext): Promise<GitHubPullRequest>;
+  findPullRequest?(input: { repository: string; head: string; base: string }, context: ConnectorContext): Promise<GitHubPullRequest | undefined>;
   getChecks(input: { repository: string; ref: string }, context?: ConnectorContext): Promise<unknown>;
 }
 
@@ -137,6 +138,17 @@ export class GitHubConnector implements ConnectorClient {
       : undefined;
     return { callId: request.context.idempotencyKey, output: output as TOutput, evidence };
   }
+
+  async reconcile<TInput, TOutput>(request: ConnectorCallRequest<TInput>): Promise<ConnectorCallResponse<TOutput> | undefined> {
+    if (request.capability !== "create_pull_request") return;
+    const { repository, head, base } = request.input as Record<string, string>;
+    const output = await this.transport.findPullRequest?.({ repository, head, base }, request.context);
+    if (output) return { callId: request.context.idempotencyKey, output: output as TOutput, evidence: [githubWriteEvidence(request, output)] };
+  }
+}
+
+function deliveryMarker(context: ConnectorContext): string {
+  return "<!-- daily-delivery:" + createHash("sha256").update(context.idempotencyKey).digest("hex") + " -->";
 }
 
 function githubWriteEvidence(request: ConnectorCallRequest<unknown>, output: unknown): EvidenceDraft {
@@ -224,9 +236,21 @@ export class GitHubHttpTransport implements GitHubTransport {
   async createPullRequest(input: { repository: string; title: string; body: string; head: string; base: string; draft?: boolean }, context?: ConnectorContext): Promise<GitHubPullRequest> {
     const response = await this.request<{ number: number; html_url?: string; url?: string; head?: { ref?: string }; base?: { ref?: string }; state?: "open" | "closed" }>(`/repos/${encodeRepository(input.repository)}/pulls`, {
       method: "POST",
-      body: JSON.stringify({ title: input.title, body: input.body, head: input.head, base: input.base, draft: input.draft ?? false }),
+      body: JSON.stringify({ title: input.title, body: context ? input.body + "\n\n" + deliveryMarker(context) : input.body, head: input.head, base: input.base, draft: input.draft ?? false }),
     }, context);
     return { number: response.number, url: response.html_url ?? response.url ?? "", head: response.head?.ref ?? input.head, base: response.base?.ref ?? input.base, state: response.state ?? "open" };
+  }
+
+  async findPullRequest(input: { repository: string; head: string; base: string }, context: ConnectorContext): Promise<GitHubPullRequest | undefined> {
+    const owner = input.repository.split("/")[0];
+    const head = input.head.includes(":") ? input.head : owner + ":" + input.head;
+    const query = new URLSearchParams({ state: "all", head, base: input.base, per_page: "100" });
+    const rows = await this.request<Array<{ body?: string; number: number; html_url: string; state: "open" | "closed" }>>(
+      `/repos/${encodeRepository(input.repository)}/pulls?${query}`, { method: "GET" }, context);
+    const matches = rows.filter(row => row.body?.trimEnd().endsWith(deliveryMarker(context)) && Number.isSafeInteger(row.number) && row.html_url);
+    if (matches.length !== 1) return;
+    const { number, html_url: url, state } = matches[0];
+    return { number, url, state, head: input.head.split(":").at(-1)!, base: input.base };
   }
 
   async getChecks(input: { repository: string; ref: string }, context?: ConnectorContext): Promise<unknown> {
@@ -246,7 +270,13 @@ export class GitHubHttpTransport implements GitHubTransport {
     } catch {
       throw new ConnectorError({ code: "github_network_error", message: "GitHub request failed before receiving a response.", retryable: true });
     }
-    if (!response.ok) throw await githubHttpError(response);
+    if (!response.ok) {
+      const failure = await githubHttpError(response);
+      if ([400, 401, 403, 404, 429].includes(response.status)) {
+        throw new ConnectorError({ ...failure.shape, effect: "not_applied" });
+      }
+      throw failure;
+    }
     try { return await response.json() as T; } catch { throw new ConnectorError({ code: "github_invalid_response", message: "GitHub returned an invalid JSON response.", retryable: false }); }
   }
 

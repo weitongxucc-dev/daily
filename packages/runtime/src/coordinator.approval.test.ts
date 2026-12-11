@@ -11,7 +11,7 @@ import { JsonFilePendingExecutionStore } from "./pending-execution-store.ts";
 
 const clock = { now: () => "2026-12-06T00:00:00.000Z" };
 
-function connector(requiresApproval: boolean, call: (request: ConnectorCallRequest) => Promise<ConnectorCallResponse>): ConnectorClient {
+function connector(requiresApproval: boolean, call: (request: ConnectorCallRequest) => Promise<ConnectorCallResponse>, access = requiresApproval ? "write" as const : "read" as const): ConnectorClient {
   return {
     describe: () => ({
       id: "approval-test",
@@ -23,7 +23,7 @@ function connector(requiresApproval: boolean, call: (request: ConnectorCallReque
       capabilities: [{
         name: "write",
         description: "test write",
-        access: "write",
+        access,
         inputSchema: {},
         outputSchema: {},
         producesEvidence: false,
@@ -58,7 +58,7 @@ const noApprovalPolicy = { default: "none" as const, highRiskActions: [], allowA
     connectorId: "approval-test",
     capability: "write",
     input: { value: "safe" },
-    context: { workspaceId: "workspace-1", actorId: "user-1", idempotencyKey: "run-no-approval:1", agent: { id: "agent-1", name: "Agent", instructions: "", approvalPolicy: policy } },
+    context: { workspaceId: "workspace-1", actorId: "user-1", idempotencyKey: "run-no-approval:1", agent: { id: "agent-1", name: "Agent", instructions: "", approvalPolicy: noApprovalPolicy } },
   });
   assert.equal(calls, 1);
   assert.equal(result.run.status, "completed");
@@ -165,4 +165,20 @@ const noApprovalPolicy = { default: "none" as const, highRiskActions: [], allowA
   assert.equal(failed?.status, "failed");
   assert.equal(failed?.error?.message.includes("super-secret"), false);
   assert.equal(failed?.error?.code, "connector_failed");
+}
+
+for (const access of ["write", "read"] as const) {
+  let calls = 0;
+  const runtime = new SingleAgentRunCoordinator(new InMemoryRunStore(clock), new InMemoryEvidenceStore(),
+    new Map([["approval-test", connector(false, async () => { calls++; return { callId: "receipt", output: null }; }, access)]]), clock);
+  const current = run("gate-" + access);
+  const result = await runtime.execute({
+    run: current, connectorId: "approval-test", capability: "write", input: null,
+    context: { workspaceId: "workspace-1", actorId: "user-1", idempotencyKey: current.idempotencyKey,
+      agent: { id: "agent-1", name: "Agent", instructions: "", approvalPolicy: {
+        ...noApprovalPolicy, highRiskActions: access === "read" ? ["approval-test:write"] : [],
+      } } },
+  });
+  assert.equal(result.run.status, "awaiting_approval");
+  assert.equal(calls, 0);
 }

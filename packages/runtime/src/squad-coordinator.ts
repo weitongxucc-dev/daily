@@ -1,7 +1,7 @@
 import type { ConnectorCallRequest } from '../../connectors/src/contracts.ts';
 import type { Evidence, Id, Run, RunError, SquadRun } from '../../contracts/src/index.ts';
 import { createQueuedRun, type RunStore, type Clock, systemClock } from './index.ts';
-import { SingleAgentRunCoordinator, type ApprovalDecision } from './coordinator.ts';
+import { SingleAgentRunCoordinator, type ApprovalDecision, type SingleAgentRunInput } from './coordinator.ts';
 import { type SquadRunStore } from './squad-store.ts';
 
 export interface SquadAgentTask<TInput = unknown> {
@@ -45,7 +45,7 @@ export class SquadRunCoordinator {
   private readonly squadRuns: SquadRunStore;
   private readonly singleAgent: SingleAgentRunCoordinator;
   private readonly clock: Clock;
-  private readonly cancellationRequests = new Set<Id>();
+  private readonly activePlans = new Set<Id>();
 
   constructor(
     runs: RunStore,
@@ -60,6 +60,17 @@ export class SquadRunCoordinator {
   }
 
   async execute(input: SquadRunInput): Promise<SquadRunResult> {
+    const id = input.squadRun.id;
+    if (this.activePlans.has(id)) throw new Error(`Squad Run is already executing: ${id}`);
+    this.activePlans.add(id);
+    try {
+      return await this.executePlan(input);
+    } finally {
+      this.activePlans.delete(id);
+    }
+  }
+
+  private async executePlan(input: SquadRunInput): Promise<SquadRunResult> {
     validateSquadRunInput(input);
     const existing = this.squadRuns.get(input.squadRun.id);
     if (!existing) this.squadRuns.create(input.squadRun);
@@ -69,6 +80,9 @@ export class SquadRunCoordinator {
 
     const assignments = [...input.assignments].sort((left, right) => left.order - right.order);
     const children = assignments.map((assignment) => this.ensureChildRun(current, assignment));
+    for (const [index, child] of children.entries()) {
+      if (child.status === 'queued') this.singleAgent.stage(childInput(assignments[index], child));
+    }
     this.squadRuns.attachChildRuns(current.id, children.map((run) => run.id));
     current = this.squadRuns.get(current.id)!;
     if (current.status === 'queued') {
@@ -96,11 +110,12 @@ export class SquadRunCoordinator {
           errors.push(item.error);
           break;
         }
+        if (item.result?.run.status === 'awaiting_approval') break;
       }
     }
 
     const latest = this.squadRuns.get(current.id)!;
-    if (latest.status === 'cancelled' || this.cancellationRequests.has(current.id)) return this.collectResult(current.id, results, errors);
+    if (latest.status === 'cancelled') return this.collectResult(current.id, results, errors);
     if (latest.childRunIds.some((childRunId) => this.runs.get(childRunId)?.status === 'awaiting_approval')) {
       return this.collectResult(current.id, results, errors);
     }
@@ -146,11 +161,12 @@ export class SquadRunCoordinator {
     validateSquadRunInput(input);
     const current = this.squadRuns.get(input.squadRun.id);
     if (!current) throw new Error(`Squad Run not found: ${input.squadRun.id}`);
+    if (this.activePlans.has(current.id)) throw new Error(`Squad Run is already executing: ${current.id}`);
     const retried = this.squadRuns.retry(current.id, reason);
-    this.cancellationRequests.delete(current.id);
     for (const childRunId of retried.childRunIds) {
       const child = this.runs.get(childRunId);
       if (child && ['failed', 'cancelled', 'blocked'].includes(child.status)) {
+        if (child.error?.retryable === false || child.approval.status === 'rejected') continue;
         this.runs.retry(childRunId, reason);
         this.squadRuns.recordChildRun(current.id, childRunId, 'queued');
       }
@@ -163,18 +179,21 @@ export class SquadRunCoordinator {
   cancel(squadRunId: Id, reason = 'cancelled by user'): SquadRunResult {
     const current = this.squadRuns.get(squadRunId);
     if (!current) throw new Error(`Squad Run not found: ${squadRunId}`);
-    this.cancellationRequests.add(squadRunId);
+    if (current.childRunIds.some(id => !this.singleAgent.canCancel(id))) {
+      throw new Error("connector_outcome_unknown: 请先核对正在写入的子 Run。");
+    }
+    if (current.status === 'completed' || current.status === 'superseded') return this.collectResult(squadRunId);
+    if (current.status !== 'cancelled') {
+      this.squadRuns.cancel(squadRunId, reason);
+      this.appendSquadEvent('squad.run.cancelled', squadRunId, reason);
+    }
     for (const childRunId of current.childRunIds) {
       const child = this.runs.get(childRunId);
       if (child && ['deferred', 'queued', 'dispatched', 'running', 'awaiting_approval'].includes(child.status)) {
-        this.runs.cancel(childRunId, reason);
+        this.singleAgent.cancel(childRunId, reason);
       }
       const latestChild = this.runs.get(childRunId);
       if (latestChild) this.squadRuns.recordChildRun(squadRunId, childRunId, latestChild.status, latestChild.error);
-    }
-    if (current.status === 'queued' || current.status === 'running' || current.status === 'blocked') {
-      this.squadRuns.cancel(squadRunId, reason);
-      this.appendSquadEvent('squad.run.cancelled', squadRunId, reason);
     }
     return this.collectResult(squadRunId);
   }
@@ -230,16 +249,18 @@ export class SquadRunCoordinator {
     if (squadRun.parentRunId && this.runs.get(squadRun.parentRunId)) {
       this.runs.attachOutputEvidence(squadRun.parentRunId, summaryOutputEvidenceIds);
     }
-    const hasFailure = childRuns.some((run) => run.status === 'failed');
+    const hasFailure = childRuns.some((run) => run.status === 'failed' || run.status === 'cancelled');
     const expected = expectedChildRunCount ?? childRuns.length;
     if (squadRun.status === 'cancelled') {
       // Cancellation is terminal and must not be overwritten by a late child result.
-    } else if (hasFailure) {
+    } else if (hasFailure && squadRun.status !== 'queued') {
       const failedRun = childRuns.find((run) => run.status === 'failed');
       if (failedRun?.error) this.squadRuns.recordError(squadRunId, failedRun.error);
       this.squadRuns.transition(squadRunId, 'failed');
       this.appendSquadEvent('squad.run.failed', squadRunId);
     } else if (childRuns.length >= expected && childRuns.length > 0 && childRuns.every((run) => run.status === 'completed')) {
+      if (squadRun.status === 'failed' || squadRun.status === 'blocked') this.squadRuns.transition(squadRunId, 'queued');
+      if (this.squadRuns.get(squadRunId)?.status === 'queued') this.squadRuns.transition(squadRunId, 'running');
       this.squadRuns.transition(squadRunId, 'completed');
       this.appendSquadEvent('squad.run.completed', squadRunId);
     }
@@ -276,20 +297,22 @@ export class SquadRunCoordinator {
   }
 
   private async executeChild(assignment: SquadAgentTask, run: Run): Promise<{ result?: { run: Run }; error?: SquadRunError }> {
+    if (run.status === 'cancelled') {
+      return { error: { agentId: assignment.agentId, runId: run.id,
+        error: { code: 'child_cancelled', message: '子 Run 已取消', retryable: false } } };
+    }
     if (run.status === 'completed') {
       if (run.squadRunId) this.squadRuns.recordChildRun(run.squadRunId, run.id, run.status, run.error);
       return { result: { run } };
     }
     try {
-      const result = await this.singleAgent.execute({
-        run,
-        connectorId: assignment.connectorId,
-        capability: assignment.capability,
-        input: assignment.input,
-        context: assignment.context,
-        agentId: assignment.agentId,
-      });
+      const result = run.error?.code === "connector_outcome_unknown"
+        ? await this.singleAgent.resume(run.id)
+        : await this.singleAgent.execute(this.singleAgent.staged(childInput(assignment, run)));
       this.squadRuns.recordChildRun(run.squadRunId!, run.id, result.run.status, result.run.error);
+      if (result.run.status === 'failed' && result.run.error) {
+        return { error: { agentId: assignment.agentId, runId: run.id, error: result.run.error } };
+      }
       return { result };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -331,6 +354,11 @@ export class SquadRunCoordinator {
   private appendSquadEvent(type: 'squad.run.queued' | 'squad.run.started' | 'squad.run.resumed' | 'squad.run.completed' | 'squad.run.failed' | 'squad.run.cancelled', squadRunId: Id, reason?: string): void {
     this.runs.appendEvent({ type, eventId: `${squadRunId}:${type}`, entityId: squadRunId, payload: { squadRunId, reason } });
   }
+}
+
+function childInput(assignment: SquadAgentTask, run: Run): SingleAgentRunInput {
+  const { connectorId, capability, input, context, agentId } = assignment;
+  return { run, connectorId, capability, input, context, agentId };
 }
 
 function validateSquadRunInput(input: SquadRunInput): void {

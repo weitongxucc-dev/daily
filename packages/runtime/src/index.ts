@@ -137,6 +137,7 @@ export class InMemoryRunStore implements RunStore {
           : current.approval,
       startedAt: current.startedAt ?? (status === 'running' ? now : undefined),
       finishedAt: ['completed', 'failed', 'cancelled', 'superseded'].includes(status) ? now : current.finishedAt,
+      ...(status === 'completed' && { error: undefined }),
       updatedAt: now,
     };
     this.runs.set(id, updated);

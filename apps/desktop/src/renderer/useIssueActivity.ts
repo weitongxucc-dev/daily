@@ -76,7 +76,9 @@ export function useIssueActivity(
             .getSquadStatus(squadId)
             .then((squad) => update({ squad }))
             .catch(() => failed("小组执行记录"));
-        } else update({ squad: undefined });
+        } else {
+          void desktop.getLatestSquadStatus(issueId).then((squad) => update({ squad })).catch(() => failed("小组执行记录"));
+        }
       })
       .catch(() => {
         update({ runReadFailed: true });
