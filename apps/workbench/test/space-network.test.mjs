@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { host, seedEvidence, until } from "./network-fixture.mjs";
 
 test("两个独立 HTTPS 宿主：持久委派去重、原件留域、撤权和具名回传", {timeout:120000}, async (t) => {
@@ -13,11 +15,11 @@ test("两个独立 HTTPS 宿主：持久委派去重、原件留域、撤权和�
   const other = await source.paired(stranger);
   const grant = await seedEvidence(target);
   const linkOf = async (h,id) => (await h.snapshot()).network.links.find((l)=>l.id===id);
-  async function connect() {
-    const id=await source.command("mesh.invite",{peer:d.network.card,channel,member:person});
+  async function connect(sourceScope = {}, targetScope = {}) {
+    const id=await source.command("mesh.invite",{peer:d.network.card,channel,member:person,...sourceScope});
     const l=await until(()=>linkOf(source,id),(l)=>l.presence?.state==="invited" && l.presence.online);
-    await target.command("mesh.accept",{invitation:l.invite,...grant});
-    await until(()=>linkOf(source,id),(l)=>l.presence?.state==="joined");
+    await target.command("mesh.accept",{invitation:l.invite,...grant,...targetScope});
+    await until(()=>linkOf(source,id),(l)=>l.accepted && l.presence?.state==="joined");
     return id;
   }
   async function topic() {return user.command("message.send",{channel,text:"核对昨日首次响应 W-17"});}
@@ -55,7 +57,9 @@ test("两个独立 HTTPS 宿主：持久委派去重、原件留域、撤权和�
   await until(()=>linkOf(target,revoked),(l)=>l.jobs.some((j)=>j.id===blocked && j.state==="review"));
   await source.stop();
   await target.command("mesh.release",{link:revoked,job:blocked});
+  assert.equal((await linkOf(target,revoked)).jobs[0].state, "approved");
   await target.command("mesh.revokeReturn",{link:revoked});
+  assert.equal((await linkOf(target,revoked)).jobs[0].reason, "本空间回传授权已撤销");
   await source.start();
   user = await source.paired(person);
   await until(()=>linkOf(source,revoked),(l)=>l.presence?.returns===false && l.jobs[0].state==="blocked");
@@ -73,6 +77,53 @@ test("两个独立 HTTPS 宿主：持久委派去重、原件留域、撤权和�
   await until(()=>linkOf(source,before),(l)=>l.presence?.state==="left");
   await source.command("mesh.leave",{link});
   await until(()=>linkOf(target,link),(l)=>l.presence?.state==="left");
+  const executeOnly = await connect({ execute: true, returns: false });
+  const retained = await dispatch(executeOnly, await topic());
+  await until(()=>linkOf(target,executeOnly),(l)=>l.jobs[0]?.state==="review");
+  await assert.rejects(target.command("mesh.release",{link:executeOnly,job:retained}),/回传未授权|撤权/);
+
+  const disabled = await connect({}, { execute: false, returns: true });
+  const restricted = await linkOf(source,disabled);
+  assert.equal(restricted.presence.online,true);
+  assert.equal(restricted.presence.execute,false);
+  assert.equal(restricted.presence.returns,true);
+  await assert.rejects(dispatch(disabled,await topic()),/对端执行未授权/);
+  assert.equal((await linkOf(target,disabled)).jobs.length,0);
+
+  const remotelyRevoked = await connect(), reviewed = await dispatch(remotelyRevoked,await topic());
+  await until(()=>linkOf(target,remotelyRevoked),(l)=>l.jobs[0]?.state==="review");
+  await source.command("mesh.revokeReturn",{link:remotelyRevoked});
+  await assert.rejects(target.command("mesh.release",{link:remotelyRevoked,job:reviewed}),/回传未授权|撤权/);
+  await until(()=>linkOf(target,remotelyRevoked),(l)=>l.presence?.returns===false);
+  await source.stop();
+  await target.stop(); await target.start();
+  assert.equal((await linkOf(target,remotelyRevoked)).presence.returns,false);
+  await assert.rejects(target.command("mesh.release",{link:remotelyRevoked,job:reviewed}),/对端回传未授权/);
+  await source.start(); user = await source.paired(person);
+
+  const leaving = await connect(), pending = await dispatch(leaving,await topic());
+  await until(()=>linkOf(source,leaving),(l)=>l.jobs[0]?.state==="review");
+  assert.equal((await linkOf(source,leaving)).pendingJobs,1);
+  await source.command("mesh.leave",{link:leaving});
+  const departed = await until(()=>linkOf(target,leaving),(l)=>l.presence?.state==="left");
+  assert.equal(departed.jobs[0].reason,"对端已离网");
+  assert.equal(departed.pendingJobs,0);
+  await assert.rejects(target.command("mesh.release",{link:leaving,job:pending}),/对端已离网/);
+  assert.equal((await linkOf(source,leaving)).presence.online,undefined);
+  assert.equal((await linkOf(source,link)).jobs[0].delivery,delivered[0].id);
+  assert.equal((await linkOf(source,link)).pendingJobs,0);
+
+  await source.stop();
+  const stateFile = join(source.folder, "workspace.json");
+  const saved = JSON.parse(readFileSync(stateFile, "utf8"));
+  const legacy = saved.networkLinks.find((row) => row.id === leaving);
+  legacy.jobs[0].state = "review";
+  delete legacy.jobs[0].reason;
+  writeFileSync(stateFile, JSON.stringify(saved));
+  await source.start();
+  const recovered = await linkOf(source, leaving);
+  assert.equal(recovered.pendingJobs, 0);
+  assert.equal(recovered.jobs[0].reason, "本空间已离网");
   await source.command("member.save",{id:person,name:"现场顾问",role:"viewer"});
   const demoted = await source.paired(person);
   assert.ok(!JSON.stringify(await demoted.snapshot()).includes(job));

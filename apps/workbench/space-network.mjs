@@ -10,6 +10,33 @@ const code = /^[A-Z][A-Z0-9]{0,11}-[0-9]{1,12}$/;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function requireThat(ok, reason) { if (!ok) throw new Error(reason); }
 function records(db) { return db.networkLinks || []; }
+const pending = new Set(["queued", "reading", "review", "approved", "interrupted"]);
+function stopPending(link, reason, onlyApproved = false) {
+  for (const job of link.jobs)
+    if (onlyApproved ? job.state === "approved" : pending.has(job.state))
+      Object.assign(job, { state: "blocked", reason });
+}
+export function recoverNetworkJobs(db) {
+  for (const link of records(db)) {
+    if (link.left) stopPending(link, "本空间已离网");
+    else if (!link.execute) stopPending(link, "本空间执行授权已撤销");
+    else if (!link.returns) stopPending(link, "本空间回传授权已撤销", true);
+  }
+}
+function peerBlock(access, action) {
+  if (access?.state === "left") return "对端已离网";
+  if (access?.state === "invited") return "对端尚未确认组网";
+  if (access?.state === "joined") {
+    if (!access.execute) return "对端执行未授权";
+    if (action === "return" && !access.returns) return "对端回传未授权";
+  }
+  return "";
+}
+function initialGrants(params) {
+  const { execute = true, returns = true } = params;
+  requireThat(typeof execute === "boolean" && typeof returns === "boolean", "请选择有效的执行和回传授权");
+  return { execute, returns };
+}
 function getSpace(db, id) { return db.spaces.find((s) => s.id === id); }
 function member(s, id) { return id === "owner" || s?.members?.some((m) => m.id === id && ["admin","member"].includes(m.role)); }
 function publicRoom(s, id) {
@@ -41,9 +68,9 @@ function originMessage(db, link, job) {
   requireThat(member(s, link.actor) && m && !link.left && link.execute, "来源授权已撤回或原话题不可用");
   return room;
 }
-function materials(db, link) {
+function materials(db, link, configuring = false) {
   const s = getSpace(db, link.space), room = publicRoom(s, link.channel);
-  requireThat(!link.left && link.execute && room && s.assistants.some((a) => a.id === link.assistant && a.engine === "local"),
+  requireThat((configuring || (!link.left && link.execute && !peerBlock(link.peerAccess, "execute"))) && room && s.assistants.some((a) => a.id === link.assistant && a.engine === "local"),
     "执行授权已撤回或助手不可用");
   return link.grants.map((g) => {
     const doc = s.docs.find((d) => d.id === g.doc && !d.privateOwner && !d.task);
@@ -78,8 +105,9 @@ export function spaceNetwork({ folder, state, change, execution }) {
         const peer = validPeer(p.peer);
         requireThat(peer.key !== publicKey && member(s, p.member), "请选择另一宿主和有效的派单成员");
         const id = randomUUID();
+        const actorName = p.member === "owner" ? "空间所有者" : s.members.find((m) => m.id === p.member).name;
         const invitation = signed(key, { type: "daily-network-invite-v1", id, source: me, target: peer,
-          actor: p.member, channel: p.channel, expires: Date.now() + 3600000 });
+          actor: p.member, actorName, channel: p.channel, expires: Date.now() + 3600000 });
         link = { id, side: "source", peer, actor: p.member, invitation };
       } else {
         const inv = verified(validPeer(JSON.parse(p.invitation.body).source).key, p.invitation);
@@ -93,10 +121,11 @@ export function spaceNetwork({ folder, state, change, execution }) {
           return { doc: doc.id, sha: doc.blob.sha, revision: doc.revision || 1, ref: g.ref };
         });
         requireThat(grants[0].ref !== grants[1].ref, "证据编号须不同");
-        link = { id: inv.id, side: "target", actor: inv.actor, sourceChannel: inv.channel, peer, assistant: p.assistant, grants };
+        const actorName = typeof inv.actorName === "string" ? inv.actorName.slice(0, 48) : undefined;
+        link = { id: inv.id, side: "target", actor: inv.actor, actorName, sourceChannel: inv.channel, peer, assistant: p.assistant, grants };
       }
-      Object.assign(link, { space: s.id, channel: p.channel, execute: true, returns: true, jobs: [] });
-      if (link.side === "target") materials(db, link);
+      Object.assign(link, { space: s.id, channel: p.channel, ...initialGrants(p), jobs: [] });
+      if (link.side === "target") materials(db, link, true);
       (db.networkLinks ??= []).push(link);
       return link.id;
     }
@@ -108,30 +137,69 @@ export function spaceNetwork({ folder, state, change, execution }) {
       originMessage(db, link, job);
       const prior = link.jobs.find((j) => j.message === p.message && j.ticket === p.ticket);
       if (prior) return prior.id;
-      requireThat(link.accepted && lastPresence(link)?.execute !== false, "对端尚未接受或已撤回执行授权");
+      requireThat(link.accepted, "对端尚未接受邀请");
+      const reason = peerBlock(link.peerAccess, "execute");
+      requireThat(!reason, reason);
       link.jobs.push(job);
       return job.id;
     }
     if (op === "mesh.release") {
-      const job = link.jobs.find((j) => j.id === p.job);
-      requireThat(link.side === "target" && link.returns && job?.state === "review", "回传未授权或结果尚未就绪");
-      materials(db, link);
-      job.state = "approved";
+      releaseCandidate(db, link, p.job).state = "approved";
     } else if (op === "mesh.leave") {
       link.left = true;
       link.execute = link.returns = false;
-    } else if (op === "mesh.revokeExecute") link.execute = false;
-    else if (op === "mesh.revokeReturn") link.returns = false;
-    else throw Error("未知组网操作");
+      stopPending(link, "本空间已离网");
+    } else if (op === "mesh.revokeExecute") {
+      link.execute = false;
+      stopPending(link, "本空间执行授权已撤销");
+    } else if (op === "mesh.revokeReturn") {
+      link.returns = false;
+      stopPending(link, "本空间回传授权已撤销", true);
+    } else throw Error("未知组网操作");
     return link.id;
   }
 
-  async function exchange(link, action, params = {}) {
+  function releaseCandidate(db, link, id) {
+    requireThat(link.side === "target" && link.returns, "本空间回传未授权");
+    requireThat(link.execute, "本空间执行授权已撤销");
+    const reason = peerBlock(link.peerAccess, "return");
+    requireThat(!reason, reason);
+    const job = link.jobs.find((row) => row.id === id);
+    requireThat(job?.state === "review", job?.reason || "结果尚未就绪或已处理");
+    materials(db, link);
+    return job;
+  }
+
+  async function checkRelease(actor, params) {
+    const db = state(), link = linkAt(db, params?.link);
+    // The normal command path authorizes the write and handles cached retries.
+    if (!link || link.left || link.space !== params.space ||
+        !(actor.local || actor.space === link.space) || !["owner", "admin"].includes(actor.role) ||
+        !link.jobs.some((j) => j.id === params.job && j.state === "review")) return;
+    const job = releaseCandidate(db, link, params.job);
+    let permit;
+    try {
+      permit = await exchange(link, "permit", { job: job.id, ticket: job.ticket }, 3000);
+    } catch {
+      // Approval may be recorded offline. Collection always obtains a current signed permit.
+      return;
+    }
+    if (permit?.state === "authorized" && permit.returns === true) return;
+    const reason = permit?.state === "authorized" ? "对端回传未授权" : "对端已离网、撤权或原话题不可用";
+    const current = linkAt(state(), link.id).jobs.find((row) => row.id === job.id);
+    if (["review", "approved"].includes(current?.state)) change((db) => {
+      const row = linkAt(db, link.id).jobs.find((entry) => entry.id === job.id);
+      Object.assign(row, { state: "blocked", reason });
+    });
+    throw Error(reason);
+  }
+
+  async function exchange(link, action, params = {}, timeout = 20000) {
     const nonce = randomUUID();
     const data = signed(key, { link: link.id, action, nonce, at: Date.now(), ...params });
     const res = await new Promise((resolve, reject) => {
       const req = https.request(link.peer.origin + "/federation/v1", { method: "POST", ca: link.peer.cert,
-        allowPartialTrustChain: true, agent: false, signal: AbortSignal.timeout(20000),
+        allowPartialTrustChain: true, agent: false, signal: AbortSignal.timeout(timeout),
         headers: { "content-type": "application/json" } }, resolve);
       req.once("error", reject);
       req.end(JSON.stringify(data));
@@ -232,34 +300,31 @@ export function spaceNetwork({ folder, state, change, execution }) {
     const record = (job, patch) => {
       const fresh = linkAt(state(), link.id);
       const row = fresh.jobs.find((j) => j.id === job.id);
-      if (!Object.entries(patch).every(([k,v]) => row[k] === v)) change((db) => Object.assign(linkAt(db, link.id).jobs.find((j) => j.id === job.id), patch));
+      if (!row.reason && !Object.entries(patch).every(([k,v]) => row[k] === v)) change((db) => Object.assign(linkAt(db, link.id).jobs.find((j) => j.id === job.id), patch));
     };
     let connected = false;
     try {
       const status = await exchange(link, "status");
+      requireThat(["invited", "joined", "left"].includes(status?.state) &&
+        typeof status.execute === "boolean" && typeof status.returns === "boolean", "无效的对端状态");
       connected = true;
-      presence.set(link.id, { online: true, ...status });
-      if (link.side === "target") return;
-      if (status.state === "joined" && !link.accepted && typeof status.assistant === "string" &&
-          status.assistant.length <= 100 && Array.isArray(status.refs) && status.refs.length === 2 &&
-          status.refs.every((ref) => typeof ref === "string" && code.test(ref))) {
-        change((db) => { linkAt(db, link.id).accepted = { assistant: status.assistant, refs: status.refs }; });
-      }
-      if (status.state === "left" || status.state === "joined" && (!status.execute || !link.execute)) {
-        for (const job of link.jobs.filter((j) => j.state !== "delivered")) record(job, { state: "blocked" });
-      }
-      if (status.state !== "joined" || !status.execute || !link.execute) return;
+      presence.set(link.id, true);
+      observePeer(link.id, status);
+      link = linkAt(state(), link.id);
+      if (link.left || link.side === "target" || status.state !== "joined" || !link.accepted ||
+          !link.execute || peerBlock(link.peerAccess, "execute")) return;
       execution();
       for (const job of link.jobs.filter((j) => j.state === "delivered" && !j.acknowledged)) {
         const ack = await exchange(link, "ack", { job: job.id, ticket: job.ticket, delivery: job.delivery });
         if (ack.state === "received") record(job, { acknowledged: true });
       }
-      for (const job of link.jobs.filter((j) => j.state !== "delivered")) {
+      for (const job of link.jobs.filter((j) => j.state !== "delivered" && !j.reason)) {
         const fresh = linkAt(state(), link.id);
         try { originMessage(state(), fresh, job); } catch { record(job, { state: "blocked" }); continue; }
         const res = await exchange(link, "execute", { job: job.id, ticket: job.ticket });
         if (res.state !== "approved" || !fresh.returns || !status.returns) {
-          record(job, { state: res.state === "approved" ? "blocked" : res.state }); continue;
+          record(job, { state: res.state === "approved" ? "blocked" : res.state });
+          continue;
         }
         const reply = await exchange(link, "collect", { job: job.id, ticket: job.ticket });
         if (reply.state !== "result") { record(job, { state: "blocked" }); continue; }
@@ -270,7 +335,7 @@ export function spaceNetwork({ folder, state, change, execution }) {
           const live = linkAt(db, link.id), room = originMessage(db, live, job);
           requireThat(live.returns, "回传授权已撤回");
           const row = live.jobs.find((j) => j.id === job.id);
-          if (row.state === "delivered") return;
+          if (row.state === "delivered" || row.reason) return;
           const msg = { id: randomUUID(), at: new Date().toISOString(), reply: job.message, author: live.peer.name,
             privateOwner: live.actor, body: job.ticket + " 首次人工响应 " + reply.minutes + " 分钟，时限 " + reply.limit +
             " 分钟。证据 " + reply.refs.join("、"), networkJob: job.id };
@@ -279,7 +344,7 @@ export function spaceNetwork({ folder, state, change, execution }) {
         });
       }
     } catch {
-      if (!connected) presence.set(link.id, { ...presence.get(link.id), online: false });
+      if (!connected) presence.set(link.id, false);
     }
   }
   function pump() {
@@ -289,8 +354,26 @@ export function spaceNetwork({ folder, state, change, execution }) {
       void sync(link).finally(() => busy.delete(link.id));
     }
   }
-  function lastPresence(l) {
-    return presence.get(l.id);
+  function observePeer(id, status) {
+    const link = linkAt(state(), id);
+    if (link.left || link.peerAccess?.state === "left") return;
+    const { state: relationship, execute, returns } = status;
+    const access = { state: relationship, execute, returns };
+    const accepted = link.side === "source" && relationship === "joined" && !link.accepted &&
+      typeof status.assistant === "string" && status.assistant.length <= 100 &&
+      Array.isArray(status.refs) && status.refs.length === 2 &&
+      status.refs.every((ref) => typeof ref === "string" && code.test(ref));
+    if (!accepted && link.peerAccess?.state === relationship &&
+        link.peerAccess.execute === execute && link.peerAccess.returns === returns) return;
+    change((db) => {
+      const row = linkAt(db, id);
+      row.peerAccess = access;
+      if (accepted) row.accepted = { assistant: status.assistant, refs: status.refs };
+      const executionReason = peerBlock(access, "execute");
+      const returnReason = peerBlock(access, "return");
+      if (executionReason) stopPending(row, executionReason);
+      else if (returnReason) stopPending(row, returnReason, true);
+    });
   }
   function overview(s, actor) {
     const admin = ["owner","admin"].includes(actor.role);
@@ -299,8 +382,10 @@ export function spaceNetwork({ folder, state, change, execution }) {
       id: l.id, side: l.side, actor: l.actor, channel: l.channel, peer: l.peer.name, peerSpace: l.peer.space,
       assistant: l.assistant || l.accepted?.assistant, accepted: l.side === "target" || !!l.accepted,
       invite: admin && !l.left ? l.invitation : undefined, grants: l.accepted?.refs || l.grants?.map((g) => g.ref),
-      left: !!l.left, execute: l.execute, returns: l.returns, presence: lastPresence(l),
-      jobs: l.jobs.map(({ id, ticket, run, assistant, message, state, delivery, result }) => ({ id, ticket, run, assistant, message, state, delivery,
+      actorName: l.actorName, left: !!l.left, execute: l.execute, returns: l.returns,
+      presence: { ...l.peerAccess, online: l.left ? undefined : presence.get(l.id) },
+      pendingJobs: l.jobs.filter((job) => pending.has(job.state)).length,
+      jobs: l.jobs.map(({ id, ticket, run, assistant, message, state, delivery, result, reason }) => ({ id, ticket, run, assistant, message, state, delivery, reason,
         summary: admin && result ? result.minutes + " / " + result.limit + " 分钟" : undefined }))
     })) };
   }
@@ -310,5 +395,5 @@ export function spaceNetwork({ folder, state, change, execution }) {
       catch { control.abort(); }
     }
   }
-  return { receive, command, overview, pump, recheck };
+  return { receive, command, checkRelease, overview, pump, recheck };
 }

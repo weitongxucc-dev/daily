@@ -189,6 +189,7 @@ try {
   peer = await networkHost("settings-peer");
   const peerCard = (await peer.snapshot()).network.card;
   await admin.locator('[name="peer"]').fill(JSON.stringify(peerCard));
+  await admin.getByLabel("允许指定成员向此项目派单").check();
   const created = admin.waitForResponse(res => res.url().endsWith("/api/command") &&
     res.request().postDataJSON()?.op === "mesh.invite");
   await admin.getByRole("button", { name: "生成邀请" }).click();

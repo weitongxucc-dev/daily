@@ -11,6 +11,10 @@ function addNetworkFields(add, state, space) {
     field("对端空间名片", "邀请空间 组网邀请 对端名片", "mesh.invite", '[name="peer"]');
     field("允许派单的成员", "组网派单 授权成员", "mesh.invite", '[name="member"]');
     field("来源空间邀请", "接受邀请 组网接收 项目委派", "mesh.accept", '[name="invitation"]');
+    field("派出端初始执行授权", "允许指定成员派单", "mesh.invite", '[name="execute"]');
+    field("派出端初始回传授权", "允许汇总回到来源话题", "mesh.invite", '[name="returns"]');
+    field("接收端初始执行授权", "允许受托助手核对", "mesh.accept", '[name="execute"]');
+    field("接收端初始回传授权", "允许逐单审批", "mesh.accept", '[name="returns"]');
   }
   function control(label, alias, action, id) {
     field(label, alias, "mesh.settings", '[data-act="' + action + '"][data-id="' + id + '"]');

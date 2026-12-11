@@ -2,7 +2,7 @@ import { fileDeskCommand, workspaceSnapshot } from "./file-desk.mjs";
 import http from "node:http";
 import net from "node:net";
 import defaults from "./local-defaults.cjs";
-import { spaceNetwork } from "./space-network.mjs";
+import { recoverNetworkJobs, spaceNetwork } from "./space-network.mjs";
 import { bridgeCommand } from "./bridges.mjs";
 import { augmentTask, invokeTool, manageTool } from "./toolbox.mjs";
 import { callReviewTool, connectorCommand, useConnector } from "./mcp-http.mjs";
@@ -1275,6 +1275,7 @@ async function handle(req, res, paired = false) {
       "需要 JSON 请求",
     );
     const { op, params = {}, requestId } = await readJson(req, 1800000);
+    if (op === "mesh.release") await network.checkRelease(identity(state, paired), params);
     return json(res, 200, applyHostCommand(identity(state, paired), op, params, requestId));
   } catch (e) {
     if (paired?.clientLink && !res.headersSent) {
@@ -1362,6 +1363,7 @@ export async function startHost({ publicKey, clock } = {}) {
   writeFileSync(tempKey, islandDropKey.toString("hex"), { mode: 0o600, flag: "wx" });
   renameSync(tempKey, keyFile);
   change((next) => {
+    recoverNetworkJobs(next);
     for (const s of next.spaces) {
       initializeLoops(s);
       initializeGraph(s);

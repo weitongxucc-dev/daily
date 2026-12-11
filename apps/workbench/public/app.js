@@ -3295,7 +3295,7 @@ function applyFontSize() {
 }
 applyFontSize();
 document.documentElement.dataset.theme = localStorage.theme || "auto";
-const mesh = spaceNetworkUI({ state: () => state, space: S, room, modal, settingsModal, button, esc, select, field, cmd, reload: load });
+const mesh = spaceNetworkUI({ state: () => state, space: S, room, goRoom, modal, settingsModal, button, esc, select, field, cmd, reload: load });
 const bridges = bridgesUI({
   settingsModal,
   state: () => state,

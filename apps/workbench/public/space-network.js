@@ -32,14 +32,27 @@ export function networkLinkActions(link) {
 export const canReleaseNetworkJob = (link, job) => link.side === "target" &&
   job.state === "review" && !authorizationReason(link, "return");
 
-export function spaceNetworkUI({ state, space, room, modal, settingsModal, button, esc, select, field, cmd, reload }) {
+export function spaceNetworkUI({ state, space, room, goRoom, modal, settingsModal, button, esc, select, field, cmd, reload }) {
   const admin = () => networkAdmin(state());
   const publicRooms = () => networkRooms(space());
   const roomSelect = () => select("项目频道", "channel", publicRooms().map((r) => [r.id, r.name]), room()?.id);
   const btn = (label, action, id = "") => button(label, "mesh." + action, id);
   const links = () => space().network?.links || [];
-  const allowed = () => links().filter((l) => l.side === "source" && l.actor === state().actorId &&
-    l.channel === room()?.id && l.accepted && l.execute && !l.left && l.presence?.execute !== false);
+  const project = (link) => publicRooms().find((r) => r.id === link.channel);
+  const departed = (link) => link.left || link.presence?.state === "left";
+  const actorName = (link) => link.actor === "owner" ? "来源空间所有者" :
+    (link.side === "source" ? space().members?.find((m) => m.id === link.actor)?.name : link.actorName) ||
+    "来源空间的指定派单成员";
+  function dispatchReason(link) {
+    if (link.actor !== state().actorId) return "仅指定派单成员可派单";
+    if (!project(link)) return "来源项目频道不可用";
+    return authorizationReason(link, "execute");
+  }
+  const allowed = () => links().filter((l) => l.side === "source" && l.channel === room()?.id && !dispatchReason(l));
+  const scopes = (executeLabel, returnLabel) =>
+    '<fieldset><legend>本空间初始授权</legend><label><input type="checkbox" name="execute"> ' + executeLabel +
+    '</label><label><input type="checkbox" name="returns"> ' + returnLabel + "</label></fieldset>";
+  const selectedScopes = (form) => ({ execute: form.has("execute"), returns: form.has("returns") });
   const states = { queued: "待派发", reading: "正在核对原件", review: "待客户批准回传",
     interrupted: "取证时宿主退出，需人工核对", approved: "已批准回传", delivered: "已回到原话题", blocked: "授权或原件条件不满足" };
   function copyable(label, obj) {
@@ -54,14 +67,21 @@ export function spaceNetworkUI({ state, space, room, modal, settingsModal, butto
       (links().length ? "" : "<p>当前身份没有可查看的组网连接。</p>") +
       links().map((l) => {
         const p = l.presence;
-        const device = p?.online ? "在线" : "未连接";
-        const joined = l.left || p?.state === "left" ? "已离网" : l.accepted ? "已入网" : "待确认";
+        const device = l.left ? "" : p?.online === true ? "对端在线 · " :
+          p?.online === false ? "对端离线 · " : "等待探测 · ";
+        const joined = departed(l) ? "已离网" : l.accepted ? "已入网" : "待确认";
         const actions = admin() ? networkLinkActions(l).map(args => button(...args)).join("") : "";
-        const actor = l.actor === "owner" ? "来源空间所有者" : space().members?.find((m) => m.id === l.actor)?.name || l.actor;
-        return "<section><h3>" + esc(l.peer) + "</h3><p>" + device + " · " + joined + " · " +
-          (l.side === "source" ? "派出" : "接收") + " · " + esc(actor) + "</p><p>" +
-          (l.execute && p?.execute !== false ? "允许核对" : "执行未授权") + " · " +
-          (l.returns && p?.returns !== false ? "允许批准汇总回传" : "回传未授权") + "</p>" +
+        const executeReason = authorizationReason(l, "execute");
+        const returnReason = authorizationReason(l, "return");
+        const dispatch = l.side === "source" ? dispatchReason(l) : "";
+        return "<section><h3>" + esc(l.peer) + "</h3><p>" + device + joined + " · " +
+          (l.side === "source" ? "派出" : "接收") + " · " + esc(actorName(l)) +
+          (project(l) ? " · " + esc(project(l).name) : "") + "</p><p>" +
+          (executeReason ? "执行受限 · " + esc(executeReason) : "允许核对") + "；" +
+          (returnReason ? "回传受限 · " + esc(returnReason) : "允许审批回传") + "</p>" +
+          (l.side === "source" ? (dispatch ? "<p>派单受限 · " + esc(dispatch) + "</p>" :
+            btn("前往项目频道派单", "project", l.id) +
+            (p?.online === false ? "<p>可排队，待对端重连后复核授权。</p>" : "")) : "") +
           (l.assistant ? "<p>执行助手 " + esc(space().assistants.find((a) => a.id === l.assistant)?.name || l.assistant) +
             " · " + esc((l.grants || []).join("、")) + "</p>" : "") +
           (l.invite && joined === "待确认" ? copyable("发给对端管理员的邀请", l.invite) : "") + actions +
@@ -70,16 +90,23 @@ export function spaceNetworkUI({ state, space, room, modal, settingsModal, butto
             (j.message ? " · 原话题消息 " + esc(j.message) : "") +
             (j.delivery ? " · 回传消息 " + esc(j.delivery) : "") +
             (j.summary ? " · " + esc(j.summary) : "") +
-            (admin() && canReleaseNetworkJob(l, j) ?
-              btn("批准汇总回传", "release", l.id + ":" + j.id) : "") + "</p>").join("") + "</section>";
+            (j.reason ? " · " + esc(j.reason) : "") +
+            (l.side === "target" && j.state === "review" ? (returnReason ?
+              " · " + esc(returnReason) : admin() ?
+                btn("批准汇总回传", "release", l.id + ":" + j.id) : " · 需空间管理员批准") : "") + "</p>").join("") + "</section>";
       }).join("") + "</div>");
   }
   async function act(op, id) {
     if (op === "mesh.refresh" || op === "mesh.settings") { await reload(); return panel(); }
     if (["mesh.invite", "mesh.accept"].includes(op) && !canSetUpNetwork(state(), space())) return panel();
     if (op === "mesh.invite") return settingsModal("邀请空间", field("对端空间名片 JSON", "peer", "", true) + roomSelect() +
-      select("允许派单的成员", "member", [["owner", "空间所有者"], ...(space().members || []).filter((m) => m.role !== "viewer").map((m) => [m.id, m.name])]),
-      async (f) => { await cmd(op, { peer: JSON.parse(f.get("peer")), channel: f.get("channel"), member: f.get("member") }); panel(); }, "生成邀请");
+      select("允许派单的成员", "member", [["owner", "空间所有者"], ...(space().members || []).filter((m) => m.role !== "viewer").map((m) => [m.id, m.name])]) +
+      scopes("允许指定成员向此项目派单", "允许汇总回到来源话题"),
+      async (f) => {
+        await cmd(op, { peer: JSON.parse(f.get("peer")), channel: f.get("channel"),
+          member: f.get("member"), ...selectedScopes(f) });
+        panel();
+      }, "生成邀请");
     if (op === "mesh.accept") {
       const docs = space().docs.filter((d) => !d.privateOwner && !d.task);
       return settingsModal("接受项目委派", field("来源空间邀请 JSON", "invitation", "", true) + roomSelect() +
@@ -87,9 +114,10 @@ export function spaceNetworkUI({ state, space, room, modal, settingsModal, butto
         select("访谈录音", "audio", docs.filter((d) => d.blob?.mime?.startsWith("audio/")).map((d) => [d.id,d.title])) +
         field("访谈证据编号", "audioRef") +
         select("工单工作簿", "sheet", docs.filter((d) => /\.xlsx$/i.test(d.title)).map((d) => [d.id,d.title])) +
-        field("工作簿证据编号", "sheetRef") + "<p>两份原件须已附在本项目频道。受托助手只读核对首次响应，管理员可逐单批准发送耗时、时限和证据编号。</p>",
+        field("工作簿证据编号", "sheetRef") + scopes("允许受托助手只读核对", "允许管理员逐单批准回传") +
+        "<p>两份原件须已附在本项目频道。回传仅含首次响应耗时、时限和证据编号。</p>",
         async (f) => { await cmd(op, { invitation: JSON.parse(f.get("invitation")), channel: f.get("channel"), assistant: f.get("assistant"),
-          interview: { doc: f.get("audio"), ref: f.get("audioRef") }, workbook: { doc: f.get("sheet"), ref: f.get("sheetRef") } }); panel(); }, "授权接收");
+          interview: { doc: f.get("audio"), ref: f.get("audioRef") }, workbook: { doc: f.get("sheet"), ref: f.get("sheetRef") }, ...selectedScopes(f) }); panel(); }, "授权接收");
     }
     if (op === "mesh.dispatch") return modal("跨宿主派单", select("执行空间", "link", allowed().map((l) => [l.id,l.peer])) +
       field("需核对的工单编号", "ticket"), async (f) => {
@@ -97,15 +125,24 @@ export function spaceNetworkUI({ state, space, room, modal, settingsModal, butto
       }, "派给对端助手");
     const [link, job] = id.split(":");
     const l = links().find((l) => l.id === link);
-    const task = l?.jobs.find(j => j.id === job);
+    if (!l) return;
+    if (op === "mesh.project") {
+      if (!dispatchReason(l)) goRoom(l.channel);
+      return;
+    }
+    const task = l.jobs.find(j => j.id === job);
     const available = op === "mesh.release"
       ? task && canReleaseNetworkJob(l, task)
-      : l && networkLinkActions(l).some(([, action]) => action === op);
+      : networkLinkActions(l).some(([, action]) => action === op);
     if (!admin() || !available) return panel();
     const title = { "mesh.leave": "离开协作网络", "mesh.revokeExecute": "撤销执行授权", "mesh.revokeReturn": "撤销回传授权",
       "mesh.release": "批准汇总回传" }[op];
-    settingsModal(title, "<p>" + esc(l.peer) + " · 涉及 " + (job ? 1 : l.jobs.length) + " 条委派 · 派单成员 " + esc(l.actor) +
-      "</p><p>" + (job ? "批准后，汇总将回到发起人的原话题。" : "变更立即生效，已送达记录保留。") + "</p>",
+    if (!title) return;
+    const impact = op === "mesh.leave" ? "<p>此连接有 " + l.pendingJobs + " 条未完成委派。离网会停止这些委派的执行与回传。</p>" : "";
+    const detail = job ?
+      "本地记录批准。汇总会在双方授权有效时回到原话题。" : "变更立即生效，已送达记录保留。";
+    settingsModal(title, "<p>" + esc(l.peer) + " · 派单成员 " + esc(actorName(l)) + "</p>" +
+      impact + "<p>" + detail + '</p><p role="alert" data-form-error></p>',
       async () => { await cmd(op, { link, job }); panel(); }, title);
   }
   return { act, panel, dispatch: (m) => !m.withdrawn && !m.privateOwner && allowed().length ? btn("跨宿主派单", "dispatch", m.id) : "" };
