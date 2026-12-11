@@ -1,5 +1,5 @@
 export function locationLabel(cite) {
-  if (cite.kind === "audio") return cite.stamp;
+  if (cite.kind === "audio") return cite.endStamp ? cite.stamp + " – " + cite.endStamp : cite.stamp;
   if (cite.kind === "sheet") return cite.sheet + "!" + cite.cell;
   return "第 " + cite.line + " 行";
 }

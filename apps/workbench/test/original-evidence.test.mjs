@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { beginDelegation } from "../delegation.mjs";
-import { indexReviewWorkbooks, saveTranscript } from "../fde-inputs.mjs";
+import { indexReviewWorkbooks, saveRecognizedTranscript, saveTranscript } from "../fde-inputs.mjs";
 import { saveMedia } from "../media.mjs";
 import { initial, runCommand, makeTask, complete } from "../model.mjs";
 import { excelWorkbook } from "../public/office-export.js";
@@ -21,7 +21,15 @@ test("原件引文只接受当次审查的时间点和工作表坐标，后改�
     s.docs.push(audio, sheet);
     assert.throws(() => saveTranscript(audio, { expectedRevision: 1, text: "00:59 超出录音" }), /时长/);
     assert.throws(() => saveTranscript(audio, { expectedRevision: 1, text: "00:03 原话\n00:01 倒序" }), /先后/);
-    saveTranscript(audio, { expectedRevision: 1, text: "00:03.000 全部超时" });
+    const recognized = [{ start: 3, end: 3.6, text: "全部超时" }];
+    assert.throws(() => saveRecognizedTranscript(audio, 1, audio.blob.sha, []), /未识别到语音/);
+    assert.throws(() => saveRecognizedTranscript(audio, 1, "other-sha", recognized), /原件已变更/);
+    assert.throws(() => saveRecognizedTranscript(audio, 1, audio.blob.sha, [{ ...recognized[0], end: 2 }]), /无效的时间段/);
+    assert.equal(audio.original, undefined);
+    saveRecognizedTranscript(audio, 1, audio.blob.sha, recognized);
+    assert.equal(audio.original.source, "faster-whisper");
+    assert.equal(audio.body, "00:03.000 全部超时");
+    assert.throws(() => saveRecognizedTranscript(audio, 1, audio.blob.sha, recognized), /版本已变更/);
     const id = cmd("item.create", { channel: s.channels[0].id, owner: "owner", title: "首次响应" });
     const item = s.items.find((i) => i.id === id);
     const reviewId = cmd("item.inviteReviewer", { id, assistant: s.assistants[0].id, text: "核对两份原件",
@@ -41,7 +49,8 @@ test("原件引文只接受当次审查的时间点和工作表坐标，后改�
     assert.throws(() => decide([{ doc: sheet.id, entry }, { doc: sheet.id, entry }]), /重复/);
     decide([{ doc: audio.id, entry: 0, seconds: 2 }, { doc: sheet.id, entry, quote: "其他值" }]);
     const [speech, cell] = item.decisions[0].citations;
-    assert.deepEqual([speech.revision, speech.sha, speech.seconds, speech.quote], [2, audio.blob.sha, 3, "全部超时"]);
+    assert.deepEqual([speech.revision, speech.sha, speech.seconds, speech.endSeconds, speech.quote],
+      [2, audio.blob.sha, 3, 3.6, "全部超时"]);
     assert.deepEqual([cell.sha, cell.sheet, cell.cell, cell.quote], [sheet.blob.sha, "记录", "C2", "09:12"]);
   } finally {
     rmSync(dir, { recursive: true, force: true });

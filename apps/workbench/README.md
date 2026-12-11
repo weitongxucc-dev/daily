@@ -67,6 +67,12 @@ node apps/workbench/test/settings-pages.mjs
 4. 观察期结束后，在闭环录入观察结果、样本数和客户反馈，再由交付人员决定观察、迭代或消项。全部事项完成后，业务决定仍等待交付人员记录。
 5. 在「企业图谱」核对待确认提案、编辑企业事实和查看上下游。已确认的图谱可以导出 JSON 或 Markdown。Agent 用 `daily_graph_query`、`daily_graph_process_trace` 和 `daily_graph_glossary` 读取本空间的确认快照。
 
+### 录音本地转写
+
+在宿主安装 Python 3 和 `faster-whisper`，准备含 `model.bin`、`config.json` 和 `tokenizer.json` 的本地 CTranslate2 模型目录。启动宿主前设置 `DAILY_WORKBENCH_ASR_MODEL` 为该目录的绝对路径。可用 `DAILY_WORKBENCH_ASR_PYTHON` 指定 Python 环境，`DAILY_WORKBENCH_ASR_LANGUAGE=zh` 固定普通话识别，默认自动识别语言。
+
+在资料库上传并打开 WAV 或 MP3，选择「本地转写 → 开始转写」。宿主在 CPU 上识别，将带起止时间的分段存回同一资料。邀请审查时选择该录音的新版本，负责人可以从定案引文跳到原件的分段起点。录音上传上限为 24 MiB，单次转写最多一小时，宿主一次处理一段录音。保留手动转录入口供校对。[#23 实测与复跑](../../docs/acceptance/issue23-local-interview-transcription.md)
+
 ### 工单诊断 Provider
 
 在宿主机器启动加载了指令模型的 `llama-server`。例如使用以下命令将自己的 GGUF 模型命名为 `daily-review`。
