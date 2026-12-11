@@ -24,8 +24,8 @@
 
 | 顺序 | Issue | 交付与验收 |
 | --- | --- | --- |
-| 并行一 · P0 | [#54](https://github.com/weitongxucc-dev/daily/issues/54) | 私信及频道 @助手只发 I-01 录音、W-17 工作簿。用真实模型取得有范围限定的判断，从回复定位原时间、单元格，再撤权复测。 |
-| 并行二 · P0 | #5、#6 | 用同一工单串起审查、冲突处理、负责人定案、审批重启、交付和客户固定版本签收。检查原话题、稿次、实际写入次数；原型记录作对照。 |
+| 已完成 · 日常交办 | [#54](https://github.com/weitongxucc-dev/daily/issues/54) | Windows Daily 0.4.2 的私信和频道 @助手分别只附两份原件。四轮真实模型回复验证了录音 00:03、工作表 B2/C2 定位，收回表格后续问说明缺少取证依据。期间正式事项数为零。[模型回执、截图及复跑方法](acceptance/issue54-chat-originals.md) |
+| 已完成 · 正式台交付 | #5、#6 | 单助手和双助手各从一张 I-01/W-17 工单完成研究、审批恢复、定案和签收。受控文件写入一次；配对客户签收 v2 后仍可从原话题区分签收版本与内部 v3。[实机记录和截图](acceptance/issue05-06-official-workbench.md) |
 | 并行三 · P0 | #20、PR #49 | 在许鑫的 MacBook Air 点红灯关主窗，从岛回到原会话，再验证焦点、穿透、拖入、真实模型及其余清单。macOS 宿主联通与 Windows 岛路由已有独立记录。 |
 | 正式台已复验 | #33、#34 | Windows 设置页实测及真实 HTTPS 身份切换；资料库同项目多会话、筛选零结果、v2 定稿、v3 新稿及来源归档重开。另用配对浏览器验证管理员定稿、降权后公开计数与来源、403。 |
 | 真实助手与回归 | #2、#3、#11 | #2 核对模型配置、失败、实际模型与用量；#3 验空白工作区、重启与重新选择；#11 保留自由交办与现场交付两条正式桌面回归入口。 |
@@ -101,8 +101,8 @@
 | [DAILY-002](https://github.com/weitongxucc-dev/daily/issues/2) | 进行中 | 接入真实 Agent Provider | `packages/runtime` 已完成 REA CLI 适配；统一工作台（`DAILY-019`）已接入 Claude Code / Codex / Kimi Code，待在 `DAILY-020` 完成真实 macOS 桌面会话验收。 |
 | [DAILY-003](https://github.com/weitongxucc-dev/daily/issues/3) | 进行中 | 以本地 Workspace 数据替代演示数据 | `apps/desktop` 与 `apps/workbench` 均已切换真实本地存储，待在目标 Mac 设备完成真实 Electron 重启恢复验收（衔接 `DAILY-020`）。 |
 | [DAILY-004](https://github.com/weitongxucc-dev/daily/issues/4) | 进行中 | 完善 Issue 生命周期和自定义类型 | `packages/runtime` 已落地状态校验、自定义字段、父 Issue 约束与回归测试；完整字段/关系交互视图待补齐。 |
-| [DAILY-005](https://github.com/weitongxucc-dev/daily/issues/5) | 进行中 | 完成研究到交付的上下文传递 | 已落地 Context Package 与 Solution Issue 追溯校验；统一工作台已实现 FDE 诊断定案拆 Issue（`DAILY-019`），待补齐端到端实机验收。 |
-| [DAILY-006](https://github.com/weitongxucc-dev/daily/issues/6) | 进行中 | 落实审批、取消和失败恢复 | Runtime 审批门、脱敏持久化与显式拒绝已在 `DAILY-013` 补齐；Squad 跨进程续跑与真实 Electron 审批操作待实机验收。 |
+| [DAILY-005](https://github.com/weitongxucc-dev/daily/issues/5) | 已完成 | 完成研究到交付的上下文传递 | 正式工作台从已定案的研究生成方案和交付稿。重启后保留来源工单、证据和签收版本。[总控实测](https://github.com/weitongxucc-dev/daily/issues/5#issuecomment-7622091760) |
+| [DAILY-006](https://github.com/weitongxucc-dev/daily/issues/6) | 已完成 | 落实审批、取消和失败恢复 | Windows 正式工作台在等待批准、落盘后回执前两个时点中断。单助手和双助手分别验证恢复、取消、失败重试与结果核对。[总控实测](https://github.com/weitongxucc-dev/daily/issues/6#issuecomment-7622103101) |
 | [DAILY-013](https://github.com/weitongxucc-dev/daily/issues/13) | 已完成 | 修复待审批执行脱敏、ConnectorCall 持久化与显式拒绝审批流 | 已在 `12ebccb` 落地 `redaction.ts`、`connector-call-store.ts`、`rejectApproval` 与 `coordinator.security.test.ts`，并将全部连接器与审批测试纳入根级 `npm test`（32/32 通过）。 |
 | [DAILY-014](https://github.com/weitongxucc-dev/daily/issues/14) | 已完成 | 补齐 PRD 一级领域对象（Engagement / Problem / Hypothesis / Decision / SolutionSpace）与存储层 | 已在 `12ebccb` 落地 `packages/contracts/src/engagement.ts`、`packages/runtime/src/engagement-domain.ts`、`engagement-domain-store.ts` 及 `engagement-domain.test.ts`，强制三层完成态隔离与反证保留（`npm test` 通过）。 |
 | [DAILY-015](https://github.com/weitongxucc-dev/daily/issues/15) | 已完成 | 重构桌面端 UI 对齐 v5/v4 浅色工作台并清除假控件与样式缺陷 | `12ebccb` 已完成 `apps/desktop/src/renderer/` 模块化拆分并清除假控件，通过 `npm run typecheck` 与 `npm run build:desktop`；主桌面 UI 已演进至 `apps/workbench/`，实机打磨转入 `DAILY-020`。 |
