@@ -46,7 +46,7 @@ export function IssueEditorModal({
         </label>
         <label>
           上游 Issue
-          <select value={parentIssueId} onChange={(event) => setParentIssueId(event.target.value)}>
+          <select value={parentIssueId} disabled={Boolean(issue.inputContextPackageIds?.length)} onChange={(event) => setParentIssueId(event.target.value)}>
             <option value="">无</option>
             {issues
               .filter((item) => item.id !== issue.id)

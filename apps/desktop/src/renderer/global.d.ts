@@ -169,6 +169,11 @@ declare global {
     id: string;
     digest: string;
     status: string;
+    version?: number;
+    sourceIssueIds?: string[];
+    evidenceRefs?: string[];
+    blockingConflictIds?: string[];
+    findings?: Array<{ id: string; statement: string; evidenceIds: string[] }>;
     freshness?: string;
     objective?: string;
     contradictions?: ContextConflict[];
@@ -222,9 +227,10 @@ declare global {
       resumeSquadRun?: (input: { squadRunId: string; question: string; targetPath: string; actorId?: string }) => Promise<{ squadRun: SquadRunRecord; childRuns: SquadChildRunRecord[]; summaryOutputEvidenceIds: string[]; contextPackage?: ContextPackageRecord }>;
       retrySquadRun?: (input: { squadRunId: string; question: string; targetPath: string; actorId?: string }) => Promise<{ squadRun: SquadRunRecord; childRuns: SquadChildRunRecord[]; summaryOutputEvidenceIds: string[]; contextPackage?: ContextPackageRecord }>;
       cancelSquadRun?: (input: { squadRunId: string; reason?: string }) => Promise<{ squadRun: SquadRunRecord; childRuns: SquadChildRunRecord[]; summaryOutputEvidenceIds: string[] }>;
-      getContextPackage: (contextPackageId: string) => Promise<{ id: string; digest: string; evidenceRefs: string[]; status: string } | undefined>;
+      getContextPackage: (contextPackageId: string) => Promise<ContextPackageRecord | undefined>;
       listIssueConflicts?: (issueId: string) => Promise<IssueContextConflictRecord[]>;
       getContextConflictSources?: (input: { contextPackageId: string; conflictId: string }) => Promise<ContextConflictSourcesRecord>;
+      recordContextConflict?: (input: { contextPackageId: string; statement: string; findingIds: string[] }) => Promise<ContextPackageRecord>;
       reviewContextConflict?: (input: { contextPackageId: string; conflictId: string; status: "open" | "pending" | "in_review" | "resolved" | "accepted_uncertainty"; resolution?: string; selectedViewId?: string; confidenceAfter?: number }) => Promise<ContextPackageRecord>;
       listLocalIssues: () => Promise<Array<{ id: string; projectId: string; stageId?: string; typeId: string; title: string; description?: string; status: string; agentId?: string; agentIds?: string[]; squadId?: string; customFields: Record<string, unknown>; outputContextPackageIds: string[]; runIds: string[]; updatedAt: string }>>;
       getWorkspace: () => Promise<{ workspace: { id: string; name: string }; projects: Array<{ id: string; name: string; stageIds: string[]; issueTypeIds: string[] }>; stages: Array<{ id: string; name: string; position: number }>; issueTypes: Array<{ id: string; name: string; fieldDefinitions: Array<{ id: string; name: string; label: string; type: string; required: boolean }> }>; workspaceRoot?: string; selectedProjectId?: string }>;

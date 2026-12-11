@@ -12,6 +12,7 @@ import type {
   Finding,
   Id,
   ISODateTime,
+  Run,
 } from "../../contracts/src/index.ts";
 
 export interface ContextPackageStore {
@@ -27,6 +28,7 @@ export interface ContextPackageInput {
   createdBy: Id;
   createdAt: ISODateTime;
   runId?: Id;
+  evidenceRuns?: readonly Pick<Run, "id" | "agentId" | "outputEvidenceIds">[];
 }
 
 /** Input for combining the immutable outputs of multiple agent analyses. */
@@ -61,23 +63,24 @@ export class ContextPackageBuilder {
   }
 
   build(input: ContextPackageInput): ContextPackage {
-    const findings: Finding[] = input.evidence.map((evidence) => ({
-      id: `finding-${evidence.id}`,
-      statement: evidence.content ?? `Evidence captured from ${evidence.sourceRef.name ?? evidence.sourceRef.id}`,
-      evidenceIds: [evidence.id],
-      observationType: evidence.observationType,
-      confidence: evidence.confidence,
-      agentId: input.createdBy,
-      runId: input.runId,
-    }));
-    const conclusionSources: ConclusionSource[] = findings.map((finding) => ({
-      id: `${input.id}:source:${finding.id}`,
-      conclusionId: finding.id,
-      evidenceIds: [...finding.evidenceIds],
-      contextPackageId: input.id,
-      agentId: finding.agentId,
-      runId: finding.runId,
-    }));
+    const findings: Finding[] = [];
+    const conclusionSources: ConclusionSource[] = [];
+    for (const evidence of input.evidence) {
+      const runs = input.evidenceRuns?.filter((run) => run.outputEvidenceIds.includes(evidence.id));
+      const sources = runs?.length ? runs : [{ id: input.runId, agentId: input.createdBy }];
+      const statements = evidenceStatements(evidence);
+      for (const [index, statement] of statements.entries()) {
+        const id = index === 0 ? `finding-${evidence.id}` : `finding-${evidence.id}-${index + 1}`;
+        findings.push({ id, statement, evidenceIds: [evidence.id], observationType: evidence.observationType,
+          confidence: evidence.confidence, agentId: sources[0].agentId, runId: sources[0].id });
+        for (const [sourceIndex, source] of sources.entries()) {
+          conclusionSources.push({
+            id: `${input.id}:source:${id}:${sourceIndex}`, conclusionId: id, evidenceIds: [evidence.id],
+            contextPackageId: input.id, agentId: source.agentId, runId: source.id,
+          });
+        }
+      }
+    }
     const digest = digestFor({ issueId: input.issueId, objective: input.objective, evidence: input.evidence.map((item) => item.digest) });
     const contextPackage: ContextPackage = {
       id: input.id,
@@ -218,6 +221,64 @@ export class ContextPackageBuilder {
   }
 }
 
+function evidenceStatements(evidence: Evidence): string[] {
+  const result = evidence.normalizedResult;
+  if (evidence.sourceRef.type === "local-files" && result && typeof result === "object" &&
+      !Array.isArray(result) && Array.isArray(result.files)) {
+    const excerpts = result.files.flatMap((file) => {
+      if (file && typeof file === "object" && !Array.isArray(file) &&
+          typeof file.path === "string" && typeof file.excerpt === "string" && file.excerpt.trim()) {
+        return [file.path + "\n" + file.excerpt.trim()];
+      }
+      return [];
+    });
+    if (excerpts.length) return excerpts;
+  }
+  return [evidence.content ?? `Evidence captured from ${evidence.sourceRef.name ?? evidence.sourceRef.id}`];
+}
+
+export function unresolvedContextConflicts(context: ContextPackage): Id[] {
+  const ids = unique([
+    ...context.contradictions.map((item) => item.id),
+    ...(context.conflictingViews ?? []).map((item) => item.conflictId),
+  ]);
+  const decisions = new Map((context.conflictReviews ?? []).map((item) => [item.conflictId, item.status]));
+  return ids.filter((id) => {
+    const contradiction = context.contradictions.find((item) => item.id === id);
+    const status = decisions.get(id) ?? contradiction?.reviewStatus ?? contradiction?.status;
+    return status !== "resolved" && status !== "accepted_uncertainty";
+  });
+}
+
+export function recordContextConflict(
+  context: ContextPackage,
+  input: { id: Id; statement: string; findingIds: readonly Id[] },
+): ContextPackage {
+  if (context.status !== "draft" && context.status !== "in_review") throw new Error("只能在待审核的上下文中记录冲突");
+  const statement = typeof input.statement === "string" ? input.statement.trim() : "";
+  if (!statement || statement.length > 1000) throw new Error("请填写 1 至 1000 字的冲突说明");
+  if (!Array.isArray(input.findingIds) || input.findingIds.length !== 2 || input.findingIds[0] === input.findingIds[1])
+    throw new Error("请选择两条不同的证据发现");
+  const views: ConflictView[] = input.findingIds.map((id, index) => {
+    const finding = context.findings.find((item) => item.id === id);
+    if (!finding?.evidenceIds.length) throw new Error("所选发现不在此上下文或缺少证据");
+    return {
+      id: `${input.id}:${index + 1}`, conflictId: input.id, statement: finding.statement,
+      evidenceIds: [...finding.evidenceIds], agentId: finding.agentId, runId: finding.runId, confidence: finding.confidence,
+    };
+  });
+  const conflict: Contradiction = {
+    id: input.id, statement, evidenceIds: unique(views.flatMap((view) => view.evidenceIds)),
+    status: "open", viewIds: views.map((view) => view.id),
+  };
+  return {
+    ...context, version: context.version + 1,
+    contradictions: [...context.contradictions, conflict],
+    conflictingViews: [...(context.conflictingViews ?? []), ...views],
+    digest: digestFor({ previousDigest: context.digest, conflict, views }),
+  };
+}
+
 /** Applies one human conflict decision and records an append-only audit event. */
 export function reviewContextConflict(
   store: ContextPackageStore,
@@ -229,6 +290,17 @@ export function reviewContextConflict(
   const contradiction = current.contradictions.find((item) => item.id === input.conflictId);
   const hasViews = (current.conflictingViews ?? []).some((item) => item.conflictId === input.conflictId);
   if (!contradiction && !hasViews) throw new Error(`Context conflict not found: ${input.conflictId}`);
+  if (current.status === "approved" || current.status === "superseded" || current.status === "archived")
+    throw new Error("此上下文的冲突决策已锁定");
+  if (!["open", "pending", "in_review", "resolved", "accepted_uncertainty"].includes(input.status))
+    throw new Error("无效的冲突审核状态");
+  if (input.selectedViewId && !(current.conflictingViews ?? []).some((view) =>
+    view.conflictId === input.conflictId && view.id === input.selectedViewId))
+    throw new Error("所选观点不属于此冲突");
+  if (input.status === "resolved" && !input.selectedViewId && !input.resolution?.trim())
+    throw new Error("解决冲突须选择观点或记录理由");
+  if (input.status === "accepted_uncertainty" && !input.resolution?.trim())
+    throw new Error("接受不确定性须记录理由");
 
   const previousReview = [...(current.conflictReviews ?? [])].reverse().find((item) => item.conflictId === input.conflictId);
   const previousConfidence = current.confidence;

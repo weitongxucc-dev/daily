@@ -19,7 +19,7 @@ type Activity = {
   evidence: EvidenceItem[];
   artifacts: DeliveryArtifact[];
   verifications: DeliveryVerification[];
-  context?: ContextPackageRecord;
+  contexts: ContextPackageRecord[];
   conflicts: IssueContextConflictRecord[];
   squad?: SquadState;
 };
@@ -31,6 +31,7 @@ const emptyActivity: Activity = {
   evidence: [],
   artifacts: [],
   verifications: [],
+  contexts: [],
   conflicts: [],
 };
 
@@ -43,7 +44,7 @@ export function useIssueActivity(
 ) {
   const [activity, setActivity] = useState<Activity>(emptyActivity);
   const issueId = issue?.id;
-  const contextId = issue?.outputContextPackageIds?.at(-1);
+  const contextIdsKey = [...new Set([...(issue?.inputContextPackageIds ?? []), ...(issue?.outputContextPackageIds ?? [])])].join("\n");
   const recentSquadId = recentSquad?.squadRun.issueId === issueId ? recentSquad?.squadRun.id : undefined;
 
   useEffect(() => {
@@ -98,16 +99,17 @@ export function useIssueActivity(
       .listIssueConflicts?.(issueId)
       .then((conflicts) => update({ conflicts }))
       .catch(() => failed("上下文冲突"));
-    if (contextId) {
-      void desktop
-        .getContextPackage(contextId)
-        .then((context) => update({ context }))
-        .catch(() => failed("上下文包"));
-    } else update({ context: undefined });
+    const contextIds = contextIdsKey ? contextIdsKey.split("\n") : [];
+    void Promise.all(contextIds.map((id) => desktop.getContextPackage(id)))
+      .then((contexts) => update({ contexts: contexts.filter((context): context is ContextPackageRecord => Boolean(context)) }))
+      .catch(() => {
+        update({ contexts: [] });
+        failed("上下文包");
+      });
     return () => {
       active = false;
     };
-  }, [desktop, issueId, contextId, revision, recentSquadId, notify]);
+  }, [desktop, issueId, contextIdsKey, revision, recentSquadId, notify]);
 
   return activity.issueId === issueId ? activity : emptyActivity;
 }
