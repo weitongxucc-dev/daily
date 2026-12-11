@@ -14,6 +14,14 @@
 
 [未决冲突与批准门禁](../screenshots/issue05-context-conflict.png) · [重启后的方案交付](../screenshots/issue05-solution-deliverable.png)
 
+## 与 #6 复用同一研究
+
+将 `DAILY_CONTEXT_HANDOFF_DIR` 指向隔离目录再运行桌面脚本。脚本保留一份实际运行的 Electron profile、本地 I-01／W-17 原文件和 `first-response.md`，并输出 `sourceIssueId`、`solutionIssueId`、`contextId`、`contextDigest` 与对应路径。用集成版 Electron 带 `--user-data-dir=<profile>` 启动，在「命令与检索」中打开 `solutionIssueId`。执行 #6 的受控写入时，核对新 Run 的 `inputContextDigest` 与输出的审核摘要一致，再用同一 Run ID 验证重启恢复与副作用计数。
+
+使用 #51 的 `apps/desktop/test/approval-fixture.mjs` 时，`DAILY_APPROVAL_FIXTURE` 指向单独的测试目录。该目录下的 `workspace` 放置同一组材料，访谈文件名为 `I-01.txt` 且首行以 `I-01` 开头，工单文件名为 `W-17.csv`。创建空的 `effects` 子目录供写入计数。保持启动参数指向前述 Electron profile，常规审批运行使用 `DAILY_APPROVAL_CRASH=0`。
+
+独立回归通过受控 GitHub Connector 核对了从 Solution Issue 发起写入时，待审批 Run 冻结原审核摘要，产物 Audit 保留同一摘要。旧记录即使曾被标为批准，只要仍有未决冲突，宿主仍阻止创建 Solution Issue 和 Markdown。复核后可记录接受不确定性的理由并重新批准。已有来源的方案任务保留其上游关系，Markdown 导出限定为 `.md`，拒绝覆盖已有文件。
+
 ## 复跑
 
 在仓库根目录执行。Electron 测试使用工作台已有的 Playwright 依赖，环境变量可指向已安装的 Electron 可执行文件。

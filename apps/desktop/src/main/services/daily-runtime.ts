@@ -524,6 +524,7 @@ export class DailyRuntimeService {
       issueId: issue.id,
       agentId,
       idempotencyKey: `github-delivery:${issue.id}:${input.capability}:${Date.now()}`,
+      inputContextDigest: this.inputContextDigest(issue),
       trigger: { kind: "manual", actorId: input.actorId ?? "desktop-user" },
     });
     const result = await this.coordinator.execute({
@@ -569,7 +570,7 @@ export class DailyRuntimeService {
     };
     const savedArtifact = this.artifacts.create(artifact);
     this.issues.update(issue.id, { artifactIds: [...new Set([...issue.artifactIds, savedArtifact.id])] });
-    this.audit.append({ id: `audit-artifact-created-${savedArtifact.id}`, action: "artifact.created", entityType: "artifact", entityId: savedArtifact.id, issueId: issue.id, actorId: actorId, occurredAt: savedArtifact.createdAt, details: { capability, runId: run.id } });
+    this.audit.append({ id: `audit-artifact-created-${savedArtifact.id}`, action: "artifact.created", entityType: "artifact", entityId: savedArtifact.id, issueId: issue.id, actorId: actorId, occurredAt: savedArtifact.createdAt, details: { capability, runId: run.id, ...(run.inputContextDigest && { contextDigest: run.inputContextDigest }) } });
     let verification: Verification | undefined;
     if (capability === "get_checks") {
       const status = outputRecord.conclusion === "success" || outputRecord.status === "completed" ? "passed" : outputRecord.conclusion === "failure" ? "failed" : "inconclusive";
@@ -945,6 +946,7 @@ export class DailyRuntimeService {
         agentId,
         role: member?.role ?? agent.name,
         order: member?.order ?? order,
+        inputContextDigest: this.inputContextDigest(issue),
         connectorId,
         capability,
         input: args ?? { targetPath: resolveAuthorizedTargetPath(input.targetPath || "workspace://current-project", this.workspaceRoot), question: input.question, agent: agentContext },
@@ -1262,6 +1264,10 @@ export class DailyRuntimeService {
     if (input.stageId !== undefined) {
       const stage = workspace.stages.find((item) => item.id === input.stageId);
       if (!stage || stage.projectId !== issue.projectId) throw new Error(`Stage not found in Issue project: ${input.stageId}`);
+    }
+    if (issue.inputContextPackageIds.length && input.parentIssueId !== undefined &&
+        (input.parentIssueId ?? undefined) !== issue.parentIssueId) {
+      throw new Error("方案任务已绑定审核来源，无法更换上游 Issue");
     }
     if (input.parentIssueId !== undefined && input.parentIssueId !== null) {
       if (input.parentIssueId === issue.id) throw new Error("An Issue cannot be its own parent");
