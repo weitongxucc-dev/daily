@@ -328,9 +328,8 @@ async function open() {
     }
     if (
       target.origin === origin &&
-      /^\/(?:p\/[a-z0-9-]+|pv\/[a-z0-9-]+\/[1-9][0-9]*)\/?$/.test(
-        target.pathname,
-      )
+      (target.pathname === "/api/publication-copy" ||
+        /^\/(?:p\/[a-z0-9-]+|pv\/[a-z0-9-]+\/[1-9][0-9]*)\/?$/.test(target.pathname))
     )
       return {
         action: "allow",

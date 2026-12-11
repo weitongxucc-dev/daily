@@ -40,6 +40,8 @@ export function allowSiteVersion(space, id, params) {
     !/^price_[A-Za-z0-9]{1,100}$/.test(params.price)
   )
     throw Error("Stripe Price ID 无效");
+  if (params.enabled && pub.clientLinks?.some((r) => r.version === pub.current && !r.revokedAt && Date.parse(r.expiresAt) > Date.now()))
+    throw Error("此稿仍有指定收件人的有效链接，请先撤回。");
   pub.sitePrice = params.enabled ? params.price || null : null;
   pub.publicVersion = params.enabled ? pub.current : null;
   pub.revision++;

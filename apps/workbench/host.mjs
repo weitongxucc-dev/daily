@@ -5,6 +5,7 @@ import defaults from "./local-defaults.cjs";
 import { bridgeCommand } from "./bridges.mjs";
 import { augmentTask, invokeTool, manageTool } from "./toolbox.mjs";
 import { callReviewTool, connectorCommand, useConnector } from "./mcp-http.mjs";
+import { clientCopy, copyPage, manageClientLink, recordDecision } from "./client-receipts.mjs";
 import { allowSiteVersion, siteListener } from "./site-listener.mjs";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import {
@@ -656,6 +657,10 @@ function applyHostCommand(currentActor, op, params, requestId, guard) {
       key = connectorCommand(find(next.spaces, params.space), op, params);
     } else if (op.startsWith("tool.")) {
       key = manageTool(find(next.spaces, params.space), op, params);
+    } else if (op === "publish.issueLink" || op === "publish.withdrawLink") {
+      if (!currentActor.local) throw Error("请在宿主电脑上管理客户链接。");
+      if (op === "publish.issueLink" && !pairing) throw Error("请先配置客户设备的 HTTPS 配对入口。");
+      key = manageClientLink(find(next.spaces, params.space), op, params);
     } else if (op === "publish.visibility") {
       if (!currentActor.local || !site?.origin)
         throw Error("需在已配置独立站点入口的宿主上操作");
@@ -850,6 +855,39 @@ async function handle(req, res, paired = false) {
     const url = new URL(req.url, "http://localhost");
     const path = url.pathname;
     const actor = identity(state, paired);
+    if (path === "/client-copy.css" && req.method === "GET") {
+      res.writeHead(200, { "Content-Type": "text/css" });
+      return res.end(readFileSync(join(root, "public/client-copy.css")));
+    }
+    if (paired?.clientLink || path.startsWith("/client-copy/")) {
+      if (!paired?.clientLink || path !== "/client-copy/" + paired.clientLink)
+        return json(res, 403, { error: "此设备仅能访问获授权的交付稿。" });
+      const currentCopy = (next) => {
+        const person = identity(next, paired);
+        return clientCopy(find(next.spaces, person.space), paired.clientLink, person.id);
+      };
+      let copy = currentCopy(state);
+      if (req.method === "POST") {
+        check(req.headers["content-type"]?.split(";")[0] === "application/x-www-form-urlencoded", "需要签收表单");
+        const fields = new URLSearchParams(await readBody(req, 32768));
+        if (!paired.readAt) return json(res, 409, { error: "请先打开并阅读此稿。" });
+        change((next) => recordDecision(currentCopy(next), identity(next, paired), fields, paired.readAt));
+        res.writeHead(303, { location: path });
+        return res.end();
+      }
+      if (req.method !== "GET") return json(res, 405, { error: "请打开交付稿或提交回执。" });
+      if (!copy.link.readAt) {
+        change((next) => {
+          const { pub, link } = currentCopy(next);
+          link.readAt = new Date().toISOString();
+          pub.revision++;
+        });
+        copy = currentCopy(state);
+      }
+      paired.readAt ??= new Date().toISOString();
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Referrer-Policy": "same-origin" });
+      return res.end(copyPage(copy.version, copy.link));
+    }
     if (path === "/api/island" || path.startsWith("/api/island/") || path === "/island.html") {
       if (!actor.local)
         return json(res, 403, { error: "灵动岛仅限本机" });
@@ -916,6 +954,15 @@ async function handle(req, res, paired = false) {
       ? state.spaces.filter((s) => s.id === actor.space)
       : state.spaces;
     const visibleSpaces = actorSpaces.map((s) => scopedSpace(s, actor.id));
+    if (req.method === "GET" && path === "/api/publication-copy") {
+      if (!["owner", "admin"].includes(actor.role)) return json(res, 403, { error: "请联系空间管理员。" });
+      const s = find(visibleSpaces, url.searchParams.get("space"));
+      const pub = find(s.publications || [], url.searchParams.get("pub"));
+      const v = pub.versions?.find((v) => v.number === Number(url.searchParams.get("version")));
+      check(v, "冻结稿不存在");
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      return res.end(copyPage(v));
+    }
     if (req.method === "POST" && path === "/api/connector") {
       if (!actor.local)
         return json(res, 403, { error: "外部工具仅在宿主电脑上使用" });
@@ -1008,7 +1055,9 @@ async function handle(req, res, paired = false) {
       if (member !== "owner") find(s.members || [], member);
       const label = String(options.label || "配对设备").trim();
       check(label && label.length <= 60, "设备名需要 1–60 个字");
-      return json(res, 200, pairing.issue({ space: s.id, member, label }));
+      const clientLink = options.clientLink;
+      if (clientLink !== undefined) clientCopy(s, clientLink, member);
+      return json(res, 200, pairing.issue({ space: s.id, member, label, clientLink }));
     }
     if (path === "/api/devices/revoke" && req.method === "POST") {
       if (paired) return json(res, 403, { error: "设备管理仅限宿主电脑" });
@@ -1113,10 +1162,11 @@ async function handle(req, res, paired = false) {
             ...(paired ? { tasks: shared.tasks.map(sessionReferenceForPeer) } : {}),
             connectors: actor.local ? s.connectors || [] : [],
             docs: s.docs.map(librarySummary),
-            publications: (s.publications || []).map(publicationSummary),
+            publications: (s.publications || []).map((p) => publicationSummary(p, ["owner", "admin"].includes(actor.role))),
           };
         }),
         actorId: actor.id,
+        clientOrigin: pairing?.origin || null,
         siteOrigin: site?.origin || null,
         siteCheckout: Boolean(site?.checkout),
         actorName: actor.name,
@@ -1207,6 +1257,10 @@ async function handle(req, res, paired = false) {
     const { op, params = {}, requestId } = await readJson(req, 1800000);
     return json(res, 200, applyHostCommand(identity(state, paired), op, params, requestId));
   } catch (e) {
+    if (paired?.clientLink && !res.headersSent) {
+      res.writeHead(e.httpStatus || 400, { "Content-Type": "text/plain; charset=utf-8" });
+      return res.end(e.message);
+    }
     if (!res.headersSent)
       json(res, e.httpStatus || 400, {
         error: e.message,
@@ -1216,7 +1270,7 @@ async function handle(req, res, paired = false) {
     else res.end();
   }
 }
-async function readJson(req, maxSize) {
+async function readBody(req, maxSize) {
   const chunks = [];
   let size = 0;
   for await (const chunk of req) {
@@ -1224,7 +1278,10 @@ async function readJson(req, maxSize) {
     check(size <= maxSize, "请求过大");
     chunks.push(chunk);
   }
-  return JSON.parse(Buffer.concat(chunks).toString() || "{}");
+  return Buffer.concat(chunks).toString();
+}
+async function readJson(req, maxSize) {
+  return JSON.parse(await readBody(req, maxSize) || "{}");
 }
 const server = http.createServer((req, res) => handle(req, res, false));
 export async function startHost({ publicKey, clock } = {}) {

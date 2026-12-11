@@ -91,6 +91,36 @@ export function createPublisher({
       "发布",
     );
   }
+  function clientHistory(p) {
+    const local = getState().localClient;
+    const time = (v) => new Date(v).toLocaleString();
+    const links = [...(p.clientLinks || [])].reverse();
+    return '<h3>客户交付与回执</h3>' + (local && !getState().clientOrigin
+      ? '<p>启用局域网 HTTPS 配对后，可向具名收件人交付。</p>' : "") +
+      (links.length ? links.map((link) => {
+        const receipt = link.receipt;
+        const recipient = getSpace().members?.find((m) => m.id === link.recipient);
+        const status = link.revokedAt ? "已撤回 · " + time(link.revokedAt) :
+          Date.parse(link.expiresAt) <= Date.now() ? "已到期" : !recipient ? "收件人已移出" : "有效";
+        const v = p.versions.find((v) => v.number === link.version);
+        const doc = getSpace().docs.find((d) => d.id === v.doc);
+        const task = doc?.task && getSpace().tasks.find((t) => t.id === doc.task);
+        const latest = task ? getSpace().docs.find((d) => d.id === task.versions.at(-1)) : doc;
+        return '<article class="record"><div><b>' + esc(link.name) + ' · 对外交付 v' + link.version +
+          '</b><small>' + esc(status) + ' · 截至 ' + esc(time(link.expiresAt)) + '</small><p>' +
+          (v.sourceRevision ? '发布时资料 v' + v.sourceRevision + ' · ' : '') +
+          (latest ? '内部资料当前 v' + (latest.version || latest.revision || 1) + ' · ' : '') +
+          (link.readAt ? '首次打开 ' + esc(time(link.readAt)) : '尚未打开') + '</p>' +
+          (receipt ? '<p><strong>' + (receipt.decision === 'accept' ? '已签收' : '已退回') + '</strong> · ' +
+            esc(receipt.name) + ' · ' + esc(time(receipt.at)) + '</p><blockquote>' + esc(receipt.source) +
+            ' 第 ' + receipt.line + ' 行 · ' + esc(receipt.quote) + '</blockquote><p>' + esc(receipt.reason) + '</p>' : '') +
+          '<a class="btn" target="_blank" rel="noopener" href="/api/publication-copy?' +
+          esc(new URLSearchParams({ space: getSpace().id, pub: p.id, version: link.version }).toString()) +
+          '">回看冻结原稿</a>' + (local && status === '有效' ?
+            button('生成客户配对码', 'pub-client-code', p.id + ':' + link.id) +
+            button('撤回客户链接', 'pub-client-withdraw', p.id + ':' + link.id) : '') + '</div></article>';
+      }).join('') : '<p>尚无客户交付记录。</p>');
+  }
   function history(p) {
     if (!p) {
       toast("发布不存在");
@@ -130,6 +160,8 @@ export function createPublisher({
           date(v.created) +
           '</small></div><div class="actions">' +
           (p.active ? anchor(p, v.number, "预览") : "") +
+          (getState().localClient && getState().clientOrigin && p.active && wasLive
+            ? button("交付此稿给客户", "pub-client-issue", p.id + ":" + v.number) : "") +
           (editable() && !live
             ? button(
                 wasLive ? (p.active ? "回滚到此版" : "恢复上线") : "上线此版",
@@ -162,7 +194,7 @@ export function createPublisher({
             esc(getState().siteOrigin + "/p/" + p.id + "/") +
             "</code></p>"
           : "") +
-        "</div><h3>版本记录</h3>" +
+        "</div>" + (editable() ? clientHistory(p) : "") + "<h3>版本记录</h3>" +
         items +
         "<details><summary>操作记录</summary>" +
         [...p.events]
@@ -184,6 +216,35 @@ export function createPublisher({
   async function action(name, id) {
     const pub = get(id.split(":")[0]);
     switch (name) {
+      case "pub-client-issue": {
+        const version = Number(id.split(":")[1]);
+        const members = getSpace().members || [];
+        if (!members.length) return toast("请先在空间成员中添加具名收件人。");
+        return modal("交付 v" + version, select("指定收件人", "recipient", members.map((m) => [m.id, m.name])) +
+          '<label>有效期至（本地时间）<input required type="datetime-local" name="deadline"></label>' +
+          '<p>重新交付给同一收件人会撤回其上一条链接，既有回执保留。</p>', async (f) => {
+            await cmd("publish.issueLink", { id: pub.id, expectedRevision: pub.revision, version,
+              recipient: f.get("recipient"), expiresAt: new Date(f.get("deadline")).toISOString() });
+            history(get(pub.id));
+          }, "创建客户链接");
+      }
+      case "pub-client-code": {
+        const link = pub.clientLinks.find((r) => r.id === id.split(":")[1]);
+        const response = await fetch("/api/pairing", { method: "POST", headers: { "content-type": "application/json" },
+          body: JSON.stringify({ space: getSpace().id, member: link.recipient, label: "签收 · " + link.name,
+            clientLink: link.id }) });
+        const result = await response.json();
+        if (!response.ok) throw Error(result.error);
+        return modal("客户设备配对", "<p>将配对地址和三分钟有效的一次性码交给 " + esc(link.name) +
+          "，配对后直接打开交付稿 v" + link.version + "。</p><p>配对地址 <code>" + esc(result.url) +
+          "</code></p><p>一次性码 <code>" + esc(result.code) + "</code></p><p>客户稿件地址 <code>" +
+          esc(getState().clientOrigin + "/client-copy/" + link.id) + "</code></p>");
+      }
+      case "pub-client-withdraw":
+        return modal("撤回客户链接", "<p>收件人将无法继续阅读或提交回执，已有回执保留。</p>", async () => {
+          await cmd("publish.withdrawLink", { id: pub.id, link: id.split(":")[1], expectedRevision: pub.revision });
+          history(get(pub.id));
+        }, "确认撤回");
       case "pub-visibility": {
         const enabled = pub.publicVersion !== pub.current;
         const pricing =

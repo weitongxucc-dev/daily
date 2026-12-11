@@ -12,6 +12,7 @@ function snapshot(doc, number, at) {
   return {
     number,
     doc: doc.id,
+    sourceRevision: doc.version || doc.revision || 1,
     title: doc.title,
     body: doc.body,
     files: structuredClone(doc.files || []),
@@ -40,11 +41,13 @@ export function readPublication(pub) {
   };
 }
 
-export function publicationSummary(pub) {
+export function publicationSummary(pub, includeClients = false) {
   const p = readPublication(pub);
   return {
     ...p,
-    versions: p.versions.map(({ number, doc, title, created, files }) => ({
+    clientLinks: includeClients ? p.clientLinks : undefined,
+    versions: p.versions.map(({ number, doc, title, created, files, sourceRevision }) => ({
+      sourceRevision,
       number,
       doc,
       title,
@@ -122,6 +125,7 @@ export function managePublication(space, op, params) {
       requireValue(p.active, "发布已撤回。");
       version = p.current;
       p.active = false;
+      for (const link of p.clientLinks || []) link.revokedAt ??= at;
       kind = "revoke";
       break;
     default:
