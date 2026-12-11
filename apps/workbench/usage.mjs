@@ -51,6 +51,7 @@ export function startMeasurement(task, rates, at = new Date().toISOString()) {
     status: "running",
     engine: task.engine,
     model: task.model || "",
+    requestedModel: task.model || "",
     counts: null,
     rate: structuredClone(pickRate(rates, task.engine, task.model || "")),
   });
@@ -64,6 +65,7 @@ export function updateMeasurement(task, epoch, reading, rates) {
     reading.model.length <= 120
   ) {
     row.model = reading.model;
+    if (reading.fromResponse === true) row.reportedModel = reading.model;
     row.rate = structuredClone(pickRate(rates, row.engine, row.model));
   }
   if (token(reading.input) && token(reading.output)) {

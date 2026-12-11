@@ -1,10 +1,15 @@
 // Keep only public lifecycle events. Raw CLI records can include file contents
 // and tool arguments that do not belong in the shared workspace log.
+import { modelUnavailable } from "./public/agent-turn.js";
+
+export const unknownModel = /model_not_found|unknown[ _]model|invalid[ _]model|model.{0,80}(?:not found|does not exist|not available|unavailable)|模型不存在/i;
+
 export function engineEvents(engine, report,measure=()=>{}) {
   let tail = "",
     skipping = false,
     result,
-    failed = false;
+    failed = false,
+    rejectedModel = false;
   const maxLine = 2_000_000;
   const steps = new Map([
     ["command_execution", "本地命令"],
@@ -46,10 +51,14 @@ export function engineEvents(engine, report,measure=()=>{}) {
         report("Claude 已建立会话");
       }
       if (
-        event.type === "assistant" &&
+        event.type === "assistant" && !event.isApiErrorMessage && !event.error &&
         event.message?.content?.some((part) => part.type === "text")
-      )
+      ) {
+        const model = event.message.model;
+        if (typeof model === "string" && /^[\w./:-]{1,120}$/.test(model))
+          measure({ model, fromResponse: true });
         report("Claude 已生成回复");
+      }
       if (event.type === "result") {
         const u=event.usage,valid=n=>Number.isSafeInteger(n)&&n>=0;
         if(valid(u?.input_tokens)&&valid(u?.output_tokens)){
@@ -61,6 +70,8 @@ export function engineEvents(engine, report,measure=()=>{}) {
           });
         }
         failed = event.is_error === true || event.subtype !== "success";
+        if (failed) rejectedModel = unknownModel.test(String(event.result || "")) ||
+          (Array.isArray(event.errors) && event.errors.some(e => typeof e === "string" && unknownModel.test(e)));
         if (!failed) {
           result = event.result;
           report("Claude 完成本轮" + usage(event.usage));
@@ -91,6 +102,7 @@ export function engineEvents(engine, report,measure=()=>{}) {
     push,
     finish() {
       if (!skipping && tail) accept(tail);
+      if (failed && rejectedModel) throw new Error(modelUnavailable);
       if (failed)
         throw new Error("Claude 未完成本轮，请检查引擎登录状态、网络或额度。");
       return result;

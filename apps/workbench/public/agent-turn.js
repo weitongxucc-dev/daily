@@ -16,9 +16,11 @@ export function publicEventText(event) {
 }
 
 export const originalReplyFailed = "模型返回了未执行的工具指令，本轮没有生成核对稿。可在会话中重试。";
+export const modelUnavailable = "所选模型不可用。请在会话的模型设置中更换模型，再继续执行。";
 
 export function failureNotice(error = "") {
   if (error === originalReplyFailed) return error;
+  if (error === modelUnavailable) return error;
   if (error === "MCP 工具已停用或移除") return error;
   if (error === "诊断服务未加载所选模型" || error === "诊断服务连接失败，请检查宿主上的 llama-server 和端口")
     return error;
@@ -84,10 +86,14 @@ export function measuredRun(task, delivery) {
   const run = task.usage?.find((row) => row.epoch === delivery.runEpoch && row.status === "completed");
   if (!run) return "";
   const parts = [];
+  const requested = run.requestedModel ?? delivery.model;
+  parts.push("配置模型 " + (requested === undefined ? "未记录" : requested || "引擎默认"));
+  parts.push(run.reportedModel ? "实际模型 " + run.reportedModel : "实际模型未上报");
   const ms = Date.parse(run.finished) - Date.parse(run.started);
   if (Number.isFinite(ms) && ms >= 0) parts.push(ms < 1000 ? "用时不足 1 秒" : "用时 " + Math.round(ms / 1000) + " 秒");
   const counts = run.counts;
   if (counts && [counts.input, counts.output].every((n) => Number.isSafeInteger(n) && n >= 0))
     parts.push("输入 " + counts.input.toLocaleString("zh-CN") + " / 输出 " + counts.output.toLocaleString("zh-CN") + " token");
+  else parts.push("用量未上报");
   return parts.join(" · ");
 }
