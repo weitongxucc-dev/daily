@@ -34,7 +34,7 @@ function sheetContext(entries, cite, esc) {
 
 export async function openOriginal(cite, space, { modal, esc, back }) {
   const doc = space.docs.find((d) => d.id === cite.doc);
-  const title = cite.title + " · " + locationLabel(cite);
+  const title = cite.title + (cite.revision ? " · v" + cite.revision : "") + " · " + locationLabel(cite);
   if (!doc?.blob || doc.blob.sha !== cite.sha) return modal(title, "<p>对应版本的原件不可访问。</p>" + back);
   if (cite.kind === "audio") {
     modal(title, '<audio controls preload="metadata" aria-label="访谈录音"></audio><p role="status">正在定位…</p>' +

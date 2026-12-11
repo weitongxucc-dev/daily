@@ -142,10 +142,15 @@ export function requestHandoff(s, t, step) {
     handoff: t.question.id,
   });
 }
-function message(room, body, author = "我", extra = {}) {
+export function message(room, body, author = "我", extra = {}) {
   const entry = { id: id(), at: now(), body, author, ...extra };
   room.messages.push(entry);
   return entry;
+}
+function snapshotInput(doc) {
+  return { id: doc.id, title: doc.title, body: doc.body, files: doc.files || [],
+    ...(doc.blob && { revision: doc.revision || 1, sha: doc.blob.sha }),
+    ...(doc.original && { original: structuredClone(doc.original) }) };
 }
 export function makeTask(
   s,
@@ -184,13 +189,7 @@ export function makeTask(
     followups: [],
     queueHeld: false,
     initialInputCount: docs.length,
-    inputs: docs.map((d) => ({
-      id: d.id,
-      title: d.title,
-      body: d.body,
-      files: d.files || [],
-      ...(d.original && { original: structuredClone(d.original) }),
-    })),
+    inputs: docs.map(snapshotInput),
     created: now(),
     updated: now(),
     status: "queued",
@@ -342,8 +341,9 @@ export function runCommand(state, op, p, requireExecution) {
       } else if (task) {
         if (actions.length === 1) entry.relatedTask = task.id;
         for (const doc of docs) {
+          check(!task.revokedInputs?.includes(doc.id), "本会话已撤回这份附件授权");
           if (!task.inputs.some((input) => input.id === doc.id))
-            task.inputs.push({ id: doc.id, title: doc.title, body: doc.body, files: doc.files || [] });
+            task.inputs.push(snapshotInput(doc));
         }
         const attachedDuringRun = docs.length && task.status === "running";
         runCommand(state, attachedDuringRun ? "session.enqueue" : "task.note", {
@@ -354,6 +354,7 @@ export function runCommand(state, op, p, requireExecution) {
       } else {
         const input = reply ? prompt + "\n\n引用原消息：" + reply.body : prompt;
         const created = makeTask(s, room, assistant, input.slice(0, 16000), entry.docs, entry, p);
+        created.chatAttachments = true;
         linkReferencedItem(s, created, prompt, p);
         message(room, "已接单。", assistant.name, { reply: entry.id, relatedTask: created.id });
       }
@@ -662,6 +663,24 @@ export function runCommand(state, op, p, requireExecution) {
       "交付物已有新版，请查看后再操作",
     );
   switch (op) {
+    case "session.revokeAttachment": {
+      const source = find(s.channels, t.channel).messages.find(m => m.id === t.origin);
+      const actor = p.actorId || "owner";
+      check(t.chatAttachments && (actor === "owner" || source?.authorId === actor), "仅派活人或空间所有者可撤回这次会话的附件");
+      const input = t.inputs.find(row => row.id === p.doc);
+      if (t.revokedInputs?.includes(p.doc)) return t.id;
+      check(input && find(s.docs, p.doc).blob, "该附件未授权给本会话");
+      (t.revokedInputs ??= []).push(input.id);
+      const index = t.inputs.indexOf(input);
+      t.inputs.splice(index, 1);
+      if (index < t.initialInputCount) t.initialInputCount--;
+      if (t.status === "running") {
+        t.epoch++;
+        t.status = "paused";
+      }
+      log(t, "已撤回本会话的附件 · " + input.title);
+      break;
+    }
     case "session.rename":
       t.title = string(p.title, "会话名称", 120);
       t.updated = now();
@@ -847,6 +866,7 @@ export function runCommand(state, op, p, requireExecution) {
       log(t, "任务已归档");
       break;
     case "task.fork": {
+      check(!t.revokedInputs?.length, "本会话已有附件撤权，请新建会话并选择仍可授权的资料");
       const comparison = p.compareModel === true;
       const runner = comparison ? engine(p.engine) : t.engine;
       const baseVersion = comparison ? null : p.version || t.versions.at(-1);
@@ -872,6 +892,7 @@ export function runCommand(state, op, p, requireExecution) {
       const originalInputs = Number.isInteger(t.initialInputCount)
         ? t.inputs.slice(0, t.initialInputCount) : t.inputs.filter((doc) => origin?.docs?.includes(doc.id));
       next.inputs = structuredClone(comparison ? originalInputs : t.inputs);
+      if (t.chatAttachments) next.chatAttachments = true;
       if (base)
         next.inputs.push({
           id: base.id,

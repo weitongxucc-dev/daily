@@ -25,6 +25,7 @@ export async function indexReviewWorkbooks(folder, space, task, signal) {
   for (const input of task.inputs) {
     const doc = space.docs.find((d) => d.id === input.id);
     if (input.original || !doc?.blob || !/\.xlsx$/i.test(doc.title)) continue;
+    if (input.sha && doc.blob.sha !== input.sha) throw Error("工作簿原件已更换，请重新授权");
     let indexedSheet;
     try {
       indexedSheet = await readWorkbook(folder, doc, signal);
@@ -44,6 +45,53 @@ export async function indexReviewWorkbooks(folder, space, task, signal) {
   return indexed;
 }
 
+// Labels identify only entries in this run's frozen inputs. The model cannot
+// supply a file path, a quote or an original-file URL.
+export function usesOriginalEvidence(task) {
+  return Boolean(task.chatAttachments && (task.revokedInputs?.length ||
+    (!task.fde && task.inputs.some(input => ["audio", "sheet"].includes(input.original?.kind)))));
+}
+
+// Detect a provider action envelope in prose without interpreting Markdown
+// code samples as attempted calls. Unknown operations are never executed.
+export function containsModelAction(body) {
+  let fence = "";
+  for (const line of body.split(/\r?\n/)) {
+    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (fence) {
+      if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) fence = "";
+      continue;
+    }
+    if (marker) { fence = marker[1]; continue; }
+    if (/^(?: {4}|\t)/.test(line)) continue;
+    const prose = line.replace(/(`+)[^`]*?\1/g, "");
+    if (/<[|｜]{1,2}DSML[|｜]{1,2}\s*(?:(?:(?:tool|function)_?)?calls\s*>|invoke\s+name\s*=)/i.test(prose)) return true;
+  }
+  return false;
+}
+
+export function originalPrompt(input, index) {
+  if (!input.original?.entries.length) return input.body;
+  return input.original.entries.map((entry, offset) => {
+    const location = entry.sheet ? entry.sheet + "!" + entry.cell : entry.stamp;
+    return "【出处" + (index + 1) + "." + (offset + 1) + "】 " + location + " = " + entry.quote;
+  }).join("\n") + (input.original.truncated ? "\n原件索引已截取。" : "");
+}
+export function citedDelivery(body, inputs) {
+  const citations = [];
+  const text = body.replace(/【出处([1-9]\d{0,3})\.([1-9]\d{0,5})】/g, (token, i, j) => {
+    const input = inputs[Number(i) - 1];
+    const original = input?.original;
+    const entry = original?.entries[Number(j) - 1];
+    if (!entry) return "〔出处未核实〕";
+    if (!citations.some(c => c.doc === input.id && c.entry === Number(j) - 1)) {
+      citations.push({ ...entry, doc: input.id, entry: Number(j) - 1, title: input.title,
+        kind: original.kind, sha: original.sha, revision: input.revision });
+    }
+    return "〔" + input.title + " · " + (entry.sheet ? entry.sheet + "!" + entry.cell : entry.stamp) + "〕";
+  });
+  return { text, citations };
+}
 export function requireTranscriptRevision(doc, revision) {
   if (!doc?.blob?.mime.startsWith("audio/")) throw Error("请选择录音原件");
   if (revision !== (doc.revision || 1))

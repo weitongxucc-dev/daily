@@ -15,7 +15,10 @@ export function publicEventText(event) {
   }
 }
 
+export const originalReplyFailed = "模型返回了未执行的工具指令，本轮没有生成核对稿。可在会话中重试。";
+
 export function failureNotice(error = "") {
+  if (error === originalReplyFailed) return error;
   if (error === "MCP 工具已停用或移除") return error;
   if (error === "诊断服务未加载所选模型" || error === "诊断服务连接失败，请检查宿主上的 llama-server 和端口")
     return error;

@@ -38,7 +38,7 @@ Windows 联验通过两套隔离宿主完成。配对管理员从搜索进入邀
 
 ```powershell
 npm.cmd --prefix apps/workbench run build:win
-$env:MIRADESK_TEST_EXE = (Resolve-Path 'apps/workbench/release/Daily-0.4.1-win-x64/Daily.exe').Path
+$env:MIRADESK_TEST_EXE = (Resolve-Path 'apps/workbench/release/Daily-0.4.2-win-x64/Daily.exe').Path
 node apps/workbench/test/settings-pages.mjs
 ```
 
@@ -94,7 +94,7 @@ llama-server -m "C:\models\review.gguf" -a daily-review --host 127.0.0.1 --port 
 
 ```powershell
 npm.cmd --prefix apps/workbench run build:win
-$env:MIRADESK_TEST_EXE = (Resolve-Path 'apps/workbench/release/Daily-0.4.1-win-x64/Daily.exe').Path
+$env:MIRADESK_TEST_EXE = (Resolve-Path 'apps/workbench/release/Daily-0.4.2-win-x64/Daily.exe').Path
 $env:DAILY_TEST_DIAGNOSIS_MODEL = 'daily-review'
 node apps/workbench/test/desktop-pages.mjs
 ```
@@ -120,7 +120,7 @@ Windows 桌面验收使用隔离宿主和合成台账。脚本依次验证待审
 
 ```powershell
 npm.cmd --prefix apps/workbench run build:win
-$env:MIRADESK_TEST_EXE = (Resolve-Path 'apps/workbench/release/Daily-0.4.1-win-x64/Daily.exe').Path
+$env:MIRADESK_TEST_EXE = (Resolve-Path 'apps/workbench/release/Daily-0.4.2-win-x64/Daily.exe').Path
 node apps/workbench/test/review-write-ui.mjs
 ```
 
