@@ -13,7 +13,7 @@ export function pairedListener(localHandler) {
   const authority = address + ":" + port,
     origin = "https://" + authority;
   const sessions = new Map();
-  let invitation;
+  const invitations = new Map();
   function drop(token) {
     const session = sessions.get(token);
     if (!session) return;
@@ -22,8 +22,6 @@ export function pairedListener(localHandler) {
     clearTimeout(session.timer);
     for (const res of session.streams) res.end();
   }
-  let code = "",
-    expires = 0;
   const page =
     '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Daily 设备配对</title><main><h1>连接工作空间</h1><form method="post" action="/pair"><label>本机显示的配对码 <input name="code" required autocomplete="one-time-code" autofocus></label><button>连接</button></form></main></html>';
   const server = https.createServer(
@@ -62,15 +60,16 @@ export function pairedListener(localHandler) {
           const value = Buffer.from(
             new URLSearchParams(input).get("code") || "",
           );
-          const expected = Buffer.from(code);
-          if (
-            !code ||
-            Date.now() > expires ||
-            value.length !== expected.length ||
-            !timingSafeEqual(value, expected)
-          )
-            return deny(403, "配对码无效或已过期，请返回重试。");
-          code = "";
+          let invitation;
+          for (const [key, entry] of invitations) {
+            if (Date.now() >= entry.expires) invitations.delete(key);
+            else if (value.length === entry.code.length && timingSafeEqual(value, entry.code)) {
+              invitation = entry.device;
+              invitations.delete(key);
+              break;
+            }
+          }
+          if (!invitation) return deny(403, "配对码无效或已过期，请返回重试。");
           const token = randomBytes(32).toString("hex");
           const session = {
             ...invitation,
@@ -87,7 +86,7 @@ export function pairedListener(localHandler) {
               token +
               "; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=86400",
           );
-          res.writeHead(303, { location: "/" });
+          res.writeHead(303, { location: session.clientLink ? "/client-copy/" + session.clientLink : "/" });
           return res.end();
         } catch {
           return deny(400, "配对请求无效");
@@ -120,11 +119,14 @@ export function pairedListener(localHandler) {
   });
   server.listen(port, address);
   return {
-    issue({ space, member, label }) {
+    origin,
+    issue({ space, member, label, clientLink }) {
       if (!server.listening) throw new Error("手机监听未就绪");
-      code = randomBytes(8).toString("hex");
-      invitation = { space, member, label };
-      expires = Date.now() + 180000;
+      for (const [key, entry] of invitations)
+        if (entry.expires <= Date.now()) invitations.delete(key);
+      const code = randomBytes(8).toString("hex"), expires = Date.now() + 180000;
+      invitations.set(clientLink || "workspace", { code: Buffer.from(code), expires,
+        device: { space, member, label, clientLink } });
       return { url: origin + "/pair", code, expires };
     },
     list(space) {
@@ -147,8 +149,8 @@ export function pairedListener(localHandler) {
       return false;
     },
     removeMember(space, member) {
-      if (invitation?.space === space && invitation?.member === member)
-        code = "";
+      for (const [key, entry] of invitations)
+        if (entry.device.space === space && entry.device.member === member) invitations.delete(key);
       for (const [token, d] of sessions)
         if (d.space === space && d.member === member) drop(token);
     },

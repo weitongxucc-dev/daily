@@ -12,6 +12,7 @@ function snapshot(doc, number, at) {
   return {
     number,
     doc: doc.id,
+    sourceRevision: doc.version || doc.revision || 1,
     title: doc.title,
     body: doc.body,
     files: structuredClone(doc.files || []),
@@ -40,11 +41,13 @@ export function readPublication(pub) {
   };
 }
 
-export function publicationSummary(pub) {
+export function publicationSummary(pub, includeClients = false) {
   const p = readPublication(pub);
   return {
     ...p,
-    versions: p.versions.map(({ number, doc, title, created, files }) => ({
+    clientLinks: includeClients ? p.clientLinks : undefined,
+    versions: p.versions.map(({ number, doc, title, created, files, sourceRevision }) => ({
+      sourceRevision,
       number,
       doc,
       title,
@@ -54,29 +57,31 @@ export function publicationSummary(pub) {
   };
 }
 
+export function createPublication(doc, title, { version = 1, clientDelivery = false } = {}) {
+  const name = String(title || doc.title).trim();
+  requireValue(name.length > 0 && name.length <= 160, "发布名称需要 1–160 个字。");
+  const at = new Date().toISOString();
+  return {
+    id: randomUUID(),
+    title: name,
+    created: at,
+    current: version,
+    active: true,
+    revision: 1,
+    ...(clientDelivery ? { clientDelivery } : {}),
+    versions: [snapshot(doc, version, at)],
+    events: [{ kind: "live", version, at }],
+  };
+}
+
 export function managePublication(space, op, params) {
-  const pubs = (space.publications ??= []),
-    at = new Date().toISOString();
+  const pubs = (space.publications ??= []);
   if (op === "publish.create") {
-    const d = pickDoc(space, params.id),
-      name = String(params.title || d.title).trim();
-    requireValue(
-      name.length > 0 && name.length <= 160,
-      "发布名称需要 1–160 个字。",
-    );
-    const pub = {
-      id: randomUUID(),
-      title: name,
-      created: at,
-      current: 1,
-      active: true,
-      revision: 1,
-      versions: [snapshot(d, 1, at)],
-      events: [{ kind: "live", version: 1, at }],
-    };
+    const pub = createPublication(pickDoc(space, params.id), params.title);
     pubs.push(pub);
     return pub.id;
   }
+  const at = new Date().toISOString();
   const index = pubs.findIndex((p) => p.id === params.id);
   requireValue(index >= 0, "当前空间没有此发布。");
   const p = readPublication(pubs[index]);
@@ -85,6 +90,7 @@ export function managePublication(space, op, params) {
       params.expectedRevision === p.revision,
     "发布记录已变化，请刷新后重试。",
   );
+  requireValue(!p.clientDelivery || op === "publish.revoke", "请从资料库交付所选定稿。");
   let kind, version;
   switch (op) {
     case "publish.stage":
@@ -122,6 +128,7 @@ export function managePublication(space, op, params) {
       requireValue(p.active, "发布已撤回。");
       version = p.current;
       p.active = false;
+      for (const link of p.clientLinks || []) link.revokedAt ??= at;
       kind = "revoke";
       break;
     default:
@@ -148,7 +155,7 @@ export function servePublication(path, spaces, res) {
   const historical = route === "pv";
   const n = historical ? parts.shift() : String(p.current);
   const v = p.versions.find((v) => String(v.number) === n);
-  if (!p.active || !v) return missing();
+  if (p.clientDelivery || !p.active || !v) return missing();
   res.setHeader("Referrer-Policy", "no-referrer");
   res.setHeader(
     "Content-Security-Policy",

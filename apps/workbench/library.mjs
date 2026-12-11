@@ -23,6 +23,17 @@ function atRevision(doc, rev) {
   if (!row) throw new Error("资料版本不存在");
   return row;
 }
+export function finalLibraryCopy(doc, revision) {
+  if (!Number.isSafeInteger(revision) || !doc?.libraryFinal || doc.libraryFinal.revision !== revision)
+    throw Object.assign(new Error("定稿已变化，请从资料库重新选择。"), { httpStatus: 409 });
+  if (doc.task) {
+    if (doc.version !== revision) throw new Error("所选稿次与定稿不符。");
+    return doc;
+  }
+  const { title, body } = atRevision(doc, revision);
+  return { ...doc, revision, title, body };
+}
+
 // A task can cite several documents in one project. Mixed projects have no single filing workspace.
 export function taskFileWorkspace(task, workspaceByDoc) {
   const inputs = (task.inputs || []).slice(0, task.initialInputCount);

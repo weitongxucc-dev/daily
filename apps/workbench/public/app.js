@@ -1232,6 +1232,7 @@ const library = createLibrary({
   cmd,
   toast,
   openDoc,
+  finalDeliveryButton: publisher.finalDeliveryButton,
 });
 const reviewDock = createReview({ modal, toast, openDoc, getSpace: S });
 function render() {
@@ -3367,6 +3368,7 @@ const pageCtx = {
   render,
   head,
   library,
+  finalDeliveryButton: publisher.finalDeliveryButton,
   openDoc,
   go: (view, id) =>
     view === "room"

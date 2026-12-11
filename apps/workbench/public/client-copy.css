@@ -1,0 +1,8 @@
+body { margin: 0 auto; max-width: 52rem; padding: 2rem 1.25rem; color: #20262c; background: #fafaf8; font: 1rem/1.65 system-ui, sans-serif; }
+header, section { padding-bottom: 1rem; border-bottom: 1px solid #ced5d1; }
+h1 { font-size: 1.8rem; } h2 { font-size: 1.2rem; }
+pre, blockquote { white-space: pre-wrap; overflow-wrap: anywhere; }
+pre { margin: .25rem 0; font: inherit; }
+button, input, select, textarea { padding: .45rem; font: inherit; }
+textarea { display: block; width: min(90%, 36rem); }
+button { cursor: pointer; }

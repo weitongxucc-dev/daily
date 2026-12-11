@@ -67,6 +67,7 @@ const files = [
   "enterprise-graph.mjs",
   "polls.mjs",
   "publications.mjs",
+  "client-receipts.mjs",
   "public",
   "README.md",
 ];
