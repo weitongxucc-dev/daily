@@ -38,7 +38,7 @@ Windows 联验通过两套隔离宿主完成。配对管理员从搜索进入邀
 
 ```powershell
 npm.cmd --prefix apps/workbench run build:win
-$env:MIRADESK_TEST_EXE = (Resolve-Path 'apps/workbench/release/Daily-0.4.3-win-x64/Daily.exe').Path
+$env:MIRADESK_TEST_EXE = (Resolve-Path 'apps/workbench/release/Daily-0.4.4-win-x64/Daily.exe').Path
 node apps/workbench/test/settings-pages.mjs
 ```
 
@@ -94,7 +94,7 @@ llama-server -m "C:\models\review.gguf" -a daily-review --host 127.0.0.1 --port 
 
 ```powershell
 npm.cmd --prefix apps/workbench run build:win
-$env:MIRADESK_TEST_EXE = (Resolve-Path 'apps/workbench/release/Daily-0.4.3-win-x64/Daily.exe').Path
+$env:MIRADESK_TEST_EXE = (Resolve-Path 'apps/workbench/release/Daily-0.4.4-win-x64/Daily.exe').Path
 $env:DAILY_TEST_DIAGNOSIS_MODEL = 'daily-review'
 node apps/workbench/test/desktop-pages.mjs
 ```
@@ -120,7 +120,7 @@ Windows 桌面验收使用隔离宿主和合成台账。脚本依次验证待审
 
 ```powershell
 npm.cmd --prefix apps/workbench run build:win
-$env:MIRADESK_TEST_EXE = (Resolve-Path 'apps/workbench/release/Daily-0.4.3-win-x64/Daily.exe').Path
+$env:MIRADESK_TEST_EXE = (Resolve-Path 'apps/workbench/release/Daily-0.4.4-win-x64/Daily.exe').Path
 node apps/workbench/test/review-write-ui.mjs
 ```
 
@@ -182,6 +182,7 @@ node host.mjs
 - **在工单审查中使用 MCP**　在本机的「工作空间设置 → MCP 工具目录」添加服务，点「浏览工具 → 配置审查工具」，选择审查助手并填写每次调用要发给服务的 JSON 参数。在工单评论里 @ 该助手，勾选 I-01 访谈、W-17 表格等本轮所需材料，并从「本次审查调用的 MCP 工具」选择工具。宿主发送配置的参数，将返回文本交给审查助手；在该工单「协助审查」里展开工具回执即可核对。回到工具目录点「停用审查工具」后，后续审查可只用授权材料继续，之前的回执仍可查阅。
 - **MCP 工具目录**　在工作空间设置或空间技能中打开。三个内置工具通过本地 stdio 完成 MCP 握手、枚举和调用，可独立试用或绑定助手。绑定后对新任务引用材料的前 10 万字进行处理。本机还可配置外部 Streamable HTTP 服务，查看其声明为只读的工具和参数格式，确认参数后调用。外部服务支持 HTTPS 和本机回环 HTTP，目前支持无需认证的端点；返回内容按文本显示，不会作为网页或指令执行。[MCP 传输协议](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports)
 - **原生引擎**　Codex 支持运行中追加要求；其余引擎保留当前轮，优先跟进。Kimi 支持 ACP 的会话、选模、退出和权限请求。自动识别 PATH 中的 `kimi` 或 `DAILY_WORKBENCH_KIMI_BIN` 指定的可执行文件/JS 入口。云端推理需要自己的有效 Kimi 登录或模型配置。[Kimi ACP](https://www.kimi.com/code/docs/en/kimi-code-cli/reference/kimi-acp)
+- **模型登录与代理**　助手运行时，Daily 按所选 CLI 传入登录配置。Claude 支持 `ANTHROPIC_BASE_URL` 配合 `ANTHROPIC_API_KEY` 或 `ANTHROPIC_AUTH_TOKEN` 接入兼容服务，包括 DeepSeek。Codex 使用 `CODEX_HOME`、`CODEX_API_KEY` 或 `OPENAI_API_KEY` 等配置。Kimi 支持本机配置、`KIMI_API_KEY` 和 `MOONSHOT_API_KEY`。各引擎可使用系统代理与自定义 CA。使用自定义名称的环境变量时请改用对应 CLI 支持的配置方式。[完整变量清单](provider-env.mjs)
 - **私信与原生审稿**　每个成员拥有自己的助手私信。0.2 的共用私信在首次升级时归本机所有者，旧转发和附件会沿引用关系收紧可见范围。Windows 桌面打开普通文本资料，选择系统记事本审稿，保存后在桌面查看逐行差异、确认新稿。宿主操作系统管理员仍控制磁盘。
 - **Android 伴侣**　目录内保留 Android 伴侣源码及 `android/build.ps1` 本地构建脚本。应用通过 HTTPS 配对连接宿主。
 - **用量与费用**　在工作空间设置中查看可见任务的轮次、引擎和 token，按日期和模型筛选或导出 CSV。本机可为模型设置每百万输入/输出费率。历史轮次保留当时的定价。缺失用量或费率会标出；此表不扣款，也不等同于模型厂商账单。
