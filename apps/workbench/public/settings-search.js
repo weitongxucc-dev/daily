@@ -1,3 +1,30 @@
+import { canReleaseNetworkJob, canSetUpNetwork, networkAdmin, networkLinkActions } from "./space-network.js";
+
+function addNetworkFields(add, state, space) {
+  const network = space.network;
+  if (!network) return;
+  const section = "空间与组网";
+  const field = (label, aliases, action, target) => add(section, "空间", label, aliases, action, target);
+  field("刷新组网状态", "跨宿主 联网 在线 状态", "mesh.settings", '[data-act="mesh.refresh"]');
+  if (!networkAdmin(state)) return;
+  if (canSetUpNetwork(state, space)) {
+    field("对端空间名片", "邀请空间 组网邀请 对端名片", "mesh.invite", '[name="peer"]');
+    field("允许派单的成员", "组网派单 授权成员", "mesh.invite", '[name="member"]');
+    field("来源空间邀请", "接受邀请 组网接收 项目委派", "mesh.accept", '[name="invitation"]');
+  }
+  function control(label, alias, action, id) {
+    field(label, alias, "mesh.settings", '[data-act="' + action + '"][data-id="' + id + '"]');
+  }
+  for (const link of network.links) {
+    for (const [label, action, id] of networkLinkActions(link)) {
+      control(link.peer + " · " + label, label, action, id);
+    }
+    for (const job of link.jobs.filter(job => canReleaseNetworkJob(link, job))) {
+      control(link.peer + " · " + job.ticket + " · 批准汇总回传", "批准回传", "mesh.release", link.id + ":" + job.id);
+    }
+  }
+}
+
 // Only register destinations backed by a control or a readable value in the workbench.
 export function settingFields(state, space, hasIsland) {
   const fields = [];
@@ -29,6 +56,7 @@ export function settingFields(state, space, hasIsland) {
   add("跨空间连接", "空间", "频道连接", "跨空间频道", "cross.settings", "[data-bridge-list]");
   add("MCP 工具目录", "空间", "内置工具", "插件 mcp", "tool.catalog", ".op-schedule");
   add("键盘快捷键", "全局", "键盘快捷键", "热键 快捷方式 shortcut", "key-help", "dl");
+  addNetworkFields(add, state, space);
   if (state.localClient) {
     add(appearance, "本机", "本机引擎状态", "安装 检测 CLI", "appearance", "[data-engine-status]");
     add("邀请码与有效期", "全局", "兑换邀请码", "激活码", "license.open", '[name="code"]');

@@ -236,9 +236,11 @@ async function load() {
   const identityChanged = state && (next.actorId !== state.actorId || next.actorRole !== state.actorRole);
   if (!identityChanged && state && next.revision < state.revision) return;
   let settingsQuery;
+  let reopenNetwork = false;
   if (identityChanged) {
     if (state.actorId === next.actorId && $("#dialog").open) {
       settingsQuery = $("#settingsQuery")?.value;
+      reopenNetwork = Boolean($("#dialog [data-network-panel]"));
     }
     $("#dialog").close();
     $("#dialogContent").replaceChildren();
@@ -249,7 +251,14 @@ async function load() {
   sid = S().id;
   roomId = room().id;
   render();
-  if (settingsQuery !== undefined) await operations.settings(settingsQuery);
+  if (reopenNetwork) {
+    mesh.panel();
+    const input = $("#settingsQuery");
+    input.value = settingsQuery ?? "";
+    input.focus();
+  } else if (settingsQuery !== undefined) {
+    await operations.settings(settingsQuery);
+  }
   planning.refreshDetail();
 }
 async function cmd(op, p = {}) {
@@ -3285,7 +3294,7 @@ function applyFontSize() {
 }
 applyFontSize();
 document.documentElement.dataset.theme = localStorage.theme || "auto";
-const mesh = spaceNetworkUI({ state: () => state, space: S, room, modal, button, esc, select, field, cmd, reload: load });
+const mesh = spaceNetworkUI({ state: () => state, space: S, room, modal, settingsModal, button, esc, select, field, cmd, reload: load });
 const bridges = bridgesUI({
   settingsModal,
   state: () => state,

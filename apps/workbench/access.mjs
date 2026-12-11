@@ -64,7 +64,8 @@ export function authorize(actor, op, p) {
   if (actor.role === "viewer") forbidden("访客仅可查看内容");
   if (
     actor.role === "member" &&
-    managedPrefixes.some((prefix) => op.startsWith(prefix))
+    (managedPrefixes.some((prefix) => op.startsWith(prefix)) ||
+      (op.startsWith("mesh.") && op !== "mesh.dispatch"))
   )
     forbidden("请联系空间管理员");
 }
