@@ -536,6 +536,7 @@ export class DailyRuntimeService {
       issueId: issue.id,
       agentId,
       idempotencyKey: `github-delivery:${issue.id}:${input.capability}:${Date.now()}`,
+      inputContextDigest: this.inputContextDigest(issue),
       trigger: { kind: "manual", actorId: input.actorId ?? "desktop-user" },
     });
     const result = await this.coordinator.execute({
@@ -581,7 +582,7 @@ export class DailyRuntimeService {
     };
     const savedArtifact = this.artifacts.create(artifact);
     this.issues.update(issue.id, { artifactIds: [...new Set([...issue.artifactIds, savedArtifact.id])] });
-    this.audit.append({ id: `audit-artifact-created-${savedArtifact.id}`, action: "artifact.created", entityType: "artifact", entityId: savedArtifact.id, issueId: issue.id, actorId: actorId, occurredAt: savedArtifact.createdAt, details: { capability, runId: run.id } });
+    this.audit.append({ id: `audit-artifact-created-${savedArtifact.id}`, action: "artifact.created", entityType: "artifact", entityId: savedArtifact.id, issueId: issue.id, actorId: actorId, occurredAt: savedArtifact.createdAt, details: { capability, runId: run.id, ...(run.inputContextDigest && { contextDigest: run.inputContextDigest }) } });
     let verification: Verification | undefined;
     if (capability === "get_checks") {
       const status = outputRecord.conclusion === "success" || outputRecord.status === "completed" ? "passed" : outputRecord.conclusion === "failure" ? "failed" : "inconclusive";
@@ -986,13 +987,14 @@ export class DailyRuntimeService {
       const child = fixed.get(agentId);
       const staged = child && this.pendingExecutions.get(child.id);
       if (child && staged) {
-        return { ...staged, agentId, runId: child.id, role: child.role ?? agentId, order: child.sequence ?? order };
+        return { ...staged, agentId, runId: child.id, role: child.role ?? agentId,
+          order: child.sequence ?? order, inputContextDigest: child.inputContextDigest };
       }
       if (child?.status === "completed") {
         // Completed children carry their own lineage and are never dispatched again.
         const call = this.runs.listConnectorCalls(child.id).at(-1);
         if (call) return { agentId, runId: child.id, role: child.role ?? agentId, order: child.sequence ?? order,
-          connectorId: call.connectorId, capability: call.capability, input: null,
+          connectorId: call.connectorId, capability: call.capability, input: null, inputContextDigest: child.inputContextDigest,
           context: { workspaceId: this.workspace.get().workspace.id, issueId: issue.id, actorId: "desktop-user",
             idempotencyKey: child.idempotencyKey } };
       }
@@ -1006,6 +1008,7 @@ export class DailyRuntimeService {
         runId: child?.id,
         role: child?.role ?? member?.role ?? agent.name,
         order: child?.sequence ?? member?.order ?? order,
+        inputContextDigest: child ? child.inputContextDigest : this.inputContextDigest(issue),
         connectorId,
         capability,
         input: args ?? { targetPath: resolveAuthorizedTargetPath(input.targetPath || "workspace://current-project", this.workspaceRoot), question: input.question, agent: agentContext },
@@ -1323,6 +1326,10 @@ export class DailyRuntimeService {
     if (input.stageId !== undefined) {
       const stage = workspace.stages.find((item) => item.id === input.stageId);
       if (!stage || stage.projectId !== issue.projectId) throw new Error(`Stage not found in Issue project: ${input.stageId}`);
+    }
+    if (issue.inputContextPackageIds.length && input.parentIssueId !== undefined &&
+        (input.parentIssueId ?? undefined) !== issue.parentIssueId) {
+      throw new Error("方案任务已绑定审核来源，无法更换上游 Issue");
     }
     if (input.parentIssueId !== undefined && input.parentIssueId !== null) {
       if (input.parentIssueId === issue.id) throw new Error("An Issue cannot be its own parent");

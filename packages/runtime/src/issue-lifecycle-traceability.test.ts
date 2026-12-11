@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MockReaTransport } from "../../connectors/src/index.ts";
+import { JsonFileContextPackageStore } from "./domain-store.ts";
 
 const directory = mkdtempSync(join(tmpdir(), "daily-issue-lifecycle-traceability-"));
 const workspaceDirectory = join(directory, "workspace");
@@ -165,9 +166,13 @@ try {
   assert.throws(() => service.createMarkdownDeliverable(unrelatedIssue.id, shared.id, "Wrong source"), /与目标 Issue 无关/);
   const handoff = await service.createSolutionIssue({ sourceIssueId: diagnosis.id, contextPackageId: shared.id, title: "核算整体超时率" });
   assert.deepEqual(service.listIssueEvidence(handoff.id).map((item) => item.id), approved.evidenceRefs);
+  assert.throws(() => service.updateLocalIssue(handoff.id, { parentIssueId: null }), /已绑定审核来源/);
+  assert.throws(() => service.updateLocalIssue(handoff.id, { parentIssueId: unrelatedIssue.id }), /已绑定审核来源/);
   const markdown = service.createMarkdownDeliverable(handoff.id, shared.id, "首响简报");
   const markdownPath = join(directory, "response-time.md");
+  assert.throws(() => service.exportDeliverable(markdown.id, join(directory, "response-time.txt")), /must end with .md/);
   service.exportDeliverable(markdown.id, markdownPath);
+  assert.throws(() => service.exportDeliverable(markdown.id, markdownPath), /already exists/);
   const restoredDelivery = new DailyRuntimeService(dataDirectory);
   assert.deepEqual(restoredDelivery.listDeliverables(handoff.id), [markdown]);
   assert.equal(readFileSync(markdownPath, "utf8"), markdown.content);
@@ -180,6 +185,22 @@ try {
   assert.equal(restoredDelivery.listAuditRecords(handoff.id)[0].details?.contextVersion, approved.version);
   assert.deepEqual(restoredDelivery.listAuditRecords(markdown.id).map((record) => record.action),
     ["deliverable.created", "deliverable.exported"]);
+
+  // Older releases could approve a package that still contained an open conflict.
+  const legacyId = "context-legacy-approved-with-conflict";
+  new JsonFileContextPackageStore(join(dataDirectory, "context-packages.json")).save({
+    ...open, id: legacyId, status: "approved",
+  });
+  const legacy = new DailyRuntimeService(dataDirectory);
+  await assert.rejects(() => legacy.createSolutionIssue({ sourceIssueId: diagnosis.id, contextPackageId: legacyId, title: "门禁" }),
+    /全部上下文冲突/);
+  assert.throws(() => legacy.createMarkdownDeliverable(diagnosis.id, legacyId, "门禁"), /全部上下文冲突/);
+  assert.equal(legacy.listDeliverables(diagnosis.id).length, 0);
+  legacy.reviewContextPackage(legacyId, "in_review");
+  const accept = { contextPackageId: legacyId, conflictId: conflict.id, status: "accepted_uncertainty" as const };
+  assert.throws(() => legacy.reviewContextConflict(accept), /须记录理由/);
+  legacy.reviewContextConflict({ ...accept, resolution: "单样本不足以估计全量比例" });
+  assert.equal(legacy.reviewContextPackage(legacyId, "approved").status, "approved");
 } finally {
   rmSync(directory, { recursive: true, force: true });
   rmSync(electronStubDirectory, { recursive: true, force: true });

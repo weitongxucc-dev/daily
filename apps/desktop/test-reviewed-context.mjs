@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { _electron } from "../workbench/node_modules/playwright-core/index.mjs";
 
 const cwd = fileURLToPath(new URL(".", import.meta.url));
-const directory = mkdtempSync(join(tmpdir(), "daily-context-ui-"));
+const handoffRoot = process.env.DAILY_CONTEXT_HANDOFF_DIR;
+const base = handoffRoot ? resolve(handoffRoot) : tmpdir();
+if (handoffRoot) mkdirSync(base, { recursive: true });
+const directory = mkdtempSync(join(base, "daily-context-ui-"));
 const workspace = join(directory, "workspace");
 const profile = join(directory, "profile");
 const exportPath = join(directory, "first-response.md");
@@ -166,8 +169,9 @@ try {
   assert.equal((await call("listAuditRecords", solution.id))[0].details.contextDigest, approved.digest);
   await screenshot("issue05-solution-deliverable.png", page.locator(".document-card"));
   console.log(JSON.stringify({ sourceIssueId: source.id, solutionIssueId: solution.id, contextId,
-    version: approved.version, evidenceIds: approved.evidenceRefs, deliverableId: deliverable.id }));
+    version: approved.version, contextDigest: approved.digest, evidenceIds: approved.evidenceRefs, deliverableId: deliverable.id,
+    ...(handoffRoot ? { profile, workspace, exportPath } : {}) }));
 } finally {
   await app?.close().catch(() => {});
-  rmSync(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  if (!handoffRoot) rmSync(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }
