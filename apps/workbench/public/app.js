@@ -1152,9 +1152,13 @@ function taskView() {
       esc(t.question?.text || "请答复后继续执行。") + "</p></div>" : "") +
     (t.status === "failed" ? '<div class="turn-attention"><strong>执行中断</strong><p>' +
       esc(failureNotice(t.events.findLast((e) => e.kind === "error")?.body)) + "</p></div>" : "") +
+    (t.diagnostic ? "<p>llama.cpp · " + esc(t.diagnostic.model) + " · 温度 " + t.diagnostic.temperature +
+      " · 审查总预算 " + t.diagnostic.maxTokens + " token</p>" : "") +
+    (t.budgetStop ? '<div class="turn-attention"><strong>审查已暂停</strong><p>' +
+      esc(t.budgetStop) + "</p></div>" : "") +
     '<div class="actionrow">' +
     controls +
-    (t.engine !== "local" && !["archived", "accepted"].includes(t.status)
+    (!t.diagnostic && t.engine !== "local" && !["archived", "accepted"].includes(t.status)
       ? button("模型设置", "session-model", t.id)
       : "") +
     button("派生任务", "fork", t.id) +

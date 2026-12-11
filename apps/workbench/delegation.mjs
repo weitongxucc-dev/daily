@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { reviewConfig } from "./diagnostic-provider.mjs";
 import { fdeContext, fdeText, reviseDiagnosisSummary } from "./fde-loops.mjs";
 
 const unresolved = (item) => ["todo", "doing", "review"].includes(item.status);
@@ -120,6 +121,7 @@ export function delegateCommand(space, op, p) {
   const d = { state: "pending", actor, actorName: p.actorName || "我", assistant: assistant.id,
     after: p.after || null, grants, reason: "", created: new Date().toISOString() };
   if (review) Object.assign(d, { id: randomUUID(), text: p.text.trim() });
+  if (review && p.diagnostic !== undefined) d.diagnostic = reviewConfig(p.diagnostic);
   const problem = grantProblem(space, item, d);
   if (problem) throw Error(problem);
   const primary = !item.message && item.task && space.tasks.find((t) => t.id === item.task && t.channel === room.id);
@@ -232,6 +234,7 @@ export function beginDelegation(space, item, makeTask, reviewId) {
   t.delegatedItem = item.id;
   if (reviewId) {
     t.reviewId = reviewId;
+    if (d.diagnostic) Object.assign(t, { diagnostic: { ...d.diagnostic }, engine: "llamacpp", model: d.diagnostic.model, effort: "" });
     t.fieldActions = [];
   } else {
     item.task = t.id;

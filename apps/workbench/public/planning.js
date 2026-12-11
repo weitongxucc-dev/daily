@@ -107,7 +107,8 @@ export function planningUI({
   }
   function itemVersion(item) {
     const ids = new Set([item.delegation?.task, ...(item.reviews || []).map((r) => r.task)].filter(Boolean));
-    return [item.revision, ...space().tasks.filter((t) => ids.has(t.id)).map((t) => t.status)].join("/");
+    return [item.revision, ...space().tasks.filter((t) => ids.has(t.id)).map((t) =>
+      [t.status, t.epoch, t.diagnosticRuns?.length, t.diagnosticRuns?.at(-1)?.output, t.budgetStop].join(":"))].join("/");
   }
   function evidenceForm(item, selected) {
     const audience = space().channels.find((r) => r.id === item.channel)?.privateOwner;
@@ -159,8 +160,14 @@ export function planningUI({
           (g.revoked ? " · 已撤权" : manage ? btn("撤回授权", "plan.revokeEvidence", item.id + ":" + g.doc + ":" + review.id) : "") + "</li>";
       }).join("");
       const status = run ? taskState[run.status] || run.status : review.state === "canceled" ? "已撤销" : review.reason || "等待开工";
+      const config = review.diagnostic;
+      const receipt = config ? "<p>llama.cpp · " + esc(config.model) + " · 温度 " + config.temperature +
+        " · 总预算 " + config.maxTokens + " token</p>" + (run?.diagnosticRuns || []).map((r) =>
+          "<p>第 " + r.epoch + " 轮 · " + (r.output === undefined ? "已预留 " + r.reserved + " token，用量待确认" :
+            "实际输入 " + r.input + "、输出 " + r.output + " token") + "</p>").join("") +
+          (run?.budgetStop ? "<p>" + esc(run.budgetStop) + "</p>" : "") : "";
       return "<li><strong>" + esc(ownerName(review.assistant)) + "</strong> · " + esc(status) +
-        "<p>" + esc(review.text) + "</p>" + (evidence ? "<ul>" + evidence + "</ul>" : "") +
+        "<p>" + esc(review.text) + "</p>" + receipt + (evidence ? "<ul>" + evidence + "</ul>" : "") +
         (run ? btn("查看审查会话", "plan.task", run.id) : "") +
         (run?.versions.length ? btn("查看审查意见", "doc", run.versions.at(-1)) : "") +
         (open && item.mayDecideReview && review.grants.length && run?.versions.length ?
@@ -562,11 +569,24 @@ export function planningUI({
               if (!text) throw Error("请在评论里写下需要复核的问题");
               if (reviewer.id === item.owner) throw Error("请选择负责人以外的审查助手");
               const evidence = evidenceForm(item, new Set());
-              modal("邀请 " + reviewer.name + " 审查", "<p>" + esc(text) + "</p>" + evidence.html, async (form) => {
+              const providerForm = select("诊断方式", "provider", [["", "沿用审查助手"], ["llamacpp", "本机 llama.cpp"]]) +
+                '<fieldset data-diagnostic hidden disabled><legend>诊断 Provider</legend>' +
+                '<label>模型标识<input required name="model" maxlength="120" placeholder="llama-server 加载的模型名称"></label>' +
+                '<label>温度<input required name="temperature" type="number" min="0" max="2" step="any" value="0.2"></label>' +
+                '<label>审查总预算（token）<input required name="maxTokens" type="number" min="1" max="131072" value="2048"></label>' +
+                '<small>累计计算本次审查的输入和输出，包括重试。额度耗尽时暂停交稿。</small></fieldset>';
+              modal("邀请 " + reviewer.name + " 审查", "<p>" + esc(text) + "</p>" + evidence.html + providerForm, async (form) => {
                 await cmd("item.inviteReviewer", { id, assistant: reviewer.id, text,
+                  ...(form.get("provider") && { diagnostic: { provider: form.get("provider"), model: form.get("model").trim(),
+                    temperature: Number(form.get("temperature")), maxTokens: Number(form.get("maxTokens")) } }),
                   ...evidence.selection(form), expectedRevision: item.revision });
                 detail(itemBy(id));
               }, "确认邀请");
+              const controls = document.querySelector("#modalForm").elements;
+              controls.provider.onchange = () => {
+                const fieldset = document.querySelector("#modalForm [data-diagnostic]");
+                fieldset.hidden = fieldset.disabled = !controls.provider.value;
+              };
               return;
             }
             await cmd("item.comment", { id, text });

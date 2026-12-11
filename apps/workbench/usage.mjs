@@ -1,4 +1,4 @@
-const engines = new Set(["codex", "claude", "kimi"]);
+const engines = new Set(["codex", "claude", "kimi", "llamacpp"]);
 const currencies = new Set(["CNY", "USD"]);
 const token = (n) => Number.isSafeInteger(n) && n >= 0;
 function price(value) {

@@ -666,6 +666,7 @@ export function runCommand(state, op, p, requireExecution) {
       t.pinned = p.pinned;
       break;
     case "session.model": {
+      check(!t.diagnostic, "本次诊断已固定模型，请重新邀请审查以更改配置");
       check(!["accepted", "archived"].includes(t.status), "任务已经验收");
       Object.assign(t, sessionModel(t.engine, p.model, p.effort));
       log(
@@ -884,6 +885,7 @@ export function runCommand(state, op, p, requireExecution) {
       next.skills = structuredClone(t.skills || []);
       next.tools = [...(t.tools || [])];
       next.engine = runner;
+      if (!comparison && t.diagnostic) next.diagnostic = { ...t.diagnostic };
       Object.assign(next, settings);
       next.repository = t.repository || null;
       next.baseCommit = comparison ? t.baseCommit || null : base?.commit || null;
