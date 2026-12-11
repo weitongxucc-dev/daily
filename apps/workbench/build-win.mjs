@@ -35,6 +35,7 @@ const files = [
   "privacy.mjs",
   "usage.mjs",
   "bridges.mjs",
+  "space-network.mjs",
   "site-listener.mjs",
   "checkout.mjs",
   "mcp-worker.mjs",

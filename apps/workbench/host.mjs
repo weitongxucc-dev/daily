@@ -2,6 +2,7 @@ import { fileDeskCommand, workspaceSnapshot } from "./file-desk.mjs";
 import http from "node:http";
 import net from "node:net";
 import defaults from "./local-defaults.cjs";
+import { spaceNetwork } from "./space-network.mjs";
 import { bridgeCommand } from "./bridges.mjs";
 import { augmentTask, invokeTool, manageTool } from "./toolbox.mjs";
 import { callReviewTool, connectorCommand, useConnector } from "./mcp-http.mjs";
@@ -95,7 +96,7 @@ const build = JSON.parse(
 const folder = resolve(defaults.data);
 const port = defaults.port;
 const file = join(folder, "workspace.json");
-let state, license, site, pairing, islandDropKey;
+let state, license, site, pairing, islandDropKey, network;
 const clients = new Set();
 const running = new Map();
 function persist(next) {
@@ -108,6 +109,7 @@ function persist(next) {
   });
   renameSync(temp, file);
   state = next;
+  network?.recheck();
   for (const res of clients) res.write("data: " + next.revision + "\n\n");
 }
 function change(fn) {
@@ -471,6 +473,7 @@ function pump() {
   for (const job of queue.slice(0, 2 - running.size)) void run(job.sid, job.tid, job.item, job.reviewId);
 }
 function tick() {
+  network?.pump();
   if (!executionAvailable()) return;
   const time = Date.now();
   if (
@@ -520,6 +523,7 @@ const assets = new Map([
     [file, file.endsWith(".js") ? "text/javascript" : "text/css"],
   ]),
   ["/app.js", ["app.js", "text/javascript"]],
+  ["/space-network.js", ["space-network.js", "text/javascript"]],
   ["/bridges.js", ["bridges.js", "text/javascript"]],
   ["/tool-catalog.js", ["tool-catalog.js", "text/javascript"]],
   ["/tools-ui.js", ["tools-ui.js", "text/javascript"]],
@@ -549,6 +553,7 @@ const executionCommands = new Set([
   "item.dispatch",
   "item.delegate",
   "item.releaseDelegation",
+  "mesh.dispatch",
   "item.inviteReviewer",
   "schedule.run",
 ]);
@@ -650,6 +655,8 @@ function applyHostCommand(currentActor, op, params, requestId, guard) {
         op,
         params,
       );
+    } else if (op.startsWith("mesh.")) {
+      key = network.command(next, currentActor, op, params);
     } else if (op.startsWith("cross.")) {
       key = bridgeCommand(next, currentActor, op, params);
     } else if (op.startsWith("connector.")) {
@@ -1109,10 +1116,12 @@ async function handle(req, res, paired = false) {
     if (req.method === "GET" && path === "/api/state")
       return json(res, 200, {
         ...state,
+        networkLinks: undefined,
         spaces: visibleSpaces.map((s) => {
           const shared = publicSpace(s, actor);
           return {
             ...shared,
+            network: network.overview(s, actor),
             ...(paired ? { tasks: shared.tasks.map(sessionReferenceForPeer) } : {}),
             connectors: actor.local ? s.connectors || [] : [],
             docs: libraryCatalog(s),
@@ -1306,7 +1315,11 @@ export async function startHost({ publicKey, clock } = {}) {
   site = siteListener(() => state.spaces);
   delete process.env.DAILY_WORKBENCH_STRIPE_SECRET;
   delete process.env.MIRADESK_STRIPE_SECRET;
-  pairing = pairedListener(handle);
+  network = spaceNetwork({ folder, state: () => state, change, execution: () => license.requireExecution() });
+  pairing = pairedListener(handle, async (req, res) => {
+    try { json(res, 200, await network.receive(await readJson(req, 32768))); }
+    catch { json(res, 403, { error: "组网请求未获授权" }); }
+  });
   server.on("error", (err) => {
     console.error(err.message);
     process.exit(1);
