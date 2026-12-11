@@ -62,7 +62,7 @@ export function operationsUI({
         (manages() ? btn("空间名称与说明", "ops.profile") : "") +
         btn("空间成员", "ops.members") +
         btn("用量与费用估算","usage.open") +
-        btn("跨空间连接", "cross.settings") +
+        btn("空间与组网", "mesh.settings") + btn("跨空间连接", "cross.settings") +
         btn("MCP 工具目录","tool.catalog") +
         (local() ? btn("配对与设备", "ops.devices") : "") +
         btn("邀请码与有效期", "license.open") +

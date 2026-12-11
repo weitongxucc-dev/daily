@@ -77,6 +77,38 @@ export function promptFor(task, previous) {
     .filter(Boolean)
     .join("\n\n");
 }
+function parseTime(value) {
+  if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value)) throw Error("工单时间格式不支持");
+  return Number(value.slice(0,2)) * 60 + Number(value.slice(3));
+}
+function responseTimeReview({ entries, ticket, transcript }) {
+  if (!transcript.some((e) => e.quote.trim())) throw Error("访谈转录不可用");
+  const sheets = new Map();
+  for (const { sheet, cell, quote } of entries) {
+    const [, col, row] = /^([A-Z]+)(\d+)$/.exec(cell);
+    if (!sheets.has(sheet)) sheets.set(sheet, new Map());
+    const rows = sheets.get(sheet);
+    if (!rows.has(row)) rows.set(row, new Map());
+    rows.get(row).set(col, quote);
+  }
+  const results = [];
+  for (const rows of sheets.values()) {
+    const header = rows.get("1");
+    if (!header) continue;
+    const columns = ["工单","提交","首次人工响应","时限（分钟）"].map((label) => [...header].find(([,v]) => v === label)?.[0]);
+    if (columns.some((c) => !c)) continue;
+    for (const row of rows.values()) {
+      if (row.get(columns[0]) !== ticket) continue;
+      const minutes = parseTime(row.get(columns[2])) - parseTime(row.get(columns[1]));
+      const limit = Number(row.get(columns[3]));
+      if (minutes < 0 || !Number.isSafeInteger(limit) || limit <= 0 || limit > 1440) throw Error("时限或响应记录无效");
+      results.push({ minutes, limit });
+    }
+  }
+  if (results.length !== 1) throw Error("需要唯一匹配的工单记录");
+  return JSON.stringify(results[0]);
+}
+
 export function modelArgs(task) {
   const args = task.model ? ["--model", task.model] : [];
   if (!task.effort) return args;
@@ -134,6 +166,7 @@ async function executeEngine(task, previous, cwd, signal, report, registerSteer,
   }
   if (task.engine === "local") {
     signal.throwIfAborted();
+    if (task.responseTimeEvidence) return responseTimeReview(task.responseTimeEvidence);
     const sources = task.inputs.flatMap((source) => {
       const body = source.body || "";
       const heading = /^#{1,6}[ \t]+([^\r\n]+)/.exec(body.trimStart());

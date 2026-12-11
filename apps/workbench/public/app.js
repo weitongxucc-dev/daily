@@ -4,6 +4,7 @@ import { createFilesPages } from "./desk-files.js";
 import { createMarketPages } from "./desk-market.js";
 import { allowedFieldActions, fieldPermissions } from "./assistant-profile.js";
 import { createPlanPages, parsePlan } from "./desk-plans.js";
+import { spaceNetworkUI } from "./space-network.js";
 import { bridgesUI } from "./bridges.js";
 import { toolboxUI } from "./tools-ui.js";
 import { operationsUI } from "./operations.js";
@@ -1609,6 +1610,7 @@ async function act(name, id) {
   if (name.startsWith("usage.")) return usage.act(name, id);
   if (name.startsWith("tool.") || name.startsWith("ext."))
     return toolbox.route(name, id);
+  if (name.startsWith("mesh.")) return mesh.act(name, id);
   if (name.startsWith("cross.")) return bridges.act(name, id);
   if (name.startsWith("poll.")) return polls.act(name, id);
   if (name.startsWith("library.")) return library.action(name, id);
@@ -2538,7 +2540,7 @@ async function mailAction(name, id) {
             return button((saved ? "移出个人表情" : "收藏为表情") + " · " + esc(image.title),
               saved ? "mail.stickerRemove" : "mail.stickerSave", image.id);
           }).join("") +
-          bridges.shareButton(m) +
+          mesh.dispatch(m) + bridges.shareButton(m) +
           (writable
             ? button("转发到其他对话", "mail.forward", id) +
               (!r.privateOwner && !m.privateOwner && !r.assistantId &&
@@ -3258,6 +3260,7 @@ document.addEventListener("keydown", (e) => {
   }
 });
 document.documentElement.dataset.theme = localStorage.theme || "auto";
+const mesh = spaceNetworkUI({ state: () => state, space: S, room, modal, button, esc, select, field, cmd, reload: load });
 const bridges = bridgesUI({
   state: () => state,
   space: S,

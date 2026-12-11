@@ -131,7 +131,8 @@ export function synchronizePrivacy(s) {
 }
 
 export function scopedSpace(s, actorId) {
-  const visible = (r) => !r.privateOwner || r.privateOwner === actorId;
+  const canReadReceipt = actorId === "owner" || s.members?.some((m) => m.id === actorId && m.role !== "viewer");
+  const visible = (r) => (!r.privateOwner || r.privateOwner === actorId) && (!r.networkJob || canReadReceipt);
   const channels = s.channels.filter(visible).map((room) => {
     const messages = room.messages.filter(visible);
     if (messages.length === room.messages.length) return room;
