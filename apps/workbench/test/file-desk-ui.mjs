@@ -7,6 +7,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { _electron } from "playwright-core";
 import { initial, makeTask, complete } from "../model.mjs";
+import { fileDeskCommand } from "../file-desk.mjs";
+import { baseline, corrected, interviewBody, sampleBody } from "./response-time-case.mjs";
 import { loopCommand } from "../fde-loops.mjs";
 import { scopedSpace, synchronizePrivacy } from "../privacy.mjs";
 
@@ -27,6 +29,17 @@ complete(space, other, "另一份交付", [{ path: "elsewhere.html", text: "<p>�
 complete(space, other, "另一份交付更新", [{ path: "elsewhere.html", text: "<p>修改后的网页</p>" }]);
 synchronizePrivacy(space);
 assert.ok(!scopedSpace(space, "other-member").docs.some((d) => d.task === report.id));
+const consultant = { id: "owner", name: "我", role: "owner" };
+const project = fileDeskCommand(space, consultant, "filedesk.workspace", { title: "首次响应诊断" });
+const sources = [ ["I-01.md", interviewBody], ["W-17.md", sampleBody] ].map(([path, body]) =>
+  fileDeskCommand(space, consultant, "filedesk.file", { workspace: project, path, body }));
+const diagnosis = makeTask(space, space.channels[0], space.assistants.find((a) => a.engine === "local"),
+  "首次响应诊断 · 证据核对", sources);
+complete(space, diagnosis, baseline);
+complete(space, diagnosis, corrected);
+const intake = makeTask(space, space.channels.find((r) => r.privateOwner === "owner"), bot, "首次响应诊断 · 访谈整理", [sources[0]]);
+complete(space, intake, interviewBody);
+synchronizePrivacy(space);
 const issue = loopCommand(space, "loop.create", { title: "复核现场问题" });
 writeFileSync(join(dir, "workspace.json"), JSON.stringify(fixture));
 const env = {
@@ -117,6 +130,100 @@ try {
   assert.equal(await choices.locator("option:checked").innerText(), "第 1 稿 · elsewhere.html");
   await btn("在系统浏览器打开").waitFor();
   await page.locator('#rail [data-id="docs"]').click();
+  const filterLibrary = async (workspace, session, finalOnly) => {
+    await btn("筛选").click();
+    await dialog.getByLabel("工作区", { exact: true }).selectOption(workspace);
+    await dialog.getByLabel("来源会话").selectOption(session);
+    await dialog.getByLabel("只看定稿").setChecked(finalOnly);
+    await submit("应用筛选");
+  };
+  const hostCommand = async (op, params) => {
+    const response = await fetch(base + "/api/command", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ op, requestId: crypto.randomUUID(), params: { space: space.id, ...params } }),
+    });
+    assert.equal(response.status, 200, await response.text());
+  };
+  const results = page.locator("#dfResults");
+  await filterLibrary(project, diagnosis.id, false);
+  await results.getByText("匹配 2 项资料").waitFor();
+  await results.locator('[data-act="files.open"][data-id="' + diagnosis.versions[1] + '"]').click();
+  await submit("标为定稿");
+  await submit("确认定稿");
+  await dialog.getByText(/定稿 v2 · 我/).waitFor();
+  await submit("关闭");
+  await hostCommand("task.revise", { id: diagnosis.id, expectedVersion: diagnosis.versions[1], text: "内部补充次日样本" });
+  await results.getByText("匹配 3 项资料").waitFor({ timeout: 30000 });
+  const third = (await (await fetch(base + "/api/state")).json()).spaces[0].tasks
+    .find((t) => t.id === diagnosis.id).versions[2];
+  await hostCommand("task.accept", { id: diagnosis.id, expectedVersion: third });
+  await hostCommand("task.archive", { id: diagnosis.id });
+  await filterLibrary(project, intake.id, true);
+  await results.getByText("匹配 0 项资料").waitFor();
+  await results.getByText(/没有匹配的文件/).waitFor();
+  await filterLibrary(project, diagnosis.id, true);
+  await results.getByText("匹配 1 项资料").waitFor();
+  assert.equal(await results.locator('[data-act="files.open"]').getAttribute("data-id"), diagnosis.versions[1]);
+  await results.getByRole("button", { name: diagnosis.title, exact: true }).click();
+  await dialog.locator("#documentPreview").getByText(corrected).waitFor();
+  await submit("打开来源会话");
+  await page.locator("#main").getByText(diagnosis.title, { exact: true }).first().waitFor();
+  await page.reload();
+  await page.locator('#rail [data-id="docs"]').click();
+  await filterLibrary(project, diagnosis.id, true);
+  await results.getByText("匹配 1 项资料").waitFor();
+  assert.equal(await results.locator('[data-act="files.open"]').getAttribute("data-id"), diagnosis.versions[1]);
+  await filterLibrary(project, "", false);
+  await results.getByText("匹配 6 项资料").waitFor();
+  await results.getByRole("button", { name: intake.title, exact: true }).click();
+  await dialog.getByRole("button", { name: "打开来源会话" }).waitFor();
+  // Render the same host response as a visitor. Paired HTTPS authorization is exercised in pairing.test.mjs.
+  await page.route("**/api/state", async (route) => {
+    const response = await route.fetch();
+    const snapshot = await response.json();
+    snapshot.actorId = "visitor";
+    snapshot.actorRole = "viewer";
+    snapshot.localClient = false;
+    snapshot.spaces = snapshot.spaces.map((s) => scopedSpace(s, snapshot.actorId));
+    await route.fulfill({ response, json: snapshot });
+  });
+  await hostCommand("filedesk.personal", { id: sources[0], action: "opened" });
+  await dialog.waitFor({ state: "hidden" });
+  assert.equal(await dialog.getByRole("button", { name: "打开来源会话", includeHidden: true }).count(), 0);
+  await btn("筛选").click();
+  assert.equal(await dialog.locator('option[value="' + intake.id + '"]').count(), 0);
+  await dialog.getByLabel("工作区", { exact: true }).selectOption(project);
+  await dialog.getByLabel("来源会话").selectOption(diagnosis.id);
+  await dialog.getByLabel("只看定稿").check();
+  await submit("应用筛选");
+  await results.getByText("匹配 1 项资料").waitFor();
+  assert.equal(await results.locator('[data-act="files.open"]').getAttribute("data-id"), diagnosis.versions[1]);
+  await filterLibrary(project, "", false);
+  await results.getByText("匹配 5 项资料").waitFor(); // Two shared inputs and three shared drafts.
+  assert.equal(await results.getByText(intake.title, { exact: false }).count(), 0);
+  await results.locator('[data-act="files.open"][data-id="' + third + '"]').click();
+  await dialog.getByText(/草稿 v3 · 已定稿 v2/).waitFor();
+  assert.equal(await dialog.getByRole("button", { name: "标为定稿" }).count(), 0);
+  await submit("打开来源会话");
+  await page.locator("#main").getByText(diagnosis.title, { exact: true }).first().waitFor();
+  await page.unroute("**/api/state");
+  await page.reload();
+  await page.locator('#rail [data-id="docs"]').click();
+  await results.getByRole("button", { name: "W-17.md", exact: true }).click();
+  await submit("标为定稿");
+  await submit("确认定稿");
+  await submit("编辑 Markdown");
+  await dialog.getByLabel("标题", { exact: true }).fill("W-17 内部补记");
+  await dialog.getByLabel("Markdown 正文").fill("草稿另行核对");
+  await submit("保存版本");
+  await dialog.getByText(/草稿 v2 · 已定稿 v1/).waitFor();
+  await submit("关闭");
+  await filterLibrary(project, "", true);
+  await results.getByRole("button", { name: "W-17.md", exact: true }).click();
+  await dialog.locator("#libraryVersion").getByText(/W-17 第2行/).first().waitFor();
+  assert.equal(await dialog.locator('[name="version"]').inputValue(), "1");
+  await submit("关闭");
+  await filterLibrary("", "", false);
   await btn("新建多维表格").click();
   await page.getByLabel("表格名称").fill("发布计划");
   await submit("创建表格");
@@ -225,7 +332,7 @@ try {
   await dialog.getByLabel("任务去向").selectOption({ label: "新任务 · 与资料归档员的私信" });
   await dialog.getByLabel("工作要求").fill("归档这份现场报告");
   await submit("确认派发");
-  await dialog.waitFor({ state: "hidden" });
+  await dialog.waitFor({ state: "hidden", timeout: 30000 });
   await page.getByText("归档这份现场报告", { exact: false }).first().waitFor();
   await page.locator('#rail [data-id="workspace"]').click();
   await btn("记忆").click();
@@ -277,7 +384,7 @@ try {
     .waitFor();
   assert.deepEqual(errors, []);
   console.log(
-    "Electron 静态网页按稿预览、现场验收写回与定位旧稿、问题证据回查旧版选段、Office 下载、表格明细、工作区及 Git 快照通过。",
+    "Electron 资料库组合筛选、定稿定位、访客视图与来源重开、静态网页按稿预览、现场验收写回与定位旧稿、问题证据回查旧版选段、Office 下载、表格明细、工作区及 Git 快照通过。",
   );
 } catch (err) {
   console.error(await page?.locator("#dialogContent").textContent({ timeout: 500 }).catch(() => ""),

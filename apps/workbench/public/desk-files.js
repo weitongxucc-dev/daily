@@ -73,6 +73,8 @@ export function createFilesPages({
   cmd,
   render,
   openDoc,
+  library,
+  finalDeliveryButton,
   toast,
   sideHead,
   goTask,
@@ -88,6 +90,9 @@ export function createFilesPages({
         q: "",
         gallery: false,
         kind: "all",
+        workspaceFilter: "",
+        sessionFilter: "",
+        finalOnly: false,
         work: "default",
         wq: "",
         fq: "",
@@ -220,6 +225,9 @@ export function createFilesPages({
           ? "table"
           : "text";
   const allDocs = () => S().docs;
+  const workspaceOf = (d) => d.fileWorkspace || (d.task ? "assistants" : "");
+  const filtered = (v) => v.kind !== "all" || v.workspaceFilter || v.sessionFilter || v.finalOnly;
+  const displayed = (d, v) => v.finalOnly && d.finalText ? d.finalText : d;
   function libraryDocs() {
     const v = current(),
       actor = state().actorId,
@@ -228,9 +236,13 @@ export function createFilesPages({
       .filter((d) => {
         const m = mark(d.id);
         if (Boolean(m.trash) !== (v.cat === "trash")) return false;
-        if (v.kind !== "all" && kind(d) !== v.kind) return false;
+        if (v.workspaceFilter && workspaceOf(d) !== v.workspaceFilter) return false;
+        if (v.sessionFilter && d.task !== v.sessionFilter) return false;
+        if (v.finalOnly && !d.libraryFinal) return false;
+        const shown = displayed(d, v);
+        if (v.kind !== "all" && kind(shown) !== v.kind) return false;
         if (
-          ![d.title, d.body].some((s) =>
+          ![shown.title, shown.body].some((s) =>
             (s || "").toLocaleLowerCase().includes(needle),
           )
         )
@@ -377,7 +389,7 @@ export function createFilesPages({
                 "<span>" +
                 E(p.title) +
                 "</span><small>" +
-                (p.active ? "在线" : "已撤回") +
+                (p.active ? (p.clientDelivery ? "定向交付" : "在线") : "已撤回") +
                 "</small>",
               "df-navrow",
             ),
@@ -386,26 +398,33 @@ export function createFilesPages({
       );
     }
     const ds = libraryDocs();
-    return ds.length
+    const count = '<p class="df-note" role="status">匹配 ' + ds.length + " 项资料</p>";
+    return count + (ds.length
       ? '<div class="df-records ' +
           (v.gallery ? "df-gallery" : "") +
           '">' +
           ds
             .map((d) => {
               const date = new Date(d.updated || d.created);
+              const shown = displayed(d, v);
+              const rev = v.finalOnly ? d.libraryFinal.revision : version(d);
+              const status = d.libraryFinal?.revision === rev ? "定稿" : "草稿";
+              const source = S().tasks.find((t) => t.id === d.task);
               return (
                 '<article class="df-record">' +
                 b(
-                  "files.open",
-                  d.id,
-                  d.title,
+                  v.finalOnly && !d.task ? "files.final-text" : "files.open",
+                  v.finalOnly && !d.task ? d.id + ":" + rev : d.id,
+                  shown.title,
                   '<span class="df-fileicon">' +
-                    I(kind(d) === "table" ? "grid" : d.blob ? "clip" : "docs") +
+                    I(kind(shown) === "table" ? "grid" : d.blob ? "clip" : "docs") +
                     '</span><span class="df-summary"><strong>' +
-                    E(d.title) +
+                    E(shown.title) +
                     "</strong><small>" +
+                    (d.blob ? "" : status + " v" + rev + " · ") +
+                    (source ? E(source.title) + " · " : "") +
                     E(
-                      (d.body || "")
+                      (shown.body || "")
                         .replace(sheetMark, "")
                         .replace(/\s+/g, " ")
                         .slice(0, 140),
@@ -438,12 +457,12 @@ export function createFilesPages({
             .join("") +
           "</div>"
       : '<p class="df-note">' +
-          (v.q
-            ? "没有匹配的文件"
+          (v.q || filtered(v)
+            ? "没有匹配的文件，可调整筛选条件。"
             : v.cat === "recent"
               ? "最近打开的文件会出现在这里"
               : groupTitle() + "中暂无文件") +
-          "</p>";
+          "</p>");
   }
   function docsMain() {
     const v = current(),
@@ -463,7 +482,8 @@ export function createFilesPages({
       b("files.help", "", "怎么用", "ⓘ 怎么用", "df-help") +
       '</p></div><div class="df-toolbar">' +
       search("dfLibraryQuery", "搜索名字和正文", v.q) +
-      b("files.filter", "", "筛选", I("settings") + " 筛选", "df-bordered") +
+      (v.cat === "links" ? "" : b("files.filter", "", "筛选",
+        I("settings") + (filtered(v) ? " 已筛选" : " 筛选"), "df-bordered")) +
       '<div class="df-switch">' +
       [
         ["gallery", "画廊", "grid"],
@@ -570,7 +590,7 @@ export function createFilesPages({
     for (const path of w.folders || [])
       items.push({ id: path, name: path.split("/").at(-1), path, type: "dir" });
     for (const d of S().docs)
-      if (d.fileWorkspace === w.id || (w.id === "assistants" && d.task))
+      if (workspaceOf(d) === w.id)
         items.push({
           id: d.id,
           name: d.filePath?.split("/").at(-1) || d.title,
@@ -775,7 +795,19 @@ export function createFilesPages({
   }
   function reviewControls(d) {
     if (d.blob || typeof d.body !== "string") return "";
-    return '<div class="actions">' + b("files.review", d.id, "审阅原文", "审阅原文" +
+    const source = S().tasks.find((t) => t.id === d.task);
+    const pin = d.task ? S().docs.find((row) => row.task === d.task && row.libraryFinal)?.libraryFinal : d.libraryFinal;
+    const rev = version(d);
+    const isFinal = d.libraryFinal?.revision === rev;
+    const mayFinalize = ["owner", "admin"].includes(state().actorRole);
+    return '<p>' + (isFinal ? "定稿" : "草稿") + " v" + rev +
+      (isFinal ? " · " + E(pin.author) + " · " + E(new Date(pin.at).toLocaleString("zh-CN")) :
+        pin ? " · 已定稿 v" + pin.revision : "") + '</p><div class="actions">' +
+      (mayFinalize && !isFinal ? b("files.finalize", [d.id, rev, pin?.revision || ""].join(":"),
+        "标为定稿", "标为定稿", "df-bordered") : "") +
+      finalDeliveryButton(d, rev) +
+      (source ? b("files.source", source.id, "打开来源会话", "来源会话 · " + E(source.title), "df-bordered") : "") +
+      b("files.review", d.id, "审阅原文", "审阅原文" +
       (d.comments?.length ? "（" + d.comments.length + "）" : ""), "df-bordered") +
       (writes() ? b("files.assign", d.id, "交给助手", "交给助手", "df-bordered") : "") +
       b("files.distribute", d.id, "整理分发稿", "整理分发稿", "df-bordered") +
@@ -1112,7 +1144,7 @@ export function createFilesPages({
       case "files.help":
         modal(
           "资料库怎么用",
-          "<p>新建文档、记录表格或上传文件。打开文件可以查看正文与版本，在文件操作中收藏、分组或移入个人回收站。</p>",
+          "<p>新建文档、记录表格或上传文件。打开文件可以查看正文与版本，在文件操作中收藏、分组或移入个人回收站。空间所有者和管理员可将具体稿次标为内部定稿。</p>",
         );
         break;
       case "files.scope":
@@ -1128,7 +1160,10 @@ export function createFilesPages({
         v.gallery = id === "gallery";
         render();
         break;
-      case "files.filter":
+      case "files.filter": {
+        const sourceIds = new Set(S().docs.map((doc) => doc.task));
+        const sessions = S().tasks.filter((t) => sourceIds.has(t.id));
+        const choices = (rows, selected) => rows.map(([key, title]) => option(key, title, key === selected)).join("");
         modal(
           "筛选资料",
           '<label>资料类型<select name="type">' +
@@ -1141,13 +1176,50 @@ export function createFilesPages({
             ]
               .map(([key, l]) => option(key, l, key === v.kind))
               .join("") +
-            "</select></label>",
+            '</select></label><label>工作区<select name="workspace" aria-label="工作区">' +
+            choices([["", "全部工作区"], ...wk().map((w) => [w.id, w.name])], v.workspaceFilter) +
+            '</select></label><label>来源会话<select name="session" aria-label="来源会话">' +
+            choices([["", "全部会话"], ...sessions.map((t) => [t.id, t.title])], v.sessionFilter) +
+            '</select></label><label><input type="checkbox" name="final"' +
+            (v.finalOnly ? " checked" : "") + ">只看定稿</label>",
           (f) => {
             v.kind = f.get("type");
+            v.workspaceFilter = f.get("workspace");
+            v.sessionFilter = f.get("session");
+            v.finalOnly = f.has("final");
           },
           "应用筛选",
         );
         break;
+      }
+      case "files.source":
+        if (S().tasks.some((t) => t.id === id)) {
+          document.getElementById("dialog").close();
+          goTask(id);
+        }
+        break;
+      case "files.final-text": {
+        const [key, revision] = id.split(":");
+        const doc = S().docs.find((row) => row.id === key);
+        if (doc?.libraryFinal?.revision === Number(revision)) {
+          await cmd("filedesk.personal", { space: sid, id: key, action: "opened" });
+          const fresh = S().docs.find((row) => row.id === key);
+          if (current() === v && fresh) library.history(fresh, Number(revision));
+        }
+        break;
+      }
+      case "files.finalize": {
+        const [key, rev, previous] = id.split(":");
+        modal("标为内部定稿",
+          "<p>将 v" + E(rev) + " 标为定稿。" + (previous ? "原定稿为 v" + E(previous) + "。" : "") +
+          "后续改稿将单独保留。</p><p>空间所有者和管理员可定稿。</p>",
+          async () => {
+            await cmd("doc.finalize", { space: sid, id: key, revision: Number(rev),
+              expectedFinal: previous ? Number(previous) : null });
+            if (current() === v) openDoc(key);
+          }, "确认定稿");
+        break;
+      }
       case "files.group-new":
         modal(
           "新建分组",

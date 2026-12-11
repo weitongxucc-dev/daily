@@ -31,7 +31,7 @@ export function allowSiteVersion(space, id, params) {
   const v = pub.versions?.find((v) => v.number === pub.current);
   if (
     params.enabled &&
-    (pub.privateOwner || !pub.active || !publicSource(space, v))
+    (pub.clientDelivery || pub.privateOwner || !pub.active || !publicSource(space, v))
   )
     throw Error("只能开放已上线的空间公共资料");
   if (

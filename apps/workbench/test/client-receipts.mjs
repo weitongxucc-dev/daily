@@ -62,7 +62,7 @@ export async function verifyClientReceipts({ base, https, origin, hostCmd, local
   assert.ok(receipts.every((r) => Number.isFinite(Date.parse(r.at)) && r.doc === doc));
   if (process.env.DAILY_RECEIPT_BROWSER) {
     const { verifyReceiptBrowser } = await import("./client-receipts-ui.mjs");
-    await verifyReceiptBrowser({ base, space, publication, cmd, data });
+    await verifyReceiptBrowser({ base, space, cmd, data });
   }
   const until = Date.now() + 8000;
   const expiring = await issue(alice, new Date(until).toISOString());

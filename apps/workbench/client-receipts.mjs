@@ -1,9 +1,22 @@
 import { randomUUID } from "node:crypto";
-import { readPublication } from "./publications.mjs";
+import { finalLibraryCopy } from "./library.mjs";
+import { createPublication, readPublication } from "./publications.mjs";
 import { publicSource } from "./site-listener.mjs";
 
 function reject(status, message) {
   throw Object.assign(new Error(message), { httpStatus: status });
+}
+
+export function deliverFinal(space, input) {
+  const doc = space.docs.find((d) => d.id === input.id);
+  if (!publicSource(space, { doc: input.id })) reject(403, "只能交付空间公共资料。");
+  const copy = finalLibraryCopy(doc, input.version);
+  const existing = space.publications?.find((p) =>
+    p.clientDelivery && p.active && p.versions.some((v) => v.doc === doc.id && v.sourceRevision === input.version));
+  const pub = existing ?? createPublication(copy, copy.title, { version: input.version, clientDelivery: true });
+  issueLink(space, pub, { ...input, version: pub.current });
+  if (!existing) (space.publications ??= []).push(pub);
+  return pub.id;
 }
 
 export function manageClientLink(space, op, input) {
@@ -18,6 +31,13 @@ export function manageClientLink(space, op, input) {
     pub.revision++;
     return link.id;
   }
+  const id = issueLink(space, pub, input);
+  space.publications[index] = pub;
+  return id;
+}
+
+function issueLink(space, pub, input) {
+  const at = new Date().toISOString();
   const version = pub.versions.find((v) => v.number === input.version);
   if (!pub.active || pub.privateOwner || !version || !publicSource(space, version) ||
       !pub.events.some((e) => ["live", "rollback"].includes(e.kind) && e.version === version.number))
@@ -34,7 +54,6 @@ export function manageClientLink(space, op, input) {
     if (previous.recipient === person.id && !previous.revokedAt) previous.revokedAt = at;
   }
   links.push(link);
-  space.publications[index] = pub;
   pub.revision++;
   return link.id;
 }

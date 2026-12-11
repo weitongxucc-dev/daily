@@ -210,6 +210,7 @@ test("HTTPS 配对、一次性码、同源读写及远程权限", async (t) => {
       [s.id],
     );
     assert.equal(snapshot.actorRole, "viewer");
+    assert.equal((await remoteCmd("doc.finalize", { space: s.id, id: note.id, revision: 1, expectedFinal: null })).status, 403);
     assert.equal(
       (await https("/files/" + note.id, "GET", "", { cookie: viewer })).status,
       404,

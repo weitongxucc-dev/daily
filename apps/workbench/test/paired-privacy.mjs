@@ -45,6 +45,10 @@ export async function verifyPairedPrivacy({s,base,https,origin,hostCmd,localPost
   let task;
   for(let i=0;i<70;i++){task=(await state(adminCookie)).tasks.find(t=>t.id===tid);if(task?.versions.length||task?.status==="failed")break;await delay(160);}
   assert.ok(task.versions.length,JSON.stringify(task.events));const version=task.versions[0];
+  const pin = {id:version,revision:1,expectedFinal:null};
+  await asAdmin("doc.finalize",pin);
+  assert.equal((await state(adminCookie)).docs.find(d=>d.id===version).libraryFinal.actorId,admin.id);
+  assert.equal((await send(peerCookie,"doc.finalize",{...pin,actorId:admin.id})).status,403);
   for(const route of ["/files/"+text,"/files/"+version,"/bundles/"+version,"/media/"+blob,
       "/api/library?space="+s.id+"&id="+text,"/api/tree?space="+s.id+"&task="+tid,
       "/api/review?mode=delivery&space="+s.id+"&task="+tid]){

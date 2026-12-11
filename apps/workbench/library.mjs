@@ -23,8 +23,39 @@ function atRevision(doc, rev) {
   if (!row) throw new Error("资料版本不存在");
   return row;
 }
+export function finalLibraryCopy(doc, revision) {
+  if (!Number.isSafeInteger(revision) || !doc?.libraryFinal || doc.libraryFinal.revision !== revision)
+    throw Object.assign(new Error("定稿已变化，请从资料库重新选择。"), { httpStatus: 409 });
+  if (doc.task) {
+    if (doc.version !== revision) throw new Error("所选稿次与定稿不符。");
+    return doc;
+  }
+  const { title, body } = atRevision(doc, revision);
+  return { ...doc, revision, title, body };
+}
+
+// A task can cite several documents in one project. Mixed projects have no single filing workspace.
+export function taskFileWorkspace(task, workspaceByDoc) {
+  const inputs = (task.inputs || []).slice(0, task.initialInputCount);
+  const projects = new Set(inputs.map((input) => workspaceByDoc.get(input.id)).filter(Boolean));
+  return projects.size === 1 ? [...projects][0] : undefined;
+}
+export function libraryCatalog(space) {
+  const workspaceByDoc = new Map(space.docs.map((d) => [d.id, d.fileWorkspace]));
+  const workspaceByTask = new Map(space.tasks.map((t) => [t.id, taskFileWorkspace(t, workspaceByDoc)]));
+  return space.docs.map((doc) => {
+    const row = librarySummary(doc);
+    const legacyWorkspace = workspaceByTask.get(doc.task);
+    if (!row.fileWorkspace && legacyWorkspace) row.fileWorkspace = legacyWorkspace;
+    return row;
+  });
+}
 export function librarySummary(doc) {
   const { history, ...entry } = doc;
+  if (doc.libraryFinal && !doc.task && doc.libraryFinal.revision !== (doc.revision || 1)) {
+    const { title, body } = atRevision(doc, doc.libraryFinal.revision);
+    entry.finalText = { title, body };
+  }
   return entry;
 }
 export function readLibrary(space, params) {
@@ -42,6 +73,22 @@ export function readLibrary(space, params) {
     afterTitle: target.title,
     patch: textPatch(base.body, target.body),
   };
+}
+export function finalizeLibrary(space, actor, params) {
+  if (!["owner", "admin"].includes(actor.role))
+    throw Object.assign(new Error("仅空间所有者和管理员可定稿"), { httpStatus: 403 });
+  const visible = (d) => !d.privateOwner || d.privateOwner === actor.id;
+  const doc = space.docs.find((d) => d.id === params.id && visible(d));
+  if (!doc || doc.blob) throw new Error("此资料无法定稿");
+  const revision = doc.task ? doc.version : doc.revision || 1;
+  const family = doc.task ? space.docs.filter((d) => d.task === doc.task && visible(d)) : [doc];
+  const previous = family.find((d) => d.libraryFinal);
+  if (revision !== params.revision || (previous?.libraryFinal.revision ?? null) !== params.expectedFinal)
+    throw Object.assign(new Error("稿次或定稿已变化，请重新核对"), { httpStatus: 409 });
+  if (previous === doc && doc.libraryFinal.revision === revision) return doc.id;
+  if (previous) delete previous.libraryFinal;
+  doc.libraryFinal = { revision, actorId: actor.id, author: actor.name, at: new Date().toISOString() };
+  return doc.id;
 }
 export function editLibrary(space, op, params) {
   const doc = documentIn(space, params.id);

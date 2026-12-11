@@ -48,13 +48,13 @@ export function createPublisher({
                 "<div><b>" +
                 esc(p.title) +
                 "</b><small>" +
-                (p.active ? "在线 · v" + p.current : "已撤回") +
+                (p.active ? (p.clientDelivery ? "定向交付 · v" : "在线 · v") + p.current : "已撤回") +
                 " · " +
                 p.versions.length +
                 " 个版本 · " +
                 date(p.events.at(-1)?.at || p.created) +
                 '</small></div><div class="actions">' +
-                (p.active ? anchor(p, null, "打开") : "") +
+                (p.active && !p.clientDelivery ? anchor(p, null, "打开") : "") +
                 button("版本记录", "pub-history", p.id) +
                 "</div></article>",
             )
@@ -121,13 +121,31 @@ export function createPublisher({
             button('撤回客户链接', 'pub-client-withdraw', p.id + ':' + link.id) : '') + '</div></article>';
       }).join('') : '<p>尚无客户交付记录。</p>');
   }
+  function finalDeliveryButton(doc, version) {
+    return getState().localClient && getState().clientOrigin && !doc.privateOwner &&
+      doc.libraryFinal?.revision === version
+      ? button("将定稿 v" + version + " 交付给客户", "pub-client-final", doc.id + ":" + version)
+      : "";
+  }
+  function issueForm(title, submit, replacement) {
+    const members = getSpace().members || [];
+    if (!members.length) return toast("请先在空间成员中添加具名收件人。");
+    modal(title, select("指定收件人", "recipient", members.map((m) => [m.id, m.name])) +
+      '<label>有效期至（本地时间）<input required type="datetime-local" name="deadline"></label>' +
+      '<p>' + replacement + '</p>', async (f) => {
+        const id = await submit({
+          recipient: f.get("recipient"), expiresAt: new Date(f.get("deadline")).toISOString(),
+        });
+        history(get(id));
+      }, "创建客户链接");
+  }
   function history(p) {
     if (!p) {
       toast("发布不存在");
       return;
     }
     const controls = editable()
-      ? button("准备新版本", "pub-stage", p.id) +
+      ? (p.clientDelivery ? "" : button("准备新版本", "pub-stage", p.id)) +
         (p.active ? button("撤回发布", "pub-revoke", p.id) : "")
       : "";
     const events = {
@@ -153,16 +171,16 @@ export function createPublisher({
           " · " +
           esc(v.title) +
           "</b><small>" +
-          (live ? "当前在线" : wasLive ? "历史版本" : "待上线") +
+          (live ? (p.clientDelivery ? "定向交付" : "当前在线") : wasLive ? "历史版本" : "待上线") +
           " · " +
           (v.kind === "site" ? "静态站点" : "文本") +
           " · " +
           date(v.created) +
           '</small></div><div class="actions">' +
-          (p.active ? anchor(p, v.number, "预览") : "") +
+          (p.active && !p.clientDelivery ? anchor(p, v.number, "预览") : "") +
           (getState().localClient && getState().clientOrigin && p.active && wasLive
             ? button("交付此稿给客户", "pub-client-issue", p.id + ":" + v.number) : "") +
-          (editable() && !live
+          (editable() && !live && !p.clientDelivery
             ? button(
                 wasLive ? (p.active ? "回滚到此版" : "恢复上线") : "上线此版",
                 action,
@@ -176,11 +194,11 @@ export function createPublisher({
     modal(
       p.title,
       '<div class="docmeta">' +
-        (p.active ? "在线 · v" + p.current : "已撤回") +
+        (p.active ? (p.clientDelivery ? "定向交付 · v" : "在线 · v") + p.current : "已撤回") +
         '</div><div class="actionrow">' +
-        (p.active ? anchor(p, null, "打开固定地址") : "") +
+        (p.active && !p.clientDelivery ? anchor(p, null, "打开固定地址") : "") +
         controls +
-        (getState().localClient && getState().siteOrigin && p.active
+        (getState().localClient && getState().siteOrigin && p.active && !p.clientDelivery
           ? button(
               p.publicVersion === p.current
                 ? "关闭独立站点"
@@ -216,17 +234,21 @@ export function createPublisher({
   async function action(name, id) {
     const pub = get(id.split(":")[0]);
     switch (name) {
+      case "pub-client-final": {
+        const [docId, value] = id.split(":");
+        const version = Number(value);
+        return issueForm("交付定稿 v" + version, async (fields) => {
+          const id = await cmd("publish.deliverFinal", { ...fields, id: docId, version });
+          changeTab("globe");
+          return id;
+        }, "再次向同一收件人交付此稿会撤回其上一条链接，既有回执保留。");
+      }
       case "pub-client-issue": {
         const version = Number(id.split(":")[1]);
-        const members = getSpace().members || [];
-        if (!members.length) return toast("请先在空间成员中添加具名收件人。");
-        return modal("交付 v" + version, select("指定收件人", "recipient", members.map((m) => [m.id, m.name])) +
-          '<label>有效期至（本地时间）<input required type="datetime-local" name="deadline"></label>' +
-          '<p>重新交付给同一收件人会撤回其上一条链接，既有回执保留。</p>', async (f) => {
-            await cmd("publish.issueLink", { id: pub.id, expectedRevision: pub.revision, version,
-              recipient: f.get("recipient"), expiresAt: new Date(f.get("deadline")).toISOString() });
-            history(get(pub.id));
-          }, "创建客户链接");
+        return issueForm("交付 v" + version, async (fields) => {
+          await cmd("publish.issueLink", { ...fields, id: pub.id, expectedRevision: pub.revision, version });
+          return pub.id;
+        }, "重新交付给同一收件人会撤回其上一条链接，既有回执保留。");
       }
       case "pub-client-code": {
         const link = pub.clientLinks.find((r) => r.id === id.split(":")[1]);
@@ -344,5 +366,5 @@ export function createPublisher({
         return;
     }
   }
-  return { catalog, action };
+  return { catalog, action, finalDeliveryButton };
 }

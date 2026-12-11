@@ -5,7 +5,7 @@ import defaults from "./local-defaults.cjs";
 import { bridgeCommand } from "./bridges.mjs";
 import { augmentTask, invokeTool, manageTool } from "./toolbox.mjs";
 import { callReviewTool, connectorCommand, useConnector } from "./mcp-http.mjs";
-import { clientCopy, copyPage, manageClientLink, recordDecision } from "./client-receipts.mjs";
+import { clientCopy, copyPage, deliverFinal, manageClientLink, recordDecision } from "./client-receipts.mjs";
 import { allowSiteVersion, siteListener } from "./site-listener.mjs";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import {
@@ -78,7 +78,7 @@ import {
   servePublication,
 } from "./publications.mjs";
 import { workspaceChanges, deliveryChanges } from "./review.mjs";
-import { readLibrary, editLibrary, librarySummary } from "./library.mjs";
+import { readLibrary, editLibrary, finalizeLibrary, libraryCatalog } from "./library.mjs";
 import { execFileSync } from "node:child_process";
 import { addLoopIntake, applyCollectionCards, fdeContext, initializeLoops } from "./fde-loops.mjs";
 import {
@@ -657,6 +657,10 @@ function applyHostCommand(currentActor, op, params, requestId, guard) {
       key = connectorCommand(find(next.spaces, params.space), op, params);
     } else if (op.startsWith("tool.")) {
       key = manageTool(find(next.spaces, params.space), op, params);
+    } else if (op === "publish.deliverFinal") {
+      if (!currentActor.local || !pairing)
+        throw Error("请在已配置客户设备 HTTPS 配对的宿主电脑上操作。");
+      key = deliverFinal(find(next.spaces, params.space), params);
     } else if (op === "publish.issueLink" || op === "publish.withdrawLink") {
       if (!currentActor.local) throw Error("请在宿主电脑上管理客户链接。");
       if (op === "publish.issueLink" && !pairing) throw Error("请先配置客户设备的 HTTPS 配对入口。");
@@ -673,6 +677,8 @@ function applyHostCommand(currentActor, op, params, requestId, guard) {
       );
     } else if (op === "doc.transcript") {
       key = saveTranscript(find(find(next.spaces, params.space).docs, params.id), params);
+    } else if (op === "doc.finalize") {
+      key = finalizeLibrary(find(next.spaces, params.space), currentActor, params);
     } else if (op === "doc.edit" || op === "doc.restore") {
       key = editLibrary(find(next.spaces, params.space), op, params);
     } else if (op.startsWith("publish.")) {
@@ -1157,12 +1163,15 @@ async function handle(req, res, paired = false) {
         ...state,
         spaces: visibleSpaces.map((s) => {
           const shared = publicSpace(s, actor);
+          const canReviewPublications = ["owner", "admin"].includes(actor.role);
           return {
             ...shared,
             ...(paired ? { tasks: shared.tasks.map(sessionReferenceForPeer) } : {}),
             connectors: actor.local ? s.connectors || [] : [],
-            docs: s.docs.map(librarySummary),
-            publications: (s.publications || []).map((p) => publicationSummary(p, ["owner", "admin"].includes(actor.role))),
+            docs: libraryCatalog(s),
+            publications: (s.publications || [])
+              .filter((p) => !p.clientDelivery || canReviewPublications)
+              .map((p) => publicationSummary(p, canReviewPublications)),
           };
         }),
         actorId: actor.id,
