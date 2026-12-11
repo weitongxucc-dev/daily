@@ -94,8 +94,8 @@ try {
   const form = page.getByRole("dialog");
   await form.getByLabel("标题", { exact: true }).fill(title);
   await form.getByLabel("说明", { exact: true }).fill("对照 I-01 与 W-17 首次人工响应，审批后核算并交付。");
-  await form.getByLabel("任务类型", { exact: true }).selectOption("research");
-  await form.getByLabel("Agent", { exact: true }).selectOption("agent-investigator");
+  await form.getByRole("combobox", { name: "任务类型", exact: true }).selectOption("research");
+  await form.getByRole("combobox", { name: "Agent", exact: true }).selectOption("agent-investigator");
   await form.getByRole("button", { name: "创建任务" }).click();
   await heading(title).waitFor();
   const issue = (await call("listLocalIssues")).find(row => row.title === title);
@@ -169,7 +169,8 @@ try {
   stage = "恢复可见结果、同一 Evidence 入 Context";
   await launch();
   await openIssue(title);
-  await contextPanel().getByText(/W-17.csv/).waitFor();
+  await contextPanel().getByText("查看证据发现", { exact: true }).click();
+  await contextPanel().locator("p").filter({ hasText: "W-17.csv" }).waitFor();
   const context = await call("getContextPackage", contextId);
   assert.deepEqual(context.sourceIssueIds, [issueId]);
   assert.deepEqual(context.evidenceRefs, [evidenceId]);
@@ -185,6 +186,7 @@ try {
   assert.deepEqual(attempts(), [runId, runId]);
   assert.equal(savedEffects().length, 1);
   assert.equal(await page.locator(".run-target [data-status=completed]").count(), 1);
+  assert.equal(await control("批准并继续").count(), 0);
   const completionToasts = () => page.locator(".notifications .toast").filter({ hasText: runId + " · 已完成" }).count();
   assert.equal(await completionToasts(), 0);
   await page.locator(".run-target").getByText("审批与执行审计", { exact: true }).click();
@@ -248,6 +250,11 @@ try {
   assert.deepEqual((await call("listIssueEvidence", solution.id)).map(idOf), [evidenceId]);
   assert.equal((await call("getWorkspace")).workspace.id, workspaceId);
   assert.equal((await call("getContextPackage", contextId)).digest, approved.digest);
+  const approvedReplay = await call("approveRun", { runId });
+  assert.equal(approvedReplay.contextPackage.status, "approved");
+  assert.equal(approvedReplay.contextPackage.digest, approved.digest);
+  assert.equal(approvedReplay.contextPackage.version, approved.version);
+  assert.equal(savedEffects().length, 1);
   await view("交付物").click();
   await page.locator(".document-markdown").waitFor();
   assert.equal(await page.locator(".document-markdown").textContent(), exported);
@@ -278,7 +285,8 @@ try {
     contextDigest: approved.digest, solutionIssueId: solution.id, deliverableId: deliverable.id,
     materials, exportedSha256: sha256(exported),
     counts: { connectorAttempts: 2, physicalWrites: savedEffects().length, outputEvidence: finished.outputEvidenceIds.length,
-      durableCompletionEvents: completionEvents.length, completedConnectorCalls: completedCalls.length, repeatedCompletionToasts: 0 },
+      durableCompletionEvents: completionEvents.length, completedConnectorCalls: completedCalls.length,
+      visibleCompletionResults: 1, repeatedCompletionToasts: 0 },
     restartEdges: ["awaiting_approval", "failed_before_write", "write_committed_before_run_completion", "run_committed_before_renderer_reply"],
     audit: { runCompletion: completionEvents[0].eventId, evidence: evidenceAudit.map(idOf), context: contextAudit.map(idOf),
       solution: solutionAudit.id, deliverable: deliveryAudit.map(idOf) },

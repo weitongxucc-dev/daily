@@ -354,10 +354,13 @@ export class SingleAgentRunCoordinator {
       let savedEvidence: Evidence[];
       let output: JsonValue;
       try {
-        const signal = request.context.signal
-          ? AbortSignal.any([request.context.signal, controller.signal]) : controller.signal;
-        const callRequest = { capability: input.capability, input: request.input,
-          context: { ...request.context, runId: input.run.id, signal } };
+        const context = { ...request.context, runId: input.run.id };
+        const supportsCancellation = connectorCall.effect === "read" && connector.describe().capabilities
+          .some(capability => capability.name === input.capability && capability.supportsCancellation);
+        if (supportsCancellation) {
+          context.signal = context.signal ? AbortSignal.any([context.signal, controller.signal]) : controller.signal;
+        }
+        const callRequest = { capability: input.capability, input: request.input, context };
         const response = reconcile
           ? await connector.reconcile?.<unknown, TOutput>(callRequest)
           : await connector.call<unknown, TOutput>(callRequest);

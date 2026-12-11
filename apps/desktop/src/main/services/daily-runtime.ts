@@ -830,10 +830,12 @@ export class DailyRuntimeService {
       id, issueId: issue.id, objective: issue.description ?? issue.title, evidence: result.evidence,
       createdBy: run.agentId ?? issue.agentId ?? "agent-investigator", createdAt: new Date().toISOString(), runId: run.id,
     });
-    this.issues.update(issue.id, {
-      runIds: [...new Set([...issue.runIds, run.id])],
-      outputContextPackageIds: [...new Set([...issue.outputContextPackageIds, contextPackage.id])],
-    });
+    if (!issue.runIds.includes(run.id) || !issue.outputContextPackageIds.includes(contextPackage.id)) {
+      this.issues.update(issue.id, {
+        runIds: [...new Set([...issue.runIds, run.id])],
+        outputContextPackageIds: [...new Set([...issue.outputContextPackageIds, contextPackage.id])],
+      });
+    }
     return { ...result, contextPackage };
   }
 
@@ -1842,13 +1844,12 @@ function renderMarkdownDeliverable(title: string, contextPackage: ContextPackage
       (review?.resolution || conflict.resolution ? `\n  ${review?.resolution ?? conflict.resolution}` : "") +
       (selected ? `\n  采纳观点：${selected.statement.replaceAll("\n", "\n  ")}` : "");
   });
+  const runIds = [...new Set((contextPackage.conclusionSources ?? []).flatMap(source => source.runId ? [source.runId] : []))];
   const sources = [
     `Issue: ${issue.id}`, `Source Issues: ${contextPackage.sourceIssueIds.join(", ")}`,
     `Context Package: ${contextPackage.id} v${contextPackage.version}`, `Digest: ${contextPackage.digest}`,
     `Evidence: ${contextPackage.evidenceRefs.join(", ")}`,
-    ...((contextPackage.conclusionSources ?? []).some(source => source.runId) ? [
-      `Runs: ${[...new Set(contextPackage.conclusionSources!.flatMap(source => source.runId ? [source.runId] : []))].join(", ")}`,
-    ] : []),
+    ...(runIds.length ? [`Runs: ${runIds.join(", ")}`] : []),
   ];
   return [
     `# ${title}`, "## Objective", contextPackage.objective ?? "No objective recorded.",

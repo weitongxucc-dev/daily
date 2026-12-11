@@ -138,8 +138,22 @@ try {
   assert.equal(first.status, "awaiting_approval");
   assert.equal(second.status, "queued");
   assert.deepEqual(attempts().filter(id => [first.id, second.id].includes(id)), []);
+  writeFileSync(join(root, "fail-before-write"), "");
+  await launch();
+  await open(group.title);
+  await action("批准并继续").click();
+  await status(first.id, "failed");
+  assert.equal((await api("getRunAudit", first.id)).calls[0].error.code, "fixture_write_unavailable");
+  assert.equal(writes(first.id).length, 0);
+  await page.waitForFunction(async id =>
+    (await window.dailyDesktop.getSquadStatus(id)).squadRun.status === "failed", squad.squadRun.id);
+  rmSync(join(root, "fail-before-write"));
   await launch(true);
   await open(group.title);
+  await page.getByRole("button", { name: "重试小组执行", exact: true }).click();
+  await status(first.id, "awaiting_approval");
+  assert.deepEqual((await api("getSquadStatus", squad.squadRun.id)).childRuns.map(r => r.id), [first.id, second.id]);
+  assert.deepEqual(attempts().filter(id => [first.id, second.id].includes(id)), [first.id]);
   await action("批准并继续").waitFor();
   const exited = once(child, "exit");
   await action("批准并继续").click().catch(error => {
@@ -160,11 +174,11 @@ try {
   await status(first.id, "failed");
   await pane().locator(".inline-error").getByText("connector_outcome_unknown").waitFor();
   assert.equal(await action("重试 Run").count(), 0);
-  assert.deepEqual(attempts().filter(id => id === first.id), [first.id]);
+  assert.deepEqual(attempts().filter(id => id === first.id), [first.id, first.id]);
   renameSync(savedReceipt, join(effects, file));
   await action("核对写入回执").click();
   await status(first.id, "completed");
-  await verify(group, first.id);
+  await verify(group, first.id, 2);
   await pane().getByText("审批与执行审计").click();
   await pane().getByText("run.recovery_checked").waitFor();
   await snapshot("desktop-approval-recovered");
@@ -179,10 +193,10 @@ try {
   assert.deepEqual(after.childRuns.map(r => r.id), [first.id, second.id]);
   assert.deepEqual(after.childRuns.map(r => r.status), ["completed", "cancelled"]);
   await assert.rejects(api("approveRun", { runId: second.id }), /not awaiting approval/);
-  assert.deepEqual(attempts().filter(id => [first.id, second.id].includes(id)), [first.id]);
+  assert.deepEqual(attempts().filter(id => [first.id, second.id].includes(id)), [first.id, first.id]);
   assert.equal(writes(second.id).length, 0);
   assert.deepEqual(errors, []);
-  console.log("Squad", squad.squadRun.id, first.id, second.id, "落盘后崩溃恢复 1 次写入；取消子 Run 重启后 0 次写入");
+  console.log("Squad", squad.squadRun.id, first.id, second.id, "失败重启后重试，再于落盘后崩溃恢复，共 1 次写入；取消子 Run 重启后 0 次写入");
 } catch (error) {
   console.error(stage);
   throw error;

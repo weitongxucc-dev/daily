@@ -1,0 +1,60 @@
+{
+  "sourceCaseReferences": {
+    "fieldIssue": "13202c92-6c49-4001-afd0-ed4d6781acad",
+    "priorIssue05": "AI-7E42D4DD"
+  },
+  "workspaceId": "daily-workspace",
+  "projectId": "daily-project",
+  "researchIssueId": "AI-6A967B0F",
+  "runId": "dbcc17d0-cd3b-4d61-950d-f5dad52bdda1",
+  "approvedConnectorCallId": "dbcc17d0-cd3b-4d61-950d-f5dad52bdda1:local-files:inspect:retry:1",
+  "evidenceId": "evidence-640cde5a93d8bd90",
+  "contextId": "context-dbcc17d0-cd3b-4d61-950d-f5dad52bdda1",
+  "contextVersion": 3,
+  "contextDigest": "b22b13a5c07eb86f474cd2769d5a91971adae1ad88a6742963352f8d9d184428",
+  "solutionIssueId": "AI-89910F92",
+  "deliverableId": "deliverable-8cf26506-7130-47ff-81c2-3091032c1d99",
+  "materials": [
+    {
+      "name": "I-01.md",
+      "sha256": "169969ada01d0de78127997d955d3eb3af47735e8a32067b410fa1c01d113124"
+    },
+    {
+      "name": "W-17.csv",
+      "sha256": "b00f8ce573c33373a0e88f3687fdb362dbe8117ada9758b4c456f59757856822"
+    }
+  ],
+  "exportedSha256": "2802457ad99e0de7e6a3e0bd4722e441b6ced33d6e02d35cb3a77ca577047a86",
+  "counts": {
+    "connectorAttempts": 2,
+    "physicalWrites": 1,
+    "outputEvidence": 1,
+    "durableCompletionEvents": 1,
+    "completedConnectorCalls": 1,
+    "visibleCompletionResults": 1,
+    "repeatedCompletionToasts": 0
+  },
+  "restartEdges": [
+    "awaiting_approval",
+    "failed_before_write",
+    "write_committed_before_run_completion",
+    "run_committed_before_renderer_reply"
+  ],
+  "audit": {
+    "runCompletion": "dbcc17d0-cd3b-4d61-950d-f5dad52bdda1:completed:retry:1",
+    "evidence": [
+      "audit-evidence-33c4a0ee-6130-42b7-9588-a72253bce7b8"
+    ],
+    "context": [
+      "audit-context-created-context-dbcc17d0-cd3b-4d61-950d-f5dad52bdda1",
+      "audit-conflict-a7fcc37b-4536-4373-ac7e-9d139cf40142",
+      "audit:context-dbcc17d0-cd3b-4d61-950d-f5dad52bdda1:conflict-review:3:conflict-a7fcc37b-4536-4373-ac7e-9d139cf40142",
+      "audit-context-c2a0545f-f083-4fd6-814a-3087d973fe13"
+    ],
+    "solution": "audit-issue-created-AI-89910F92",
+    "deliverable": [
+      "audit-deliverable-deliverable-8cf26506-7130-47ff-81c2-3091032c1d99",
+      "audit-export-5d2cf995-a3fe-433f-a5cc-79bc53eba0f2"
+    ]
+  }
+}
