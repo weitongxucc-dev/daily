@@ -3,6 +3,7 @@ export function bridgesUI({
   space,
   room,
   modal,
+  settingsModal,
   button,
   esc,
   select,
@@ -42,9 +43,9 @@ export function bridgesUI({
   function settings() {
     const s = space(),
       rows = s.bridges || [];
-    modal(
+    settingsModal(
       "跨空间连接",
-      (rows.length
+      '<div data-bridge-list>' + (rows.length
         ? rows
             .map(
               (b) =>
@@ -60,7 +61,7 @@ export function bridgesUI({
             )
             .join("")
         : "<p>此空间还没有连接其他频道。</p>") +
-        (state().localClient ? button("连接两个频道", "cross.connect") : ""),
+        "</div>" + (state().localClient ? button("连接两个频道", "cross.connect") : ""),
     );
   }
   async function act(op, id) {
@@ -88,7 +89,7 @@ export function bridgesUI({
         toast("先创建第二个空间及一个公共频道");
         return;
       }
-      return modal(
+      return settingsModal(
         "连接两个频道",
         select(
           "当前空间频道",
@@ -111,7 +112,7 @@ export function bridgesUI({
       );
     }
     if (op === "cross.disconnect")
-      return modal(
+      return settingsModal(
         "解除跨空间连接",
         "<p>已送达的消息保留在各自频道。解除后将停止新的分享与回传。</p>",
         async () => {

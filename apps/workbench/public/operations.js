@@ -1,3 +1,4 @@
+import { settingsNavigation } from "./settings-search.js";
 const roles = {
   viewer: "访客",
   member: "协作者",
@@ -12,6 +13,7 @@ const dt = (ms) => {
 };
 export function operationsUI({
   state,
+  run,
   space,
   esc,
   btn,
@@ -42,7 +44,9 @@ export function operationsUI({
     if (!r.ok) throw Error(data.error);
     return data;
   }
-  async function settings() {
+  const navigation = settingsNavigation({ state, space, modal, run, home: settings, esc, btn, toast });
+  const section = navigation.section;
+  async function settings(query = navigation.currentQuery()) {
     const s = space(),
       role = state().actorRole;
     const island = local() && window.dailyIslandSettings;
@@ -58,7 +62,7 @@ export function operationsUI({
         "</small><p>" +
         esc(s.description || "") +
         "</p></div>" +
-        '<label>搜索设置<input type="search" id="settingsQuery" placeholder="例如：配对、用量、引擎" autofocus></label><div class="op-nav" id="settingsLinks">' +
+        '<div class="op-nav" id="settingsLinks">' +
         (manages() ? btn("空间名称与说明", "ops.profile") : "") +
         btn("空间成员", "ops.members") +
         btn("用量与费用估算","usage.open") +
@@ -71,17 +75,9 @@ export function operationsUI({
         (typeof islandEnabled === "boolean"
           ? btn(islandEnabled ? "隐藏灵动岛" : "显示灵动岛", "ops.island-toggle", islandEnabled ? "off" : "on")
           : "") +
-        '</div><p id="settingsEmpty" hidden>没有匹配的设置</p>',
+        '</div>',
     );
-    const input = document.getElementById("settingsQuery");
-    const controls = [...document.querySelectorAll("#settingsLinks button")];
-    input.oninput = () => {
-      const term = input.value.trim().toLowerCase();
-      for (const control of controls) {
-        control.hidden = !control.textContent.toLowerCase().includes(term);
-      }
-      document.getElementById("settingsEmpty").hidden = controls.some((control) => !control.hidden);
-    };
+    navigation.mount(query, true);
   }
   function reflectPermissions(container) {
     if (!state() || state().localClient) return;
@@ -157,7 +153,7 @@ export function operationsUI({
   }
   function members() {
     const s = space();
-    modal(
+    section(
       "空间成员",
       '<div class="op-line"><b>本机所有者</b><span>所有者</span></div>' +
         (s.members || [])
@@ -189,7 +185,7 @@ export function operationsUI({
       ["member", "发送消息、派单、答复和验收"],
       ["admin", "另可管理助手、频道、自动化与发布"],
     ];
-    modal(
+    section(
       m ? "编辑成员" : "添加成员",
       field("显示名称", "name", m?.name || "") +
         '<fieldset class="op-roles"><legend>空间权限</legend>' +
@@ -223,9 +219,9 @@ export function operationsUI({
       response = await fetch("/api/devices?space=" + s.id),
       data = await response.json();
     if (!response.ok) throw Error(data.error);
-    modal(
+    section(
       "配对与设备",
-      "<h3>已连接设备</h3>" +
+      "<h3 data-device-list>已连接设备</h3>" +
         (data.devices.length
           ? data.devices
               .map(
@@ -246,7 +242,7 @@ export function operationsUI({
           ? "<footer>" +
             btn("配对新设备", "ops.invite", "", "btn primary") +
             "</footer>"
-          : "<p>局域网 HTTPS 未启用。在宿主配置 TLS 证书和局域网地址后，可在这里签发配对码。</p>"),
+          : "<p data-pairing-requirements>局域网 HTTPS 未启用。在宿主配置 TLS 证书和局域网地址后，可在这里签发配对码。</p>"),
     );
   }
   function scheduleView() {
@@ -386,13 +382,20 @@ export function operationsUI({
     const s = space(),
       job = s.schedules.find((j) => j.id === id);
     switch (name) {
+      case "ops.search-back":
+        return settings(navigation.currentQuery());
       case "ops.settings":
         return settings();
+      case "ops.island": {
+        const visible = await window.dailyIslandSettings.visible();
+        return section("灵动岛", btn(visible ? "隐藏灵动岛" : "显示灵动岛",
+          "ops.island-toggle", visible ? "off" : "on"));
+      }
       case "ops.island-toggle":
         await window.dailyIslandSettings.visible(id === "on");
         return settings();
       case "ops.profile":
-        return modal(
+        return section(
           "空间名称与说明",
           field("空间名称", "name", s.name) +
             '<label>空间说明<textarea name="description" maxlength="1000">' +
@@ -408,7 +411,7 @@ export function operationsUI({
       case "ops.member":
         return member(id);
       case "ops.remove":
-        return modal(
+        return section(
           "移除 " + memberName(id),
           "成员的设备将失去此空间的访问权。",
           async () => {
@@ -420,7 +423,7 @@ export function operationsUI({
       case "ops.devices":
         return devices();
       case "ops.revoke":
-        return modal(
+        return section(
           "撤销设备访问",
           "设备需要重新配对才能访问空间。",
           async () => {
@@ -430,7 +433,7 @@ export function operationsUI({
           "撤销访问",
         );
       case "ops.invite":
-        return modal(
+        return section(
           "配对新设备",
           field("设备名称", "label") +
             select("以哪个成员访问", "member", [
@@ -445,7 +448,7 @@ export function operationsUI({
               space: s.id,
               ...Object.fromEntries(f),
             });
-            modal(
+            section(
               "一次性配对码",
               '<p>在受信设备上打开以下地址，三分钟内输入配对码。</p><p class="op-code">' +
                 esc(info.url) +
@@ -524,5 +527,5 @@ export function operationsUI({
         );
     }
   }
-  return { act, scheduleView, schedule, settings, reflectPermissions };
+  return { act, scheduleView, schedule, settings, section, reflectPermissions };
 }

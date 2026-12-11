@@ -21,7 +21,7 @@
 
 | Issue | 优先级 | 状态 | 试点交付 |
 | --- | --- | --- | --- |
-| [#32 跨宿主委派、授权与回传](https://github.com/weitongxucc-dev/daily/issues/32) | P1 | 进行中 | Windows 派单、macOS 取证的双机试点已通过，分支待评审。断线重发只开工一次，执行前撤权为零次开工，批准后撤销回传为零条送达。 |
+| [#32 跨宿主委派、授权与回传](https://github.com/weitongxucc-dev/daily/issues/32) | P1 | 首次响应试点通过 | Windows 派单、macOS 取证。断线重发只开工一次，执行前撤权为零次开工，批准后撤销回传为零条送达。离网审批修订另在 Windows 的两个独立宿主上复验。 |
 
 2026-12-11，Windows 与 MacBook Air 使用两个独立的 Daily 数据目录和 HTTPS 宿主，访谈 I-01 与工作簿 W-17 在受托端建档。第一次在 Mac 宿主停止时对同一话题重复派单，恢复后核对一次，批准前再次重启 Mac 宿主。原话题只收到一条汇总「W-17 首次人工响应 12 分钟，时限 30 分钟。证据 I-01、W-17」。另一名项目成员看不到这条记录。
 
@@ -35,14 +35,16 @@
 
 另用 Windows 上两个独立的 Electron 客户端核对桌面入口。在发起方原消息点「跨宿主派单」，在受托方的「工作空间设置 → 空间与组网」批准回传，核对回复关联原消息，再撤销执行授权，发起方随后读到执行已禁用。上表的跨机记录来自 Windows 与 macOS 两台宿主。
 
+双机试点后的独立复核发现，对端离网后，本端待审稿仍可能显示批准按钮。修订后，总览和设置搜索均按当前授权提供操作，宿主拒绝已知离网或撤权后的审批。离网确认仅统计未完成委派；新邀请表单可分别勾选执行与回传。Windows 双宿主 Electron 验证了这些交互，回环 HTTPS 配对客户端验证了管理员降级后原请求被拒绝。[双宿主桌面回归](../apps/workbench/test/space-network-ui.mjs) · [组网设置与身份回归](../apps/workbench/test/settings-pages.mjs)
+
 #16 先定义委派的来源、执行与回传空间。#32 在此基础上接通第二台宿主。#24 可以独立推进数据同步。现有设备配对面向同一宿主，公共频道桥接从同一宿主的空间集合取数，见 [bridges.mjs](../apps/workbench/bridges.mjs)。
 
 ### 二级入口复核后的开发安排
 
 | Issue | 优先级 | 状态 | 完成条件 |
 | --- | --- | --- | --- |
-| [#33 设置搜索到字段](https://github.com/weitongxucc-dev/daily/issues/33) | P1 | 待开始 | 从另一分区按字段名或别名搜索；用键盘选中后定位到字段。用两种身份核对可发现、可操作的范围。 |
-| [#34 从资料库找回可交付版本](https://github.com/weitongxucc-dev/daily/issues/34) | P1 | 待开始 | 同一项目放入草稿、定稿和过程截图，用工作区、来源会话、定稿状态筛选，打开命中稿并回到原会话。与 #29 共用一组客户签收样本。 |
+| [#33 设置搜索到字段](https://github.com/weitongxucc-dev/daily/issues/33) | P1 | 桌面验收通过 | Windows 上按字号、模型和组网字段定位。管理员在组网页降为协作者、访客后保留搜索词，原会话重送旧邀请和新编号请求均返回 403。[降级后的组网页](screenshots/settings-network-demoted.png) |
+| [#34 从资料库找回可交付版本](https://github.com/weitongxucc-dev/daily/issues/34) | P1 | 桌面验收通过 | 按工作区、来源会话、定稿状态找到 v2，归档来源后仍可回查。与 #29 联验时从命中稿直接交付，回执的文档 ID 与来源稿次均与该定稿一致。[联验记录](acceptance/issue29-client-receipts.md) |
 | [#35 现场小应用的草稿与发布版](https://github.com/weitongxucc-dev/daily/issues/35) | P2 | 待开始 | 在原对话引用已发布版本，另起新草稿交助手修改；修改与撤回后能核对旧交付版本和受众。复用 #27/#28 已有的预览与现场观察。 |
 
 [#11 的三处 Windows 回归中断](https://github.com/weitongxucc-dev/daily/issues/11#issuecomment-7551597327)已在功能分支修复。市场、运营和平台三条 Electron 脚本均从隔离空间跑到最后一步，另已复跑八页及窄屏检查。[消息操作实测](screenshots/message-actions.png)。目标 Mac、失败后跨进程恢复等仍由 #11/#20 跟踪。#33 可随桌面体验推进，#34 进入客户验收链，#35 待出现首个要持续改版的小应用后启动。模型实跑、规则同步、恢复通知、插件导入、工作区导入、PDF 实物和助手受众的验收分别已补入 #2、#4、#6、#7、#10、#12、#31。各入口实际走到的步骤见[二级入口复核](mira-daily-capability-matrix.md#二级入口复核)。
@@ -57,7 +59,7 @@
 | [#26 原话题进度与答复](https://github.com/weitongxucc-dev/daily/issues/26) | P0 | 进行中 | 多位助手收到同一条派活后，在原话题问进度能逐位得到宿主记录。读者能读结论、展开实际动作、打开对应稿次。 |
 | [#27 网页稿现场观察](https://github.com/weitongxucc-dev/daily/issues/27) | P0 | 进行中 | 顾问在指定静态网页稿上分别记录预期和实测，将支持、反证或局限带回对应问题；后续改稿仍可复核原观察。 |
 | [#28 验收运行中的网页](https://github.com/weitongxucc-dev/daily/issues/28) | P1 | 待开始 | 在 #27 的稿次和来源基础上，区分正在运行的服务与静态稿，验证可访问性、服务停止及重新连接后的行为。 |
-| [#29 客户签收指定稿次](https://github.com/weitongxucc-dev/daily/issues/29) | P1 | 待开始 | 客户看到的版本、实际签收人和时间可核对。内部修改或撤销链接后，历史签收仍指向当时的版本。 |
+| [#29 客户签收指定稿次](https://github.com/weitongxucc-dev/daily/issues/29) | P1 | 桌面验收通过 | Windows Electron 与独立客户会话通过回环 HTTPS 验收。内部写入 v3 后客户仍可引用 v2 的 W-17 原文签收；撤回后负责人能核对冻结的第 3 行、签收人和理由。[签收与退回记录](acceptance/issue29-client-receipts.md) |
 
 前三项在独立分支开发。真实模型的现场诊断仍由 #16 验收，macOS 的系统字体、窗口行为和发行签名分别由 #20、#21 验收。#27 的内部观察和 #29 的客户签收是两条独立记录。
 

@@ -495,6 +495,7 @@ const assets = new Map([
   ...[
     "island.js",
     "workspace-search.js",
+    "settings-search.js",
     "session-study.js",
     "agent-turn.js",
     "assistant-profile.js",
@@ -1193,6 +1194,7 @@ async function handle(req, res, paired = false) {
         requests: undefined,
         engines: available,
         localClient: !paired,
+        pairingEnabled: !paired && Boolean(pairing),
       });
     if (req.method === "GET" && path === "/api/events") {
       res.writeHead(200, {

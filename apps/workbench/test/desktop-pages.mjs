@@ -159,7 +159,8 @@ try {
   await page.locator("#query").fill("工作空间设置");
   await page.locator("#query").press("Enter");
   await page.locator("#settingsQuery").fill("用量");
-  assert.deepEqual(await page.locator("#settingsLinks button:visible").allTextContents(), ["用量与费用估算"]);
+  await page.locator("#settingsQuery").press("Enter");
+  assert.equal(await page.locator("[data-usage-summary]").evaluate(el => el === document.activeElement), true);
   await page.locator('#dialog [data-act="dismiss"]').first().click();
   stage = "证据检查规则";
   await nav("automation").click();

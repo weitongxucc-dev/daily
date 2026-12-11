@@ -39,6 +39,7 @@ export const glyphs = {
 };
 
 export function createShell({
+  settingsModal,
   S,
   state,
   icon,
@@ -582,7 +583,7 @@ export function createShell({
             button("插件", "tab", "plugins"),
         );
       case "desk.theme":
-        return modal(
+        return settingsModal(
           "外观",
           ["light", "dark", "auto"]
             .map((v, i) =>
