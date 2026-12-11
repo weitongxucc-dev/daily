@@ -9,6 +9,7 @@
     "start": "node host.mjs",
     "desktop": "electron .",
     "desktop:mac": "electron .",
+    "verify:mac": "node test/macos-electron.mjs",
     "build:win": "node build-win.mjs",
     "cli": "node cli.mjs",
     "test": "node --test --test-concurrency=1 test/*.test.mjs"
