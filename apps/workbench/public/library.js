@@ -13,6 +13,7 @@ export function createLibrary({
   cmd,
   toast,
   openDoc,
+  finalDeliveryButton,
 }) {
   const filters = new Map();
   const write = () => getState().actorRole !== "viewer";
@@ -239,6 +240,7 @@ export function createLibrary({
             esc(source.title) +
             "</h2>";
           detail.append(markdownPreview(source.body));
+          detail.insertAdjacentHTML("beforeend", finalDeliveryButton(d, rev));
           if (earlier.length) {
             const compare = document.createElement("section");
             compare.innerHTML =

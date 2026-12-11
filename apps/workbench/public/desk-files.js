@@ -74,6 +74,7 @@ export function createFilesPages({
   render,
   openDoc,
   library,
+  finalDeliveryButton,
   toast,
   sideHead,
   goTask,
@@ -388,7 +389,7 @@ export function createFilesPages({
                 "<span>" +
                 E(p.title) +
                 "</span><small>" +
-                (p.active ? "在线" : "已撤回") +
+                (p.active ? (p.clientDelivery ? "定向交付" : "在线") : "已撤回") +
                 "</small>",
               "df-navrow",
             ),
@@ -804,6 +805,7 @@ export function createFilesPages({
         pin ? " · 已定稿 v" + pin.revision : "") + '</p><div class="actions">' +
       (mayFinalize && !isFinal ? b("files.finalize", [d.id, rev, pin?.revision || ""].join(":"),
         "标为定稿", "标为定稿", "df-bordered") : "") +
+      finalDeliveryButton(d, rev) +
       (source ? b("files.source", source.id, "打开来源会话", "来源会话 · " + E(source.title), "df-bordered") : "") +
       b("files.review", d.id, "审阅原文", "审阅原文" +
       (d.comments?.length ? "（" + d.comments.length + "）" : ""), "df-bordered") +
