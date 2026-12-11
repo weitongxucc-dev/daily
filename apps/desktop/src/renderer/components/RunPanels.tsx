@@ -99,8 +99,9 @@ export function RunTarget({ run, agents, controls }: { run: RunRecord; agents: D
     return () => { active = false; };
   }, [run.id, run.status, run.finishedAt]);
   const canApprove = run.status === "awaiting_approval";
-  const canResume = run.status === "running" || run.error?.code === "connector_outcome_unknown";
-  const canCancel = controls.canCancel && audit?.canCancel && ["queued", "running", "awaiting_approval"].includes(run.status);
+  const canResume = run.status === "running" || run.error?.code === "connector_outcome_unknown" ||
+    (!run.squadRunId && ["queued", "dispatched"].includes(run.status));
+  const canCancel = controls.canCancel && audit?.canCancel && ["queued", "dispatched", "running", "awaiting_approval"].includes(run.status);
   const canRetry = controls.canRetry && run.approval?.status !== "rejected" && run.error?.retryable !== false &&
     ["failed", "cancelled", "blocked"].includes(run.status);
 

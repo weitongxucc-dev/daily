@@ -1058,6 +1058,7 @@ export class DailyRuntimeService {
       id: `audit-context-created-${saved.id}`, action: "context.created", entityType: "context_package",
       entityId: saved.id, issueId: input.issueId, actorId: input.createdBy, occurredAt: input.createdAt,
       details: { contextVersion: saved.version, contextDigest: saved.digest, evidenceIds: saved.evidenceRefs,
+        workspaceId: this.workspace.get().workspace.id,
         runIds: [...new Set((saved.conclusionSources ?? []).flatMap((source) => source.runId ? [source.runId] : []))] },
     });
     return saved;
@@ -1838,6 +1839,9 @@ function renderMarkdownDeliverable(title: string, contextPackage: ContextPackage
     `Issue: ${issue.id}`, `Source Issues: ${contextPackage.sourceIssueIds.join(", ")}`,
     `Context Package: ${contextPackage.id} v${contextPackage.version}`, `Digest: ${contextPackage.digest}`,
     `Evidence: ${contextPackage.evidenceRefs.join(", ")}`,
+    ...((contextPackage.conclusionSources ?? []).some(source => source.runId) ? [
+      `Runs: ${[...new Set(contextPackage.conclusionSources!.flatMap(source => source.runId ? [source.runId] : []))].join(", ")}`,
+    ] : []),
   ];
   return [
     `# ${title}`, "## Objective", contextPackage.objective ?? "No objective recorded.",

@@ -191,12 +191,14 @@ export class InMemoryRunStore implements RunStore {
     const current = this.runs.get(id);
     if (!current) throw new Error(`Run not found: ${id}`);
     if (current.status === 'queued') return this.get(id)!;
+    if (current.approval.status === 'rejected') throw new Error('Run approval was rejected');
     if (!['failed', 'cancelled', 'blocked'].includes(current.status)) {
       throw new InvalidRunTransitionError(current.status, 'queued');
     }
     this.transition(id, 'queued');
     const queued = this.runs.get(id)!;
-    const updated = { ...queued, retryCount: (queued.retryCount ?? 0) + 1, error: undefined, finishedAt: undefined, updatedAt: this.clock.now() };
+    const approval: Run['approval'] = queued.approval.required ? { required: true, status: 'pending' } : queued.approval;
+    const updated = { ...queued, approval, retryCount: (queued.retryCount ?? 0) + 1, error: undefined, finishedAt: undefined, updatedAt: this.clock.now() };
     this.runs.set(id, updated);
     this.appendEvent({ type: 'run.retrying', eventId: `${id}:retrying:${updated.retryCount}`, entityId: id, payload: { runId: id, retryCount: updated.retryCount, reason } });
     return this.get(id)!;
