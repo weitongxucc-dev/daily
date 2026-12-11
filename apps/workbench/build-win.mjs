@@ -61,6 +61,8 @@ const files = [
   "review.mjs",
   "planning.mjs",
   "delegation.mjs",
+  "review-write.mjs",
+  "response-time.mjs",
   "diagnostic-provider.mjs",
   "fde-loops.mjs",
   "fde-inputs.mjs",

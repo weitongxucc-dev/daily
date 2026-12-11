@@ -36,7 +36,7 @@ export async function indexReviewWorkbooks(folder, space, task, signal) {
       continue;
     }
     const { entries, truncated } = indexedSheet;
-    input.original = { kind: "sheet", sha: doc.blob.sha, entries };
+    input.original = { kind: "sheet", sha: doc.blob.sha, entries, ...(truncated && { truncated: true }) };
     input.body += "\n" + entries.map((e) => e.sheet + "!" + e.cell + " = " + e.quote).join("\n");
     if (truncated) input.body += "\n工作簿索引已截取，请分批核对。";
     indexed.push(input);
