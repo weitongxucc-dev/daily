@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { taskFileWorkspace } from "./library.mjs";
 import { chatPlan, lookupSources, progressBody } from "./chat-dispatch.mjs";
 import { taskTools } from "./toolbox.mjs";
 import { allowedFieldActions, effectiveFieldActions, fieldPermissions, profileFields, recordProfileChange } from "./public/assistant-profile.js";
@@ -207,6 +208,7 @@ export function makeTask(
 }
 export function complete(s, t, body, files = []) {
   const a = find(s.assistants, t.assistant);
+  const workspace = taskFileWorkspace(t, new Map(s.docs.map((d) => [d.id, d.fileWorkspace])));
   const doc = {
     id: id(),
     title: t.title,
@@ -214,6 +216,7 @@ export function complete(s, t, body, files = []) {
     files,
     created: now(),
     task: t.id,
+    ...(workspace && { fileWorkspace: workspace }),
     version: t.versions.length + 1,
     notes: [...t.notes],
   };
