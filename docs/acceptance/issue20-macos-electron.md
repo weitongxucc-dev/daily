@@ -2,6 +2,8 @@
 
 在目标 Mac 的图形登录会话中，从仓库根目录执行。需要 Node.js 22.15+，命令使用仓库锁定的 Electron 和 Playwright 版本。普通工作台从仓库根目录使用 `npm run workbench:desktop`。
 
+在 Finder 解压验收包后，也可双击 `docs/acceptance/Start-Daily-20.command`。它在这个验收包内安装依赖，启动同一组手工检查，并将结果写入验收包下的 `issue20-artifacts`。
+
 ```sh
 npm --prefix apps/workbench ci --workspaces=false
 DAILY_MAC_SMOKE_ARTIFACTS="$PWD/issue20-artifacts" npm --prefix apps/workbench run verify:mac -- --manual
@@ -20,5 +22,7 @@ DAILY_MAC_SMOKE_ARTIFACTS="$PWD/issue20-artifacts" npm --prefix apps/workbench r
 5. 仅在本机已有获准使用的 Claude Code 或 Codex 登录时，使用合成问题真实跑一轮。核对该问题的证据、图谱提案确认结果和原话题回复。记录实际引擎、运行状态和可核对的引用。遇到缺少登录、权限或引擎时，如实记录该项待验。
 
 ## 留证
+
+`darwin-session-restore.json` 记录 UTC 时间、平台、隔离宿主进程，以及关闭前后同一会话的空间、来源消息、待回复问题、执行轮次和任务数量。原生操作完成后正常退出，再查看 `darwin-manual.json` 各项实际结果。原生红灯、窗口拖动、焦点及 Finder 的操作仍需分别留证。
 
 保留终端输出的 platform、arch 和 Electron 版本。原生截图应能看到窗口按钮、岛在其他应用或桌面空间的位置，以及实际拖拽和回读。记录每项的结果与阻塞。Windows 可用 `node apps/workbench/test/macos-electron.mjs --windows-smoke` 核对渲染器、同宿主及返回原会话。Windows 输出与既往的 macOS Node 宿主验收均单独记录。

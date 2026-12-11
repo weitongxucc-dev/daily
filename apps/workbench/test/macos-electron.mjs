@@ -114,6 +114,12 @@ try {
   const island = await workbenchWindow(app, base, "/island.html");
   await island.locator("#headline").getByText(/待审批/).waitFor();
   const main = await app.browserWindow(page), islandWindow = await app.browserWindow(island);
+  // The host snapshot can arrive before the OS has applied the window's z-order.
+  const deadline = Date.now() + 10000;
+  while (!(await islandWindow.evaluate((win) => win.isVisible() && win.isAlwaysOnTop()))) {
+    if (Date.now() >= deadline) throw Error("灵动岛未显示或未置顶");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
   const errors = [];
   for (const w of [page, island]) w.on("pageerror", (error) => errors.push(error.message));
   const native = await app.evaluate(({ screen, BrowserWindow }, url) => {
@@ -130,7 +136,8 @@ try {
   assert.deepEqual(titlebar, { height: mac ? "40px" : "32px", drag: "drag" });
   assert.equal(native.island.y, native.workArea.y);
   assert.ok(Math.abs(native.island.x + native.island.width / 2 - native.bounds.x - native.bounds.width / 2) <= 1);
-  assert.ok(native.floating && native.visible);
+  assert.equal(native.visible, true, "灵动岛应可见");
+  assert.equal(native.floating, true, "灵动岛应保持置顶");
   assert.equal(native.focusable, false);
   if (mac) assert.equal(native.allSpaces, true);
 
@@ -139,11 +146,25 @@ try {
     assert.equal(await main.evaluate((win) => win.isVisible()), false);
     assert.equal(await islandWindow.evaluate((win) => win.isVisible()), true);
   }
+  await page.locator('#rail [data-id="tasks"]').click();
+  await page.locator('#side [data-act="task"][data-id="' + fixture.route.id + '"]').first().click();
+  const sessionTitle = page.locator("#main").getByText(fixture.title, { exact: true }).first();
+  await sessionTitle.waitFor();
+  const sessionState = async () => {
+    const current = await state();
+    const task = current.tasks.find((row) => row.id === fixture.route.id);
+    assert.ok(task?.question?.id && task.origin);
+    return { space: current.id, session: task.id, origin: task.origin, question: task.question.id,
+      epoch: task.epoch, status: task.status, tasks: current.tasks.length };
+  };
+  const before = await sessionState();
   await hideMain();
   await island.evaluate((route) => window.dailyIsland.open(route), fixture.route);
-  await page.locator("#main").getByText(fixture.title, { exact: true }).first().waitFor();
+  await sessionTitle.waitFor();
   assert.equal(await main.evaluate((win) => win.isVisible()), true);
-  assert.equal((await state()).tasks.find((task) => task.id === fixture.route.id).status, "waiting");
+  const after = await sessionState();
+  assert.equal(after.status, "waiting");
+  assert.deepEqual(after, before);
   if (mac) {
     await hideMain();
     await app.evaluate(({ app }) => app.emit("activate", {}));
@@ -151,18 +172,18 @@ try {
   }
   assert.deepEqual(errors, []);
 
+  const result = { verifiedAt: new Date().toISOString(), hostPid: host.pid, platform: process.platform,
+    arch: process.arch, electron: native.electron, mainWindow: mac ? "close-and-reopen" : "hide-and-reopen",
+    before, after, dockActivationEvent: mac, primaryDisplay: native.bounds, island: native.island };
   const output = process.env.DAILY_MAC_SMOKE_ARTIFACTS;
   if (output) {
     const dir = resolve(output);
     await mkdir(dir, { recursive: true });
     await page.screenshot({ path: join(dir, process.platform + "-workbench.png") });
     await island.screenshot({ path: join(dir, process.platform + "-turn-island.png") });
+    await writeFile(join(dir, process.platform + "-session-restore.json"), JSON.stringify(result, null, 2) + "\n");
   }
-  console.log(JSON.stringify({
-    platform: process.platform, arch: process.arch, electron: native.electron,
-    mainWindow: mac ? "close-and-reopen" : "hide-and-reopen", islandRoute: fixture.route.id,
-    dockActivationEvent: mac, primaryDisplay: native.bounds, island: native.island,
-  }));
+  console.log(JSON.stringify(result));
 
   if (manual && !closed) {
     console.log("原件 " + join(data, "W-17-合成原件.txt"));
@@ -181,14 +202,17 @@ try {
       row.title === "W-17-合成原件.txt");
     const original = drop && await fetch(base + "/media/" + drop.id);
     const answered = (id) => final.tasks.some((row) => row.id === id && !row.question);
-    console.log(JSON.stringify({ manual: {
+    const manualChecks = {
       quickChoiceRecorded: answered(fixture.choice),
       shortAnswerRecorded: answered(fixture.short),
       graphProposalAccepted: final.enterpriseGraph.nodes.some((row) => row.title === "首次人工响应"),
       finderFileReadBack: Boolean(original?.ok && await original.text() === evidenceText),
       fixtureConversationImported: final.tasks.some((row) => row.externalSession),
       realProviderDelivered: final.tasks.some((row) => ["codex", "claude"].includes(row.engine) && row.versions?.length),
-    } }));
+    };
+    console.log(JSON.stringify({ manual: manualChecks }));
+    if (output) await writeFile(join(resolve(output), "darwin-manual.json"),
+      JSON.stringify({ ...result, manual: manualChecks }, null, 2) + "\n");
   }
 } finally {
   try {
