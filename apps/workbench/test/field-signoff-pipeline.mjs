@@ -8,7 +8,7 @@ import { until } from "./network-fixture.mjs";
 
 const byId = (rows, id) => rows.find((row) => row.id === id);
 
-export async function prepareFieldDelivery(host) {
+export async function prepareFieldCase(host) {
   const initial = await host.snapshot();
   const channel = initial.channels.find((r) => !r.assistantId && !r.privateOwner && !r.private && !r.participantIds).id;
   const bytes = await readFile(new URL("./fixtures/i01-local-asr.wav", import.meta.url));
@@ -20,7 +20,7 @@ export async function prepareFieldDelivery(host) {
     channel, docs: [audio, workbook], text: "结合主管访谈与 W-17 日志核对首次人工响应，交付给客户复核。",
   });
   const item = await host.command("item.create", { channel, message: topic, title: "I-01 / W-17 首次响应核对", owner: "owner" });
-  const getItem = async () => byId((await host.snapshot()).items, item);
+
   const docById = async (id) => byId((await host.snapshot()).docs, id);
   assert.ok(!(await docById(audio)).original?.entries?.length, "原始录音须无预填转录");
   await host.command("doc.transcribe", { id: audio, expectedRevision: 1 });
@@ -33,10 +33,18 @@ export async function prepareFieldDelivery(host) {
   const segment = recording.original.entries[segmentIndex];
   assert.ok(segment.endSeconds > segment.seconds && segment.seconds >= 0);
 
+  return { channel, item, topic, audio, workbook, segment, segmentIndex, revision: recording.revision,
+    audioSha: recording.original.sha, workbookSha: (await docById(workbook)).blob.sha,
+    assistant: initial.assistants.find((a) => a.engine === "local").id, space: initial.id };
+}
+
+export async function prepareFieldDelivery(host, field, networkReceipt) {
+  const { channel, item, topic, audio, workbook, segment, segmentIndex, assistant, space } = field;
+  const getItem = async () => byId((await host.snapshot()).items, item);
   const reviewId = await host.command("item.inviteReviewer", {
-    id: item, assistant: initial.assistants.find((a) => a.engine === "local").id,
+    id: item, assistant,
     text: "核对 W-17 的首次人工响应并保留原件锚点。", docs: [audio, workbook],
-    revisions: { [audio]: recording.revision, [workbook]: 1 },
+    revisions: { [audio]: field.revision, [workbook]: 1 },
   });
   const readReview = async () => {
     const state = await host.snapshot();
@@ -75,6 +83,10 @@ export async function prepareFieldDelivery(host) {
   assert.match(byId(state.docs, saved.evidence).body, /W-17.*09:00.*09:12/);
   const { submittedAt, respondedAt, minutes, limit } = saved.result;
   assert.deepEqual([submittedAt, respondedAt, minutes, limit], ["09:00", "09:12", 12, 30]);
+  const remote = byId(byId(state.channels, channel).messages, networkReceipt);
+  assert.equal(remote.reply, topic);
+  assert.ok(remote.networkJob);
+  assert.ok(remote.body.includes(minutes + " 分钟，时限 " + limit + " 分钟"));
   const timeLine = "W-17 提交 " + submittedAt + "，首次人工响应 " + respondedAt + "，用时 " + minutes + " 分钟。";
   const summary = timeLine + " 此样本在 " + limit + " 分钟时限内，整体超时率待补样本。";
   const decision = await host.command("item.decideReview", {
@@ -101,7 +113,7 @@ export async function prepareFieldDelivery(host) {
     channel, reply: topic, docs: [doc], text: "W-17 核对稿 v2 已定稿，交由客户核对首次响应时间。",
   });
   await host.command("doc.edit", { id: doc, title, expectedRevision: 2, body: "内部 v3：待补全当日其余样本。" });
-  return { space: initial.id, item, topic, channel, deliveryMessage, audio, workbook, reviewId, task: task.id, write,
+  return { space, item, topic, channel, deliveryMessage, networkReceipt, audio, workbook, reviewId, task: task.id, write,
     evidence: saved.evidence, toolReceipt: saved.receipt, decision, doc, revision: 2,
     publication, link, recipient, line: 3, quote: timeLine };
 }

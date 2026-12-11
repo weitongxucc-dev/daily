@@ -5,8 +5,7 @@ const reason = "已核对 W-17 的 09:00 提交和 09:12 首次人工响应。";
 const evidence = (line) => line.includes("09:00") && line.includes("09:12");
 const copyPath = (link) => "/client-copy/" + encodeURIComponent(link);
 
-export async function serveFieldDelivery(host, mailbox, wait, { prepareFieldDelivery, verifyFieldReceipt }) {
-  const field = await prepareFieldDelivery(host);
+export async function serveFieldDelivery(host, mailbox, wait, field, verifyFieldReceipt) {
   assert.equal(Number(field.revision), 2);
   assert.ok(Number.isSafeInteger(Number(field.line)) && Number(field.line) > 0 && evidence(field.quote));
   const publication = async () => {
@@ -48,7 +47,7 @@ export async function serveFieldDelivery(host, mailbox, wait, { prepareFieldDeli
   assert.equal(doc.libraryFinal?.revision, 2);
   console.log(JSON.stringify({ signoff: {
     space: field.space, item: field.item, topic: field.topic, audio: field.audio, workbook: field.workbook,
-    doc: field.doc, revision: 2, publication: field.publication,
+    networkReceipt: field.networkReceipt, decision: field.decision, doc: field.doc, revision: 2, publication: field.publication,
     recipient: receipt.actorId, line: receipt.line, quote: receipt.quote, readAt, signedAt: receipt.at,
   } }));
   mailbox.set("clientVerified", true);

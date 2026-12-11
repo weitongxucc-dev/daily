@@ -20,7 +20,9 @@ node apps/workbench/test/network-field.mjs target ./binding.json MAC_IPV4 --depa
 
 ## 联合验证 #29/#34
 
-两端启动时都用 `--integrated`。Windows 的 `apps/workbench/test/field-signoff-pipeline.mjs` 提供 `prepareFieldDelivery(host)`。它负责生成、定稿和交付同一份 v2，并将内部资料继续编辑到 v3。Mac 通过测试绑定的 HTTPS 读取本次具名客户配对码，使用 Daily 客户专用会话打开实际交付页，并引用正文中含 09:00 和 09:12 的行签收。Windows 从发布记录核对回执的成员、文档 ID、稿次、原文行、阅读和签收时间。
+两端都使用 `--integrated`。Windows 来源端先转写合成 I-01，再在同一条原消息、同一张事项和同一份 W-17 上分别测试四种授权。四个连接分别用于成功回传、撤回回传权、执行前撤权、待审时离网。重试和重连后逐个核对 Run 和回执数量。受托端从包内导入同一合成录音及人工标注，并生成同一工作簿。来源端用两份原件的 SHA-256 核对输入一致。
+
+来源端用成功返回原话题的回执和本地复核证据核对首次响应分钟数，再定案交付 v2，内部继续编辑至 v3。Mac 使用具名客户测试会话签收 v2 的第 3 行。Windows 核对签收人、文档 ID、版本、行号、引文及阅读和签收时间。
 
 现场模式输出两个设备的平台和源码指纹，以及委派和签收记录的可对照 ID。测试过程中的配对码、会话 cookie、绑定文件和设备证书不入 Git。若用 `DAILY_FIELD_ALLOW_LOOPBACK=1` 在同一台机器跑开发自检，输出会标记 `field:false`。
 
@@ -28,7 +30,7 @@ node apps/workbench/test/network-field.mjs target ./binding.json MAC_IPV4 --depa
 
 Windows 来源宿主从无转录的 I-01 开始，使用本地 Faster Whisper 识别主管对超时的回忆。审查同时引用录音第 9 至 17 秒和 W-17 工作表「记录」的 B2、C2。负责人批准写入后，宿主把证据和回执回复到原话题，定案据此记录首次响应为 12 分钟，整体超时率仍待补样本。[转写与原件定位](issue23-local-interview-transcription.md)
 
-同机两个独立 Windows 宿主已完成整条回归。工单 `a3fad692-f05a-4358-aedf-83fefe991900` 的话题为 `b18cc1ea-3223-4f51-b865-9218918e0b91`，交付文档为 `b0c15f1c-7087-4872-a5aa-0ba2907c8abf`。内部已写到 v3 时，具名客户测试会话签收了冻结 v2 的第 3 行「W-17 提交 09:00，首次人工响应 09:12，用时 12 分钟。」这次运行的现场标记为 `field:false`。
+两个独立 Windows 宿主完成了同单联合回归。工单 `91769094-e2cb-444b-9cee-eb3044cad263`、原话题 `21859110-22c7-4282-bd84-1dc7b8d3837d`。待审离网后重连保持同一 Run、零回传。另一授权断线重发只开工一次，得到原话题回执 `0b7e7280-77ef-425a-965d-596b2c135930`。执行前撤权为零次开工，回传前撤权为零次送达。内部已写到 v3 时，具名客户测试会话签收了文档 `9576078e-8382-47d2-b590-b07693a10acc` 冻结 v2 的第 3 行「W-17 提交 09:00，首次人工响应 09:12，用时 12 分钟。」这次运行的现场标记为 `field:false`。
 
 Windows 便携版另用 W-17 在实际文件写入和回执发布之间终止宿主。恢复并重送批准后，实际写入、Evidence、原话题回执的计数各为 1。取消后重启再重送，三项新增计数均为 0。[恢复后的桌面](../screenshots/review-write-recovered.png)
 
