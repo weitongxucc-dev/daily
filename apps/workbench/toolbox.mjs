@@ -51,7 +51,8 @@ export async function invokeTool(id, text, signal) {
     {
       stdio: ["pipe", "pipe", "ignore"],
       windowsHide: true,
-      env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
+      // This bundled worker only reads its JSON-RPC input and uses Node built-ins.
+      env: { ELECTRON_RUN_AS_NODE: "1" },
     },
   );
   const lines = createInterface({ input: child.stdout }),

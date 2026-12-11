@@ -22,7 +22,7 @@ createInterface({input:process.stdin}).on("line",line=>{
       send({id,result:{protocolVersion:1}});break;
     case "session/new":
       assert.deepEqual(params.mcpServers,[]);
-      if(process.env.KIMI_TEST_AUTH)return send({id,error:{code:-32000,message:"authentication"}});
+      if(process.argv.includes("--fixture-login-expired"))return send({id,error:{code:-32000,message:"authentication"}});
       send({id,result:{sessionId:"s",modes:{currentModeId:"auto",availableModes:[{id:"auto"},{id:"default"}]}}});break;
     case "session/set_mode":
       assert.equal(params.modeId,"default");manual=true;send({id,result:{}});break;
@@ -58,8 +58,9 @@ test("Kimi 真实子进程管道，配置助手、选模型、拒绝工具请求
     assert.equal(await execute(task,null,dir,AbortSignal.timeout(12000),line=>log.push(line)),"已检查");
     assert(log.includes("Kimi 工具权限请求已拒绝"));
     assert.throws(()=>sessionModel("kimi","","high"),/推理/);
-    const denied=await kimiTurn(kimiCommand(),{cwd:dir,prompt:"检查文本",signal:AbortSignal.timeout(10000),
-      env:{...process.env,KIMI_TEST_AUTH:"1"}}).catch(err=>err);
+    const expired = kimiCommand();
+    expired.args.push("--fixture-login-expired");
+    const denied=await kimiTurn(expired,{cwd:dir,prompt:"检查文本",signal:AbortSignal.timeout(10000)}).catch(err=>err);
     assert.match(denied.message,/需要登录/);
     const controller=new AbortController();
     await assert.rejects(kimiTurn(kimiCommand(),{cwd:dir,prompt:"检查文本",signal:controller.signal,report:()=>controller.abort()}),/已中止/);

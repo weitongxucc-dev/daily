@@ -50,6 +50,7 @@ const files = [
   "engines.mjs",
   "scanner.mjs",
   "engine-events.mjs",
+  "provider-env.mjs",
   "worktrees.mjs",
   "file-desk.mjs",
   "pairing.mjs",

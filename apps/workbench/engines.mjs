@@ -12,6 +12,7 @@ import { engineEvents, unknownModel } from "./engine-events.mjs";
 import { modelUnavailable } from "./public/agent-turn.js";
 import { kimiCommand, kimiTurn } from "./kimi.mjs";
 import { resolveLocalAgent } from "./scanner.mjs";
+import { providerEnvironment } from "./provider-env.mjs";
 
 export const availability = () =>
   Object.fromEntries(
@@ -20,15 +21,6 @@ export const availability = () =>
       name === "local" || Boolean(resolveLocalAgent(name)),
     ]),
   );
-function launchEnvironment(target) {
-  // Windows environment keys are case-insensitive. Supply a single PATH.
-  return {
-    ...Object.fromEntries(
-      Object.entries(process.env).filter(([key]) => key.toUpperCase() !== "PATH"),
-    ),
-    PATH: target.searchPath,
-  };
-}
 const originalInstructions = "你负责用已经提供的附件文字核对事实。以下就是本轮全部获准资料，已经由宿主读取。只用提供的文字，不调用工具、终端、文件或联网，不模拟任何工具调用。证据不足时直接向委托人说明缺哪份资料、哪些判断尚不能成立。使用普通 Markdown 写出核对结果，每处所用原话或表值逐字引用对应的【出处序号.条目】标记。";
 
 export function promptFor(task, previous) {
@@ -145,7 +137,6 @@ async function executeEngine(task, previous, cwd, signal, report, registerSteer,
       throw new Error("本机未找到 Kimi Code CLI，请安装后继续或选择其他引擎。");
     return kimiTurn(target, {
       cwd,
-      env: launchEnvironment(target),
       signal,
       report,
       model: task.model,
@@ -202,7 +193,6 @@ async function executeEngine(task, previous, cwd, signal, report, registerSteer,
       registerSteer,
       measure,
       tools,
-      launchEnvironment(target),
     );
   }
   const args = [
@@ -224,7 +214,7 @@ async function executeEngine(task, previous, cwd, signal, report, registerSteer,
   return await new Promise((resolve, reject) => {
     const child = spawn(target.command, [...target.args, ...args], {
       cwd,
-      env: { ...launchEnvironment(target), ...(mcp ? { ENABLE_TOOL_SEARCH: "false" } : {}) },
+      env: { ...providerEnvironment("claude", target), ...(mcp ? { ENABLE_TOOL_SEARCH: "false" } : {}) },
       windowsHide: true,
       stdio: ["pipe", "pipe", "pipe"],
     });
