@@ -37,3 +37,15 @@ test("组网索引显示当前身份可用的邀请字段和连接操作", () =>
   link.left = true;
   assert.deepEqual(search("admin", "撤销执行"), []);
 });
+
+test("回传审批搜索与受托端的当前授权一致", () => {
+  const link = { id: "peer-a", side: "target", peer: "项目现场", accepted: true, execute: true,
+    returns: true, jobs: [{ id: "review-1", ticket: "W-17", state: "review" }] };
+  const project = { ...space, channels: [], network: { links: [link] } };
+  const approvals = () => matchSettings(settingFields({ actorRole: "admin" }, project, false), "批准回传");
+  assert.equal(approvals().length, 1);
+  link.presence = { online: true, state: "joined", execute: true, returns: false };
+  assert.deepEqual(approvals(), []);
+  link.presence = { online: true, state: "left" };
+  assert.deepEqual(approvals(), []);
+});

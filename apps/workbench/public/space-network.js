@@ -4,17 +4,33 @@ export const networkRooms = (space) => space.channels.filter((room) =>
 export const canSetUpNetwork = (state, space) => networkAdmin(state) && Boolean(space.network?.card) &&
   networkRooms(space).length > 0;
 
+function authorizationReason(link, action) {
+  if (link.left) return "本空间已离网";
+  if (link.presence?.state === "left") return "对端已离网";
+  if (!link.accepted) return "等待对端接受邀请";
+  if (link.presence?.state === "invited") return "对端尚未确认组网";
+  if (!link.execute) return "本空间执行未授权";
+  if (link.presence?.state === "joined" && !link.presence.execute) return "对端执行未授权";
+  if (action === "return") {
+    if (!link.returns) return "本空间回传未授权";
+    if (link.presence?.state === "joined" && !link.presence.returns) return "对端回传未授权";
+  }
+  return "";
+}
+
 export function networkLinkActions(link) {
   if (link.left) return [];
   const actions = [];
-  if (link.execute) actions.push(["撤销执行授权", "mesh.revokeExecute", link.id]);
-  if (link.returns) actions.push(["撤销回传授权", "mesh.revokeReturn", link.id]);
+  if (link.presence?.state !== "left") {
+    if (link.execute) actions.push(["撤销执行授权", "mesh.revokeExecute", link.id]);
+    if (link.returns) actions.push(["撤销回传授权", "mesh.revokeReturn", link.id]);
+  }
   actions.push(["离网", "mesh.leave", link.id]);
   return actions;
 }
 
-export const canReleaseNetworkJob = (link, job) => link.side === "target" && !link.left &&
-  link.returns && link.execute && job.state === "review";
+export const canReleaseNetworkJob = (link, job) => link.side === "target" &&
+  job.state === "review" && !authorizationReason(link, "return");
 
 export function spaceNetworkUI({ state, space, room, modal, settingsModal, button, esc, select, field, cmd, reload }) {
   const admin = () => networkAdmin(state());
