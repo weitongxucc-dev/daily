@@ -41,6 +41,7 @@ import {
   now,
 } from "./model.mjs";
 import { execute, availability } from "./engines.mjs";
+import { pumpReviewWrites, reviewWriteCommand, reviewWriteItem, reviewWriteOperations } from "./review-write.mjs";
 import { budgetUsed, DiagnosticBudgetStop, reserveDiagnostic, runDiagnostic } from "./diagnostic-provider.mjs";
 import { failureNotice } from "./public/agent-turn.js";
 import { effectiveFieldActions } from "./public/assistant-profile.js";
@@ -403,7 +404,9 @@ function executionAvailable() {
   return false;
 }
 function pump() {
-  if (!executionAvailable()) return;
+  const canExecute = executionAvailable();
+  pumpReviewWrites({ folder, state, change, canExecute });
+  if (!canExecute) return;
   for (const s of state.spaces)
     for (const t of s.tasks) {
       if (running.has(t.id) && t.status !== "running")
@@ -475,7 +478,7 @@ function pump() {
 }
 function tick() {
   network?.pump();
-  if (!executionAvailable()) return;
+  if (!license.status().canExecute) return pump();
   const time = Date.now();
   if (
     state.spaces.some((s) => s.schedules.some((j) => j.active && j.at <= time))
@@ -621,6 +624,7 @@ function applyHostCommand(currentActor, op, params, requestId, guard) {
       op,
       params,
     );
+  if (reviewWriteOperations.has(op)) reviewWriteItem(find(state.spaces, params.space), params.id, currentActor.id);
   delete params.actorId;
   delete params.actorName;
   delete params.sourceMessage;
@@ -656,6 +660,8 @@ function applyHostCommand(currentActor, op, params, requestId, guard) {
         op,
         params,
       );
+    } else if (reviewWriteOperations.has(op)) {
+      key = reviewWriteCommand(find(next.spaces, params.space), op, params);
     } else if (op.startsWith("mesh.")) {
       key = network.command(next, currentActor, op, params);
     } else if (op.startsWith("cross.")) {

@@ -88,6 +88,31 @@ $env:DAILY_TEST_DIAGNOSIS_MODEL = 'daily-review'
 node apps/workbench/test/desktop-pages.mjs
 ```
 
+## 工单复核写入审批
+
+在原话题打开关联事项。邀请本地审查助手并授权有转录的访谈和 XLSX 台账。台账第一行需包含「工单」「提交」「首次人工响应」「时限（分钟）」，同一工单须唯一。审查交付后，在「协助审查 → 申请本机写入」填入工单编号并选台账。事项负责人或代为确认的委派人可核对待审批卡上的提交时间、首次响应时间、时限、工作表和单元格，然后批准或取消。
+
+宿主将批准后的复核写入数据目录的 `approved-review-writes/<写入编号>.json`。重启后可以从原话题继续处理同一编号。写入成功时，宿主一次性登记一份 Evidence 并在同一原话题回复回执。出现「写入失败」时，卡片显示错误码和原因。确认未写入时可重试，结果待确认时可核对已有回执。卡片保留处理人、状态和时间。
+
+`POST /api/command` 的写入作业沿用事项权限和 `requestId`。每个命令返回 `id`，即写入编号。
+
+| `op` | `params` |
+| --- | --- |
+| `item.requestReviewWrite` | `{ space, id: itemId, reviewId, doc: workbookDocId, ticket: "W-17" }` |
+| `item.approveReviewWrite` | `{ space, id: itemId, write: writeId }` |
+| `item.cancelReviewWrite` | `{ space, id: itemId, write: writeId }` |
+| `item.retryReviewWrite` | `{ space, id: itemId, write: writeId }` |
+
+从 `GET /api/state` 的 `spaces[].items[].reviewWrites[]` 读取 `status`、`history`、`source`、`result`、`error`、`evidence` 与 `receipt`。W-17 验收输入的台账第 2 行记录 09:00 提交、09:12 首次人工响应、时限 30 分钟。Evidence 内容由 `GET /files/<evidence>` 读取，`receipt` 指向原话题的回复消息。当前写入工具面向宿主管理的本地台账。
+
+Windows 桌面验收使用隔离宿主和合成台账。脚本依次验证待审批时重启、文件落盘后回传前中断、重复批准、取消再重启、写入失败和冲突文件。复跑需要 Python 3 并已安装工作台桌面依赖。可设置 `MIRADESK_TEST_SCREENSHOTS` 保存截图。[待审批](../../docs/screenshots/review-write-awaiting.png) · [恢复后的 Evidence 和回执](../../docs/screenshots/review-write-recovered.png)
+
+```powershell
+npm.cmd --prefix apps/workbench run build:win
+$env:MIRADESK_TEST_EXE = (Resolve-Path 'apps/workbench/release/Daily-0.4.0-win-x64/Daily.exe').Path
+node apps/workbench/test/review-write-ui.mjs
+```
+
 ## 本机对话导入
 
 打开会话侧栏的「扫描并导入本机对话」，选中 Claude Code 或 Codex 的项目与会话，再导入当前空间。在会话详情中可查看首句摘要和近期对话预览，或通过事项的「关联会话」把它加入闭环。导入会话按原项目目录分组，续聊时在 Daily 的独立工作目录中携带脱敏摘要和近期片段运行。发送续聊仍需有效邀请码和对应引擎的可用账号。

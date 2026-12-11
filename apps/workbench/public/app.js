@@ -1417,7 +1417,7 @@ function goTask(id) {
 }
 function jump(id) {
   requestAnimationFrame(() =>
-    document.getElementById("msg-" + id)?.scrollIntoView({ block: "center" }),
+    (document.getElementById("thread-msg-" + id) || document.getElementById("msg-" + id))?.scrollIntoView({ block: "center" }),
   );
 }
 function openDoc(id) {
@@ -2832,7 +2832,7 @@ function renderThreadDock() {
       .map(
         (m) => {
           const delivery = messageDelivery(m);
-          return '<article class="threadmsg"><b>' +
+          return '<article class="threadmsg" id="thread-msg-' + esc(m.id) + '"><b>' +
           esc(m.author) +
           "</b> <time>" +
           time(m.at) +
@@ -3350,6 +3350,7 @@ const planning = planningUI({
   select,
   head,
   goRoom,
+  openThread: (id) => act("thread", id),
   goTask,
   jump,
   render,

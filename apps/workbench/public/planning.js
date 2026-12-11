@@ -25,6 +25,7 @@ export function planningUI({
   select,
   head,
   goRoom,
+  openThread,
   goTask,
   jump,
   render,
@@ -129,6 +130,49 @@ export function planningUI({
       },
     };
   }
+  const writeStates = {
+    awaiting_approval: "待审批", approved: "已批准，等待本机执行", writing: "本机写入中",
+    reconciling: "正在核对回执", completed: "已写入并回传", canceled: "已取消",
+    failed: "写入失败", uncertain: "结果待确认",
+  };
+  function reviewWorkbooks(review, run) {
+    return (run?.inputs || []).filter(input => {
+      const doc = space().docs.find(d => d.id === input.id);
+      return input.original?.kind === "sheet" && input.original.entries.length && !input.original.truncated &&
+        !input.body.endsWith("工作簿索引已截取，请分批核对。") && doc &&
+        review.grants.some(grant => !grant.revoked && grant.doc === doc.id && grant.revision === (doc.revision || 1));
+    });
+  }
+  function reviewWrites(item, review, run, open) {
+    const mayWrite = canWrite() && item.mayDecideReview;
+    const request = mayWrite && open && run?.versions.length && reviewWorkbooks(review, run).length
+      ? btn("申请本机写入", "plan.requestReviewWrite", item.id + ":" + review.id) : "";
+    const cards = (item.reviewWrites || []).filter(write => write.review === review.id).map(write => {
+      const { status, result, source } = write;
+      const key = item.id + ":" + write.id;
+      const controls = mayWrite ? [
+        ...(open && status === "awaiting_approval" ? [btn("批准写入", "plan.approveReviewWrite", key)] : []),
+        ...(["awaiting_approval", "approved", "failed"].includes(status) ? [btn("取消写入", "plan.cancelReviewWrite", key)] : []),
+        ...(status === "failed" && open ? [btn("重试写入", "plan.retryReviewWrite", key)] : []),
+        ...(status === "uncertain" ? [btn("核对已有回执", "plan.retryReviewWrite", key)] : []),
+      ].join("") : "";
+      const doc = space().docs.find(d => d.id === source.doc);
+      const audit = write.history.map(event => "<li>" + esc(new Date(event.at).toLocaleString("zh-CN") +
+        " · " + (event.actor === "host" ? "本机宿主" : ownerName(event.actor)) +
+        " · " + writeStates[event.status] + (event.code ? " · " + event.code : "")) + "</li>").join("");
+      return '<section data-review-write="' + esc(write.id) + '"><h4>' + esc(write.ticket + " · " + writeStates[status]) +
+        "</h4><p>" + esc(result.submittedAt + " 提交 → " + result.respondedAt + " 首次响应 · " +
+          result.minutes + " 分钟 / 时限 " + result.limit + " 分钟") + "</p><p>" +
+        esc((doc?.title || "工作簿") + " v" + source.revision + " · " + source.sheet + "!" + source.cells.join("、")) +
+        "</p><small>写入编号 " + esc(write.id) + "</small>" +
+        (write.error ? '<p role="status">' + esc(write.error.code + " · " + write.error.message) + "</p>" : "") +
+        (write.evidence ? '<div>' + btn("查看证据", "doc", write.evidence) +
+          btn("查看原话题回执", "plan.writeReceipt", key) + "</div>" : "") +
+        (controls ? '<div class="actionrow">' + controls + "</div>" : "") +
+        "<details><summary>审批与恢复记录</summary><ol>" + audit + "</ol></details></section>";
+    }).join("");
+    return request || cards ? "<section><h4>本机写入审批</h4>" + request + cards + "</section>" : "";
+  }
   function detail(item) {
     if (!item) return toast("事项不存在");
     const task = item.task && space().tasks.find((t) => t.id === item.task);
@@ -174,6 +218,7 @@ export function planningUI({
         "<p>" + esc(review.text) + "</p>" + receipt + toolReceipts + (evidence ? "<ul>" + evidence + "</ul>" : "") +
         (run ? btn("查看审查会话", "plan.task", run.id) : "") +
         (run?.versions.length ? btn("查看审查意见", "doc", run.versions.at(-1)) : "") +
+        reviewWrites(item, review, run, open) +
         (open && item.mayDecideReview && review.grants.length && run?.versions.length ?
           btn("负责人定案", "plan.decision", item.id + ":" + review.id) : "") +
         (manage ? btn("撤销审查邀请", "plan.cancelDelegation", item.id + "::" + review.id) : "") + "</li>";
@@ -437,6 +482,36 @@ export function planningUI({
   async function act(name, id) {
     const item = itemBy((id || "").split(":")[0]);
     switch (name) {
+      case "plan.requestReviewWrite": {
+        const review = item.reviews.find(r => r.id === id.split(":")[1]);
+        const run = space().tasks.find(t => t.id === review.task);
+        const options = reviewWorkbooks(review, run).map(input => [input.id, input.title]);
+        modal("申请本机写入",
+          '<label>工单编号<input name="ticket" placeholder="W-17" maxlength="25" required></label>' +
+          select("已授权工作簿", "doc", options, options[0]?.[0]) +
+          '<p>批准后将响应复核写入宿主管理的台账，并在原话题发送回执。</p><p role="alert" data-form-error></p>',
+          async form => {
+            await cmd("item.requestReviewWrite", { id: item.id, reviewId: review.id,
+              doc: form.get("doc"), ticket: String(form.get("ticket")).trim().toUpperCase() });
+            detail(itemBy(item.id));
+          }, "提交审批");
+        return;
+      }
+      case "plan.approveReviewWrite":
+      case "plan.cancelReviewWrite":
+      case "plan.retryReviewWrite": {
+        await cmd(name.replace("plan.", "item."), { id: item.id, write: id.split(":")[1] });
+        detail(itemBy(item.id));
+        return;
+      }
+      case "plan.writeReceipt": {
+        const write = item.reviewWrites.find(w => w.id === id.split(":")[1]);
+        close();
+        goRoom(item.channel);
+        await openThread(write.receipt);
+        jump(write.receipt);
+        return;
+      }
       case "plan.decision":
         decisionForm(item, item.reviews.find((r) => r.id === id.split(":")[1]));
         return;
