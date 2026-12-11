@@ -59,6 +59,8 @@ export function synchronizePrivacy(s) {
       register(m);
       inherits(m, room.id);
       inherits(m, m.forward?.id);
+      for (const id of m.bundle?.ids || []) inherits(m, id);
+      for (const hit of m.lookup || []) inherits(m, hit.doc || hit.id);
       inherits(m, m.reply);
       for (const id of [m.task, m.relatedTask, m.artifact, ...(m.docs || [])])
         inherits(m, id);
@@ -161,6 +163,7 @@ export function scopedSpace(s, actorId) {
     items: (s.items || []).filter(visible),
     loops: (s.loops || []).filter((loop) => !loop.deletedAt).map((loop) => ({
       ...loop,
+      ...(loop.createdFromMessage && !visible(loop.createdFromMessage) ? { createdFromMessage: null } : {}),
       intakeMessages: loop.intakeMessages.filter(visible),
     })),
     schedules: s.schedules.filter(visible),
@@ -198,16 +201,22 @@ export function authorizeContent(s, actorId, op, p) {
   const msg = (id) => allowed(room?.messages.find((m) => m.id === id));
   const source = msg(p.origin) || msg(p.message) || msg(p.reply);
   const current = msg(p.id);
+  if (op === "message.consultAnswer" && current?.consult?.recipient !== actorId)
+    deny("只允许被请教的成员答复");
   const sameAudience = (privateOwner, targetOwner) => {
     if (privateOwner && privateOwner !== targetOwner)
       deny("私信内容不能分享到此位置");
   };
+  if (op === "message.emote") {
+    sameAudience(get(p.doc)?.privateOwner, room?.privateOwner);
+    sameAudience(source?.privateOwner, room?.privateOwner);
+  }
   if (op === "message.forward" || op === "message.toSession")
     sameAudience(
       current?.privateOwner || room?.privateOwner,
       get(p.to)?.privateOwner,
     );
-  if (op === "message.send" || op === "task.create") {
+  if (op === "message.send" || op === "message.post" || op === "task.create") {
     for (const id of p.docs || [])
       sameAudience(get(id)?.privateOwner, room?.privateOwner);
     if (source) sameAudience(source.privateOwner, room?.privateOwner);

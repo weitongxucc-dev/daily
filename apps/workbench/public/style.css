@@ -19,12 +19,27 @@
   --rail: #f3f3f5;
   --railtext: #5a5c63;
   accent-color: var(--accent);
-  font:
-    14px/1.55 system-ui,
-    -apple-system,
-    "PingFang SC",
-    "Microsoft YaHei UI",
-    sans-serif;
+  --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI",
+    "PingFang SC", "Noto Sans SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
+  --font-code: "Cascadia Mono", Consolas, "SFMono-Regular", Menlo, "Liberation Mono",
+    "Microsoft YaHei UI", monospace;
+  --type-caption: .75rem;
+  --type-secondary: .8125rem;
+  --type-ui: .875rem;
+  --type-reading: 1rem;
+  --type-section: 1.125rem;
+  --type-title: 1.25rem;
+  --type-input: .9375rem;
+  --leading-title: 1.3;
+  --leading-reading: 1.75;
+  --space-row: .5rem;
+  --space-inset: .75rem;
+  --space-section: 1.5rem;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  font-family: var(--font-ui);
+  font-size: 100%;
+  line-height: 1.5;
 }
 :root[data-theme="light"] {
   color-scheme: light;
@@ -65,6 +80,9 @@
     --rail: #1e1f23;
     --railtext: #c5c6cd;
   }
+}
+body, dialog {
+  font-size: var(--type-ui);
 }
 body {
   margin: 0;
@@ -114,7 +132,7 @@ svg {
 small,
 time {
   color: var(--mute);
-  font-size: 12px;
+  font-size: var(--type-caption);
 }
 h1,
 h2,
@@ -123,15 +141,18 @@ p {
   margin: 0;
 }
 h1 {
-  font-size: 19px;
-  line-height: 1.4;
+  font-size: var(--type-title);
+  line-height: var(--leading-title);
+  font-weight: var(--weight-semibold);
 }
 h2 {
-  font-size: 24px;
-  line-height: 1.4;
+  font-size: var(--type-section);
+  line-height: var(--leading-title);
+  font-weight: var(--weight-semibold);
 }
 h3 {
-  font-size: 14px;
+  font-weight: var(--weight-semibold);
+  font-size: var(--type-ui);
 }
 button svg {
   vertical-align: middle;
@@ -186,7 +207,7 @@ button svg {
   color: inherit;
 }
 .railitem small {
-  font-size: 10px;
+  font-size: 0.625rem;
   color: inherit;
 }
 .railitem.on,
@@ -206,7 +227,7 @@ button svg {
   height: 30px;
   display: grid;
   place-items: center;
-  font-size: 12px;
+  font-size: var(--type-caption);
 }
 .sidebar {
   background: var(--panel);
@@ -233,7 +254,7 @@ button svg {
   margin-left: auto;
 }
 .spacebtn b {
-  font-size: 15px;
+  font-size: 0.9375rem;
 }
 .spacemark,
 .avatar,
@@ -271,14 +292,14 @@ button svg {
   gap: 7px;
   align-items: center;
   color: var(--mute);
-  font-size: 12px;
+  font-size: var(--type-caption);
 }
 .searchbtn svg {
   width: 15px;
 }
 .searchbtn kbd {
   margin-left: auto;
-  font: 10px monospace;
+  font: var(--type-caption)/1.35 var(--font-code);
   border: 1px solid var(--border);
   border-radius: 3px;
   padding: 0 3px;
@@ -303,7 +324,7 @@ button svg {
   gap: 8px;
 }
 .groupname {
-  font-size: 12px;
+  font-size: var(--type-caption);
   color: var(--mute);
   padding: 0 8px 5px;
   justify-content: space-between;
@@ -354,13 +375,13 @@ button svg {
   white-space: nowrap;
 }
 .room small {
-  font-size: 11px;
+  font-size: var(--type-secondary);
 }
 .avatar {
   width: 34px;
   height: 34px;
   border-radius: 10px;
-  font-weight: 650;
+  font-weight: var(--weight-semibold);
   background: var(--soft);
   color: var(--mute);
 }
@@ -378,7 +399,7 @@ button svg {
   margin: auto 15px 13px;
   padding-top: 16px;
   border-top: 1px solid var(--border);
-  font-size: 11px;
+  font-size: 0.6875rem;
   color: var(--mute);
   display: flex;
   align-items: center;
@@ -437,9 +458,9 @@ main {
   background: var(--paper);
   border: 1px solid var(--border);
   padding: 6px 11px;
-  font-size: 12px;
+  font-size: var(--type-caption);
   text-decoration: none;
-  font-weight: 550;
+  font-weight: var(--weight-medium);
 }
 .btn:hover,
 .chip:hover {
@@ -511,6 +532,7 @@ textarea {
   width: 100%;
   resize: none;
   background: transparent;
+  font-size: var(--type-input);
   line-height: 1.6;
 }
 .composer:focus-within {
@@ -521,7 +543,7 @@ textarea {
 }
 .composefoot small {
   margin-left: auto;
-  font-size: 10px;
+  font-size: var(--type-caption);
 }
 .send {
   width: 30px;
@@ -531,7 +553,7 @@ textarea {
 .textbtn {
   padding: 3px 6px;
   color: var(--mute);
-  font-size: 12px;
+  font-size: var(--type-caption);
 }
 .textbtn svg {
   width: 15px;
@@ -542,7 +564,7 @@ textarea {
   background: var(--accent2);
   padding: 4px 7px;
   border-radius: 5px;
-  font-size: 12px;
+  font-size: var(--type-caption);
 }
 .message {
   display: flex;
@@ -558,8 +580,12 @@ textarea {
   gap: 10px;
   margin-bottom: 4px;
 }
+.byline b {
+  font-weight: var(--weight-semibold);
+}
 .byline time {
-  font-size: 10px;
+  font-size: var(--type-caption);
+  font-variant-numeric: tabular-nums;
 }
 .prose,
 .docbody {
@@ -573,14 +599,6 @@ textarea {
 }
 .quote svg {
   width: 12px;
-}
-.msgtools {
-  display: flex;
-  gap: 4px;
-  opacity: 0.62;
-}
-.message:hover .msgtools {
-  opacity: 1;
 }
 .taskcard {
   display: grid;
@@ -599,7 +617,7 @@ textarea {
 }
 .cardtop {
   color: var(--mute);
-  font-size: 11px;
+  font-size: 0.6875rem;
 }
 .cardtop > svg {
   width: 15px;
@@ -617,7 +635,7 @@ textarea {
 }
 .status,
 .chip {
-  font-size: 11px;
+  font-size: var(--type-caption);
   border-radius: 6px;
   padding: 3px 7px;
   background: var(--soft);
@@ -644,7 +662,7 @@ textarea {
 }
 .chip {
   border: 1px solid transparent;
-  font-size: 12px;
+  font-size: var(--type-caption);
 }
 .chip.active {
   background: var(--accent2);
@@ -664,7 +682,7 @@ textarea {
   min-width: 0;
 }
 .record p {
-  font-size: 13px;
+  font-size: var(--type-secondary);
   color: var(--mute);
   margin: 3px 0;
 }
@@ -686,7 +704,7 @@ textarea {
   overflow-wrap: anywhere;
 }
 .sectiontitle {
-  font-size: 12px;
+  font-size: var(--type-caption);
   color: var(--mute);
   margin-bottom: 12px;
 }
@@ -740,7 +758,7 @@ textarea {
   padding: 18px 15px;
 }
 .ig h3 {
-  font-size: 12px;
+  font-size: var(--type-caption);
   color: var(--mute);
   margin: 0 0 10px;
 }
@@ -761,10 +779,10 @@ textarea {
   gap: 2px;
 }
 .count b {
-  font-size: 22px;
+  font-size: var(--type-title);
 }
 .count small {
-  font-size: 10px;
+  font-size: 0.625rem;
 }
 .person {
   padding: 6px 0;
@@ -772,10 +790,10 @@ textarea {
 .person .avatar {
   width: 28px;
   height: 28px;
-  font-size: 12px;
+  font-size: var(--type-caption);
 }
 .person b {
-  font-size: 12px;
+  font-size: var(--type-caption);
 }
 .awaiting {
   display: block;
@@ -817,7 +835,7 @@ dialog footer {
 }
 dialog label {
   display: grid;
-  font-weight: 550;
+  font-weight: var(--weight-medium);
   gap: 5px;
   margin: 12px 0;
 }
@@ -834,7 +852,7 @@ dialog select[multiple] {
   min-height: 70px;
 }
 .docbody {
-  font: inherit;
+  font: 400 var(--type-reading)/1.65 var(--font-ui);
   max-height: 52vh;
   overflow: auto;
   background: var(--bg);
@@ -845,7 +863,7 @@ dialog select[multiple] {
 .settingrow,
 .searchresult small {
   color: var(--mute);
-  font-size: 12px;
+  font-size: var(--type-caption);
 }
 .settingrow {
   justify-content: space-between;
@@ -963,7 +981,7 @@ body.collapsed #shell.hiddenInspect {
     gap: 5px;
   }
   .panehead h1 {
-    font-size: 16px;
+    font-size: var(--type-reading);
   }
   .panehead small {
     max-width: 36vw;
@@ -980,7 +998,7 @@ body.collapsed #shell.hiddenInspect {
     margin: 7px 9px 12px;
   }
   .composefoot small {
-    font-size: 9px;
+    white-space: normal;
   }
   .record {
     flex-wrap: wrap;
@@ -992,13 +1010,13 @@ body.collapsed #shell.hiddenInspect {
     padding: 12px 3px;
   }
   .detailview h2 {
-    font-size: 19px;
+    font-size: 1.1875rem;
   }
   .events li {
     gap: 7px;
   }
   .railitem small {
-    font-size: 9px;
+    font-size: 0.5625rem;
   }
   .taskcard {
     padding: 10px;
@@ -1017,7 +1035,7 @@ body.collapsed #shell.hiddenInspect {
     margin: 5px 9px 0;
     padding: 4px 8px;
     color: var(--accent);
-    font-size: 12px;
+    font-size: var(--type-caption);
   }
 }
 .pinned {
@@ -1055,7 +1073,7 @@ dialog footer {
 .mailtab {
   border-radius: 6px;
   padding: 5px 7px;
-  font-size: 12px;
+  font-size: var(--type-caption);
   color: var(--mute);
 }
 .mailtab.current,
@@ -1070,7 +1088,7 @@ dialog footer {
 .mailfilters button {
   border-radius: 5px;
   color: var(--mute);
-  font-size: 11px;
+  font-size: 0.6875rem;
   padding: 3px 6px;
 }
 .mailfilters button[aria-pressed="true"] {
@@ -1079,7 +1097,7 @@ dialog footer {
   outline: 1px solid var(--border);
 }
 .mailhint {
-  font-size: 12px;
+  font-size: var(--type-caption);
   color: var(--mute);
   margin: 6px 16px;
 }
@@ -1093,7 +1111,7 @@ dialog footer {
   border-radius: 9px;
   background: var(--accent);
   color: var(--accent-ink);
-  font-size: 10px;
+  font-size: 0.625rem;
 }
 .room .unreadpill {
   margin-left: auto;
@@ -1147,20 +1165,20 @@ dialog footer {
   margin: 2px 3px 2px 0;
   background: var(--soft);
   border-radius: 6px;
-  font-size: 12px;
+  font-size: var(--type-caption);
 }
 .reaction.mine {
   background: var(--accent2);
   outline: 1px solid var(--line);
 }
 .reactionbar .reaction {
-  font-size: 17px;
+  font-size: 1.0625rem;
 }
 .maildivider {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 11px;
+  font-size: 0.6875rem;
   color: var(--accent);
   margin: 8px 0 16px;
 }
@@ -1179,7 +1197,7 @@ dialog footer {
   margin-bottom: 12px;
 }
 .threadpane .prose {
-  font-size: 13px;
+  font-size: var(--type-secondary);
 }
 #threadForm {
   margin-top: 14px;
@@ -1187,7 +1205,7 @@ dialog footer {
 #threadForm label {
   display: grid;
   gap: 5px;
-  font-size: 12px;
+  font-size: var(--type-caption);
   font-weight: 600;
 }
 #threadForm textarea {
@@ -1241,7 +1259,7 @@ dialog footer {
   background: var(--soft);
 }
 .item-column h3 {
-  font-size: 14px;
+  font-size: var(--type-ui);
   margin: 0 0 12px;
 }
 .item-column h3 small {
@@ -1260,7 +1278,7 @@ dialog footer {
 }
 .item-card small,
 .session-items small {
-  font-size: 12px;
+  font-size: var(--type-caption);
   color: var(--mute);
 }
 .item-card .recordlink,
@@ -1286,7 +1304,7 @@ dialog footer {
 .poll-card small,
 .poll-fields small,
 .poll-card em {
-  font-size: 12px;
+  font-size: var(--type-caption);
   color: var(--mute);
   font-style: normal;
 }
@@ -1348,7 +1366,7 @@ dialog label.poll-check input {
   border: 1px solid var(--border);
   border-radius: 5px;
   padding: 3px 5px;
-  font-size: 12px;
+  font-size: var(--type-caption);
 }
 .op-summary {
   margin: 0 0 16px;
@@ -1443,7 +1461,7 @@ dialog label[hidden] {
   border-radius: 7px;
   background: var(--panel);
   color: var(--mute);
-  font-size: 12px;
+  font-size: var(--type-caption);
 }
 .composer .license-notice {
   margin-bottom: 8px;
@@ -1471,5 +1489,5 @@ dialog label[hidden] {
 .license-error {
   margin: 0;
   color: var(--ink);
-  font-size: 12px;
+  font-size: var(--type-caption);
 }

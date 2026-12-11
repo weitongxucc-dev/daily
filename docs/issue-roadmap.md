@@ -17,6 +17,44 @@
 | [DAILY-023](https://github.com/weitongxucc-dev/daily/issues/23) | P1 | 待开始 | FDE 现场采集连接器增强（录音本地转写 ASR 与企业只读 MCP 模板） | 支持访谈录音导入并转为带时间戳原文（本地 ASR 或可配置 Provider，保留原始音频与分段锚点）；提供常用企业只读业务 MCP 快速模板（飞书/钉钉文档、只读数据库、工单/ERP）并接入采集卡与图谱提案。 |
 | [DAILY-024](https://github.com/weitongxucc-dev/daily/issues/24) | P2 | 待开始 | 多设备与团队可选云同步（衔接 `DAILY-017` 云端设计） | 保持本地优先与断网可读导出，按企业空间增量同步问题闭环、企业流程图谱、话题与产物索引；凭据与私钥始终留存本地 `safeStorage` 永不上云；验证跨设备查看同一证据。 |
 
+### 空间与组网
+
+| Issue | 优先级 | 状态 | 试点交付 |
+| --- | --- | --- | --- |
+| [#32 跨宿主委派、授权与回传](https://github.com/weitongxucc-dev/daily/issues/32) | P1 | 待开始 | 顾问从原话题向客户宿主派发只读取证，按成员和方向授权。两台独立宿主分别验证在线但未入网、离线重连、执行前撤权及回传前撤权，核对执行次数和汇总的实际收件范围。 |
+
+#16 先定义委派的来源、执行与回传空间。#32 在此基础上接通第二台宿主。#24 可以独立推进数据同步。现有设备配对面向同一宿主，公共频道桥接从同一宿主的空间集合取数，见 [bridges.mjs](../apps/workbench/bridges.mjs)。
+
+### 二级入口复核后的开发安排
+
+| Issue | 优先级 | 状态 | 完成条件 |
+| --- | --- | --- | --- |
+| [#33 设置搜索到字段](https://github.com/weitongxucc-dev/daily/issues/33) | P1 | 待开始 | 从另一分区按字段名或别名搜索；用键盘选中后定位到字段。用两种身份核对可发现、可操作的范围。 |
+| [#34 从资料库找回可交付版本](https://github.com/weitongxucc-dev/daily/issues/34) | P1 | 待开始 | 同一项目放入草稿、定稿和过程截图，用工作区、来源会话、定稿状态筛选，打开命中稿并回到原会话。与 #29 共用一组客户签收样本。 |
+| [#35 现场小应用的草稿与发布版](https://github.com/weitongxucc-dev/daily/issues/35) | P2 | 待开始 | 在原对话引用已发布版本，另起新草稿交助手修改；修改与撤回后能核对旧交付版本和受众。复用 #27/#28 已有的预览与现场观察。 |
+
+[#11 的三处 Windows 回归中断](https://github.com/weitongxucc-dev/daily/issues/11#issuecomment-7551597327)已在功能分支修复。市场、运营和平台三条 Electron 脚本均从隔离空间跑到最后一步，另已复跑八页及窄屏检查。[消息操作实测](screenshots/message-actions.png)。目标 Mac、失败后跨进程恢复等仍由 #11/#20 跟踪。#33 可随桌面体验推进，#34 进入客户验收链，#35 待出现首个要持续改版的小应用后启动。模型实跑、规则同步、恢复通知、插件导入、工作区导入、PDF 实物和助手受众的验收分别已补入 #2、#4、#6、#7、#10、#12、#31。各入口实际走到的步骤见[二级入口复核](mira-daily-capability-matrix.md#二级入口复核)。
+
+### 从原话题到现场验收
+
+八页和 61 条技巧的入口见[逐项对照表](mira-daily-capability-matrix.md)。对照 Mira 0.0.883 的会话和资料页，可以看到三种不同的阅读任务：扫列表找人、读助手结论、打开交付物核对原文。Daily 把这三步接到同一个现场问题上，分别用以下验收条件跟踪。
+
+| Issue | 优先级 | 状态 | 可由用户验证的行为 |
+| --- | --- | --- | --- |
+| [#25 中文排版与密度](https://github.com/weitongxucc-dev/daily/issues/25) | P0 | 进行中 | Windows 已复测八个页面。消息名称、摘要、时间分级；助手回复在默认字号为 16px/28px，放大至 125% 为 20px/35px。窄屏验证标题层级和正文溢出。[消息](screenshots/workbench-chat-typography.png) · [助手回复](screenshots/workbench-agent-turn.png)。macOS 留在 #20 实机核对。 |
+| [#26 原话题进度与答复](https://github.com/weitongxucc-dev/daily/issues/26) | P0 | 进行中 | 多位助手收到同一条派活后，在原话题问进度能逐位得到宿主记录。读者能读结论、展开实际动作、打开对应稿次。 |
+| [#27 网页稿现场观察](https://github.com/weitongxucc-dev/daily/issues/27) | P0 | 进行中 | 顾问在指定静态网页稿上分别记录预期和实测，将支持、反证或局限带回对应问题；后续改稿仍可复核原观察。 |
+| [#28 验收运行中的网页](https://github.com/weitongxucc-dev/daily/issues/28) | P1 | 待开始 | 在 #27 的稿次和来源基础上，区分正在运行的服务与静态稿，验证可访问性、服务停止及重新连接后的行为。 |
+| [#29 客户签收指定稿次](https://github.com/weitongxucc-dev/daily/issues/29) | P1 | 待开始 | 客户看到的版本、实际签收人和时间可核对。内部修改或撤销链接后，历史签收仍指向当时的版本。 |
+
+前三项在独立分支开发。真实模型的现场诊断仍由 #16 验收，macOS 的系统字体、窗口行为和发行签名分别由 #20、#21 验收。#27 的内部观察和 #29 的客户签收是两条独立记录。
+
+| Issue | 优先级 | 状态 | 成员页验收 |
+| --- | --- | --- | --- |
+| [#31 助手档案、现场权限与动态](https://github.com/weitongxucc-dev/daily/issues/31) | P0 | 进行中 | 管理员保存模型、经验和现场权限，成员从可见工作回原会话。收回采集卡或图谱提案权限后，宿主在写入前重查。配置记录可核对修改者、版本和授权变化。 |
+
+从 Windows 便携包的「成员」可复跑[助手设置](screenshots/assistant-settings.png)和[配置变更记录](screenshots/assistant-activity.png)。目前「学到的」由管理员确认并写入；按助手控制可委派对象与回传来源属于 [#16](https://github.com/weitongxucc-dev/daily/issues/16) 的协同验收。后台提醒预算和独立收件箱仍待设计。
+
 ## 核心包与早期桌面原型任务索引（`packages/` & `apps/desktop/`）
 
 > 以下任务维护 `packages/contracts`、`packages/runtime`、`packages/connectors` 与早期 `apps/desktop/` 原型；其中已合并至统一工作台路线或在 `main` 上达标的项已同步更新状态。
@@ -44,7 +82,7 @@
 | [DAILY-009](https://github.com/weitongxucc-dev/daily/issues/9) | 进行中 | 软件开发交付连接器 | 已补齐 GitHub 写入 Transport（分支、PR、CI Checks）与 Artifact/Verification Store，待补齐真实端到端 UI 验收。 |
 | [DAILY-010](https://github.com/weitongxucc-dev/daily/issues/10) | 进行中 | 多项目与桌面工作区管理 | `apps/desktop` 已支持 Project 切换与持久化；`apps/workbench` 已支持多空间隔离与并行问题闭环，待补跨项目迁移验收。 |
 | [DAILY-011](https://github.com/weitongxucc-dev/daily/issues/11) | 进行中 | 桌面真实验收和回归套件 | 已完成 Node 级 IPC sender 校验与验收计划文档；真实 macOS Electron 实机验收并入 `DAILY-020`。 |
-| [DAILY-012](https://github.com/weitongxucc-dev/daily/issues/12) | 待开始 | 交付物扩展 | 在 Markdown 稳定后再增加 Docx、PDF 或 PPTX，并保持 Evidence、版本和审计关系（P2，不作为首版条件）。 |
+| [DAILY-012](https://github.com/weitongxucc-dev/daily/issues/12) | 进行中 | 交付物扩展 | 工作台功能分支已有 Word 文档、Excel 表格导出和稿次批注。可复跑 `office-export.test.mjs`；PDF、PPTX 的交付导出与版本审计仍待验收。 |
 | [DAILY-016](https://github.com/weitongxucc-dev/daily/issues/16) | 待开始 | 打通 A1–A2 真实 AI 参谋诊断链路与委派协同逻辑 | 在统一工作台 FDE 闭环（`DAILY-019`）与核心领域模型（`DAILY-014`）基础上，完成真实案例的连续诊断、反证修订与委派协同实机验收。 |
 | [DAILY-017](https://github.com/weitongxucc-dev/daily/issues/17) | 待开始 | 落地 Supabase 云端权威数据层与本地/云端双 Runtime 架构 | 设计文档见 `docs/superpowers/specs/2026-12-07-cloud-supabase-design.md`；与统一工作台的可选云同步路线统一由 `DAILY-024` 衔接推进。 |
 | [DAILY-018](https://github.com/weitongxucc-dev/daily/issues/18) | 进行中 | 建立内部 FDE 运营体系（试点 SOP、效果指标埋点、模板资产化与数据合规治理） | `12ebccb` 已输出 `docs/operations/` 全部三份规范文档；待与统一工作台客户端埋点和预算看板联动落地。 |
@@ -65,15 +103,21 @@
 - `DAILY-105` GitHub 只读研究入口、Context 冲突审核和桌面端 IPC 桥接。
 - `DAILY-106` Plane 从核心 contracts、Runtime、Main、Preload 和默认 Renderer 移出，保留在隔离的可选兼容包中。
 
-## 推荐推进顺序（面向可分发 macOS v1.0）
+## 后续开发安排：从首个现场试点到 macOS 发行
 
-```text
-已完成：DAILY-019（Wave 1–2 统一工作台合入 main）
-  → 下一步 P0：DAILY-020（macOS Electron 实机验收与体验打磨）
-  → 紧接着 P0：DAILY-021（macOS .app/.dmg 打包、正式私钥替换与签名公证）
-  → 同步推进 P1：DAILY-022（激活码商业化运营闭环） / DAILY-023（录音 ASR 与企业只读 MCP 模板）
-  → 后续扩展 P2：DAILY-024（多设备与团队可选云同步，衔接 DAILY-017）
-```
+建议先选一个团队、一个有业务负责人的问题。以“客户工单经常超时”为例，现场负责人先约定超时的定义、基线、目标和观察期，提供获准使用的工单样本和访谈记录。后续每次演示沿用这组材料，保留一次与初判冲突的记录。该例为建议验收场景，试点结果以现场记录为准。
+
+| 顺序 | 开发范围 | 进入下一阶段的依据 |
+| --- | --- | --- |
+| 1．收稳工作台 | 评审 [PR #30](https://github.com/weitongxucc-dev/daily/pull/30) 中的 #25、#26、#27、#31。用新空间和已有空间回归，目标 Mac 的实机验证 #20/#11 同时启动。 | 改助手权限后实际执行受限；重启后能从原话题看各助手进度、打开观察时的原稿。中文长回复在放大字号后仍能操作。分别记录 Windows 与 Mac 结果。 |
+| 2．完成一个真实诊断 | 按 #16 分两次交付。先做具名委派、证据范围和运行状态；再接真实 Claude 或 Codex，用现有文档、表格、采集卡完成追问、反证修订和人的定案。复用 #2/#4/#5/#6。 | 只读取证助手能引用原文；受阻事项在解阻后只启动一次；邀请审查助手时保留原负责人。出现反例后能查到新旧判断、引用和确认人。证据不足时回原话题请人补采，重启后继续。 |
+| 2a．客户内网两机试点 | 接续 #16 的本地委派，按 #32 独立验证跨宿主执行。使用合成工单，只允许汇总和证据编号出域。 | 原话题能核对执行地点和交付。目标离线时显示原因，重试只执行一次。执行或回传前撤权能阻止对应动作。 |
+| 3．完成一次客户验收 | 按 #29 让指定客户核对指定稿次。按现场材料选 #23/#7/#8 的一个输入来源；只有交付物需要运行网页才加入 #28，需要仓库写入才加入 #9。 | 客户签收能定位到人、时间、原稿。后续改稿或撤回链接仍可核对历史。到观察期由业务负责人复测并记录改善、未改善或证据不足。事项完成、稿件签收和问题改善各有记录。 |
+| 4．扩大试用与发行 | 从第一例按 #18 留存试点结果。Mac 体验 #20 通过后按 #21 签名、公证并验证全新安装。需要批量发码时推进 #22，多设备协作有明确需求时启动 #17/#24。 | 干净的目标 Mac 能安装、激活、运行真实会话并重启恢复。试点复盘能说明卡在哪一步、靠谁人工接力，以及哪个能力值得推广到下一团队。 |
+
+**下一个开发 PR** 建议只交付 #16 的委派执行。保存发起人与受托助手、来源话题、所授证据、负责人和运行状态。验收时用两条事项演示：一条指派后立即开工；另一条等待前置事项，先撤回证据权限再解阻，宿主须重新校验权限，并将阻塞原因返回原话题。重复送达和重启都不得触发第二次执行。
+
+**试点复盘** 从第一例登记基线和观察日期。报告“达到约定目标的问题数 / 已有基线且到观察期的问题数”，另列尚未到期和到期缺数据的数量。逐例记录人工接力次数及原因；真实模型能取得用量时，一并记录诊断耗时与调用成本。到期缺数据的案例保留在分母中。
 
 ## 历史验证记录
 

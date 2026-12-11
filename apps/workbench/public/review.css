@@ -11,7 +11,7 @@
   flex: 1 0 auto;
   position: relative;
   padding: 6px;
-  font-size: 12px;
+  font-size: var(--type-caption);
 }
 .dockTab[aria-selected="true"] {
   color: var(--accent);
@@ -30,7 +30,7 @@
   display: grid;
   gap: 4px;
   color: var(--mute);
-  font-size: 12px;
+  font-size: var(--type-caption);
 }
 .reviewPanel input,
 .reviewPanel select {
@@ -55,7 +55,7 @@
   width: 100%;
   text-align: left;
   overflow-wrap: anywhere;
-  font-size: 12px;
+  font-size: var(--type-caption);
   border-radius: 5px;
 }
 .reviewFile:hover,
@@ -95,7 +95,7 @@ dialog:has(.diffReview) {
   padding: 4px 0;
 }
 .patchDetail h2 {
-  font-size: 15px;
+  font-size: 0.9375rem;
   overflow-wrap: anywhere;
 }
 .patchDetail h3 {
@@ -108,15 +108,14 @@ dialog:has(.diffReview) {
 .patchTable {
   width: 100%;
   border-collapse: collapse;
-  font:
-    12px/1.65 "Consolas",
-    "SFMono-Regular",
-    monospace;
+  font: var(--type-secondary)/1.65 var(--font-code);
   text-align: left;
   background: var(--bg);
 }
 .patchTable th {
-  font: 12px/1.6 inherit;
+  font-family: var(--font-ui);
+  font-size: var(--type-caption);
+  font-weight: var(--weight-semibold);
   color: var(--mute);
 }
 .patchTable td,
@@ -151,20 +150,31 @@ dialog:has(.diffReview) {
   background: var(--soft);
 }
 .markdownPreview {
+  font-size: var(--type-reading);
+  line-height: var(--leading-reading);
   max-height: 48vh;
   overflow: auto;
   overflow-wrap: anywhere;
   padding: 8px 0;
 }
 .markdownPreview :is(h2, h3, h4) {
-  margin: 10px 0 4px;
+  margin-block: 1em .375em;
+  font-size: var(--type-reading);
+  font-weight: var(--weight-semibold);
+  line-height: 1.4;
 }
 .markdownPreview h2 {
-  font-size: 18px;
+  font-size: var(--type-section);
+}
+.markdownPreview > :first-child {
+  margin-block-start: 0;
+}
+.markdownPreview :is(b, strong) {
+  font-weight: var(--weight-semibold);
 }
 .markdownPreview p {
-  margin: 6px 0;
-  line-height: 1.7;
+  margin: 0 0 .625em;
+  line-height: inherit;
   white-space: pre-line;
 }
 .markdownPreview pre {
@@ -174,7 +184,8 @@ dialog:has(.diffReview) {
   border: 1px solid var(--border);
 }
 .markdownPreview code {
-  font-family: Consolas, monospace;
+  font-family: var(--font-code);
+  font-size: .925em;
 }
 .markdownPreview blockquote {
   margin: 6px 0;
@@ -182,7 +193,8 @@ dialog:has(.diffReview) {
   border-left: 3px solid var(--line);
 }
 .markdownPreview :is(ol, ul) {
-  padding-left: 24px;
+  margin-block: .5em;
+  padding-inline-start: 1.5em;
 }
 :root[data-theme="dark"] .patch-remove {
   background: #452f31;

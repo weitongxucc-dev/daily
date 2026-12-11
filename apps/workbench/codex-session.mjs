@@ -191,7 +191,8 @@ export async function executeCodex(
         Number.isSafeInteger(v?.inputTokens) &&
         Number.isSafeInteger(v?.outputTokens)
       ) {
-        measure({ input: v.inputTokens, output: v.outputTokens });
+        measure({ input: v.inputTokens, output: v.outputTokens,
+          ...(Number.isSafeInteger(v.cachedInputTokens) ? { cacheRead: v.cachedInputTokens } : {}) });
         usage =
           " · 输入 " + v.inputTokens + "、输出 " + v.outputTokens + " token";
       }

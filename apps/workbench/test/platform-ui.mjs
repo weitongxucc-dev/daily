@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { _electron } from "playwright-core";
+import { workbenchWindow } from "./main-window.mjs";
 
 const cwd = fileURLToPath(new URL("..", import.meta.url));
 const dir = mkdtempSync(join(tmpdir(), "desk-platform-ui-"));
@@ -68,7 +69,7 @@ try {
     env: { ...env, MIRADESK_PORT: new URL(base).port },
     args: [".", "--disable-gpu", "--user-data-dir=" + join(dir, "ui")],
   });
-  page = await app.firstWindow();
+  page = await workbenchWindow(app, base);
   page.setDefaultTimeout(8000);
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -107,7 +108,15 @@ try {
   const original = page
     .locator(".message")
     .filter({ has: page.getByText(post, { exact: true }) });
-  await original.getByRole("button", { name: "更多", exact: true }).click();
+  const more = original.getByRole("button", { name: "更多", exact: true });
+  await more.focus();
+  await page.keyboard.press("Enter");
+  await dialog.getByRole("heading", { name: "消息操作" }).waitFor();
+  await close();
+  await page.mouse.move(0, 0);
+  if (process.env.MIRADESK_TEST_SCREENSHOTS)
+    await page.screenshot({ path: join(process.env.MIRADESK_TEST_SCREENSHOTS, "message-actions.png") });
+  await more.click();
   await press("分享到其他空间");
   await press("分享正文");
   await dialog.waitFor({ state: "hidden" });

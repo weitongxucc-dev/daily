@@ -1,3 +1,5 @@
+import { wordDocument, excelWorkbook } from "./office-export.js";
+
 const baseline = [
   { id: "default", name: "Default-Workspace" },
   { id: "assistants", name: "助手" },
@@ -24,13 +26,16 @@ function decodeCell(s) {
     .replaceAll("&#124;", "|")
     .replaceAll("&amp;", "&");
 }
-function sheetText(cols, rows) {
+function sheetText(cols, rows, details = []) {
   const line = (row) => "| " + row.map(encodeCell).join(" | ") + " |";
   return [
     sheetMark,
     line(cols),
     line(cols.map(() => "---")),
-    ...rows.map(line),
+    ...rows.flatMap((row, i) => [
+      line(row),
+      ...(details[i] || []).map((child) => "> " + line(child)),
+    ]),
   ].join("\n");
 }
 function sheetData(body) {
@@ -48,13 +53,16 @@ function sheetData(body) {
       .map((c) => decodeCell(c.trim()));
   const cols = parse(lines[1]);
   if (!cols.length || cols.length > 30) return null;
-  return {
-    cols,
-    rows: lines
-      .slice(3)
-      .filter((l) => l.startsWith("|"))
-      .map(parse),
-  };
+  const rows = [], details = [];
+  for (const line of lines.slice(3)) {
+    if (line.startsWith("|")) {
+      rows.push(parse(line));
+      details.push([]);
+    } else if (line.startsWith("> |") && details.length) {
+      details.at(-1).push(parse(line.slice(2)));
+    }
+  }
+  return { cols, rows, details };
 }
 export function createFilesPages({
   S,
@@ -67,6 +75,8 @@ export function createFilesPages({
   openDoc,
   toast,
   sideHead,
+  goTask,
+  act: runAction,
 }) {
   const views = new Map();
   const current = () => {
@@ -103,7 +113,7 @@ export function createFilesPages({
       })),
     );
     await cmd("filedesk.import", { space: sid, workspace, entries });
-    toast("已导入 " + entries.length + " 个文件");
+    toast("已导入 " + entries.length + " 个文件副本；原目录修改后可再次核对。");
   }
   document.addEventListener("dragover", (e) => {
     if (
@@ -754,6 +764,97 @@ export function createFilesPages({
     ">" +
     E(l) +
     "</option>";
+  const version = (d) => d.task ? d.version : d.revision || 1;
+  function download(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  }
+  function reviewControls(d) {
+    if (d.blob || typeof d.body !== "string") return "";
+    return '<div class="actions">' + b("files.review", d.id, "审阅原文", "审阅原文" +
+      (d.comments?.length ? "（" + d.comments.length + "）" : ""), "df-bordered") +
+      (writes() ? b("files.assign", d.id, "交给助手", "交给助手", "df-bordered") : "") +
+      b("files.distribute", d.id, "整理分发稿", "整理分发稿", "df-bordered") +
+      b("files.export-docx", d.id + ":" + version(d), "导出 Word 文档", "导出 Word", "df-bordered") +
+      b("files.focus", "", "专注模式", "专注模式", "df-bordered") +
+      b("files.print", "", "打印或存为 PDF", "打印或存为 PDF", "df-bordered") + "</div>";
+  }
+  function reviewText(d) {
+    const sid = S().id, rev = version(d);
+    const notes = d.comments || [];
+    modal("审阅原文 · " + d.title,
+      '<label>原文 v' + rev + '<textarea id="dfSource" rows="10" readonly></textarea></label>' +
+      (writes() ? '<label>审阅意见<textarea name="note" rows="2" maxlength="2000" required placeholder="先在上方选中原文，再填写意见"></textarea></label>' : "") +
+      '<p role="alert" data-form-error></p>' +
+      notes.map((n) => '<article class="df-comment"><strong>' + E(n.author) + " · v" + E(n.revision) +
+        '</strong><blockquote>' + E(n.quote) + '</blockquote><p>' + E(n.note) + '</p>' +
+        b("files.locate", d.id + ":" + n.id, "定位批注原文", "定位原文", "df-help") +
+        (writes() && !d.privateOwner && (S().loops || []).some((loop) => loop.stage !== "closed")
+          ? b("files.cite", d.id + ":" + n.id, "用选段佐证问题", "作为问题证据", "df-help") : "") +
+        '</article>').join(""),
+      writes() ? async (f) => {
+        const source = document.getElementById("dfSource");
+        const start = source.selectionStart, end = source.selectionEnd;
+        if (end <= start) throw Error("请先在原文内选择需要审阅的文字");
+        await cmd("filedesk.comment", { space: sid, id: d.id, revision: rev, start, end,
+          quote: source.value.slice(start, end), note: f.get("note") });
+        if (sid === S().id) reviewText(S().docs.find((row) => row.id === d.id));
+      } : null, "保存选段意见");
+    document.getElementById("dfSource").value = d.body;
+  }
+  async function locateComment(d, note) {
+    const sid = S().id;
+    let text = d.body;
+    if (note.revision !== version(d)) {
+      const res = await fetch("/api/library?" + new URLSearchParams({ space: sid, id: d.id, to: note.revision }));
+      if (!res.ok) throw Error("该版本暂时无法打开");
+      text = (await res.json()).body;
+    }
+    if (sid !== S().id) return;
+    text = text.replace(/\r\n?/g, "\n");
+    if (text.slice(note.start, note.end) !== note.quote) throw Error("该版本原文与批注不一致");
+    modal(d.title + " · v" + note.revision, '<pre class="df-anchored">' +
+      E(text.slice(0, note.start)) + '<mark>' + E(note.quote) + '</mark>' +
+      E(text.slice(note.end)) + '</pre><blockquote>' + E(note.note) + '</blockquote>' +
+      b("files.review", d.id, "返回审阅", "返回审阅", "df-bordered"));
+    document.querySelector(".df-anchored mark")?.scrollIntoView({ block: "center" });
+  }
+  function assignDocument(d) {
+    const sid = S().id, rev = version(d), notes = (d.comments || []).filter((n) => n.revision === rev);
+    const rooms = S().channels.filter((r) => r.assistantId && r.privateOwner === state().actorId);
+    const original = S().tasks.find((t) => t.id === d.task && t.status === "review" && t.versions.at(-1) === d.id);
+    if (!rooms.length && !original) throw Error("请先添加可用助手");
+    modal("交给助手 · " + d.title,
+      '<label>任务去向<select name="target">' +
+      (original ? option("original", "继续原任务 · " + original.title, true) : "") +
+      rooms.map((r) => option(r.id, "新任务 · 与" + r.name + "的私信", false)).join("") +
+      '</select></label><p>引用版本 v' + rev + '</p>' +
+      (notes.length ? '<fieldset><legend>随任务发送的审阅意见</legend>' + notes.map((n) =>
+        '<label><input name="comments" type="checkbox" checked value="' + E(n.id) + '">「' +
+        E(n.quote.slice(0, 80)) + '」 ' + E(n.note) + '</label>').join("") + '</fieldset>' : "") +
+      '<label>工作要求<textarea name="request" required maxlength="4000" rows="3"></textarea></label><p role="alert" data-form-error></p>',
+      async (f) => {
+        const room = rooms.find((r) => r.id === f.get("target")), selected = f.getAll("comments");
+        const request = String(f.get("request")).trim();
+        if (!request) throw Error("请填写工作要求");
+        const text = [request, "引用资料：" + d.title + " · v" + rev,
+          ...notes.filter((n) => selected.includes(n.id)).map((n) => "原文：" + n.quote + "\n意见：" + n.note)].join("\n\n");
+        let id;
+        if (original && f.get("target") === "original") {
+          await cmd("task.revise", { space: sid, id: original.id, expectedVersion: d.id, text });
+          id = original.id;
+        } else {
+          if (!room) throw Error("请选择助手");
+          id = await cmd("task.create", { space: sid, channel: room.id, assistant: room.assistantId,
+            docs: [d.id], sourceRevision: { id: d.id, revision: rev }, text });
+        }
+        if (sid === S().id) goTask(id);
+      }, "确认派发");
+  }
   function options(id) {
     const d = S().docs.find((row) => row.id === id);
     if (!d) return;
@@ -811,6 +912,8 @@ export function createFilesPages({
         (writes()
           ? b("files.row", d.id, "添加记录", "添加记录", "df-bordered")
           : "") +
+        b("files.export-table", d.id, "导出 CSV", "导出 CSV", "df-bordered") +
+        b("files.export-xlsx", d.id + ":" + version(d), "导出 Excel 工作簿", "导出 Excel", "df-bordered") +
         b("doc", d.id, "文档与版本", "文档与版本", "df-bordered") +
         "</div>",
     );
@@ -830,7 +933,7 @@ export function createFilesPages({
             (key ? "<h3>" + E(key) + "</h3>" : "") +
             "<table><thead><tr>" +
             cols.map((c) => '<th scope="col">' + E(c) + "</th>").join("") +
-            (writes() ? "<th>操作</th>" : "") +
+            "<th>记录</th>" +
             "</tr></thead><tbody>" +
             records
               .map(
@@ -839,18 +942,18 @@ export function createFilesPages({
                   cols
                     .map((_, i) => "<td>" + E(r[i] || "") + "</td>")
                     .join("") +
+                  "<td>" + b("files.details", d.id + ":" + (d.revision || 1) + ":" + idx, "查看明细 " + (idx + 1),
+                    "明细（" + (data.details?.[idx]?.length || 0) + "）", "df-help") +
                   (writes()
-                    ? "<td>" +
-                      b(
+                    ? b(
                         "files.edit-row",
                         d.id + ":" + idx,
                         "编辑记录 " + (idx + 1),
                         "编辑",
                         "df-help",
-                      ) +
-                      "</td>"
+                      )
                     : "") +
-                  "</tr>",
+                  "</td></tr>",
               )
               .join("") +
             "</tbody></table>",
@@ -874,6 +977,138 @@ export function createFilesPages({
       w = work(),
       sid = S().id;
     switch (op) {
+      case "files.focus": {
+        const form = document.getElementById("modalForm");
+        const focused = form.classList.toggle("df-focus");
+        const button = form.querySelector('[data-act="files.focus"]');
+        button.textContent = focused ? "退出专注" : "专注模式";
+        button.setAttribute("aria-label", button.textContent);
+        button.setAttribute("aria-pressed", String(focused));
+        break;
+      }
+      case "files.print":
+        window.print();
+        break;
+      case "files.export-docx":
+      case "files.export-xlsx": {
+        const [key, seenVersion] = id.split(":");
+        const source = S().docs.find((row) => row.id === key);
+        if (!source || source.blob || version(source) !== Number(seenVersion))
+          throw Error("资料已变化，请重新打开后导出");
+        const name = source.title + "-v" + seenVersion;
+        if (op === "files.export-docx") download(wordDocument(source.title, source.body), name + ".docx");
+        else {
+          const sheet = sheetData(source.body);
+          if (!sheet) throw Error("表格不可用");
+          download(excelWorkbook(sheet), name + ".xlsx");
+        }
+        break;
+      }
+      case "files.export-table": {
+        const sheet = sheetData(d?.body);
+        if (!sheet) throw Error("表格不可用");
+        const flattened = [sheet.cols.concat(["明细项目", "明细说明"])];
+        sheet.rows.forEach((row, i) => {
+          const children = sheet.details[i];
+          for (const detail of children.length ? children : [["", ""]]) {
+            flattened.push(sheet.cols.map((_, col) => row[col] || "").concat(detail));
+          }
+        });
+        const csvCell = (value) => {
+          const text = /^[\s]*[=+@-]|^[\t\r]/.test(value) ? "'" + value : value;
+          return '"' + text.replaceAll('"', '""') + '"';
+        };
+        const csv = flattened.map((row) => row.map(csvCell).join(",")).join("\r\n");
+        download(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }), d.title + ".csv");
+        break;
+      }
+      case "files.distribute": {
+        if (!d || d.blob) return true;
+        const title = d.title, rev = version(d), body = d.body;
+        modal("整理分发稿", '<p>选择要复制的栏目。仅复制到本机剪贴板，由你决定发给谁。</p>' +
+          '<label>标题<textarea id="dfDistTitle" rows="1"></textarea></label>' +
+          b("files.copy-field", "dfDistTitle", "复制标题", "复制标题", "df-bordered") +
+          '<label>正文<textarea id="dfDistBody" rows="9"></textarea></label>' +
+          b("files.copy-field", "dfDistBody", "复制正文", "复制正文", "df-bordered") +
+          '<label>版本说明<textarea id="dfDistSource" rows="2"></textarea></label>' +
+          b("files.copy-field", "dfDistSource", "复制版本说明", "复制版本说明", "df-bordered"));
+        document.getElementById("dfDistTitle").value = title;
+        document.getElementById("dfDistBody").value = body;
+        document.getElementById("dfDistSource").value = title + " · v" + rev +
+          (d.updated || d.created ? " · " + new Date(d.updated || d.created).toLocaleDateString() : "");
+        break;
+      }
+      case "files.copy-field": {
+        const field = document.getElementById(id);
+        if (!field || !["dfDistTitle", "dfDistBody", "dfDistSource"].includes(id)) return true;
+        try {
+          await navigator.clipboard.writeText(field.value);
+          toast("已复制");
+        } catch {
+          field.select();
+          toast("内容已选中，可用系统复制快捷键");
+        }
+        break;
+      }
+      case "files.review":
+        if (d) reviewText(d);
+        break;
+      case "files.assign":
+        if (d && writes()) assignDocument(d);
+        break;
+      case "files.locate": {
+        const [key, anchor] = id.split(":");
+        const doc = S().docs.find((row) => row.id === key);
+        const note = doc?.comments?.find((row) => row.id === anchor);
+        if (note) await locateComment(doc, note);
+        break;
+      }
+      case "files.cite": {
+        const [key, commentId] = id.split(":");
+        const source = S().docs.find((row) => row.id === key && !row.privateOwner);
+        const note = source?.comments?.find((row) => row.id === commentId);
+        if (!note || !writes()) throw Error("仅可引用当前空间共享资料上的批注");
+        const loops = (S().loops || []).filter((loop) => loop.stage !== "closed");
+        if (!loops.length) throw Error("请先创建需要跟进的问题");
+        modal("把选段加入问题证据",
+          '<blockquote>' + E(note.quote) + '</blockquote><p>' + E(note.note) + '</p>' +
+          '<label>已有问题<select required name="loop">' + loops.map((loop) => option(loop.id, loop.title, false)).join("") + '</select></label>' +
+          '<label>这条原文与判断的关系<select name="stance">' + option("supporting", "支持", true) +
+          option("contradicting", "反证") + option("limitation", "局限") + '</select></label>' +
+          '<p>将 v' + note.revision + ' 的摘录和审阅意见关联到这个问题。</p>',
+          async (f) => {
+            const loopId = f.get("loop");
+            await cmd("loop.evidenceAdd", { space: sid, id: loopId, sourceDocId: source.id, commentId,
+              stance: f.get("stance"), observationType: "record" });
+            if (S().id === sid) await runAction("fde.open", loopId);
+          }, "加入证据");
+        break;
+      }
+      case "files.details": {
+        const [key, rev, row] = id.split(":");
+        const doc = S().docs.find((entry) => entry.id === key), data = sheetData(doc?.body);
+        if (!data || !data.rows[row]) throw Error("表格记录不存在");
+        if ((doc.revision || 1) !== Number(rev)) throw Error("表格已更新，请重新打开记录");
+        modal("记录明细 · " + doc.title,
+          '<dl class="df-row-fields">' + data.cols.map((col, i) =>
+            "<dt>" + E(col) + "</dt><dd>" + E(data.rows[row][i] || "—") + "</dd>").join("") + "</dl>" +
+          '<h3>明细子表</h3>' + (data.details[row].length ?
+            '<div class="df-sheet-scroll"><table><thead><tr><th>项目</th><th>说明</th></tr></thead><tbody>' +
+              data.details[row].map(([name, value]) => "<tr><td>" + E(name) + "</td><td>" + E(value || "") + "</td></tr>").join("") +
+              "</tbody></table></div>" : "<p>还没有明细记录。</p>") +
+          b("files.open", key, "返回表格", "返回表格", "df-bordered") +
+          (writes() ? '<label>明细项目<input name="name" required maxlength="160"></label><label>明细说明<textarea name="value" rows="2" maxlength="2000"></textarea></label>' : ""),
+          writes() ? async (f) => {
+            const name = String(f.get("name")).trim();
+            if (!name) throw Error("请填写明细项目");
+            const details = data.details.map((cells, index) => index === Number(row) ?
+              [...cells, [name, String(f.get("value"))]] : cells);
+            await cmd("doc.edit", { space: sid, id: key, expectedRevision: Number(rev), title: doc.title,
+              body: sheetText(data.cols, data.rows, details) });
+            if (sid === S().id) await act("files.details", key + ":" + (Number(rev) + 1) + ":" + row);
+          } : null, "添加明细");
+        break;
+      }
       case "files.help":
         modal(
           "资料库怎么用",
@@ -1014,11 +1249,11 @@ export function createFilesPages({
               id: key,
               expectedRevision: doc.revision || 1,
               title: doc.title,
-              body: sheetText(sheet.cols, rows),
+              body: sheetText(sheet.cols, rows, sheet.details),
             });
             tableView(
               S().docs.find((r) => r.id === key),
-              { cols: sheet.cols, rows },
+              { cols: sheet.cols, rows, details: sheet.details },
             );
           },
           "保存记录",
@@ -1043,7 +1278,7 @@ export function createFilesPages({
       case "files.work-new":
         modal(
           "添加工作区",
-          label("工作区名称", "title"),
+          label("工作区名称", "title") + "<p>在 Daily 内组织资料。导入文件夹会保存副本，Git 仓库可另行绑定已提交快照。</p>",
           async (f) => {
             const key = await cmd("filedesk.workspace", {
               title: f.get("title"),
@@ -1104,7 +1339,7 @@ export function createFilesPages({
               "files.import",
               "",
               "导入文本文件夹",
-              I("out") + " 导入文本文件夹",
+              I("out") + " 导入文本文件夹副本",
               "df-navrow",
             ),
         );
@@ -1199,5 +1434,6 @@ export function createFilesPages({
     main: (view) => (view === "docs" ? docsMain() : workspaceMain()),
     act,
     input,
+    reviewControls,
   };
 }

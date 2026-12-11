@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { toolCatalog } from "./public/tool-catalog.js";
+import { recordProfileChange } from "./public/assistant-profile.js";
 
 export function manageTool(space, op, p) {
   if (op === "tool.installPack" && p.pack === "documents") {
@@ -18,13 +19,17 @@ export function manageTool(space, op, p) {
   }
   const entry = installed[tool.id];
   if (!entry) throw Error("先安装此工具");
-  if (op === "tool.remove") delete installed[tool.id];
+  if (op === "tool.remove") {
+    for (const a of space.assistants.filter((a) => entry.assistants.includes(a.id)))
+      recordProfileChange(a, ["解绑资料工具 · " + tool.name], p);
+    delete installed[tool.id];
+  }
   else if (op === "tool.assign") {
-    if (
-      !space.assistants.some((a) => a.id === p.assistant) ||
-      typeof p.enabled !== "boolean"
-    )
+    const a = space.assistants.find((a) => a.id === p.assistant);
+    if (!a || typeof p.enabled !== "boolean")
       throw Error("助手或启用状态无效");
+    if (entry.assistants.includes(a.id) === p.enabled) return tool.id;
+    recordProfileChange(a, [(p.enabled ? "绑定" : "解绑") + "资料工具 · " + tool.name], p);
     entry.assistants = entry.assistants.filter((id) => id !== p.assistant);
     if (p.enabled) entry.assistants.push(p.assistant);
   } else throw Error("未知工具操作");

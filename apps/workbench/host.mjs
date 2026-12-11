@@ -39,6 +39,8 @@ import {
   now,
 } from "./model.mjs";
 import { execute, availability } from "./engines.mjs";
+import { failureNotice } from "./public/agent-turn.js";
+import { effectiveFieldActions } from "./public/assistant-profile.js";
 import {
   importExternalSessions,
   scanExternalSessions,
@@ -123,11 +125,13 @@ function finishRun(sid, tid, epoch, fn) {
   });
 }
 export function applyFdeResponse(s, t, decision) {
+  if (t.comparisonOf) return ["对照稿已保留，现场采集卡与图谱提案需在正式会话确认。"];
   const notices = [];
   if (Object.hasOwn(decision, "collect")) {
     try {
       const loop = s.loops.find((entry) => entry.id === t.fde?.loopId);
       check(loop && !t.privateOwner, "请在共享问题闭环中派发采集卡");
+      check(effectiveFieldActions(s, t).includes("collect"), "此助手没有派发现场采集卡的权限");
       const cards = applyCollectionCards(loop, decision.collect, t.id);
       if (cards.length) notices.push("已派发 " + cards.length + " 张现场采集卡。");
     } catch (error) {
@@ -137,6 +141,7 @@ export function applyFdeResponse(s, t, decision) {
   if (Object.hasOwn(decision, "graphProposals")) {
     try {
       check(!t.privateOwner, "请在共享会话中提交企业图谱提案");
+      check(effectiveFieldActions(s, t).includes("propose"), "此助手没有提交企业图谱提案的权限");
       const proposals = proposeGraph(s, decision.graphProposals, {
         sourceRunId: t.id, ...(t.fde ? { loopId: t.fde.loopId } : {}),
       });
@@ -158,11 +163,11 @@ async function run(sid, tid) {
       const t = find(find(next.spaces, sid).tasks, tid);
       epoch = ++t.epoch;
       t.status = "running";
-      log(t, "宿主已开始执行 · " + t.engine);
+      log(t, "宿主已开始执行 · " + t.engine, "event", epoch);
     });
     const t = structuredClone(find(find(state.spaces, sid).tasks, tid));
     const loop = s.loops?.find((loop) => loop.id === t.fde?.loopId);
-    if (loop && !loop.deletedAt && !t.fde.diagnosis.diagnosisVersion) {
+    if (loop && !loop.deletedAt && !t.comparisonOf && !t.fde.diagnosis.diagnosisVersion) {
       const latest = fdeContext(s, loop);
       t.fde = latest.context;
       const known = new Set(t.inputs.map((d) => d.id));
@@ -172,7 +177,9 @@ async function run(sid, tid) {
         t.inputs.push({ id, title, body, files });
       }
     }
-    t.graphProposalsAllowed = !t.privateOwner;
+    const permitted = effectiveFieldActions(s, t);
+    t.collectionAllowed = !t.privateOwner && !t.comparisonOf && permitted.includes("collect");
+    t.graphProposalsAllowed = !t.privateOwner && !t.comparisonOf && permitted.includes("propose");
     await augmentTask(t, controller.signal);
     const evidenceBot = s.assistants.some((a) => a.id === t.assistant && a.marketRole === "fde-evidence");
     if ((loop || evidenceBot) && t.engine !== "local")
@@ -309,13 +316,13 @@ async function run(sid, tid) {
         delivery.files,
       );
       complete(s, t, delivery.body, delivery.files);
-      Object.assign(find(s.docs, t.versions.at(-1)), { commit, ...usedModel });
+      Object.assign(find(s.docs, t.versions.at(-1)), { commit, runEpoch: epoch, ...usedModel });
       advanceFollowup(t);
     });
   } catch (e) {
     finishRun(sid, tid, epoch, (_, t) => {
       t.status = "failed";
-      log(t, e.message, "error");
+      log(t, failureNotice(e.message), "error");
     });
   } finally {
     running.delete(tid);
@@ -419,6 +426,12 @@ const assets = new Map([
   ["/island.html", ["island.html", "text/html"]],
   ...[
     "island.js",
+    "workspace-search.js",
+    "session-study.js",
+    "agent-turn.js",
+    "assistant-profile.js",
+    "agent-turn.css",
+    "session-capture.js",
     "island.css",
     "license-ui.js",
     "discovery.js",
@@ -427,7 +440,9 @@ const assets = new Map([
     "desk-market.css",
     "desk-plans.css",
     "desk-shell.js",
+    "delivery-pages.js",
     "desk-files.js",
+    "office-export.js",
     "desk-market.js",
     "market-catalog.js",
     "market-connectors.js",
@@ -623,7 +638,7 @@ function applyHostCommand(currentActor, op, params, requestId, guard) {
       ["member.save", "member.remove", "space.profile"].includes(op)
     ) {
       key = manageSpace(find(next.spaces, params.space), op, params);
-    } else key = runCommand(next, op, params);
+    } else key = runCommand(next, op, params, () => license.requireExecution());
     next.requests[requestId] = { signature, result: key };
     const keys = Object.keys(next.requests);
     if (keys.length > 4000) delete next.requests[keys[0]];
@@ -1012,13 +1027,16 @@ async function handle(req, res, paired = false) {
     if (req.method === "GET" && path === "/api/state")
       return json(res, 200, {
         ...state,
-        spaces: visibleSpaces.map((s) => ({
-          ...publicSpace(s, actor),
-          ...(paired ? { tasks: s.tasks.map(sessionReferenceForPeer) } : {}),
-          connectors: actor.local ? s.connectors || [] : [],
-          docs: s.docs.map(librarySummary),
-          publications: (s.publications || []).map(publicationSummary),
-        })),
+        spaces: visibleSpaces.map((s) => {
+          const shared = publicSpace(s, actor);
+          return {
+            ...shared,
+            ...(paired ? { tasks: shared.tasks.map(sessionReferenceForPeer) } : {}),
+            connectors: actor.local ? s.connectors || [] : [],
+            docs: s.docs.map(librarySummary),
+            publications: (s.publications || []).map(publicationSummary),
+          };
+        }),
         actorId: actor.id,
         siteOrigin: site?.origin || null,
         siteCheckout: Boolean(site?.checkout),

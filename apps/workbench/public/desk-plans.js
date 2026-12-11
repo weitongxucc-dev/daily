@@ -1,6 +1,6 @@
 const examples = [
   "每个工作日早上 9 点，总结昨天的提交",
-  "每 30 分钟检查一次 CI，挂了就告诉我",
+  "每 30 分钟，汇总待补的现场证据",
   "明天下午 3 点提醒我回客户邮件",
   "每周一上午 10 点整理上周的周报",
 ];
@@ -307,6 +307,7 @@ export function createPlanPages({
         [
           a?.name,
           r?.name,
+          j.condition === "pending-evidence" ? "有待采集卡才执行" : "",
           j.cron
             ? "Cron " + j.cron
             : j.minutes
@@ -528,6 +529,8 @@ export function createPlanPages({
       ];
       tools =
         (writes() ? b("新建事项", "plan.create") : "") +
+        (writes() && shown.some((row) => !row.virtual && ["todo", "doing", "review"].includes(row.status))
+          ? b("批量修改", "plans.bulkMove") : "") +
         b("事项看板", "plans.board");
       body =
         '<div class="dp-scroll scrollarea">' +
@@ -620,7 +623,8 @@ export function createPlanPages({
       case "plans.example":
         operations.schedule(
           "",
-          parsePlan(examples[Number(id)], Date.now(), state().timezone),
+          { ...parsePlan(examples[Number(id)], Date.now(), state().timezone),
+            condition: Number(id) === 1 ? "pending-evidence" : "always" },
         );
         break;
       case "plans.archiveJob":
@@ -668,6 +672,27 @@ export function createPlanPages({
           "保存视角",
         );
         break;
+      case "plans.bulkMove": {
+        const rows = filtered(itemRows(), p.items)
+          .filter((row) => !row.virtual && ["todo", "doing", "review"].includes(row.status));
+        modal("批量修改事项",
+          selectField("状态", "status", [["", "保留原状态"], ...["todo", "doing", "review"].map((key) => [key, phases[key]])]) +
+          selectField("负责人", "owner", [["keep", "保留原负责人"], ["", "取消分配"], ["owner", "本机所有者"],
+            ...[...(s.members || []), ...s.assistants].map((person) => [person.id, person.name])]) +
+          '<div class="checks">' + rows.map((row) => '<label><input type="checkbox" name="item" value="' +
+            esc(row.id) + '"> T-' + esc(row.seq) + " " + esc(row.title) + "</label>").join("") +
+          '</div><p data-form-error role="alert"></p>',
+          async (form) => {
+            const checked = new Set(form.getAll("item"));
+            const selection = rows.filter((row) => checked.has(row.id))
+              .map(({ id, revision }) => ({ id, revision }));
+            const owner = form.get("owner");
+            const count = await cmd("item.bulkMove", { selection, status: form.get("status"),
+              ...(owner === "keep" ? {} : { owner }) });
+            toast("已处理 " + count + " 项");
+          }, "应用到所选事项");
+        break;
+      }
       case "plans.link": {
         const choices = itemRows().filter((i) => i.goal !== id);
         if (!choices.length) {

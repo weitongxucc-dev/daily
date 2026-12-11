@@ -1,4 +1,8 @@
 const { contextBridge, ipcRenderer } = require("electron");
+if (process.isMainFrame) contextBridge.exposeInMainWorld("dailyDesktopKeys", {
+  windowShortcut: () => ipcRenderer.invoke("daily:window-shortcut"),
+  onCapture: (callback) => ipcRenderer.on("daily:screen-frame", (_, bytes) => callback(bytes)),
+});
 if (process.platform === "darwin" || process.platform === "win32") {
   window.addEventListener(
     "DOMContentLoaded",

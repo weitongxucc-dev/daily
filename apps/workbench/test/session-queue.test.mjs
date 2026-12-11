@@ -9,6 +9,21 @@ import { setTimeout as delay } from "node:timers/promises";
 import { randomUUID } from "node:crypto";
 import { initial, runCommand, complete, advanceFollowup } from "../model.mjs";
 import { modelArgs } from "../engines.mjs";
+import { nextSessionPrompt } from "../public/session-study.js";
+
+test("本地续句按现场缺口和交付正文生成，不伪造等待人答复的决定", () => {
+  const { t } = fixture();
+  const loop = { title: "现场核验", collectionCards: [{ status: "pending", title: "退款样本" }], evidence: [] };
+  assert.match(nextSessionPrompt(t, loop).text, /退款样本/);
+  loop.collectionCards = [];
+  assert.match(nextSessionPrompt(t, loop).source, /尚未登记证据/);
+  t.status = "review";
+  assert.match(nextSessionPrompt(t, null, { body: "# 摘要\n昨日缺少凭证", version: 3 }).text, /昨日缺少凭证/);
+  t.status = "waiting";
+  assert.match(nextSessionPrompt(t, loop).source, /等待人工确认/);
+  t.status = "archived";
+  assert.equal(nextSessionPrompt(t, loop), null);
+});
 
 function fixture(engine = "local") {
   const db = initial(),
@@ -24,6 +39,27 @@ function fixture(engine = "local") {
     runCommand(db, op, { space: space.id, id, ...params });
   return { db, space, t: space.tasks[0], run };
 }
+
+test("同题对照沿用同一输入，从首轮起用另一模型执行；原任务不受影响", () => {
+  const { space, t, run } = fixture("codex");
+  t.inputs.push({ id: "initial", title: "原始样本", body: "现场记录" });
+  t.initialInputCount = 1;
+  t.inputs.push({ id: "followup", title: "后续补充附件", body: "应排除" });
+  t.notes.push("原会话后续补充");
+  complete(space, t, "只属于原方案的答案");
+  assert.throws(() => run("task.fork", { compareModel: true, engine: "unknown" }), /引擎/);
+  assert.equal(space.tasks.length, 1);
+  const id = run("task.fork", { compareModel: true, engine: "claude", model: "comparison-model" });
+  const fork = space.tasks.find((row) => row.id === id);
+  assert.equal(fork.parent, t.id);
+  assert.equal(fork.engine, "claude");
+  assert.equal(fork.model, "comparison-model");
+  assert.equal(fork.prompt, t.prompt);
+  assert.deepEqual(fork.inputs, t.inputs.slice(0, 1));
+  assert.deepEqual(fork.notes, []);
+  assert.equal(t.engine, "codex");
+  assert.equal(t.versions.length, 1);
+});
 
 test("会话队列按条处理，支持移动、撤回、跳队和保留原任务上下文", () => {
   const { space, t, run } = fixture();

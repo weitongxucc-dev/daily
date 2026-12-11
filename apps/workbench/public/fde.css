@@ -71,7 +71,7 @@
 }
 
 .fde-panelhead h2 {
-  font-size: 19px;
+  font-size: 1.1875rem;
 }
 
 .fde-panelhead,
@@ -103,7 +103,7 @@
 
 .fde-section h2,
 .fde-trace h3 {
-  font-size: 14px;
+  font-size: var(--type-ui);
 }
 
 .fde-meta small,
@@ -127,7 +127,7 @@
   padding: 5px 7px;
   border-radius: 6px;
   color: var(--mute);
-  font-size: 12px;
+  font-size: var(--type-caption);
 }
 
 .fde-stages button:not(:disabled):hover,
@@ -204,7 +204,7 @@
 
 .fde-facts dt {
   color: var(--mute);
-  font-size: 12px;
+  font-size: var(--type-caption);
 }
 
 .fde-facts dd {
@@ -271,28 +271,22 @@
   margin-top: 17px;
 }
 
-.timeline .message {
-  position: relative;
+.timeline .byline {
+  flex-wrap: wrap;
 }
 
 .timeline .message .msgtools {
-  position: absolute;
-  top: -10px;
-  right: 0;
-  z-index: 2;
+  margin-inline-start: auto;
   display: flex;
   gap: 2px;
   align-items: center;
-  background: var(--paper);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  padding: 2px 4px;
-  box-shadow: 0 3px 10px color-mix(in srgb, var(--ink) 9%, transparent);
-  pointer-events: none;
 }
 
-.timeline .message:is(:hover, :focus-within) .msgtools {
-  pointer-events: auto;
+@media (hover: hover) and (min-width: 761px) {
+  .message:not(:hover):not(:focus-within) .msgtools > :not([data-act="mail.message"]) {
+    opacity: 0;
+    pointer-events: none;
+  }
 }
 
 .msgtools .iconbtn {
@@ -329,7 +323,7 @@
 
 .bubble-table table {
   border-collapse: collapse;
-  font-size: 14px;
+  font-size: var(--type-ui);
   white-space: normal;
   text-align: left;
 }
@@ -350,16 +344,5 @@
   .fde-workgrid.with-diagnosis > * {
     overflow: visible;
     flex-shrink: 0;
-  }
-}
-
-@media (hover: none), (max-width: 760px) {
-  .timeline .message .msgtools {
-    position: static;
-    width: fit-content;
-    margin-top: 4px;
-    opacity: 1;
-    pointer-events: auto;
-    box-shadow: none;
   }
 }

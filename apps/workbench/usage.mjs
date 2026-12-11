@@ -66,8 +66,12 @@ export function updateMeasurement(task, epoch, reading, rates) {
     row.model = reading.model;
     row.rate = structuredClone(pickRate(rates, row.engine, row.model));
   }
-  if (token(reading.input) && token(reading.output))
+  if (token(reading.input) && token(reading.output)) {
     row.counts = { input: reading.input, output: reading.output };
+    for (const key of ["cacheRead", "cacheWrite"]) {
+      if (token(reading[key]) && reading[key] <= reading.input) row.counts[key] = reading[key];
+    }
+  }
 }
 export function endMeasurement(task, epoch, status) {
   const row = task.usage?.find((r) => r.epoch === epoch);

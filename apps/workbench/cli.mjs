@@ -60,7 +60,7 @@ async function main() {
   }
   let op, params;
   if (action === "send") {
-    op = "message.send";
+    op = "message.post";
     params = {
       space: args[0],
       channel: args[1],

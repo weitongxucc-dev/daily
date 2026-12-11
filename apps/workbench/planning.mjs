@@ -49,6 +49,15 @@ function values(s, p) {
   return { title, body, owner, due, priority, labels };
 }
 
+export function linkReferencedItem(space, task, prompt, actor) {
+  const refs = new Set(Array.from(prompt.matchAll(/(?<![\w-])T-(\d+)(?![\w-])/gi), (match) => Number(match[1])));
+  if (refs.size !== 1) return;
+  const item = space.items?.find((row) => refs.has(row.seq) && row.channel === task.channel &&
+    (!row.privateOwner || row.privateOwner === (actor.actorId || "owner")));
+  if (!item || item.task || !open.includes(item.status)) return;
+  itemCommand(space, "item.link", { id: item.id, task: task.id, actorName: actor.actorName });
+}
+
 export function itemCommand(space, op, p, makeTask) {
   const items = (space.items ??= []);
   const actor = p.actorName || "我";
@@ -57,6 +66,40 @@ export function itemCommand(space, op, p, makeTask) {
     item.log.push({ id: randomUUID(), at, author: actor, type, text });
     item.updated = at;
     item.revision++;
+  }
+  if (op === "item.bulkMove") {
+    requireValue(open.includes(p.status) || (p.status === "" && p.owner !== undefined),
+      "请选择新的事项状态或负责人");
+    if (p.owner !== undefined)
+      requireValue(p.owner === "" || p.owner === "owner" ||
+        [...space.assistants, ...(space.members || [])].some((row) => row.id === p.owner),
+        "负责人不属于当前空间");
+    requireValue(Array.isArray(p.selection) && p.selection.length > 0 && p.selection.length <= 100,
+      "每次请选择 1 至 100 项");
+    const seen = new Set();
+    const rows = p.selection.map((entry) => {
+      const row = items.find((item) => item.id === entry?.id);
+      requireValue(row && (!row.privateOwner || row.privateOwner === (p.actorId || "owner")), "事项不可访问");
+      requireValue(!seen.has(row.id), "同一事项不能重复选择");
+      seen.add(row.id);
+      requireValue(open.includes(row.status) && row.revision === entry.revision,
+        "所选事项已更新，请重新核对");
+      return row;
+    });
+    for (const row of rows) {
+      const changes = [];
+      if (p.status && row.status !== p.status) {
+        row.status = p.status;
+        changes.push("状态改为" + ({ todo: "待办", doing: "进行中", review: "待过目" })[p.status]);
+      }
+      if (p.owner !== undefined && row.owner !== p.owner) {
+        row.owner = p.owner;
+        const person = [...space.assistants, ...(space.members || [])].find((member) => member.id === p.owner);
+        changes.push("负责人改为" + (person?.name || (p.owner ? "本机所有者" : "未分配")));
+      }
+      if (changes.length) record(row, changes.join("，"));
+    }
+    return rows.length;
   }
   if (op === "item.goalCreate") {
     const goals = (space.itemGoals ??= []);
@@ -102,6 +145,32 @@ export function itemCommand(space, op, p, makeTask) {
         failed: "review",
       }[task.status] || "doing";
     return id;
+  }
+  if (op === "item.fromDelivery") {
+    const doc = find(space.docs, p.doc, "交付稿"), task = find(space.tasks, doc.task, "来源会话");
+    const channel = find(space.channels, task.channel, "频道");
+    const actorId = p.actorId || "owner";
+    requireValue([doc, task, channel].every((row) => !row.privateOwner || row.privateOwner === actorId), "交付稿不可访问");
+    requireValue(task.versions.includes(doc.id) && doc.version === p.version, "请重新核对稿次");
+    const lines = doc.body.split(/\r?\n/);
+    requireValue(Array.isArray(p.lines) && p.lines.length > 0 && p.lines.length <= 30, "请选择 1 至 30 条");
+    if (p.goal) find(space.itemGoals, p.goal, "目标");
+    const selected = [...new Set(p.lines)].map((index) => {
+      requireValue(Number.isInteger(index) && lines[index]?.trim(), "所选原文行无效");
+      const body = lines[index].trim();
+      return { index, ...values(space, { title: body.slice(0, 120), body: body.slice(0, 16000), owner: p.owner, due: p.due }) };
+    });
+    return selected.map(({ index, ...fields }) => {
+      const existing = items.find((row) => row.sourceDelivery?.doc === doc.id && row.sourceDelivery.line === index);
+      if (existing) return existing.id;
+      const id = itemCommand(space, "item.create", { ...fields, channel: channel.id, actorId, actorName: actor });
+      const item = find(items, id, "事项");
+      item.sourceDelivery = { doc: doc.id, line: index, version: doc.version };
+      item.privateOwner = doc.privateOwner || task.privateOwner || channel.privateOwner || null;
+      if (p.goal) item.goal = p.goal;
+      record(item, "来自第 " + doc.version + " 稿第 " + (index + 1) + " 行");
+      return id;
+    });
   }
   if (op === "item.viewCreate") {
     const owner = p.owner || "";

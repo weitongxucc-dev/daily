@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { _electron } from "playwright-core";
+import { workbenchWindow } from "./main-window.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const binary = process.env.MIRADESK_TEST_EXE;
@@ -19,6 +20,7 @@ const env = {
   MIRADESK_LAN_IP: "",
   MIRADESK_SITE_ORIGIN: "",
   MIRADESK_STRIPE_SECRET: "",
+  DAILY_WORKBENCH_KIMI_BIN: join(data, "uninstalled-kimi.exe"),
 };
 delete env.ELECTRON_RUN_AS_NODE;
 const hostPath = binary
@@ -63,9 +65,9 @@ try {
     return out.id;
   };
   const local = s.assistants.find((a) => a.engine === "local");
-  await command("doc.save", {
+  const memo = await command("doc.save", {
     title: "协作备忘录",
-    body: "# 协作备忘录\n\n本周确认的交付安排。",
+    body: "本周确认的交付安排。\n\n- 数据组周三补齐抽检记录。\n- 现场负责人周五核对并签收。",
   });
   const mid = await command("message.send", {
     channel: s.channels[0].id,
@@ -86,7 +88,7 @@ try {
     ],
     env: { ...env, MIRADESK_PORT: new URL(base).port },
   });
-  const page = await app.firstWindow();
+  const page = await workbenchWindow(app, base);
   page.setDefaultTimeout(12000);
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -111,6 +113,7 @@ try {
         assistant: local.id,
         channel: s.channels[0].id,
         text: "归档本周协作资料",
+        docs: [memo],
       });
     }
     await nav(view).click();
@@ -146,6 +149,108 @@ try {
         animations: "disabled",
       });
   }
+  stage = "全局检索和设置搜索";
+  await page.keyboard.press("Control+k");
+  await page.locator("#query").fill("工作空间设置");
+  await page.locator("#query").press("Enter");
+  await page.locator("#settingsQuery").fill("用量");
+  assert.deepEqual(await page.locator("#settingsLinks button:visible").allTextContents(), ["用量与费用估算"]);
+  await page.locator('#dialog [data-act="dismiss"]').first().click();
+  stage = "证据检查规则";
+  await nav("automation").click();
+  await page.getByRole("button", { name: /汇总待补的现场证据/ }).click();
+  const dialog = page.locator("#dialog");
+  assert.equal(await dialog.locator('[name="condition"]').inputValue(), "pending-evidence");
+  await dialog.locator('footer .primary').click();
+  await dialog.waitFor({ state: "hidden" });
+  await page.locator('#main [data-act="ops.run"]').click();
+  await dialog.locator('footer .primary').click();
+  await dialog.waitFor({ state: "hidden" });
+  const snapshot = async () => (await (await fetch(base + "/api/state")).json()).spaces[0];
+  assert.equal((await snapshot()).schedules[0].lastCheck.count, 0);
+  stage = "事项批量修改";
+  const selected = [];
+  for (const title of ["现场核对交接", "现场补充材料"]) {
+    selected.push(await command("item.create", { channel: s.channels[0].id, title }));
+  }
+  await nav("items").click();
+  await page.getByRole("button", { name: "批量修改", exact: true }).click();
+  for (const id of selected) await dialog.locator('input[value="' + id + '"]').check();
+  await dialog.locator('[name="status"]').selectOption("doing");
+  await dialog.getByRole("button", { name: "应用到所选事项" }).click();
+  await dialog.waitFor({ state: "hidden" });
+  assert.equal((await snapshot()).items.filter((item) => selected.includes(item.id) && item.status === "doing").length, 2);
+  stage = "本轮交付拆为待办";
+  await nav("tasks").click();
+  await page.locator('#side [data-act="task"][data-id="' + task + '"]').first().click();
+  await page.locator('[data-act="plan.fromDelivery"]').first().click();
+  await dialog.locator('input[name="line"]').first().check();
+  await dialog.getByRole("button", { name: "创建所选事项" }).click();
+  await dialog.waitFor({ state: "hidden" });
+  assert.ok((await snapshot()).items.some((item) => item.sourceDelivery?.version === 1));
+  stage = "会话执行过程、来源交付与人工接手";
+  const firstTurn = page.locator("#main .desk-turn").first();
+  const activity = firstTurn.locator("details.turn-activity");
+  assert.equal(await activity.getAttribute("open"), null);
+  await activity.locator("summary").focus();
+  await page.keyboard.press("Enter");
+  await activity.getByText("宿主已开始执行", { exact: false }).waitFor();
+  const priorActivity = await activity.elementHandle();
+  await command("session.pin", { id: task, pinned: true });
+  await page.waitForFunction((prior) => !prior.isConnected && document.activeElement?.matches(".turn-activity summary"), priorActivity);
+  await priorActivity.dispose();
+  assert.equal(await activity.evaluate((el) => el.open), true);
+  assert.match(await firstTurn.locator(".bubble").innerText(), /现场负责人/);
+  await firstTurn.scrollIntoViewIfNeeded();
+  if (process.env.MIRADESK_TEST_TURN_SCREENSHOT) {
+    await page.locator("#toast.visible").waitFor({ state: "hidden" });
+    await activity.locator("summary").blur();
+    await page.screenshot({ path: process.env.MIRADESK_TEST_TURN_SCREENSHOT, animations: "disabled" });
+  }
+  // At a larger base size the summary hierarchy must survive the narrow layout.
+  const reading = page.locator(".desk-turn .markdownPreview").first();
+  const metrics = () => reading.evaluate((el) => {
+    const size = (selector) => parseFloat(getComputedStyle(el.querySelector(selector)).fontSize);
+    return { body: size("p"), heading: size("h2"), subheading: size("h3") };
+  });
+  const normal = await metrics();
+  assert.ok(normal.heading > normal.body && normal.subheading >= normal.body);
+  await page.setViewportSize({ width: 680, height: 800 });
+  await page.evaluate(() => document.documentElement.style.fontSize = "125%");
+  assert.equal((await metrics()).body, normal.body * 1.25);
+  assert.ok(await reading.evaluate((el) => el.scrollWidth <= el.clientWidth + 2));
+  await page.evaluate(() => document.documentElement.style.removeProperty("font-size"));
+  await page.setViewportSize({ width: 1707, height: 1032 });
+  await command("session.handoff", { id: task, step: "请本人核验现场签收记录。" });
+  await page.locator(".turn-attention").getByText("请本人核验现场签收记录。").waitFor();
+  await page.getByRole("button", { name: "查看本人操作" }).click();
+  await dialog.getByRole("button", { name: "已完成，继续执行" }).click();
+  await page.locator(".desk-turn").nth(1).getByRole("button", { name: /本轮交付 · 第 2 稿/ }).waitFor();
+  await page.getByRole("button", { name: "回原消息" }).click();
+  const inRoom = page.locator("#main article.message").filter({ has: page.getByRole("button", { name: /本轮交付 · 第 1 稿/ }) });
+  assert.match(await inRoom.locator(".bubble").innerText(), /抽检记录/);
+  assert.match(await inRoom.locator(".quote").first().innerText(), /归档本周协作资料/);
+  await inRoom.getByRole("button", { name: /本轮交付 · 第 1 稿/ }).click();
+  await dialog.waitFor();
+  await dialog.locator('[data-act="dismiss"]').first().click();
+  const completed = (await snapshot()).tasks.find((t) => t.id === task);
+  const question = await command("message.post", { channel: completed.channel, reply: completed.origin, text: "进度如何？" });
+  const latest = await snapshot();
+  const response = latest.channels.find((r) => r.id === completed.channel).messages.find((m) => m.reply === question && m.progressReply);
+  assert.ok(response);
+  const shortReply = page.locator("#msg-" + response.id);
+  await shortReply.getByText(/最新交付是第 2 稿/).waitFor();
+  assert.equal(await shortReply.locator(".turn-activity,.delivery-link,.taskcard").count(), 0);
+  await shortReply.getByRole("button", { name: "查看工作会话" }).click();
+  await page.locator("#main .desk-turn").nth(1).waitFor();
+  stage = "未安装的引擎提供具体恢复操作";
+  const offline = await command("assistant.save", { name: "离线测试员", role: "验证离线提示", engine: "kimi" });
+  const failed = await command("task.create", { assistant: offline, channel: s.channels[0].id, text: "核对离线状态" });
+  await nav("tasks").click();
+  await page.locator('#side [data-act="task"][data-id="' + failed + '"]').first().click();
+  await page.locator(".turn-attention").getByText(/本机未找到所选引擎/).waitFor();
+  await page.getByRole("button", { name: "继续执行" }).waitFor();
+  assert.equal(await page.locator(".desk-turn").count(), 0);
   stage = "列表与话题";
   await nav("chat").click();
   await page.getByRole("button", { name: "私信", exact: true }).first().click();
@@ -176,6 +281,41 @@ try {
     await app.evaluate(() => globalThis.testOpenedUrl),
     "https://example.invalid/desk-browser-test",
   );
+  stage = "助手新建、取消编辑、授权和动态";
+  await nav("members").click();
+  await page.locator('#side [data-act="agent"]').click();
+  const form = page.locator("#modalForm");
+  await form.getByLabel("名字").fill("回执核查助手");
+  await form.getByLabel("职责").fill("核对交付回执与现场签收人。");
+  await form.getByLabel("执行引擎").selectOption("codex");
+  await form.getByLabel("工作经验", { exact: false }).fill("以现场签收日期为准。");
+  await form.getByLabel("提交企业图谱提案").uncheck();
+  await form.getByRole("button", { name: "保存", exact: true }).click();
+  await page.locator("#main").getByRole("heading", { name: "回执核查助手", exact: true }).waitFor();
+  await page.getByRole("button", { name: "编辑助手" }).click();
+  await form.getByRole("button", { name: "恢复模型和现场权限默认值" }).click();
+  assert.ok(await form.getByLabel("提交企业图谱提案").isChecked());
+  await form.getByRole("button", { name: "取消" }).click();
+  assert.match(await page.locator("#mkProfilePanel dl").last().innerText(), /提交企业图谱提案\s+关闭/);
+  if (shots) {
+    await page.waitForFunction(() => !document.querySelector("#toast").classList.contains("visible"));
+    await page.screenshot({ path: join(shots, "assistant-settings.png"), animations: "disabled" });
+  }
+  await page.getByRole("button", { name: "编辑助手" }).click();
+  await form.getByLabel("空间背景", { exact: false }).fill("每周五在现场核对签收单。");
+  await form.getByRole("button", { name: "保存", exact: true }).click();
+  await form.waitFor({ state: "hidden" });
+  await page.getByRole("tab", { name: "动态" }).click();
+  await page.getByRole("tab", { name: /学到的/ }).click();
+  assert.match(await page.locator("#mkNotebook").innerText(), /现场签收日期/);
+  await page.getByRole("tab", { name: /配置记录/ }).click();
+  assert.match(await page.locator("#mkNotebook").innerText(), /关闭提交企业图谱提案/);
+  assert.match(await page.locator("#mkNotebook").innerText(), /v2 · 空间背景/);
+  if (shots) await page.screenshot({ path: join(shots, "assistant-activity.png"), animations: "disabled" });
+  await page.locator('#side [data-act="market.assistant"][data-id="' + local.id + '"]').click();
+  await page.getByRole("tab", { name: "动态" }).click();
+  await page.locator('#mkNotebook [data-act="task"][data-id="' + task + '"]').click();
+  await page.locator("#session-prompt").waitFor();
   stage = "窄屏";
   await page.setViewportSize({ width: 390, height: 844 });
   for (const view of Object.keys(pages)) {
@@ -190,7 +330,7 @@ try {
   }
   assert.deepEqual(errors, []);
   console.log(
-    "Verified eight desktop pages, session, chat search, topics, and eight narrow layouts.",
+    "Verified eight desktop pages and narrow layouts, direct progress replies, per-draft activity, delivery in the source conversation, handoff/recovery, missing-engine errors, chat search and topics.",
   );
 } catch (error) {
   console.error(stage, error);

@@ -9,7 +9,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { applyCollectionCards } from "../fde-loops.mjs";
 import { applyFdeResponse } from "../host.mjs";
-import { initial, runCommand } from "../model.mjs";
+import { initial, runCommand, makeTask, complete } from "../model.mjs";
 import { authorizeContent, scopedSpace, synchronizePrivacy } from "../privacy.mjs";
 
 function scenario() {
@@ -34,6 +34,33 @@ function diagnosis(version, changes = {}) {
   };
 }
 
+test("现场验收观察绑定共享任务、交付稿次和网页，重试保留同一证据", () => {
+  const { space, cmd, id, loop } = scenario();
+  const bot = space.assistants[0], room = space.channels[0];
+  const task = makeTask(space, room, bot, "复核报表");
+  const path = "报告/index.html";
+  complete(space, task, "初稿", [{ path, text: "12 个" }, { path: "../旧稿.htm", text: "不应引用" }]);
+  complete(space, task, "定稿", [{ path, text: "18 个" }]);
+  const other = makeTask(space, room, bot, "另一会话");
+  const observation = { id, task: task.id, sourceDocId: task.versions[0], sourceRevision: 1,
+    pagePath: path, stance: "contradicting", observationType: "record", expected: "18 个", observation: "12 个" };
+  const record = (change) => cmd("loop.evidenceAdd", { ...observation, ...change });
+  const first = record();
+  assert.equal(record({ expected: "  18 个" }), first);
+  assert.equal(loop.evidence.length, 1);
+  assert.deepEqual([loop.evidence[0].sourceTaskId, loop.evidence[0].sourceRevision, loop.evidence[0].pagePath,
+    loop.evidence[0].recordedBy], [task.id, 1, path, "owner"]);
+  for (const invalid of [{ task: other.id }, { sourceRevision: 2 }, { sourceDocId: task.versions[1] },
+    { pagePath: "../旧稿.htm" }, { pagePath: "missing.html" }, { expected: " " }, { observation: "" }])
+    assert.throws(() => record(invalid));
+  assert.notEqual(record({ stance: "limitation", observation: "仅显示部分记录" }), first);
+  synchronizePrivacy(space);
+  const dm = makeTask(space, space.channels.find((r) => r.assistantId === bot.id), bot, "私信网页");
+  complete(space, dm, "初稿", [{ path, text: "私信正文" }]);
+  assert.throws(() => record({ task: dm.id, sourceDocId: dm.versions[0] }), /共享/);
+  assert.equal(loop.evidence.length, 2);
+});
+
 test("同空间并行闭环、阶段跳转、采集卡派发与回填、反证追加", () => {
   const { space, cmd, id, loop } = scenario();
   const other = cmd("loop.create", { title: "工单响应延误" });
@@ -48,7 +75,10 @@ test("同空间并行闭环、阶段跳转、采集卡派发与回填、反证�
     collect: [{ kind: "interview", title: "交接访谈", prompt: "询问谁核验分母", why: "核对统计口径" }],
     graphProposals: [{ kind: "term", title: "分母", evidenceRefs: [{ sourceDocId: document, location: "L4" }] }],
   };
-  const task = { id: "agent-run", fde: { loopId: id } };
+  const task = { id: "agent-run", assistant: space.assistants[0].id, fde: { loopId: id } };
+  assert.match(applyFdeResponse(space, { ...task, comparisonOf: "baseline" }, response).join(" "), /对照稿/);
+  assert.equal(loop.collectionCards.length, 0);
+  assert.equal(space.pendingProposals.length, 0);
   assert.match(applyFdeResponse(space, task, response).join(" "), /现场采集卡.*图谱提案/);
   assert.equal(space.pendingProposals[0].sourceRunId, task.id);
   assert.deepEqual(space.enterpriseGraph.nodes, []);
@@ -83,6 +113,22 @@ test("同空间并行闭环、阶段跳转、采集卡派发与回填、反证�
   assert.equal(scopedSpace(space, "owner").loops.length, 1);
 });
 
+test("来源批注冻结旧版选段与意见，重复引用不会产生第二条证据", () => {
+  const { cmd, space, id, loop } = scenario();
+  const sourceDocId = cmd("doc.save", { title: "访谈", body: "原始材料" });
+  const source = space.docs.find((d) => d.id === sourceDocId);
+  source.comments = [{ id: "note", revision: 1, start: 2, end: 4, quote: "材料", note: "客户已核实" }];
+  source.revision = 2;
+  const payload = { id, sourceDocId, commentId: "note", stance: "supporting", observationType: "record",
+    observation: "错误的观察", location: "伪造位置" };
+  const ev = cmd("loop.evidenceAdd", payload);
+  assert.equal(cmd("loop.evidenceAdd", payload), ev);
+  const [row] = loop.evidence;
+  assert.equal(loop.evidence.length, 1);
+  assert.deepEqual([row.sourceRevision, row.start, row.end, row.quote, row.observation], [1, 2, 4, "材料", "客户已核实"]);
+  assert.throws(() => cmd("loop.evidenceAdd", { ...payload, commentId: "unknown" }), /批注不存在/);
+});
+
 test("定案按版本拆出真实事项，完成所有事项仍待业务验证，人工消项后可重开", () => {
   const { space, cmd, id, loop, channel } = scenario();
   assert.throws(() => cmd("loop.generateIssues", { id, channel, expectedVersion: 0 }), /选定方案/);
@@ -92,6 +138,11 @@ test("定案按版本拆出真实事项，完成所有事项仍待业务验证�
   cmd("loop.evidenceAdd", { id, sourceDocId, location: "L1", stance: "supporting", observationType: "record" });
   cmd("loop.generateIssues", { id, channel, expectedVersion: 1 });
   cmd("loop.generateIssues", { id, channel, expectedVersion: 1 });
+  cmd("loop.agreeAcceptance", {
+    id, expectedVersion: 1, expectedRevision: loop.revision, mode: "quantitative",
+    comparison: "lte", targetValue: 0.05, requiredSamples: 40,
+    observeUntil: "2020-02-01T00:00:00Z", reviewer: "owner",
+  });
   assert.equal(space.items.length, 2);
   assert.equal(loop.stage, "deliver_verify");
   for (const itemId of loop.linkedIssueIds) cmd("item.resolve", { id: itemId });
@@ -108,12 +159,17 @@ test("定案按版本拆出真实事项，完成所有事项仍待业务验证�
   assert.throws(() => cmd("loop.stage", { id, stage: "closed" }), /人工验收/);
   const verified = {
     id, expectedRevision: loop.revision, decision: "closed", baseline: "8/40", observed: "1/40",
-    sampleCount: 40, requiredSamples: 40, clientFeedback: "业务负责人认可",
+    sampleCount: 40, requiredSamples: 0, observedValue: 0.025, evidenceId: loop.evidence[0].id,
+    clientFeedback: "业务负责人认可",
   };
   assert.throws(() => cmd("loop.verify", { ...verified, sampleCount: 39 }), /样本数/);
+  assert.throws(() => cmd("loop.verify", { ...verified, observedValue: 0.2 }), /尚未达标/);
+  assert.throws(() => cmd("loop.verify", { ...verified, actorId: "other" }), /验收人/);
   cmd("loop.verify", verified);
   assert.equal(loop.stage, "closed");
   assert.equal(loop.verification.decidedBy, "owner");
+  assert.equal(loop.verification.requiredSamples, 40);
+  assert.equal(loop.verification.plan.diagnosisVersion, 1);
   assert.ok(loop.verification.decidedAt);
   cmd("loop.stage", { id, stage: "cocreate", expectedRevision: loop.revision });
   assert.equal(loop.verification.decision, "iterate");
@@ -122,6 +178,53 @@ test("定案按版本拆出真实事项，完成所有事项仍待业务验证�
   cmd("loop.delete", { id });
   assert.equal(scopedSpace(space, "owner").loops.length, 0);
   assert.equal(space.items[0].fdeSnapshot.diagnosisVersion, 1);
+});
+
+test("客户消息建闭环可重试，私信正文和来源只返回本人，可共享标题须明确确认", () => {
+  const { space, cmd, channel } = scenario();
+  synchronizePrivacy(space);
+  const source = cmd("message.send", { channel, text: "客户审批太慢" });
+  const id = cmd("message.createLoop", { id: source, channel });
+  assert.equal(cmd("message.createLoop", { id: source, channel }), id);
+  const loop = space.loops.find((entry) => entry.id === id);
+  assert.equal(loop.title, "客户审批太慢");
+  assert.equal(loop.intakeMessages[0].body, "客户审批太慢");
+  assert.equal(loop.intakeMessages[0].source.id, source);
+  const dm = space.channels.find((room) => room.privateOwner === "owner").id;
+  const message = cmd("message.send", { channel: dm, text: "只在私信出现的资料" });
+  const args = { id: message, channel: dm, title: "交接流程改进" };
+  assert.throws(() => cmd("message.createLoop", args), /确认受众/);
+  assert.throws(() => cmd("message.createLoop", { ...args, actorId: "other", confirmSharedTitle: true }), /其他成员/);
+  const privateIntake = cmd("message.createLoop", { ...args, confirmSharedTitle: true });
+  const project = scopedSpace(space, "other").loops.find((entry) => entry.id === privateIntake);
+  assert.equal(project.title, args.title);
+  assert.equal(project.createdFromMessage, null);
+  assert.deepEqual(project.intakeMessages, []);
+  const taskId = cmd("loop.startSession", { id: privateIntake, channel, assistant: space.assistants[0].id, text: "梳理共享线索" });
+  assert.deepEqual(space.tasks.find((t) => t.id === taskId).fde.intakeMessages, []);
+});
+
+test("阻止空线索消项，定量观察有截止日期，定性签收保留约定版本和依据", () => {
+  const { space, cmd, id, loop } = scenario();
+  const close = (extra = {}) => cmd("loop.verify", { id, decision: "closed", expectedRevision: loop.revision,
+    baseline: "基线", observed: "现场确认", ...extra });
+  assert.throws(close, /约定业务验收/);
+  cmd("loop.diagnosisUpdate", { id, ...diagnosis(0) });
+  const agree = (extra) => cmd("loop.agreeAcceptance", { id, expectedRevision: loop.revision, expectedVersion: 1, ...extra });
+  const quantitative = { mode: "quantitative", comparison: "gte", requiredSamples: 3,
+    targetValue: 80, observeUntil: "2199-01-01T00:00:00Z" };
+  agree(quantitative);
+  assert.throws(() => close({ sampleCount: 3, observedValue: 92 }), /观察期/);
+  agree({ mode: "qualitative" });
+  assert.equal(loop.acceptanceHistory.length, 2);
+  assert.throws(close, /定性签收意见/);
+  assert.throws(() => close({ clientFeedback: "客户签收" }), /依据/);
+  const doc = cmd("doc.save", { title: "客户签收", body: "验收记录" });
+  const evidenceId = cmd("loop.evidenceAdd", { id, sourceDocId: doc, location: "L1", stance: "supporting", observationType: "record" });
+  close({ clientFeedback: "复核通过", evidenceId });
+  assert.equal(loop.verification.plan.mode, "qualitative");
+  assert.equal(loop.verification.evidence.sourceDocId, doc);
+  assert.equal(loop.verification.baseline, "8/40");
 });
 
 test("任意消息保留来源引用，私信线索限定给当前成员，共享会话拒绝接收私信", () => {

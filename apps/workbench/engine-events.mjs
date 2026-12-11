@@ -54,7 +54,11 @@ export function engineEvents(engine, report,measure=()=>{}) {
         const u=event.usage,valid=n=>Number.isSafeInteger(n)&&n>=0;
         if(valid(u?.input_tokens)&&valid(u?.output_tokens)){
           const cached=u.cache_read_input_tokens??0,created=u.cache_creation_input_tokens??0;
-          if(valid(cached)&&valid(created))measure({input:u.input_tokens+cached+created,output:u.output_tokens});
+          if(valid(cached)&&valid(created))measure({
+            input:u.input_tokens+cached+created, output:u.output_tokens,
+            ...(valid(u.cache_read_input_tokens) ? { cacheRead: cached } : {}),
+            ...(valid(u.cache_creation_input_tokens) ? { cacheWrite: created } : {}),
+          });
         }
         failed = event.is_error === true || event.subtype !== "success";
         if (!failed) {

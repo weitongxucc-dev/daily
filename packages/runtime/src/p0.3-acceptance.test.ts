@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Evidence, Issue } from "../../contracts/src/index.ts";
@@ -82,10 +82,11 @@ try {
 
   // This executable is a protocol fixture, not a real REA installation. It
   // verifies that a non-zero CLI exit becomes a failed Run without leaking stderr.
-  const failingCli = join(directory, "rea-fails.sh");
-  writeFileSync(failingCli, "#!/bin/sh\ncat >/dev/null\nprintf '%s' 'private-cli-diagnostic' >&2\nexit 7\n", "utf8");
-  chmodSync(failingCli, 0o700);
-  const failingRea = new ReaConnector(new ReaCliTransport({ command: failingCli, timeoutMs: 5_000 }));
+  const failingRea = new ReaConnector(new ReaCliTransport({
+    command: process.execPath,
+    args: ["-e", "process.stdin.resume(); process.stderr.write('private-cli-diagnostic'); process.exitCode = 7;"],
+    timeoutMs: 5_000,
+  }));
   const failedRun = createQueuedRun({ id: "p03-failed-run", issueId: "issue-research", idempotencyKey: "p03-failed" }, clock);
   const failedRuns = new InMemoryRunStore(clock);
   const failedCoordinator = new SingleAgentRunCoordinator(failedRuns, new InMemoryEvidenceStore(), new Map([["rea", failingRea]]), clock);

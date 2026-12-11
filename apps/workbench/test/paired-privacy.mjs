@@ -18,12 +18,26 @@ export async function verifyPairedPrivacy({s,base,https,origin,hostCmd,localPost
     shared=own.channels.find(r=>!r.assistantId),peerDm=peer.channels.find(r=>r.assistantId===a.id);
   assert.notEqual(dm.id,peerDm.id);assert.ok(!own.channels.some(r=>r.id===peerDm.id));
   const marker="私信验收-"+crypto.randomUUID();
+  const inquiryRoot=await asAdmin("message.send",{channel:shared.id,text:"请核对试点口径"});
+  const inquiry=await asAdmin("message.consult",{channel:shared.id,id:inquiryRoot,recipient:"owner",text:"样本是否包含退款？"});
+  const impersonation=await send(adminCookie,"message.consultAnswer",{channel:shared.id,id:inquiry,text:"代确认",actorId:"owner"});
+  assert.equal(impersonation.status,403);
+  const answer=await hostCmd("message.consultAnswer",{space:s.id,channel:shared.id,id:inquiry,text:"包含退款"});
+  const replies=(await state(adminCookie)).channels.find(c=>c.id===shared.id).messages;
+  assert.equal(replies.find(m=>m.id===inquiry).consult.answer,answer.id);
+  assert.equal(replies.find(m=>m.id===answer.id).reply,inquiry);
   const text=await asAdmin("doc.save",{title:marker,body:marker,channel:dm.id});
+  await asAdmin("message.post",{channel:shared.id,text:"@"+a.name+" 找回私信验收"});
+  assert.deepEqual((await state(peerCookie)).channels.find(c=>c.id===shared.id).messages.at(-1).lookup,[]);
   await asAdmin("doc.edit",{id:text,title:marker,body:marker+" v2",expectedRevision:1});
   const upload=await https("/api/upload?"+new URLSearchParams({space:s.id,channel:dm.id,name:marker+".png"}),"POST",
     Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aO5cAAAAASUVORK5CYII=","base64"),
     {origin,cookie:adminCookie,"content-type":"application/octet-stream"});
   assert.equal(upload.status,201,upload.body);const blob=JSON.parse(upload.body).id;
+  await asAdmin("mailbox.sticker",{doc:blob,value:true});
+  await asAdmin("message.emote",{channel:dm.id,doc:blob});
+  assert.equal((await send(peerCookie,"mailbox.sticker",{doc:blob,value:true})).status,403);
+  assert.equal((await send(adminCookie,"message.emote",{channel:shared.id,doc:blob})).status,403);
   const msg=await asAdmin("message.send",{channel:dm.id,text:marker,docs:[blob,text]});
   const tid=await asAdmin("task.create",{channel:dm.id,origin:msg});
   const item=await asAdmin("item.create",{channel:dm.id,message:msg,task:tid,title:marker});

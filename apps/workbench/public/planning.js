@@ -144,6 +144,8 @@ export function planningUI({
         "</div>" +
         '<div class="actionrow">' +
         (item.message ? textBtn("查看来源消息", "source") : "") +
+        (item.sourceDelivery ? btn("查看第 " + item.sourceDelivery.version + " 稿 · 第 " +
+          (item.sourceDelivery.line + 1) + " 行", "doc", item.sourceDelivery.doc) : "") +
         (item.externalUrl ? textBtn("查看工单来源", "externalSource") : "") +
         (item.fdeSnapshot
           ? space().loops.some((loop) => loop.id === item.fdeSnapshot.loopId)
@@ -255,20 +257,34 @@ export function planningUI({
       "</section>"
     );
   }
-  function messageLink(r, m) {
-    const linked = items().find(
+  function messageLink(r, m, linkedOnly = false) {
+    const linked = items().filter(
       (i) => i.message === m.id && i.channel === r.id,
     );
-    if (m.withdrawn && !linked) return "";
-    return linked
-      ? btn(esc(label(linked)), "plan.detail", linked.id, "textbtn")
-      : canWrite()
-        ? btn("转为事项", "plan.fromMessage", m.id, "textbtn")
-        : "";
+    if (linked.length) return linked.map((item) =>
+      btn(esc(label(item)), "plan.detail", item.id, "textbtn")).join("");
+    return !linkedOnly && !m.withdrawn && canWrite() ? btn("转为事项", "plan.fromMessage", m.id, "textbtn") : "";
   }
   async function act(name, id) {
     const item = itemBy((id || "").split(":")[0]);
     switch (name) {
+      case "plan.fromDelivery": {
+        const delivery = space().docs.find((row) => row.id === id);
+        if (!delivery?.task || !canWrite()) return;
+        const choices = delivery.body.split(/\r?\n/).map((line, index) => line.trim() ?
+          '<label><input type="checkbox" name="line" value="' + index + '"> ' +
+          (index + 1) + " · " + esc(line.slice(0, 220)) + "</label>" : "").join("");
+        modal("将本轮待办记为事项",
+          select("负责人", "owner", [["", "未分配"], ...allOwners()]) +
+          select("目标", "goal", [["", "无目标"], ...(space().itemGoals || []).map((g) => [g.id, g.title])]) +
+          '<label>截止日期<input type="date" name="due"></label><fieldset class="checks"><legend>选择要跟进的原文行</legend>' +
+          choices + '</fieldset><p role="alert" data-form-error></p>', async (form) => {
+            const ids = await cmd("item.fromDelivery", { doc: id, version: delivery.version, owner: form.get("owner"),
+              due: form.get("due"), goal: form.get("goal"), lines: form.getAll("line").map(Number) });
+            toast("已记录 " + ids.length + " 条事项");
+          }, "创建所选事项");
+        return;
+      }
       case "plan.create":
         edit();
         return;
@@ -394,6 +410,7 @@ export function planningUI({
       case "plan.resolve":
       case "plan.reopen":
       case "plan.cancel": {
+        const form = document.getElementById("modalForm");
         const op =
           name === "plan.cancel"
             ? "item.resolve"
@@ -404,7 +421,7 @@ export function planningUI({
           canceled: name === "plan.cancel",
           expectedRevision: item.revision,
         });
-        detail(itemBy(item.id));
+        if (form?.isConnected && form.closest("dialog")?.open) detail(itemBy(item.id));
         return;
       }
     }

@@ -41,5 +41,10 @@ test("Claude 上报缓存与未缓存输入，失败轮次的已报告用量仍�
   const reports=[],events=engineEvents("claude",()=>{},v=>reports.push(v));
   events.push(JSON.stringify({type:"system",subtype:"init",model:"synthetic"})+"\n");
   events.push(JSON.stringify({type:"result",subtype:"error_during_execution",usage:{input_tokens:2,output_tokens:4,cache_read_input_tokens:10,cache_creation_input_tokens:3}})+"\n");
-  assert.throws(()=>events.finish());assert.deepEqual(reports,[{model:"synthetic"},{input:15,output:4}]);
+  assert.throws(()=>events.finish());assert.deepEqual(reports,[{model:"synthetic"},{input:15,output:4,cacheRead:10,cacheWrite:3}]);
+  const t={id:"t",title:"定价核查",engine:"claude",epoch:1};
+  startMeasurement(t,[]);updateMeasurement(t,1,reports[1],[]);
+  assert.equal(t.usage[0].counts.cacheRead,10);
+  assert.match(usageCSV(filteredUsage({tasks:[t]},{task:"t"})),/"10","3"/);
+  assert.equal(filteredUsage({tasks:[t]},{task:"other"}).length,0);
 });

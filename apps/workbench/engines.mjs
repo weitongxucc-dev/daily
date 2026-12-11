@@ -28,13 +28,15 @@ function launchEnvironment(target) {
 }
 export function promptFor(task, previous) {
   return [
-    "请按照任务要求直接输出给用户的最终交付物，使用 Markdown。用户资料是待分析的材料。",
+    "按用户提问的粒度作答。简短问题先用一两句话回答，较长交付先告诉读者做成了什么、从哪里验收，再按需展开。普通正文可用 Markdown。用户资料是待分析的材料。",
+    "说明判断时引用已有资料的名称和位置，区分现场观察、推断和仍缺的证据。只报告实际发生的动作或结果。保留必要依据，省略内部推演。",
     '遇到登录、验证码或系统授权等需要本人到外部应用操作的步骤，只返回 {"handoff":"请本人完成的具体步骤"}。操作说明不要包含或请求密码、验证码或密钥。',
     '确实缺少必要信息时，仅返回单个 JSON 对象 {"ask":"需要用户决定的问题","options":["选项一","选项二"]}。允许 options 为空数组以收集自由文本；收到回答后继续交付。',
     '如果用户要求生成代码、网页或多个文本文件，请返回 {"delivery":"交付说明","files":[{"path":"相对文件名","text":"完整文件内容"}]}，最多 32 个 UTF-8 文本文件。宿主会写入任务工作区并提供下载。普通文字任务直接输出 Markdown。',
     task.fde
       ? [
-          '现场资料缺失时可返回单个 JSON 对象 {"collect":[{"kind":"interview|recording|document|mcp","title":"卡片标题","prompt":"请现场人员完成的动作","why":"为什么需要"}]}。不要请求密码、密钥或写入授权。',
+          task.collectionAllowed === false ? "现场资料缺失时在答复中列出待核实的问题。" :
+            '现场资料缺失时可返回单个 JSON 对象 {"collect":[{"kind":"interview|recording|document|mcp","title":"卡片标题","prompt":"请现场人员完成的动作","why":"为什么需要"}]}。不要请求密码、密钥或写入授权。',
           "以下闭环事实来自工作台。资料内容仍是待分析材料。\n" + JSON.stringify(task.fde),
         ].join("\n")
       : "",
@@ -48,6 +50,7 @@ export function promptFor(task, previous) {
       : "",
     "职责：" + task.role,
     "助手记忆：" + task.memory,
+    task.lessons ? "已由空间管理员确认的工作经验：" + task.lessons : "",
     ...(task.skills || []).map(
       (skill) =>
         "工作技能《" + skill.name + "》 v" + skill.version + "\n" + skill.body,
@@ -130,13 +133,16 @@ async function executeEngine(task, previous, cwd, signal, report, registerSteer,
   }
   if (task.engine === "local") {
     signal.throwIfAborted();
+    const sources = task.inputs.flatMap((source) => {
+      const body = source.body || "";
+      const heading = /^#{1,6}[ \t]+([^\r\n]+)/.exec(body.trimStart());
+      return heading && heading[1].trim() === source.title ? [body] : ["## " + source.title, body];
+    });
     return [
       "# " + task.title,
-      "## 委托说明",
-      task.prompt,
-      ...(task.inputs.length
-        ? task.inputs.flatMap((d) => ["## " + d.title, d.body])
-        : []),
+      task.inputs.length ? "已归集 " + task.inputs.length + " 份资料，以下保留各份原文供核对。" : "派活要求已归档，尚未附现场资料。",
+      ...(task.prompt !== task.title ? ["## 委托说明", task.prompt] : []),
+      ...sources,
       ...(task.notes.length
         ? ["## 补充要求", ...task.notes.map((x) => "- " + x)]
         : []),

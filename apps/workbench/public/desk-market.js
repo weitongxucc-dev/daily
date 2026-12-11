@@ -1,5 +1,6 @@
 import { roles, teams, catalogRoles, installedRole } from "./market-catalog.js";
 import { directoryRows } from "./market-connectors.js";
+import { allowedFieldActions, fieldPermissions } from "./assistant-profile.js";
 import { toolCatalog } from "./tool-catalog.js";
 
 const engines = {
@@ -146,6 +147,8 @@ export function createMarketPages(ctx) {
     if (!pages.has(key))
       pages.set(key, {
         members: "teams",
+        profileTab: "settings",
+        notebook: "work",
         memberQuery: "",
         teamQuery: "",
         fold: false,
@@ -437,26 +440,58 @@ export function createMarketPages(ctx) {
     const a = S().assistants.find((a) => a.id === v.members);
     if (a) {
       const room = S().channels.find((c) => c.assistantId === a.id);
+      const tasks = S().tasks.filter((t) => t.assistant === a.id && t.versions?.length);
+      const history = [...(a.profileHistory || [])].reverse();
+      const notes = [
+        ["work", "做过的", tasks.length], ["lessons", "学到的", a.lessons ? 1 : 0],
+        ["background", "背景", a.memory ? 1 : 0], ["changes", "配置记录", history.length],
+      ];
+      const tabs = (op, rows, selected, panel) => '<div role="tablist" class="mk-switch" aria-label="' +
+        (op === "market.profile" ? "助手页面" : "助手笔记") + '">' +
+        rows.map(([key, title, count]) => tabButton(op, key, title, count ?? "", key === selected, panel)).join("") + '</div>';
+      const stages = { ready:"待启动", running:"执行中", queued:"已排队", waiting:"等待答复", failed:"执行失败", paused:"已暂停", review:"待验收", accepted:"已验收", archived:"已归档" };
+      let feed;
+      if (v.notebook === "work") feed = tasks.map((t) =>
+        sideRow(t.title, [stages[t.status] || t.status, t.versions?.length ? "第 " + t.versions.length + " 稿" : ""].filter(Boolean).join(" · "), "tasks", "task", t.id)).join("");
+      else if (v.notebook === "changes") feed = history.map((e) => {
+        const who = e.actorId === "owner" ? "空间所有者" : S().members?.find((m) => m.id === e.actorId)?.name || "历史成员";
+        return '<p><strong>v' + Number(e.revision) + ' · ' + esc(e.fields.join("、")) +
+          '</strong><br><small>' + esc(who + " · " + new Date(e.at).toLocaleString()) + '</small></p>';
+      }).join("");
+      else {
+        const body = v.notebook === "lessons" ? a.lessons : a.memory;
+        feed = body ? '<p class="mk-notetext">' + esc(body) + '</p>' : "";
+      }
+      const settingRow = (label, value) => '<div><dt>' + esc(label) + '</dt><dd>' + esc(value) + '</dd></div>';
+      const permissions = Object.entries(fieldPermissions).map(([key, name]) =>
+        settingRow(name, allowedFieldActions(a).includes(key) ? "允许" : "关闭")).join("");
+      const tools = toolCatalog.filter((tool) => S().toolbox?.[tool.id]?.assistants.includes(a.id));
+      const skills = (S().skills || []).filter((skill) => a.skillIds?.includes(skill.id)).map((skill) => skill.versions.at(-1).name);
+      const chosen = v.profileTab;
       return (
-        '<section class="mk-page scrollarea"><header class="mk-profile">' +
+        '<section class="mk-page scrollarea mk-bot"><header class="mk-profile">' +
         avatar(
           roles.find((r) => r.id === a.marketRole || a.name === r.name),
           "big",
         ) +
         "<h1>" +
         esc(a.name) +
-        "</h1></header><h2>职责</h2><p>" +
-        esc(a.role) +
-        "</p><h2>模型与能力</h2><p>" +
-        esc(
-          [engines[a.engine], a.model, a.effort].filter(Boolean).join(" · "),
-        ) +
-        "</p>" +
-        (a.memory ? "<h2>记忆</h2><p>" + esc(a.memory) + "</p>" : "") +
+        "</h1>" +
         '<div class="mk-controls">' +
         (room ? b("发私信", "room", room.id) : "") +
         (manage() ? b("编辑助手", "agent", a.id) : "") +
-        "</div></section>"
+        "</div></header>" + tabs("market.profile", [["settings","设置"],["activity","动态"]], chosen, "mkProfilePanel") +
+        '<section role="tabpanel" id="mkProfilePanel" aria-labelledby="mk-tab-' + chosen + '">' +
+        (chosen === "settings" ?
+          '<h2>职责</h2><p class="mk-notetext">' + esc(a.role) + '</p><div class="mk-bot-settings">' +
+          '<section><h2>模型与能力</h2><dl>' + settingRow("执行引擎", engines[a.engine] || a.engine) +
+          (a.engine === "local" ? "" : settingRow("模型", a.model || "引擎默认") + settingRow("推理强度", a.effort || "引擎默认")) +
+          settingRow("技能", skills.join("、") || "未选择技能") + settingRow("已绑定的资料工具", tools.map((tool) => tool.name).join("、") || "未绑定") +
+          '</dl></section><section><h2>现场操作权限</h2><dl>' + permissions + '</dl>' +
+          (a.engine === "local" ? '<p>本地归档仅整理资料。切换到智能引擎后使用这些授权。</p>' : "") + '</section></div>' :
+          '<h2>笔记</h2>' + tabs("market.notebook", notes, v.notebook, "mkNotebook") +
+          '<div id="mkNotebook" role="tabpanel" aria-labelledby="mk-tab-' + v.notebook + '">' +
+          (feed || '<p class="mk-empty">暂无可见记录</p>') + "</div>") + "</section></section>"
       );
     }
     return (
@@ -518,6 +553,8 @@ export function createMarketPages(ctx) {
           esc(labelFor(c)) +
           "</strong><small>" +
           esc(c.description) +
+          "</small><small>" + esc(linked ? "已配置 · 可检查只读工具" :
+            c.auth === "open" && c.url ? "可配置只读服务" : "需自行提供只读 MCP 网关") +
           "</small>",
         "market.connector",
         c.id,
@@ -814,6 +851,16 @@ export function createMarketPages(ctx) {
       case "market.members":
       case "market.assistant":
         v.members = id;
+        v.profileTab = "settings";
+        v.notebook = "work";
+        render();
+        return;
+      case "market.profile":
+        v.profileTab = id;
+        render();
+        return;
+      case "market.notebook":
+        v.notebook = id;
         render();
         return;
       case "market.person": {
