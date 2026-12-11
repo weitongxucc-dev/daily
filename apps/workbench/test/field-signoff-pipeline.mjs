@@ -26,8 +26,10 @@ export async function prepareFieldDelivery(host) {
   await host.command("doc.transcribe", { id: audio, expectedRevision: 1 });
   const recording = await docById(audio);
   assert.equal(recording.original.sha, createHash("sha256").update(bytes).digest("hex"));
-  const segmentIndex = recording.original.entries.findIndex((s) => /三十|30|thirty/i.test(s.quote));
-  assert.notEqual(segmentIndex, -1, "实际识别稿缺少响应时限");
+  assert.equal(recording.original.source, "faster-whisper");
+  const segmentIndex = recording.original.entries.findIndex((s) =>
+    /超[过過]/.test(s.quote) && /(?:三十|30)\s*分/.test(s.quote));
+  assert.notEqual(segmentIndex, -1, "实际识别稿缺少主管关于超时的原话");
   const segment = recording.original.entries[segmentIndex];
   assert.ok(segment.endSeconds > segment.seconds && segment.seconds >= 0);
 
