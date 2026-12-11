@@ -1,4 +1,5 @@
 import posixpath
+import json
 import re
 import sys
 from zipfile import ZipFile
@@ -33,7 +34,7 @@ def cell_text(cell, shared):
     return value
 
 
-def workbook_lines(book):
+def workbook_rows(book):
     mapping = {}
     for relation in read_xml(book, "xl/_rels/workbook.xml.rels").iter(REL + "Relationship"):
         if relation.get("TargetMode") == "External" or not relation.get("Type", "").endswith("/worksheet"):
@@ -61,20 +62,38 @@ def workbook_lines(book):
                 if re.fullmatch(r"[A-Z]{1,3}[1-9][0-9]{0,6}", address):
                     value = cell_text(cell, shared)
                     if value:
-                        cells.append(f"{address}={value[:1000]}")
+                        cells.append((address, value))
             if cells:
-                yield f"[{title}] " + "\t".join(cells)
-    if len(sheets) > 20:
-        yield "[工作表超过 20 张，输出已截取]"
+                yield title, cells
+
+
+def indexed_cells(book):
+    budget = PRINT_LIMIT
+    cells = []
+    for sheet, row in workbook_rows(book):
+        for address, value in row:
+            budget -= len(sheet) + len(address) + len(value) + 8
+            if budget < 0:
+                return cells, True
+            cells.append({"sheet": sheet, "cell": address, "quote": value})
+    return cells, False
 
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     remaining = PRINT_LIMIT
     with ZipFile(sys.argv[1]) as book:
-        for line in workbook_lines(book):
+        extra_sheets = len(list(read_xml(book, "xl/workbook.xml").iter(SHEET + "sheet"))) > 20
+        if sys.argv[2:] == ["--cells"]:
+            cells, truncated = indexed_cells(book)
+            print(json.dumps({"entries": cells, "truncated": truncated or extra_sheets}, ensure_ascii=False))
+            sys.exit()
+        for title, cells in workbook_rows(book):
+            line = f"[{title}] " + "\t".join(f"{address}={value[:1000]}" for address, value in cells)
             if len(line) + 1 > remaining:
                 print("[台账文本已截取，请查阅原始单元格]")
                 break
             print(line)
             remaining -= len(line) + 1
+        if extra_sheets:
+            print("[工作表超过 20 张，输出已截取]")

@@ -171,6 +171,15 @@ function decideReview(space, item, room, actor, p) {
     const source = task.inputs.find((s) => s.id === ref?.doc);
     const live = space.docs.find((d) => d.id === ref?.doc);
     if (!grant || !source || !actorCanSee(live, actor, room.privateOwner)) throw Error("证据不在本次审查授权内");
+    if (live.blob?.mime.startsWith("audio/") && !source.original) throw Error("请为录音添加转录后重新审查");
+    if (source.original) {
+      const { kind, sha, entries } = source.original;
+      const entry = Number.isSafeInteger(ref.entry) && entries[ref.entry];
+      const key = source.id + ":" + ref.entry;
+      if (!entry || seen.has(key) || live.blob?.sha !== sha) throw Error("原件位置无效或重复");
+      seen.add(key);
+      return { doc: source.id, title: source.title, revision: grant.revision, kind, sha, ...entry };
+    }
     const line = ref.line;
     const quote = Number.isSafeInteger(line) && line > 0 && source.body.split(/\r?\n/)[line - 1];
     if (!quote || !quote.trim() || seen.has(source.id + ":" + line)) throw Error("证据原文行无效或重复");

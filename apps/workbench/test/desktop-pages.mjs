@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { _electron } from "playwright-core";
 import { workbenchWindow } from "./main-window.mjs";
-import { interviewBody, sampleBody, baseline, hypothesis, corrected, rationale, reviewQuestions } from "./response-time-case.mjs";
+import { baseline, hypothesis, corrected, rationale, reviewQuestions } from "./response-time-case.mjs";
+import { excelWorkbook } from "../public/office-export.js";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const binary = process.env.MIRADESK_TEST_EXE;
@@ -384,34 +385,55 @@ try {
   stage = "负责人核对 I-01 与 W-17 后定案";
   const engine = process.env.DAILY_TEST_REVIEW_ENGINE || "local";
   await command("assistant.save", { name: "响应时限审查员", role: "用提供的日志和访谈核对首次人工响应时限。", engine });
-  const origin = await command("message.send", { channel: s.channels[0].id, text: "昨日的工单是否全部超时？" });
+  const upload = async (name, bytes) => {
+    const response = await fetch(base + "/api/upload?" + new URLSearchParams({ space: s.id, name }), {
+      method: "POST", headers: { "content-type": "application/octet-stream" }, body: bytes });
+    assert.equal(response.status, 201);
+    return (await response.json()).id;
+  };
+  const interview = await upload("主管访谈 I-01.wav", readFileSync(new URL("./fixtures/i01-synthetic-interview.wav", import.meta.url)));
+  const sample = await upload("工单日志 W-17.xlsx", await excelWorkbook({
+    cols: ["工单", "提交", "首次人工响应", "时限（分钟）"], rows: [["W-17", "09:00", "09:12", "30"]]
+  }).arrayBuffer());
+  const origin = await command("message.send", { channel: s.channels[0].id, docs: [interview, sample], text: "昨日的工单是否全部超时？" });
   const key = await command("item.create", { channel: s.channels[0].id, message: origin, title: "核对首次响应", owner: "owner" });
-  await command("doc.save", { title: "主管访谈 I-01", body: interviewBody });
-  await command("doc.save", { title: "工单日志 W-17", body: sampleBody });
+  await openItem(key);
+  await form.getByRole("button", { name: "查看来源消息" }).click();
+  await page.locator('#main [data-act="doc"][data-id="' + interview + '"]').first().click();
+  await form.getByRole("button", { name: "添加时间戳转录" }).click();
+  const spoken = "主管回忆，昨天每条工单的首次人工响应，都超过了三十分钟。";
+  await form.getByRole("textbox").fill("00:00 [静音]\n00:03 " + spoken);
+  await form.getByRole("button", { name: "保存转录" }).click();
+  await form.getByRole("button", { name: "修改时间戳转录" }).waitFor();
+  await form.getByRole("button", { name: "关闭", exact: true }).click();
   for (const [index, question] of reviewQuestions.entries()) {
     stage = "工单响应审查与定案 · 第 " + (index + 1) + " 次";
     await openItem(key);
     await form.getByRole("button", { name: "评论", exact: true }).click();
     await form.getByLabel("评论", { exact: true }).fill("@响应时限审查员 " + question);
     await form.getByRole("button", { name: "发表", exact: true }).click();
-    await form.getByLabel("主管访谈 I-01 · v1").check();
-    if (index) await form.getByLabel("工单日志 W-17 · v1").check();
+    await form.getByLabel("主管访谈 I-01.wav · v2").check();
+    if (index) await form.getByLabel("工单日志 W-17.xlsx · v1").check();
     await form.getByRole("button", { name: "确认邀请" }).click();
     await form.getByRole("heading", { name: "协助审查" }).waitFor();
     const reviewId = (await snapshot()).items.find((row) => row.id === key).reviews[index].id;
-    await page.waitForFunction(async (id) => {
-      const s = (await (await fetch("/api/state")).json()).spaces[0];
-      const t = s.tasks.find((row) => row.reviewId === id);
-      if (t?.status === "failed") throw Error(t.events.at(-1).body);
-      return !!t?.versions.length;
-    }, reviewId, { timeout: 180000 });
+    const deadline = Date.now() + 180000;
+    let reviewedTask;
+    do {
+      reviewedTask = (await snapshot()).tasks.find((t) => t.reviewId === reviewId);
+      if (["failed", "waiting", "paused"].includes(reviewedTask?.status)) throw Error(reviewedTask.events.at(-1).body);
+      if (reviewedTask?.versions.length) break;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    } while (Date.now() < deadline);
+    assert.ok(reviewedTask?.versions.length, "等待审查稿超时");
     await form.locator('[data-act="plan.decision"][data-id="' + key + ':' + reviewId + '"]').click();
     await form.getByText("查看所选稿原文").click();
     const draftBody = await form.locator("[data-draft-body]").innerText();
     assert.match(draftBody, /I[-‑–]?01/i);
     if (index && engine !== "local") assert.match(draftBody, /12\s*分|十二分钟/);
-    await form.getByLabel("主管访谈 I-01 · v1").selectOption("1");
-    if (index) await form.getByLabel("工单日志 W-17 · v1").selectOption("2");
+    await form.getByLabel("主管访谈 I-01.wav · v2").selectOption({ label: "00:03 · " + spoken });
+    if (index) await form.getByLabel("工单日志 W-17.xlsx · v1").selectOption([
+      { label: "记录!B2 · 09:00" }, { label: "记录!C2 · 09:12" }]);
     else await form.getByLabel("修改前诊断").fill(baseline);
     await form.getByLabel("处理意见").selectOption(index ? "adopt" : "partial");
     await form.getByLabel("定案理由").fill(index ? rationale : "访谈没有附日志，先将主管的回忆记录为待验证假设。");
@@ -421,12 +443,24 @@ try {
     const record = form.locator(".diagnosis-record").first();
     assert.match(await record.innerText(), index ? /定案后 · v3/ : /定案后 · v2/);
     if (index) {
-      assert.ok((await record.innerText()).includes(sampleBody.split("\n")[1]));
+      assert.ok((await record.innerText()).includes("记录!C2"));
       assert.ok((await record.innerText()).includes(hypothesis));
       assert.ok((await record.innerText()).includes(corrected));
-      if (shots) await page.screenshot({ path: join(shots, "owner-diagnosis-decision.png"), animations: "disabled" });
-      await record.locator("blockquote").filter({ hasText: "工单日志 W-17" }).getByRole("button", { name: "核对原文位置" }).click();
-      assert.ok((await form.locator("mark").innerText()).includes(sampleBody.split("\n")[1]));
+      await record.getByRole("button", { name: "定位到录音" }).click();
+      await form.getByText("已定位到 00:03").waitFor();
+      const player = form.locator("audio");
+      assert.ok(await player.evaluate((el) => el.duration > 3 && Math.abs(el.currentTime - 3) < .05));
+      await player.evaluate(async (el) => { el.muted = true; await el.play(); });
+      await page.waitForFunction(() => document.querySelector("#modalForm audio")?.currentTime > 3.2);
+      await player.evaluate((el) => el.pause());
+      if (shots) await page.screenshot({ path: join(shots, "original-interview.png"), animations: "disabled" });
+      await form.getByRole("button", { name: "返回诊断对照" }).click();
+      await record.locator("blockquote").filter({ hasText: "记录!C2" }).getByRole("button", { name: "定位到单元格" }).click();
+      const selected = form.locator('[data-selected-cell="C2"]:focus');
+      assert.equal(await selected.innerText(), "09:12");
+      assert.equal(await form.locator("caption").innerText(), "记录");
+      assert.ok((await selected.locator("..").innerText()).includes("09:00"));
+      if (shots) await page.screenshot({ path: join(shots, "original-workbook.png"), animations: "disabled" });
       await form.getByRole("button", { name: "返回诊断对照" }).click();
       const persisted = (await snapshot()).items.find((row) => row.id === key);
       assert.equal(await record.getByRole("button", { name: "打开第 1 稿审查意见" }).getAttribute("data-id"), persisted.decisions[1].draft);

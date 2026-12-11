@@ -1,3 +1,5 @@
+import { locationLabel, openOriginal } from "./original-evidence.js";
+
 const states = {
   todo: "待办",
   doing: "进行中",
@@ -347,9 +349,10 @@ export function planningUI({
       '<div class="diagnosis-compare">' + [["修改前", d.before], ["定案后", d.after]].map(([title, v]) =>
         "<section><strong>" + title + " · v" + v.version + '</strong><p class="prose">' + esc(v.summary) + "</p></section>").join("") +
       '</div><h4>定案理由</h4><p class="prose">' + esc(d.reason) + "</p><h4>证据出处</h4>" +
-      d.citations.map((c, index) => "<blockquote><strong>" + esc(c.title) + " · v" + c.revision + " · 第 " + c.line +
-        ' 行</strong><p class="prose">' + esc(c.quote) + "</p>" +
-        btn("核对原文位置", "plan.citation", item.id + ":" + d.id + ":" + index) + "</blockquote>").join("") +
+      d.citations.map((c, index) => "<blockquote><strong>" + esc(c.title) + " · v" + c.revision + " · " + esc(locationLabel(c)) +
+        '</strong><p class="prose">' + esc(c.quote) + "</p>" +
+        btn(c.kind === "audio" ? "定位到录音" : c.kind === "sheet" ? "定位到单元格" : "核对原文位置",
+          "plan.citation", item.id + ":" + d.id + ":" + index) + "</blockquote>").join("") +
       btn("打开第 " + d.draftVersion + " 稿审查意见", "doc", d.draft) + "</article>").join("");
     modal(label(item) + " · 诊断对照", history + btn("返回事项", "plan.detail", item.id));
   }
@@ -364,6 +367,14 @@ export function planningUI({
     const sources = review.grants.filter((g) => !g.revoked).map((g) => {
       const input = run.inputs.find((i) => i.id === g.doc);
       if (!input) return "";
+      if (!input.original && space().docs.find((d) => d.id === input.id)?.blob?.mime.startsWith("audio/"))
+        return "<p>" + esc(input.title) + " · 请为录音添加时间戳转录后重新审查。</p>";
+      if (input.original) {
+        const entries = input.original.entries;
+        return select(input.title + " · v" + g.revision, "origin-" + g.doc, entries.map((e, i) =>
+          [String(i), locationLabel({ ...e, kind: input.original.kind }) + " · " + e.quote.slice(0, 160)])) +
+          '<p class="prose cited-line" aria-live="polite">' + (entries.length ? "" : esc(input.original.error || "没有可定位的原件记录")) + "</p>";
+      }
       const lines = input.body.split(/\r?\n/);
       return select(input.title + " · v" + g.revision, "cite-" + g.doc, [["", "不引用"], ...lines.flatMap((line, i) =>
         line.trim() ? [[String(i + 1), "第 " + (i + 1) + " 行 · " + line.slice(0, 160)]] : [])]) +
@@ -380,6 +391,8 @@ export function planningUI({
       '<label>定案后诊断<textarea required maxlength="12000" name="summary"></textarea></label><p role="alert" data-form-error></p>',
       async (form) => {
         const citations = review.grants.flatMap((g) => {
+          const entries = form.getAll("origin-" + g.doc);
+          if (entries.length) return entries.map((v) => ({ doc: g.doc, entry: Number(v) }));
           const line = form.get("cite-" + g.doc);
           return line ? [{ doc: g.doc, line: Number(line) }] : [];
         });
@@ -389,6 +402,14 @@ export function planningUI({
         decisionHistory(itemBy(item.id));
       }, "确认定案");
     const form = document.querySelector("#modalForm");
+    for (const field of form.querySelectorAll('select[name^="origin-"]')) {
+      field.multiple = true;
+      field.selectedIndex = -1;
+      field.size = Math.max(2, Math.min(6, field.options.length));
+      const input = run.inputs.find((i) => i.id === field.name.slice(7));
+      field.onchange = () => { field.parentElement.nextElementSibling.textContent =
+        [...field.selectedOptions].map((o) => input.original.entries[Number(o.value)].quote).join("\n"); };
+    }
     const showDraft = () => { form.querySelector("[data-draft-body]").textContent = drafts.find((d) => d.id === form.elements.draft.value)?.body || ""; };
     showDraft();
     form.elements.draft.onchange = showDraft;
@@ -415,6 +436,10 @@ export function planningUI({
         const [, decisionId, index] = id.split(":");
         const decision = item.decisions.find((d) => d.id === decisionId);
         const cite = decision.citations[index];
+        if (cite.kind) {
+          await openOriginal(cite, space(), { modal, esc, back: btn("返回诊断对照", "plan.history", item.id) });
+          return;
+        }
         const input = space().tasks.find((t) => t.id === decision.task)?.inputs.find((d) => d.id === cite.doc);
         const lines = input?.body.split(/\r?\n/) || [];
         const first = Math.max(0, cite.line - 4);
