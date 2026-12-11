@@ -157,8 +157,12 @@ function badge(n) {
 function S() {
   return state.spaces.find((s) => s.id === sid) || state.spaces[0];
 }
+function lastRoomKey() {
+  return "daily.lastRoom:" + messageReader() + ":" + S().id;
+}
 function room() {
-  return S().channels.find((c) => c.id === roomId) || S().channels[0];
+  const selected = roomId || localStorage.getItem(lastRoomKey());
+  return S().channels.find((c) => c.id === selected) || S().channels[0];
 }
 function assistant(id) {
   return S().assistants.find((a) => a.id === id);
@@ -240,6 +244,8 @@ async function load() {
   let settingsQuery;
   let reopenNetwork = false;
   if (identityChanged) {
+    roomId = "";
+    messageViews.clear();
     if (state.actorId === next.actorId && $("#dialog").open) {
       settingsQuery = $("#settingsQuery")?.value;
       reopenNetwork = Boolean($("#dialog [data-network-panel]"));
@@ -1466,6 +1472,7 @@ function goRoom(id) {
     messageView().filter = "archive";
   else if (messageView().filter === "archive") messageView().filter = "all";
   roomId = id;
+  localStorage.setItem(lastRoomKey(), id);
   changeTab("chat");
 }
 function goTask(id) {
@@ -1672,6 +1679,7 @@ function suggestMentions(box) {
   choices.hidden = !matches.length;
 }
 async function act(name, id) {
+  if (name === "retry-load") return connectWorkspace();
   if (name === "mention.pick") {
     const [inputId, key] = id.split(":");
     const box = document.getElementById(inputId);
@@ -3680,17 +3688,30 @@ const usage = usageUI({
 stream.onmessage = (e) => {
   online = true;
   if (!state || Number(e.data) > state.revision)
-    load().catch((err) => toast(err.message));
+    load().catch(workspaceReadFailed);
   else render();
 };
 stream.onerror = () => {
   online = false;
   if (location.protocol === "https:") load().catch(() => {});
   if (state) render();
-  else $("#main").textContent = "连接中断，正在重连…";
+  else workspaceReadFailed();
 };
-load()
-  .then(() => {
+function workspaceReadFailed(error) {
+  if (state) {
+    if (error) toast(error.message);
+    return;
+  }
+  $("#main").innerHTML = '<section class="loading"><p role="status">暂时无法读取工作空间。请确认本地宿主已启动，再重新连接。</p>' +
+    button("重新连接", "retry-load") + "</section>";
+}
+async function connectWorkspace() {
+  if (!state) $("#main").innerHTML = '<p class="loading" role="status">正在连接本地宿主…</p>';
+  try {
+    await load();
     if (state.localClient) discovery.preload();
-  })
-  .catch((err) => toast(err.message));
+  } catch (error) {
+    workspaceReadFailed(error);
+  }
+}
+void connectWorkspace();
