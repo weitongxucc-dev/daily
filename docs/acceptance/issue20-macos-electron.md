@@ -1,6 +1,6 @@
 # #20 macOS 主窗口与 Turn Island 验收
 
-在目标 Mac 的图形登录会话中，从仓库根目录执行。需要 Node.js 22.15+，命令使用仓库锁定的 Electron 和 Playwright 版本。普通工作台从仓库根目录使用 `npm run workbench:desktop`。
+在 macOS 13 Ventura 或更高版本的图形登录会话中，从仓库根目录执行。需要 Node.js 22.15+，命令使用仓库锁定的 Electron 和 Playwright 版本。普通工作台从仓库根目录使用 `npm run workbench:desktop`。[Electron 官方系统要求](https://www.electronjs.org/blog/electron-44-0#removed-macos-12-support)
 
 在 Finder 解压验收包后，也可双击 `docs/acceptance/Start-Daily-20.command`。它在这个验收包内安装依赖，启动同一组手工检查，并将结果写入验收包下的 `issue20-artifacts`。
 

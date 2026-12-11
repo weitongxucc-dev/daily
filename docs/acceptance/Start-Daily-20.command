@@ -3,6 +3,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+macos_version=$(sw_vers -productVersion)
+if (( ${macos_version%%.*} < 13 )); then
+  echo "当前系统是 macOS $macos_version。Daily 使用的 Electron 45.3.2 需要 macOS 13 Ventura 或更高版本。"
+  exit 1
+fi
 if ! command -v node >/dev/null || ! command -v npm >/dev/null; then
   echo '请先安装 Node.js 22.15 或更高版本以及 npm，再从 Finder 打开此文件。'
   exit 1
