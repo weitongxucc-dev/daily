@@ -12,6 +12,7 @@
     "workbench:host": "node apps/workbench/host.mjs",
     "workbench:desktop": "npm --prefix apps/workbench run desktop",
     "test:workbench": "npm --prefix apps/workbench test",
+    "test:windows-journeys": "node apps/workbench/test/windows-journeys.mjs",
     "build:desktop": "npm --prefix apps/desktop run build",
     "test:contracts": "node --experimental-strip-types packages/contracts/src/index.test.ts",
     "test:desktop-security": "node --experimental-strip-types apps/desktop/src/main/ipc-security.test.ts",

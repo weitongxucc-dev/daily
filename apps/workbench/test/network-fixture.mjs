@@ -98,7 +98,7 @@ export async function host(label, address = "127.0.0.1", hostPath) {
 }
 
 
-export async function seedEvidence(target, integrated = false) {
+export async function seedOriginals(target, integrated = false) {
   const d = await target.snapshot();
   const sample = integrated ? "i01-local-asr.wav" : "i01-synthetic-interview.wav";
   const audio = await target.upload("I-01.wav", readFileSync(new URL("./fixtures/" + sample, import.meta.url)));
@@ -107,7 +107,13 @@ export async function seedEvidence(target, integrated = false) {
   const transcript = integrated ? "00:09 主管回忆，昨天每条工单的首次人工响应都超过了三十分钟。" :
     "00:03 主管回忆：昨天工单全部超过三十分钟。";
   await target.command("doc.transcript", { id: audio, expectedRevision: 1, text: transcript });
-  await target.command("message.send",{channel:d.channels[0].id,text:"现场核对材料",docs:[audio,workbook]});
   return { channel:d.channels[0].id, assistant:d.assistants.find((a)=>a.engine==="local").id,
     interview:{doc:audio,ref:"I-01"},workbook:{doc:workbook,ref:"W-17"} };
+}
+
+export async function seedEvidence(target, integrated = false) {
+  const evidence = await seedOriginals(target, integrated);
+  await target.command("message.send", { channel: evidence.channel, text: "现场核对材料",
+    docs: [evidence.interview.doc, evidence.workbook.doc] });
+  return evidence;
 }

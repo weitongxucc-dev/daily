@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { _electron } from "playwright-core";
 import { host, seedEvidence } from "./network-fixture.mjs";
 import { workbenchWindow } from "./main-window.mjs";
+import { captureFailure, checkpoint } from "./journey-receipt.mjs";
 
 const model = process.env.DAILY_TEST_MODEL;
 assert.ok(model, "请指定已配置的真实 DAILY_TEST_MODEL");
@@ -15,7 +16,7 @@ if (shots) mkdirSync(shots, { recursive: true });
 const h = await host("chat-originals", "127.0.0.1", binary && join(dirname(binary), "resources/app/host.mjs"));
 const name = "原件核对员";
 const prompt = "请依据所附访谈与工单核对首次人工响应是否超时，引用原话的时间点和用于计算的两个单元格，说明样本边界。直接向委托人交付。";
-let app;
+let app, page, stage = "准备真实模型原件审查";
 
 async function delivered(channel, version) {
   const end = Date.now() + 150000;
@@ -36,10 +37,11 @@ try {
   const cwd = fileURLToPath(new URL("../", import.meta.url));
   app = await _electron.launch({ cwd, executablePath: binary, args: [...(binary ? [] : ["."]), "--disable-gpu", "--user-data-dir=" + join(h.folder, "ui")],
     env: { ...process.env, DAILY_WORKBENCH_DATA: h.folder, DAILY_WORKBENCH_PORT: new URL(h.base).port } });
-  const page = await workbenchWindow(app, h.base);
+  page = await workbenchWindow(app, h.base);
   page.setDefaultTimeout(15000);
   const main = page.locator("#main"), dialog = page.locator("#dialog");
   for (const mode of ["dm", "channel"]) {
+    stage = mode + " 真实模型审查并定位访谈、表格";
     await page.locator('#rail [data-id="chat"]').click();
     const s = await h.snapshot();
     const room = s.channels.find(c => mode === "dm" ? c.assistantId === bot : c.id === fixture.channel);
@@ -70,11 +72,13 @@ try {
       await page.keyboard.press("Escape");
     }
     if (shots) await page.screenshot({ path: join(shots, mode + "-response.png") });
+    checkpoint(stage, { session: task.id, origin: task.origin, reply: answer.id, doc: draft.id });
     const visible = (await viewer.snapshot()).spaces[0];
     assert.equal(visible.tasks.some(t => t.id === task.id), mode !== "dm");
     await assert.rejects(viewer.command("session.revokeAttachment", { id: task.id, doc: fixture.workbook.doc }));
     console.log(JSON.stringify({ mode, run: task.id, draft: draft.id, reply: answer.id, usage: task.usage.at(-1),
       result: draft.body, citations: draft.citations.map(c => [c.title, c.revision, c.cell || c.stamp]) }));
+    stage = mode + " 撤回表格授权后复核第二稿";
     await msg.getByRole("button", { name: "查看工作会话" }).click();
     const revoke = main.getByRole("button", { name: "撤回 W-17.xlsx 的会话授权", exact: true });
     await revoke.click();
@@ -88,8 +92,12 @@ try {
     assert.doesNotMatch(follow.draft.body, /09:00|09:12|12\s*分钟|十二分钟/);
     assert.match(follow.draft.body, /缺|[未不无]能|无法|不足|未[提获]/);
     assert.equal(follow.s.items.length, 0);
+    checkpoint(stage, { session: follow.task.id, doc: follow.draft.id, items: 0 });
     console.log(JSON.stringify({ mode, afterRevocation: follow.draft.id, result: follow.draft.body }));
   }
+} catch (error) {
+  await captureFailure(page, stage);
+  throw error;
 } finally {
   if (app) await app.close();
   await h.close();
