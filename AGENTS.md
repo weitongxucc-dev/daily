@@ -17,7 +17,7 @@
 
 ## 仓库结构与开发命令
 
-- `apps/workbench` 是正式 Daily 工作台。仓库根目录的 `npm start` 启动工作台宿主，浏览器默认访问 `http://127.0.0.1:43821/`。原生窗口用 `npm run workbench:desktop`，测试用 `npm run test:workbench`。[工作台启动与使用](apps/workbench/README.md)
+- `apps/workbench` 是正式 Daily 工作台。仓库根目录的 `npm start` 打开正式桌面窗口，单独启动宿主用 `npm run workbench:host`，测试用 `npm run test:workbench`。[工作台启动与使用](apps/workbench/README.md)
 - `apps/desktop` 是 Daily 研究与审计原型，承担 #5 和 #6 的独立 Electron 验收。该目录的 `src/renderer`、`src/main.ts` 和 `src/preload.cts` 分别提供界面、主进程和类型化桥接。原型构建用 `npm run build:desktop`，显式启动用 `npm --prefix apps/desktop start`。
 - `packages/contracts` 保存领域契约，`packages/runtime` 保存本地 Issue、Run、Evidence 和 Context Package，`packages/connectors` 保存工具连接器。
 - `packages/plane-adapter` 与 `packages/plane-reuse` 属于隔离的 Plane 参考和兼容层，`upstream/plane` 是上游源码快照，不能定义 Daily 核心对象或启动路径。

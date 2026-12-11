@@ -4,20 +4,14 @@ Daily 是面向个人、一人公司（OPC 创业者）和小团队的本地优�
 
 ## 启动正式 Daily 工作台
 
-正式工作台位于 `apps/workbench/`。在仓库根目录用 Node.js 22.15+ 启动宿主，再打开浏览器中的工作台。
-
-```bash
-npm start
-```
-
-默认访问 [本机工作台](http://127.0.0.1:43821/)。`npm run workbench:host` 也可启动宿主。数据默认保存在 `~/.daily-workbench`，可用 `DAILY_WORKBENCH_PORT` 和 `DAILY_WORKBENCH_DATA` 指定端口与目录。运行工作台测试使用 `npm run test:workbench`。
-
-打开 Electron 桌面窗口时，在仓库根目录执行以下命令。窗口可复用同端口的同版宿主，也会按需启动宿主。
+正式工作台位于 `apps/workbench/`。使用 Node.js 22.15+，首次在仓库根目录安装桌面依赖，然后启动窗口。
 
 ```bash
 npm --prefix apps/workbench ci --workspaces=false
-npm run workbench:desktop
+npm start
 ```
+
+窗口按需启动或复用同版本机宿主。仅使用浏览器时，运行 `npm run workbench:host`，打开[本机工作台](http://127.0.0.1:43821/)。默认数据目录是 `~/.daily-workbench`，可用 `DAILY_WORKBENCH_PORT` 和 `DAILY_WORKBENCH_DATA` 指定端口与目录。工作台测试使用 `npm run test:workbench`。
 
 [工作台使用、便携构建与配对部署](apps/workbench/README.md)
 

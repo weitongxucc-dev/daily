@@ -534,7 +534,7 @@ try {
       const delivery = (await snapshot()).channels.flatMap((channel) => channel.messages)
         .find((message) => message.relatedTask === reviewedTask.id && message.artifact === draft);
       await page.locator("#msg-" + delivery.id).getByRole("button", { name: "核对证据并定案" }).click();
-      assert.equal(await form.getByLabel("审查稿", { exact: true }).inputValue(), draft);
+      assert.equal(await form.getByRole("combobox", { name: /^审查稿/ }).inputValue(), draft);
     } else {
       await form.locator('[data-act="plan.decision"][data-id="' + key + ':' + reviewId + '"]').click();
     }

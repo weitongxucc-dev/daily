@@ -17,6 +17,8 @@
 | [DAILY-023](https://github.com/weitongxucc-dev/daily/issues/23) | P1 | 进行中 | FDE 现场采集连接器增强（录音本地转写 ASR 与企业只读 MCP 模板） | 支持访谈录音导入并转为带时间戳原文（本地 ASR 或可配置 Provider，保留原始音频与分段锚点）；提供常用企业只读业务 MCP 快速模板（飞书/钉钉文档、只读数据库、工单/ERP）并接入采集卡与图谱提案。 访谈本地转写已合入 #47。企业只读模板及其采集卡、图谱链路待验收。 |
 | [DAILY-024](https://github.com/weitongxucc-dev/daily/issues/24) | P2 | 待开始 | 多设备与团队可选云同步（衔接 `DAILY-017` 云端设计） | 保持本地优先与断网可读导出，按企业空间增量同步问题闭环、企业流程图谱、话题与产物索引；凭据与私钥始终留存本地 `safeStorage` 永不上云；验证跨设备查看同一证据。 |
 
+| [DAILY-052](https://github.com/weitongxucc-dev/daily/issues/52) | P0 | 已完成 | 查看助手交付与转为正式事项 | Windows Electron 已验证从原话题、会话和事项列表阅读交付，正式事项保持为零。显式转换后可返回来源话题、助手会话与转换时的稿次，重复转换复用同一编号。回归见 [explicit-item-tracking-ui.mjs](../apps/workbench/test/explicit-item-tracking-ui.mjs)，入口实现见 `c6d92e3`。 |
+
 ### 12 月 11 日排期
 
 以 `main` 的 `26c7e5f` 为基线。以下 22 项在 GitHub 上仍开放。三条在途任务各交一份可复跑的验收记录和独立 PR。

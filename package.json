@@ -8,7 +8,7 @@
     "packages/*"
   ],
   "scripts": {
-    "start": "npm --prefix apps/workbench start",
+    "start": "npm run workbench:desktop",
     "workbench:host": "node apps/workbench/host.mjs",
     "workbench:desktop": "npm --prefix apps/workbench run desktop",
     "test:workbench": "npm --prefix apps/workbench test",
