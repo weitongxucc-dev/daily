@@ -38,13 +38,16 @@ test("原件问答中的模型工具指令不进入交付，Markdown 代码示�
   const windows = process.platform === "win32";
   const cli = windows ? join(folder, "node_modules", "@anthropic-ai", "claude-code", "cli.js") : join(folder, "claude");
   const oldPath = process.env.PATH;
+  const response = join(folder, "response.txt");
+  writeFileSync(response, dsml);
   let h;
   try {
     mkdirSync(dirname(cli), { recursive: true });
     writeFileSync(cli, '#!/usr/bin/env node\n' +
       'const args = process.argv.slice(2);\n' +
       'if (!args.includes("--strict-mcp-config") || args.includes("--mcp-config") || args[args.indexOf("--tools")+1] !== "") process.exit(2);\n' +
-      'process.stdin.resume().once("end", () => console.log(JSON.stringify({type:"result",subtype:"success",result:' + JSON.stringify(dsml) + '})));');
+      'process.stdin.resume().once("end", () => console.log(JSON.stringify({type:"result",subtype:"success",result:' +
+        'require("node:fs").readFileSync(' + JSON.stringify(response) + ', "utf8")})));');
     if (!windows) chmodSync(cli, 0o755);
     process.env.PATH = folder + delimiter + oldPath;
     h = await host("original-invalid-reply");
@@ -61,6 +64,17 @@ test("原件问答中的模型工具指令不进入交付，Markdown 代码示�
     assert.equal(reply.artifact, undefined);
     assert.equal(s.docs.some(d => d.task === task.id), false);
     assert.ok(!JSON.stringify(s).includes(dsml));
+
+    writeFileSync(response, "重新核对结果【出处1.1】");
+    await h.command("task.resume", { id: task.id });
+    const resumed = await until(h.snapshot, s => s.tasks.find(t => t.id === task.id)?.status === "review");
+    const deliveries = resumed.docs.filter(d => d.task === task.id);
+    assert.equal(deliveries.length, 1);
+    const [draft] = deliveries;
+    assert.equal(draft.version, 1);
+    assert.match(draft.body, /重新核对结果/);
+    assert.equal(draft.citations[0].doc, fixture.workbook.doc);
+    assert.ok(resumed.channels.find(c => c.id === dm.id).messages.some(m => m.reply === origin && m.artifact === draft.id));
   } finally {
     process.env.PATH = oldPath;
     if (h) await h.close();

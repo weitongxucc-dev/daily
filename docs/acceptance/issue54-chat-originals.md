@@ -9,7 +9,7 @@
 | 频道 @，第 1 稿 | I-01 和 W-17 | 回复关联原消息。三个引文均可点击，播放器和表格焦点落到与私信相同的位置。 |
 | 频道 @，第 2 稿 | 撤回 W-17 的会话授权，仅保留 I-01 | 助手交付证据缺口说明。没有已撤表格的数据、计算结果或引文。 |
 
-两个首次回复均得出 W-17 的首次人工响应用时 12 分钟，在 30 分钟时限内，并说明单个样本的结论范围。两处对话合计产生四次真实 DeepSeek 响应，服务端返回的模型为 `deepseek-flash`，HTTP 状态均为 200，按执行顺序输出 1112、861、905、861 tokens。整个测试没有生成正式事项。
+Daily 0.4.2 Windows 打包版在两个入口都得出 W-17 的首次人工响应用时 12 分钟，在 30 分钟时限内，并说明单个样本的结论范围。两次撤权后，用户在会话编辑器输入补充要求并点击「提交补充」，两次都收到模型生成的第 2 稿。四次真实 DeepSeek 响应的模型均为 `deepseek-flash`，HTTP 状态均为 200，按私信、频道先后顺序分别输出 1202、1402、1150、1309 tokens。私信 Run 为 `77bf18df-f4b3-44fb-8aee-0fa9af49c9dc`，频道 Run 为 `99b5d765-804a-4e86-9418-8762cbfa575d`。整个测试没有生成正式事项。
 
 经 HTTPS 配对的只读成员看得到频道会话，私信对该成员不可见。该成员在两处尝试撤回附件均被拒绝。会话撤权控制助手后续取证，已交付的历史稿保留，原件的资料库访问权限单独生效。I-01 已有时间戳转录，本次覆盖读取和音频定位，语音识别验收另见[访谈转写](issue23-local-interview-transcription.md)。
 
@@ -31,4 +31,4 @@ $env:DAILY_TEST_ENGINE = 'claude'
 node apps/workbench/test/chat-originals-ui.mjs
 ```
 
-原件与授权的单元回归入口为 `node --test apps/workbench/test/original-evidence.test.mjs`。开发分支运行 `npm.cmd run test:workbench` 的结果为 122 通过、2 跳过、0 失败。根测试、类型检查和 Windows 打包通过。
+原件与授权的回归入口为 `node --test apps/workbench/test/original-evidence.test.mjs`，包括失败后由用户继续执行、收到第 1 稿的独立验证。0.4.2 分支运行 `npm.cmd run test:workbench` 的结果为 124 通过、2 跳过、0 失败。
