@@ -82,7 +82,14 @@ export async function host(label, address = "127.0.0.1") {
     };
   }
   await start();
-  return { get base() { return base; }, folder, cert, key, start, stop, snapshot, command, upload, paired, close: async () => { await stop(); rmSync(folder,{recursive:true,force:true,maxRetries:5}); } };
+  const pairClient = ({ space, recipient, link }) =>
+    post("/api/pairing", { space, member: recipient, clientLink: link, label: "现场 Mac 客户验收" });
+  return {
+    get base() { return base; },
+    origin: "https://" + address + ":" + port,
+    folder, cert, key, start, stop, snapshot, command, upload, paired, pairClient,
+    close: async () => { await stop(); rmSync(folder,{recursive:true,force:true,maxRetries:5}); },
+  };
 }
 
 
