@@ -473,7 +473,7 @@ function conversationLinks(m) {
     links += '<div class="contextchip">' + esc(m.consult.recipientName) + " · " + response + "</div>";
   }
   if (m.relatedTask) links += button(m.handoff ? "查看交接会话" : "查看工作会话", "task", m.relatedTask);
-  return links;
+  return links + planning.reviewAction(m);
 }
 function messageDelivery(m) {
   return !m.withdrawn && m.artifact ? doc(m.artifact) : null;

@@ -119,25 +119,34 @@ export function itemCommand(space, op, p, makeTask) {
     const task = find(space.tasks, p.task, "会话");
     const existing = items.find(
       (i) =>
-        (i.task === task.id || i.reviews?.some((r) => r.task === task.id)) &&
+        (i.task === task.id || i.sourceSession?.task === task.id || i.reviews?.some((r) => r.task === task.id)) &&
         (!i.privateOwner || i.privateOwner === (p.actorId || "owner")),
     );
     if (existing) return existing.id;
+    const channel = find(space.channels, task.channel, "会话来源");
+    const origin = channel.messages.find((message) => message.id === task.origin);
+    const versions = task.versions || [];
+    if (p.doc) requireValue(versions.includes(p.doc), "所选稿次不属于此会话");
+    const doc = space.docs.find((row) => row.id === (p.doc || versions.at(-1)));
     const id = itemCommand(
       space,
       "item.create",
       {
         actorId: p.actorId,
         actorName: p.actorName,
-        channel: task.channel,
+        channel: channel.id,
         task: task.id,
-        title: task.title,
-        body: task.prompt,
-        owner: task.assistant,
+        title: p.title ?? task.title.slice(0, 120),
+        body: p.body ?? task.prompt.slice(0, 16000),
+        owner: p.owner ?? task.assistant,
+        priority: p.priority, due: p.due, labels: p.labels,
       },
       makeTask,
     );
     const item = find(items, id, "事项");
+    // Sibling assistants can share an origin message but have independent sessions and drafts.
+    item.message = origin?.id ?? null;
+    item.sourceSession = { task: task.id, ...(doc ? { doc: doc.id, version: doc.version } : {}) };
     item.status =
       {
         accepted: "done",

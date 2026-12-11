@@ -86,6 +86,8 @@ export function synchronizePrivacy(s) {
     inherits(i, i.channel);
     inherits(i, i.message);
     inherits(i, i.task);
+    inherits(i, i.sourceSession?.task);
+    inherits(i, i.sourceSession?.doc);
   }
   for (const j of s.schedules) {
     register(j);

@@ -67,7 +67,7 @@ export function planningUI({
         "负责人",
         "owner",
         [["", "未分配"], ...allOwners()],
-        value.owner || "",
+        value.owner ?? source.owner ?? "",
       ) +
       select(
         "优先级",
@@ -97,10 +97,8 @@ export function planningUI({
           .split(/[,，]/)
           .map((x) => x.trim())
           .filter(Boolean);
-        const key = await cmd(item ? "item.update" : "item.create", {
-          ...values,
-          ...extra,
-        });
+        const command = item ? "item.update" : source.track ? "item.trackTask" : "item.create";
+        const key = await cmd(command, { ...values, ...extra, ...(source.doc ? { doc: source.doc } : {}) });
         detail(itemBy(key));
       },
       item ? "保存" : "创建事项",
@@ -260,6 +258,9 @@ export function planningUI({
         (item.message ? textBtn("查看来源消息", "source") : "") +
         (item.sourceDelivery ? btn("查看第 " + item.sourceDelivery.version + " 稿 · 第 " +
           (item.sourceDelivery.line + 1) + " 行", "doc", item.sourceDelivery.doc) : "") +
+        (item.sourceSession?.doc ? btn("转为事项时的第 " + item.sourceSession.version + " 稿", "doc", item.sourceSession.doc) : "") +
+        (item.sourceSession?.task && item.sourceSession.task !== item.task
+          ? btn("查看来源会话", "plan.task", item.sourceSession.task) : "") +
         (item.externalUrl ? textBtn("查看工单来源", "externalSource") : "") +
         (item.fdeSnapshot
           ? space().loops.some((loop) => loop.id === item.fdeSnapshot.loopId)
@@ -370,7 +371,7 @@ export function planningUI({
     );
   }
   function session(t) {
-    const linked = items().filter((i) => i.task === t.id || i.reviews?.some((r) => r.task === t.id));
+    const linked = items().filter((i) => i.task === t.id || i.sourceSession?.task === t.id || i.reviews?.some((r) => r.task === t.id));
     return (
       '<section class="session-items"><h3>关联事项</h3>' +
       linked
@@ -383,23 +384,36 @@ export function planningUI({
             "</small></div>",
         )
         .join("") +
-      (canWrite()
-        ? btn("新建关联事项", "plan.fromTask", t.id, "textbtn")
+      (!linked.length && canWrite()
+        ? btn("转为事项", "plan.fromTask", t.id, "textbtn")
         : "") +
       "</section>"
     );
   }
   function messageLink(r, m, linkedOnly = false) {
     const linked = items().filter(
-      (i) => i.message === m.id && i.channel === r.id,
+      (i) => i.channel === r.id && (i.message === m.id ||
+        (m.relatedTask && (i.sourceSession?.task === m.relatedTask || i.task === m.relatedTask))),
     );
     if (linked.length) return linked.map((item) =>
       btn(esc(label(item)), "plan.detail", item.id, "textbtn")).join("");
     return !linkedOnly && !m.withdrawn && canWrite() ? btn("转为事项", "plan.fromMessage", m.id, "textbtn") : "";
   }
   const outcomes = { adopt: "采纳", partial: "部分采纳", retain: "保留原判断" };
-  function decisionHistory(item) {
-    const history = (item.decisions || []).slice().reverse().map((d) =>
+  function reviewAction(message) {
+    if (message.withdrawn || !message.artifact || !message.relatedTask) return "";
+    const run = space().tasks.find((t) => t.id === message.relatedTask);
+    if (!run?.reviewId || !run.versions.includes(message.artifact)) return "";
+    const item = itemBy(run.delegatedItem);
+    const decision = item?.decisions?.find((d) => d.draft === message.artifact);
+    if (decision) return btn("查看这份审查稿的定案", "plan.draftHistory", item.id + ":" + message.artifact);
+    const review = item?.reviews?.find((r) => r.id === run.reviewId);
+    if (!item?.mayDecideReview || !["todo", "doing", "review"].includes(item.status) ||
+        !review?.grants.some((g) => !g.revoked)) return "";
+    return btn("核对证据并定案", "plan.decision", [item.id, review.id, message.artifact].join(":"));
+  }
+  function decisionHistory(item, draft) {
+    const history = (item.decisions || []).filter((d) => !draft || d.draft === draft).reverse().map((d) =>
       '<article class="diagnosis-record"><h3>' + esc(outcomes[d.outcome]) + " · " + esc(ownerName(d.assistant)) + "</h3>" +
       '<p class="docmeta">' + esc(d.actorName) + " 确认 · " + esc(new Date(d.at).toLocaleString("zh-CN")) + "</p>" +
       '<div class="diagnosis-compare">' + [["修改前", d.before], ["定案后", d.after]].map(([title, v]) =>
@@ -413,7 +427,7 @@ export function planningUI({
     modal(label(item) + " · 诊断对照", history + btn("返回事项", "plan.detail", item.id));
   }
 
-  function decisionForm(item, review) {
+  function decisionForm(item, review, selectedDraft) {
     const run = space().tasks.find((t) => t.id === review?.task);
     if (!run || !item.mayDecideReview) return;
     const loop = item.fdeSnapshot && space().loops.find((l) => l.id === item.fdeSnapshot.loopId);
@@ -437,7 +451,7 @@ export function planningUI({
         '<p class="prose cited-line" aria-live="polite"></p>';
     }).join("");
     modal(label(item) + " · 负责人定案",
-      select("审查稿", "draft", drafts.map((d) => [d.id, "第 " + d.version + " 稿 · " + ownerName(review.assistant)]), drafts.at(-1)?.id) +
+      select("审查稿", "draft", drafts.map((d) => [d.id, "第 " + d.version + " 稿 · " + ownerName(review.assistant)]), selectedDraft || drafts.at(-1)?.id) +
       '<details><summary>查看所选稿原文</summary><p class="prose" data-draft-body></p></details>' +
       '<fieldset><legend>引用审查时的证据原文</legend>' + sources + "</fieldset>" +
       (previous ? '<p><strong>修改前 · v' + previous.version + '</strong></p><p class="prose">' + esc(previous.summary) + "</p>" :
@@ -513,7 +527,10 @@ export function planningUI({
         return;
       }
       case "plan.decision":
-        decisionForm(item, item.reviews.find((r) => r.id === id.split(":")[1]));
+        decisionForm(item, item.reviews.find((r) => r.id === id.split(":")[1]), id.split(":")[2]);
+        return;
+      case "plan.draftHistory":
+        decisionHistory(item, id.split(":")[1]);
         return;
       case "plan.history":
         decisionHistory(item);
@@ -561,7 +578,11 @@ export function planningUI({
         return;
       case "plan.fromMessage": {
         const m = room().messages.find((m) => m.id === id);
+        const task = space().tasks.find((t) => t.id === (m.task || m.relatedTask) && t.channel === room().id);
         edit(null, {
+          track: Boolean(task),
+          owner: task?.assistant,
+          doc: task?.versions?.includes(m.artifact) ? m.artifact : null,
           title: m.body.split("\n")[0].slice(0, 120),
           body: m.body,
           message: m.id,
@@ -573,8 +594,10 @@ export function planningUI({
       case "plan.fromTask": {
         const t = space().tasks.find((t) => t.id === id);
         edit(null, {
-          title: t.title,
-          body: t.prompt,
+          track: true,
+          owner: t.assistant,
+          title: t.title.slice(0, 120),
+          body: t.prompt.slice(0, 16000),
           task: t.id,
           channel: t.channel,
         });
@@ -753,5 +776,5 @@ export function planningUI({
       }
     }
   }
-  return { act, board, session, messageLink, refreshDetail };
+  return { act, board, session, messageLink, reviewAction, refreshDetail };
 }

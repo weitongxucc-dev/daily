@@ -528,7 +528,16 @@ try {
       await form.getByText("实际输入 " + receipt.input + "、输出 " + receipt.output + " token", { exact: false }).last().waitFor();
       console.log("审查回执", index + 1, JSON.stringify(receipt));
     }
-    await form.locator('[data-act="plan.decision"][data-id="' + key + ':' + reviewId + '"]').click();
+    if (index) {
+      await form.getByRole("button", { name: "查看来源消息", exact: true }).click();
+      const draft = reviewedTask.versions.at(-1);
+      const delivery = (await snapshot()).channels.flatMap((channel) => channel.messages)
+        .find((message) => message.relatedTask === reviewedTask.id && message.artifact === draft);
+      await page.locator("#msg-" + delivery.id).getByRole("button", { name: "核对证据并定案" }).click();
+      assert.equal(await form.getByLabel("审查稿", { exact: true }).inputValue(), draft);
+    } else {
+      await form.locator('[data-act="plan.decision"][data-id="' + key + ':' + reviewId + '"]').click();
+    }
     await form.getByText("查看所选稿原文").click();
     const draftBody = await form.locator("[data-draft-body]").innerText();
     assert.match(draftBody, /I[-‑–]?01/i);
