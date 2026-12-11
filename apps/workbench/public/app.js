@@ -3260,7 +3260,7 @@ document.addEventListener("keydown", (e) => {
   }
 });
 document.documentElement.dataset.theme = localStorage.theme || "auto";
-const mesh = spaceNetworkUI({ state: () => state, space: S, room, modal, button, esc, select, field, cmd, reload: load });
+const mesh = spaceNetworkUI({ state: () => state, space: S, room, goRoom, modal, button, esc, select, field, cmd, reload: load });
 const bridges = bridgesUI({
   state: () => state,
   space: S,
