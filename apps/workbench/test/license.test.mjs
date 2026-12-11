@@ -242,6 +242,7 @@ test("宿主门禁覆盖派活、继续、工具和定时执行，到期仍可�
       ["task.handback", { id: history, outcome: "done" }],
       ["item.dispatch", { id: "item" }],
       ["item.delegate", { id: "item" }],
+      ["item.inviteReviewer", { id: "item" }],
       ["schedule.run", { id: jobId }],
     ]) {
       const response = await command(op, extra);

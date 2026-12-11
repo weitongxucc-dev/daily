@@ -357,6 +357,29 @@ try {
       await form.getByRole("button", { name: "关闭", exact: true }).click();
     }
   }
+  stage = "事项评论邀请独立审查助手";
+  const primaryItem = (await snapshot()).items.find((row) => row.title === "汇总工单样本");
+  const reviewer = await command("assistant.save", { name: "样本复核员", role: "核对工单原文", engine: "local" });
+  await openItem(primaryItem.id);
+  await form.getByRole("button", { name: "评论", exact: true }).click();
+  await form.getByLabel("评论", { exact: true }).fill("@样本复核员 请按签收日期核对第 2 条记录");
+  await form.getByRole("button", { name: "发表", exact: true }).click();
+  await form.getByLabel("协作备忘录 · v1").check();
+  await form.getByRole("button", { name: "确认邀请" }).click();
+  await form.getByRole("button", { name: "查看审查意见" }).waitFor();
+  const reviewed = await snapshot(), item = reviewed.items.find((row) => row.id === primaryItem.id);
+  assert.equal(item.owner, primaryItem.owner);
+  assert.equal(item.task, primaryItem.task);
+  assert.equal(item.status, primaryItem.status);
+  const reviewRun = reviewed.tasks.find((t) => t.id === item.reviews[0].task);
+  assert.equal(reviewRun.assistant, reviewer);
+  assert.notEqual(reviewRun.id, item.task);
+  assert.deepEqual(reviewRun.inputs.map((d) => d.id), [memo]);
+  assert.ok(reviewed.channels[0].messages.some((m) => m.reply === item.message &&
+    m.relatedTask === reviewRun.id && m.body.includes("签收日期") && m.artifact === reviewRun.versions[0]));
+  if (shots) await page.screenshot({ path: join(shots, "item-reviewer-comment.png"), animations: "disabled" });
+  await form.getByRole("button", { name: "查看审查会话" }).click();
+  await page.locator(".session-items").getByRole("button", { name: /汇总工单样本/ }).waitFor();
   stage = "窄屏";
   await page.setViewportSize({ width: 390, height: 844 });
   for (const view of Object.keys(pages)) {
@@ -371,7 +394,7 @@ try {
   }
   assert.deepEqual(errors, []);
   console.log(
-    "Verified named item delegation, revoked evidence, delivery in the original topic, eight desktop pages and narrow layouts, direct progress replies, per-draft activity, delivery in the source conversation, handoff/recovery, missing-engine errors, chat search and topics.",
+    "Verified reviewer mentions, independent review sessions and replies, named item delegation, revoked evidence, delivery in the original topic, eight desktop pages and narrow layouts, direct progress replies, per-draft activity, delivery in the source conversation, handoff/recovery, missing-engine errors, chat search and topics.",
   );
 } catch (error) {
   console.error(stage, error);

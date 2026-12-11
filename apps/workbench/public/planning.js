@@ -103,6 +103,29 @@ export function planningUI({
       item ? "保存" : "创建事项",
     );
   }
+  function itemVersion(item) {
+    const ids = new Set([item.delegation?.task, ...(item.reviews || []).map((r) => r.task)].filter(Boolean));
+    return [item.revision, ...space().tasks.filter((t) => ids.has(t.id)).map((t) => t.status)].join("/");
+  }
+  function evidenceForm(item, selected) {
+    const audience = space().channels.find((r) => r.id === item.channel)?.privateOwner;
+    const docs = space().docs.filter((d) => !d.privateOwner || d.privateOwner === audience);
+    const versions = new Map(docs.map((d) => [d.id, d.task ? d.version : d.revision || 1]));
+    const rows = docs.map((d) => {
+      const key = "grant-" + esc(d.id);
+      return '<label for="' + key + '"><input id="' + key + '" type="checkbox" name="doc" value="' +
+        esc(d.id) + '"' + (selected.has(d.id) ? " checked" : "") + "> " + esc(d.title) +
+        " · v" + esc(String(versions.get(d.id))) + (selected.has(d.id) ? " · 诊断引用" : "") + "</label>";
+    }).join("");
+    return {
+      html: '<fieldset class="checks"><legend>本次授权的证据</legend>' + (rows || "没有可选资料") +
+        '</fieldset><p role="alert" data-form-error></p>',
+      selection(form) {
+        const docs = form.getAll("doc");
+        return { docs, revisions: Object.fromEntries(docs.map((id) => [id, versions.get(id)])) };
+      },
+    };
+  }
   function detail(item) {
     if (!item) return toast("事项不存在");
     const task = item.task && space().tasks.find((t) => t.id === item.task);
@@ -125,6 +148,21 @@ export function planningUI({
       (d.after && itemBy(d.after) ? "<p>前置事项 " + link(itemBy(d.after)) + "</p>" : "") +
       (grants ? "<ul>" + grants + "</ul>" : "") +
       (canManage ? textBtn("撤销委派", "cancelDelegation") : "") + "</section>" : "";
+    const reviews = (item.reviews || []).map((review) => {
+      const run = space().tasks.find((t) => t.id === review.task);
+      const manage = review.state === "pending" && canWrite() && [review.actor, "owner"].includes(state().actorId || "owner");
+      const evidence = review.grants.map((g) => {
+        const doc = space().docs.find((row) => row.id === g.doc);
+        return "<li>" + esc(doc?.title || "资料不可用") + " · v" + esc(String(g.revision)) +
+          (g.revoked ? " · 已撤权" : manage ? btn("撤回授权", "plan.revokeEvidence", item.id + ":" + g.doc + ":" + review.id) : "") + "</li>";
+      }).join("");
+      const status = run ? taskState[run.status] || run.status : review.state === "canceled" ? "已撤销" : review.reason || "等待开工";
+      return "<li><strong>" + esc(ownerName(review.assistant)) + "</strong> · " + esc(status) +
+        "<p>" + esc(review.text) + "</p>" + (evidence ? "<ul>" + evidence + "</ul>" : "") +
+        (run ? btn("查看审查会话", "plan.task", run.id) : "") +
+        (run?.versions.length ? btn("查看审查意见", "doc", run.versions.at(-1)) : "") +
+        (manage ? btn("撤销审查邀请", "plan.cancelDelegation", item.id + "::" + review.id) : "") + "</li>";
+    }).join("");
     const actions = canWrite()
       ? '<div class="actionrow">' +
         (pending ? "" : textBtn("编辑", "edit")) +
@@ -172,7 +210,7 @@ export function planningUI({
           ? btn("查看会话 · " + esc(task.title), "plan.task", task.id)
           : "") +
         "</div>" +
-        delegation + actions +
+        delegation + (reviews ? "<section><h3>协助审查</h3><ul>" + reviews + "</ul></section>" : "") + actions +
         '<h3>事项动态</h3><ol class="events">' +
         item.log
           .map(
@@ -190,15 +228,14 @@ export function planningUI({
     );
     const form = document.querySelector("#modalForm");
     form.dataset.itemDetail = item.id;
-    form.dataset.itemVersion = [item.revision, delegatedTask?.status].join("/");
+    form.dataset.itemVersion = itemVersion(item);
   }
   function refreshDetail() {
     const form = document.querySelector("#dialog[open] [data-item-detail]");
     if (!form) return;
     const item = itemBy(form.dataset.itemDetail);
     if (!item) return close();
-    const task = space().tasks.find((t) => t.id === item.delegation?.task);
-    if (form.dataset.itemVersion === [item.revision, task?.status].join("/")) return;
+    if (form.dataset.itemVersion === itemVersion(item)) return;
     const focus = document.activeElement?.closest("button")?.dataset;
     detail(item);
     if (focus?.act) {
@@ -272,7 +309,7 @@ export function planningUI({
     );
   }
   function session(t) {
-    const linked = items().filter((i) => i.task === t.id);
+    const linked = items().filter((i) => i.task === t.id || i.reviews?.some((r) => r.task === t.id));
     return (
       '<section class="session-items"><h3>关联事项</h3>' +
       linked
@@ -392,9 +429,33 @@ export function planningUI({
       case "plan.comment":
         modal(
           "评论 " + label(item),
-          '<label>评论<textarea required name="text" rows="3" maxlength="4000"></textarea></label>',
+          '<label>评论<textarea required name="text" rows="3" maxlength="4000"></textarea></label>' +
+            (["todo", "doing", "review"].includes(item.status) ? select("邀请审查助手", "reviewer",
+              [["", "普通评论，或在开头 @助手"], ...space().assistants.filter((a) => a.id !== item.owner).map((a) => [a.id, a.name])]) : "") +
+            '<p role="alert" data-form-error></p>',
           async (f) => {
-            await cmd("item.comment", { id, text: f.get("text") });
+            let text = f.get("text").trim();
+            let reviewer = space().assistants.find((a) => a.id === f.get("reviewer"));
+            if (f.has("reviewer") && text.startsWith("@")) {
+              const matches = space().assistants.filter((a) => text.startsWith("@" + a.name) &&
+                /^(?:$|[\s，,:：])/.test(text.slice(a.name.length + 1)));
+              if (reviewer && !matches.some((a) => a.id === reviewer.id)) throw Error("所选审查助手与评论开头点名的助手不一致");
+              if (!reviewer && matches.length > 1) throw Error("请在列表中选择要邀请的助手");
+              reviewer ||= matches[0];
+              if (reviewer) text = text.slice(reviewer.name.length + 1).replace(/^[\s，,:：]+/, "");
+            }
+            if (reviewer) {
+              if (!text) throw Error("请在评论里写下需要复核的问题");
+              if (reviewer.id === item.owner) throw Error("请选择负责人以外的审查助手");
+              const evidence = evidenceForm(item, new Set());
+              modal("邀请 " + reviewer.name + " 审查", "<p>" + esc(text) + "</p>" + evidence.html, async (form) => {
+                await cmd("item.inviteReviewer", { id, assistant: reviewer.id, text,
+                  ...evidence.selection(form), expectedRevision: item.revision });
+                detail(itemBy(id));
+              }, "确认邀请");
+              return;
+            }
+            await cmd("item.comment", { id, text });
             detail(itemBy(id));
           },
           "发表",
@@ -403,20 +464,13 @@ export function planningUI({
       case "plan.cancelDelegation":
       case "plan.revokeEvidence":
         await cmd(name === "plan.revokeEvidence" ? "item.revokeEvidence" : "item.cancelDelegation", {
-          id: item.id, doc: id.split(":")[1], expectedRevision: item.revision,
+          id: item.id, doc: id.split(":")[1], reviewId: id.split(":")[2], expectedRevision: item.revision,
         });
         detail(itemBy(item.id));
         return;
       case "plan.dispatch": {
         const audience = space().channels.find((r) => r.id === item.channel)?.privateOwner;
-        const docs = space().docs.filter((d) => !d.privateOwner || d.privateOwner === audience);
-        const cited = new Set(item.fdeSnapshot?.evidence.map((e) => e.sourceDocId));
-        const evidence = docs.map((d) => {
-          const key = "grant-" + esc(d.id);
-          return '<label for="' + key + '"><input id="' + key + '" type="checkbox" name="doc" value="' +
-            esc(d.id) + '"' + (cited.has(d.id) ? " checked" : "") + "> " + esc(d.title) + " · v" + esc(String(d.task ? d.version : d.revision || 1)) +
-            (cited.has(d.id) ? " · 诊断引用" : "") + "</label>";
-        }).join("");
+        const evidence = evidenceForm(item, new Set(item.fdeSnapshot?.evidence.map((e) => e.sourceDocId)));
         modal(
           "派发 " + label(item),
           select(
@@ -427,12 +481,10 @@ export function planningUI({
           ) + select("前置事项", "after", [["", "立即开工"], ...items().filter((i) =>
             i.id !== id && i.channel === item.channel && i.status !== "canceled" &&
             (!i.privateOwner || i.privateOwner === audience)).map((i) => [i.id, label(i) + " · " + i.title])]) +
-          '<fieldset class="checks"><legend>本次授权的证据</legend>' + (evidence || "没有可选资料") +
-          '</fieldset><p role="alert" data-form-error></p>',
+          evidence.html,
           async (f) => {
             await cmd("item.delegate", { id, assistant: f.get("assistant"), after: f.get("after"),
-              docs: f.getAll("doc"), revisions: Object.fromEntries(docs.filter((d) => f.getAll("doc").includes(d.id))
-                .map((d) => [d.id, d.task ? d.version : d.revision || 1])), expectedRevision: item.revision });
+              ...evidence.selection(f), expectedRevision: item.revision });
             detail(itemBy(id));
           },
           "确认委派",

@@ -403,7 +403,7 @@ export function createPlanPages({
   function itemRows() {
     const s = S(),
       items = s.items || [],
-      tasks = new Set(items.map((i) => i.task));
+      tasks = new Set(items.flatMap((i) => [i.task, ...(i.reviews || []).map((r) => r.task)]));
     // Existing tasks also remain accessible when upgrading a workspace predating the items page.
     return [
       ...items,
