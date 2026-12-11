@@ -77,7 +77,7 @@ import {
   servePublication,
 } from "./publications.mjs";
 import { workspaceChanges, deliveryChanges } from "./review.mjs";
-import { readLibrary, editLibrary, librarySummary } from "./library.mjs";
+import { readLibrary, editLibrary, finalizeLibrary, libraryCatalog } from "./library.mjs";
 import { execFileSync } from "node:child_process";
 import { addLoopIntake, applyCollectionCards, fdeContext, initializeLoops } from "./fde-loops.mjs";
 import {
@@ -668,6 +668,8 @@ function applyHostCommand(currentActor, op, params, requestId, guard) {
       );
     } else if (op === "doc.transcript") {
       key = saveTranscript(find(find(next.spaces, params.space).docs, params.id), params);
+    } else if (op === "doc.finalize") {
+      key = finalizeLibrary(find(next.spaces, params.space), currentActor, params);
     } else if (op === "doc.edit" || op === "doc.restore") {
       key = editLibrary(find(next.spaces, params.space), op, params);
     } else if (op.startsWith("publish.")) {
@@ -1112,7 +1114,7 @@ async function handle(req, res, paired = false) {
             ...shared,
             ...(paired ? { tasks: shared.tasks.map(sessionReferenceForPeer) } : {}),
             connectors: actor.local ? s.connectors || [] : [],
-            docs: s.docs.map(librarySummary),
+            docs: libraryCatalog(s),
             publications: (s.publications || []).map(publicationSummary),
           };
         }),

@@ -217,7 +217,10 @@ function toast(message) {
   clearTimeout(toast.timer);
   toast.timer = setTimeout(() => $("#toast").classList.remove("visible"), 4200);
 }
+let stateRequest = 0;
+let appliedStateRequest = 0;
 async function load() {
+  const request = ++stateRequest;
   const res = await fetch("/api/state");
   if (
     (res.status === 401 || res.status === 403) &&
@@ -228,7 +231,14 @@ async function load() {
   }
   if (!res.ok) throw new Error("宿主连接失败");
   const next = await res.json();
-  if (state && next.revision < state.revision) return;
+  if (request < appliedStateRequest) return;
+  const identityChanged = state && (next.actorId !== state.actorId || next.actorRole !== state.actorRole);
+  if (!identityChanged && state && next.revision < state.revision) return;
+  if (identityChanged) {
+    $("#dialog").close();
+    $("#dialogContent").replaceChildren();
+  }
+  appliedStateRequest = request;
   state = next;
   polls.schedule();
   sid = S().id;

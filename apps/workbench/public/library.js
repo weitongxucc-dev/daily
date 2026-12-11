@@ -188,7 +188,7 @@ export function createLibrary({
     panel.ontoggle = preview;
     source.addEventListener("input", preview);
   }
-  function history(d) {
+  function history(d, selectedRevision) {
     const sid = getSpace().id;
     modal(
       "资料版本历史",
@@ -221,6 +221,7 @@ export function createLibrary({
           '</select></label><div id="libraryVersion"></div>';
         const select = box.querySelector("select"),
           detail = box.querySelector("#libraryVersion");
+        if (selectedRevision !== undefined) select.value = String(selectedRevision);
         let readIndex = 0;
         async function show() {
           const index = ++readIndex,
@@ -230,6 +231,7 @@ export function createLibrary({
           const earlier = rows.filter((v) => v.revision < rev);
           detail.innerHTML =
             "<small>" +
+            (rev === d.libraryFinal?.revision ? "定稿 · " + esc(d.libraryFinal.author) + " · " : "") +
             date(source.at) +
             (source.author ? " · " + esc(source.author) : "") +
             (source.restoredFrom ? " · 恢复自 v" + source.restoredFrom : "") +
@@ -321,5 +323,5 @@ export function createLibrary({
       diffRows(document.getElementById("systemReviewPatch"),[{title:"资料 v"+v.revision+" 与记事本草稿",...v.patch}]);return;
     }
   }
-  return { catalog, bindFilters, controls, action };
+  return { catalog, bindFilters, controls, action, history };
 }
