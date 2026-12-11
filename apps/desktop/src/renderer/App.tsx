@@ -417,6 +417,8 @@ function App() {
       )}
       {desktop && modal === "settings" && (
         <SettingsModal
+          desktop={desktop}
+          onConnectorsChanged={workspace.refreshConnectors}
           settings={workspace.reaSettings}
           health={workspace.reaHealth}
           connectors={connectorStatuses}

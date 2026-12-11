@@ -6,10 +6,11 @@
     "outDir": "../../dist-electron",
     "rootDir": "../..",
     "noEmit": false,
+    "allowJs": true,
     "allowImportingTsExtensions": true,
     "rewriteRelativeImportExtensions": true,
     "types": ["node", "react"],
     "typeRoots": ["./node_modules/@types"]
   },
-  "include": ["src/main.ts", "src/preload.ts"]
+  "include": ["src/main.ts", "src/preload.cts", "../../packages/connectors/src/http-session.mjs"]
 }

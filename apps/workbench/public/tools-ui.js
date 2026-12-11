@@ -50,7 +50,10 @@ export function toolboxUI({
                   "</small></div>" +
                   button("浏览工具", "ext.list", c.id) +
                   button("移除", "ext.remove", c.id) +
-                  "</div>",
+                  "</div>" + (c.bindings || []).map((b) => '<div class="op-line"><span>' +
+                    esc(b.tool) + " · " + esc(s.assistants.find((a) => a.id === b.assistant)?.name || "助手已移除") +
+                    " · " + (b.enabled ? "已启用" : "已停用") + "</span>" +
+                    button(b.enabled ? "停用审查工具" : "启用审查工具", "ext.toggle", c.id + ":" + b.id) + "</div>").join(""),
               )
               .join("") +
             button("添加服务", "ext.add")
@@ -137,6 +140,23 @@ export function toolboxUI({
           "添加服务",
         );
       if (!conn) return;
+      if (op === "ext.toggle") {
+        const binding = conn.bindings.find((b) => b.id === id.slice(conn.id.length + 1));
+        await cmd("connector.toggle", { id: conn.id, binding: binding.id, enabled: !binding.enabled });
+        return show();
+      }
+      if (op === "ext.bind") {
+        const tool = decodeURIComponent(id.slice(conn.id.length + 1));
+        return modal("配置审查工具 · " + tool,
+          '<label>审查助手<select required name="assistant">' + s.assistants.map((a) =>
+            '<option value="' + esc(a.id) + '">' + esc(a.name) + '</option>').join("") + '</select></label>' +
+          field("发送给服务的 JSON 参数", "args", "{}", true) +
+          "<p>每次邀审可选用此工具。仅发送这里填写的参数，请勿填写凭据。</p>",
+          async (f) => {
+            await cmd("connector.bind", { id: conn.id, assistant: f.get("assistant"), tool, args: JSON.parse(f.get("args")) });
+            show();
+          }, "保存并启用");
+      }
       if (op === "ext.remove")
         return modal(
           "移除 " + conn.name,
@@ -177,7 +197,7 @@ export function toolboxUI({
                       "ext.run",
                       conn.id + ":" + encodeURIComponent(t.name),
                     ) +
-                    "</article>",
+                    button("配置审查工具", "ext.bind", conn.id + ":" + encodeURIComponent(t.name)) + "</article>",
                 )
                 .join("")
             : "<p>服务未列出标注为只读的工具。</p>",

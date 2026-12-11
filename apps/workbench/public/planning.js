@@ -108,7 +108,7 @@ export function planningUI({
   function itemVersion(item) {
     const ids = new Set([item.delegation?.task, ...(item.reviews || []).map((r) => r.task)].filter(Boolean));
     return [item.revision, ...space().tasks.filter((t) => ids.has(t.id)).map((t) =>
-      [t.status, t.epoch, t.diagnosticRuns?.length, t.diagnosticRuns?.at(-1)?.output, t.budgetStop].join(":"))].join("/");
+      [t.status, t.epoch, t.mcpReceipts?.length, t.diagnosticRuns?.length, t.diagnosticRuns?.at(-1)?.output, t.budgetStop].join(":"))].join("/");
   }
   function evidenceForm(item, selected) {
     const audience = space().channels.find((r) => r.id === item.channel)?.privateOwner;
@@ -166,8 +166,11 @@ export function planningUI({
           "<p>第 " + r.epoch + " 轮 · " + (r.output === undefined ? "已预留 " + r.reserved + " token，用量待确认" :
             "实际输入 " + r.input + "、输出 " + r.output + " token") + "</p>").join("") +
           (run?.budgetStop ? "<p>" + esc(run.budgetStop) + "</p>" : "") : "";
+      const toolReceipts = (run?.mcpReceipts || []).map((r) =>
+        "<details><summary>工具回执 · " + esc(r.name) + "</summary><pre class='docbody'>" +
+        esc(r.text) + "</pre></details>").join("");
       return "<li><strong>" + esc(ownerName(review.assistant)) + "</strong> · " + esc(status) +
-        "<p>" + esc(review.text) + "</p>" + receipt + (evidence ? "<ul>" + evidence + "</ul>" : "") +
+        "<p>" + esc(review.text) + "</p>" + receipt + toolReceipts + (evidence ? "<ul>" + evidence + "</ul>" : "") +
         (run ? btn("查看审查会话", "plan.task", run.id) : "") +
         (run?.versions.length ? btn("查看审查意见", "doc", run.versions.at(-1)) : "") +
         (open && item.mayDecideReview && review.grants.length && run?.versions.length ?
@@ -575,8 +578,13 @@ export function planningUI({
                 '<label>温度<input required name="temperature" type="number" min="0" max="2" step="any" value="0.2"></label>' +
                 '<label>审查总预算（token）<input required name="maxTokens" type="number" min="1" max="131072" value="2048"></label>' +
                 '<small>累计计算本次审查的输入和输出，包括重试。额度耗尽时暂停交稿。</small></fieldset>';
-              modal("邀请 " + reviewer.name + " 审查", "<p>" + esc(text) + "</p>" + evidence.html + providerForm, async (form) => {
+              const grants = (space().connectors || []).flatMap((c) => c.bindings || [])
+                .filter((b) => b.enabled && b.assistant === reviewer.id);
+              const tools = grants.length ? select("本次审查调用的 MCP 工具", "mcpBinding",
+                [["", "不调用"], ...grants.map((b) => [b.id, b.name + " · " + JSON.stringify(b.args)])]) : "";
+              modal("邀请 " + reviewer.name + " 审查", "<p>" + esc(text) + "</p>" + evidence.html + tools + providerForm, async (form) => {
                 await cmd("item.inviteReviewer", { id, assistant: reviewer.id, text,
+                  ...(form.get("mcpBinding") && { mcpBinding: form.get("mcpBinding") }),
                   ...(form.get("provider") && { diagnostic: { provider: form.get("provider"), model: form.get("model").trim(),
                     temperature: Number(form.get("temperature")), maxTokens: Number(form.get("maxTokens")) } }),
                   ...evidence.selection(form), expectedRevision: item.revision });

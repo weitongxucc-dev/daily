@@ -63,3 +63,9 @@ Renderer 不访问凭据、任意路径或子进程。Main Process 在转发请�
 - Persist local events while connectors or a Runtime are unavailable.
 - Keep third-party provider adapters outside the domain model.
 - Add real credentials only after mock flows and state transitions are tested.
+
+### 本机审查工具
+
+在 Electron 桌面打开 Connector Gateway，在「MCP 审查工具」填写显示名称、Streamable HTTP 地址、工具名与固定 JSON 参数。保存时核对远端只读工具目录，然后在 Agent 设置里分配该连接器。DailyRuntimeService 从本机配置恢复 Registry，使用已分配的 MCP 工具执行 Run，并将返回文本写成可追溯的 Evidence。停用配置会从运行时注销连接器；已经绑定的 Agent 再次运行时会提示工具已停用。
+
+便携工作台在工单邀审时按次授权，可在「协助审查」核对回执。两个桌面入口复用同一套 Registry 适配器和 HTTP 传输，各自保存本机配置。当前支持无认证的只读工具，由用户指定工具与参数。

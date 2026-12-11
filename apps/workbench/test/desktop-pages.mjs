@@ -10,6 +10,8 @@ import { workbenchWindow } from "./main-window.mjs";
 import { baseline, hypothesis, corrected, rationale, reviewQuestions } from "./response-time-case.mjs";
 import { excelWorkbook } from "../public/office-export.js";
 
+import { startResponseTimeTool } from "./response-time-mcp.mjs";
+
 const root = fileURLToPath(new URL("../", import.meta.url));
 const binary = process.env.MIRADESK_TEST_EXE;
 const data = mkdtempSync(join(tmpdir(), "desk-eight-pages-"));
@@ -385,11 +387,23 @@ try {
   stage = "负责人核对 I-01 与 W-17 后定案";
   const engine = process.env.DAILY_TEST_REVIEW_ENGINE || "local";
   const providerModel = process.env.DAILY_TEST_DIAGNOSIS_MODEL;
-  async function selectDiagnostic(temperature, budget) {
+  async function selectDiagnostic(temperature, budget, model = providerModel) {
     await form.getByLabel("诊断方式").selectOption("llamacpp");
-    await form.getByLabel("模型标识").fill(providerModel);
+    await form.getByLabel("模型标识").fill(model);
     await form.getByLabel("温度", { exact: true }).fill(String(temperature));
     await form.getByLabel("审查总预算（token）").fill(String(budget));
+  }
+  async function waitForReview(reviewId) {
+    const deadline = Date.now() + 180000;
+    let reviewedTask;
+    do {
+      reviewedTask = (await snapshot()).tasks.find((t) => t.reviewId === reviewId);
+      if (["failed", "waiting", "paused"].includes(reviewedTask?.status)) throw Error(reviewedTask.events.at(-1).body);
+      if (reviewedTask?.versions.length) break;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    } while (Date.now() < deadline);
+    assert.ok(reviewedTask?.versions.length, "等待审查稿超时");
+    return reviewedTask;
   }
   let lastInput;
   await command("assistant.save", { name: "响应时限审查员", role: "用提供的日志和访谈核对首次人工响应时限。", engine });
@@ -426,15 +440,7 @@ try {
     await form.getByRole("button", { name: "确认邀请" }).click();
     await form.getByRole("heading", { name: "协助审查" }).waitFor();
     const reviewId = (await snapshot()).items.find((row) => row.id === key).reviews[index].id;
-    const deadline = Date.now() + 180000;
-    let reviewedTask;
-    do {
-      reviewedTask = (await snapshot()).tasks.find((t) => t.reviewId === reviewId);
-      if (["failed", "waiting", "paused"].includes(reviewedTask?.status)) throw Error(reviewedTask.events.at(-1).body);
-      if (reviewedTask?.versions.length) break;
-      await new Promise((resolve) => setTimeout(resolve, 250));
-    } while (Date.now() < deadline);
-    assert.ok(reviewedTask?.versions.length, "等待审查稿超时");
+    const reviewedTask = await waitForReview(reviewId);
     if (providerModel) {
       assert.equal(reviewedTask.engine, "llamacpp");
       const receipt = reviewedTask.diagnosticRuns.at(-1);
@@ -494,7 +500,7 @@ try {
       assert.equal(await record.getByRole("button", { name: "打开第 1 稿审查意见" }).getAttribute("data-id"), persisted.decisions[1].draft);
       assert.equal(persisted.decisions.length, 2);
       await record.getByRole("button", { name: "打开第 1 稿审查意见" }).click();
-      await form.getByRole("heading", { name: /审查 T-/ }).waitFor();
+      await form.getByRole("heading", { level: 1, name: /审查 T-/ }).waitFor();
     }
     await form.getByRole("button", { name: "关闭", exact: true }).click();
   }
@@ -536,6 +542,79 @@ try {
       await form.getByRole("button", { name: "关闭", exact: true }).click();
     }
   }
+  stage = "同工单配置、调用与撤回 MCP 审查工具";
+  const mcpModel = process.env.DAILY_TEST_MCP_MODEL || providerModel;
+  const mcp = await startResponseTimeTool();
+  try {
+    const catalog = async () => {
+      await page.keyboard.press("Control+k");
+      await page.locator("#query").fill("工作空间设置");
+      await page.locator("#query").press("Enter");
+      await form.getByRole("button", { name: "MCP 工具目录" }).click();
+    };
+    const assistant = (await snapshot()).assistants.find((a) => a.name === "响应时限审查员").id;
+    const args = { ticket: "W-17", start: "09:00", end: "09:12" };
+    await catalog();
+    await form.getByRole("button", { name: "添加服务" }).click();
+    await form.getByLabel("显示名称").fill("响应时限核算");
+    await form.getByLabel("Streamable HTTP 地址").fill(mcp.url);
+    await form.getByRole("button", { name: "添加服务" }).click();
+    await form.getByRole("button", { name: "浏览工具" }).click();
+    await form.getByRole("button", { name: "配置审查工具" }).click();
+    await form.getByLabel("审查助手").selectOption(assistant);
+    await form.getByLabel("发送给服务的 JSON 参数").fill(JSON.stringify(args));
+    await form.getByRole("button", { name: "保存并启用" }).click();
+    await form.getByRole("button", { name: "停用审查工具" }).waitFor();
+    const binding = (await snapshot()).connectors.find((row) => row.url === mcp.url).bindings[0].id;
+    await form.getByRole("button", { name: "关闭", exact: true }).click();
+    for (const enabled of [true, false]) {
+      if (!enabled) {
+        await catalog();
+        await form.getByRole("button", { name: "停用审查工具" }).click();
+        await form.getByRole("button", { name: "启用审查工具" }).waitFor();
+        await form.getByRole("button", { name: "关闭", exact: true }).click();
+        await assert.rejects(command("item.inviteReviewer", { id: key, assistant, text: "复核响应", docs: [interview, sample],
+          revisions: { [interview]: 2, [sample]: 1 }, mcpBinding: binding }), /未获此 MCP 工具授权/);
+      }
+      await openItem(key);
+      await form.getByRole("button", { name: "评论", exact: true }).click();
+      await form.getByLabel("评论", { exact: true }).fill("@响应时限审查员 " + reviewQuestions[1]);
+      await form.getByRole("button", { name: "发表", exact: true }).click();
+      await form.getByLabel("主管访谈 I-01.wav · v2").check();
+      await form.getByLabel("工单日志 W-17.xlsx · v1").check();
+      const select = form.getByLabel("本次审查调用的 MCP 工具");
+      if (enabled) await select.selectOption(binding);
+      else assert.equal(await select.count(), 0);
+      if (mcpModel) await selectDiagnostic(0.2, 2048, mcpModel);
+      const submitted = page.waitForResponse((res) => res.url() === base + "/api/command" &&
+        res.request().postDataJSON()?.op === "item.inviteReviewer");
+      await form.getByRole("button", { name: "确认邀请" }).click();
+      const response = await submitted;
+      const payload = response.request().postDataJSON().params;
+      assert.equal(payload.mcpBinding, enabled ? binding : undefined);
+      const result = await response.json();
+      assert.equal(response.status(), 200, result.error);
+      await form.getByRole("heading", { name: "协助审查" }).waitFor();
+      const review = (await snapshot()).items.find((row) => row.id === key).reviews.find((r) => r.id === result.id);
+      assert.ok(review, "审查邀请未落入本工单");
+      assert.equal(review.mcpBinding, enabled ? binding : undefined);
+      const task = await waitForReview(review.id);
+      assert.deepEqual(task.inputs.map((d) => d.id).sort(), [interview, sample].sort());
+      assert.equal(task.assistant, assistant);
+      assert.deepEqual(mcp.calls, [{ name: "response_time", arguments: args }]);
+      assert.equal(task.mcpReceipts?.length || 0, enabled ? 1 : 0);
+      if (enabled) {
+        assert.equal(task.mcpReceipts[0].text, "W-17 首次响应 12 分钟");
+        await form.getByText("工具回执 · 响应时限核算 · response_time", { exact: true }).click();
+        await form.getByText(task.mcpReceipts[0].text, { exact: true }).waitFor();
+        if (shots) await page.screenshot({ path: join(shots, "review-mcp-receipt.png"), animations: "disabled" });
+      }
+      if (mcpModel) assert.equal(task.diagnosticRuns.at(-1).model, mcpModel);
+      console.log("MCP 审查完成", enabled ? "启用" : "停用", task.id, "累计 tools/call", mcp.calls.length,
+        "本轮回执", task.mcpReceipts?.length || 0, task.engine);
+      await form.getByRole("button", { name: "关闭", exact: true }).click();
+    }
+  } finally { await mcp.close(); }
   stage = "窄屏";
   await page.setViewportSize({ width: 390, height: 844 });
   for (const view of Object.keys(pages)) {

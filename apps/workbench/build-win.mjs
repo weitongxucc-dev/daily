@@ -70,6 +70,11 @@ const files = [
   "public",
   "README.md",
 ];
+// Keep relative imports identical in source and in the portable host.
+const connectorSources = join("packages", "connectors", "src");
+mkdirSync(join(dest, connectorSources), { recursive: true });
+for (const f of ["http-session.mjs", "registered-tool.ts", "mcp.ts", "contracts.ts"])
+  cpSync(join(root, "../..", connectorSources, f), join(dest, connectorSources, f));
 for (const f of files)
   cpSync(join(root, f), join(appDir, f), { recursive: true });
 writeFileSync(

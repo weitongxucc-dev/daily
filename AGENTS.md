@@ -17,7 +17,7 @@
 
 ## 仓库结构与开发命令
 
-- `apps/desktop/src/renderer` 是界面，`apps/desktop/src/main` 是 Electron 主进程，`apps/desktop/src/preload.ts` 是类型化桥接层。
+- `apps/desktop/src/renderer` 是界面，`apps/desktop/src/main` 是 Electron 主进程，`apps/desktop/src/preload.cts` 是类型化桥接层。
 - `packages/contracts` 保存领域契约，`packages/runtime` 保存本地 Issue、Run、Evidence 和 Context Package，`packages/connectors` 保存工具连接器。
 - `packages/plane-adapter` 与 `packages/plane-reuse` 属于隔离的 Plane 参考和兼容层，`upstream/plane` 是上游源码快照，不能定义 Daily 核心对象或启动路径。
 - `npm test` 运行测试，`npm run typecheck` 执行 TypeScript 检查，`npm run build:desktop` 构建桌面端。开发时可运行 `npm --prefix apps/desktop run dev`，仅预览渲染层可运行 `npm --prefix apps/desktop run web`。
