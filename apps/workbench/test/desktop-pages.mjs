@@ -537,7 +537,9 @@ try {
       const diagnosis = draftBody.split("追问 · ")[0].split("引文 · ")[0];
       assert.match(diagnosis, /12\s*分|十二分钟/);
       if (model) {
-        assert.match(diagnosis, /并非|推翻|反例|反驳|不支持|未超|没有超|不成立|不超|不全|不准确|不符合|否定|相矛盾|时限内|之内/);
+        assert.equal(diagnosis.split("\n")[0], "对原判断 · 有反证");
+        assert.match(diagnosis, /W[-‑–]?17/i);
+        assert.match(diagnosis, /(?:30|三十)\s*分/);
         console.log("反证审查", diagnosis);
         if (shots) await page.screenshot({ path: join(shots, "diagnostic-review.png"), animations: "disabled" });
       }
