@@ -4,7 +4,7 @@ import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { isIP } from "node:net";
 
-export function pairedListener(localHandler) {
+export function pairedListener(localHandler, federation) {
   const address = defaults.readEnv("LAN_IP");
   if (!address) return null;
   if (!isIP(address) || address.includes(":") || address === "0.0.0.0")
@@ -46,6 +46,9 @@ export function pairedListener(localHandler) {
       )
         return deny(403, "来源无效");
       const path = new URL(req.url, origin).pathname;
+      if (path === "/federation/v1" && federation && req.method === "POST" &&
+        !req.headers.origin && req.headers["content-type"] === "application/json")
+        return federation(req, res);
       if (path === "/pair" && req.method === "GET") {
         res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
         return res.end(page);
