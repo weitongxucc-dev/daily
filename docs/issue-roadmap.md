@@ -11,17 +11,33 @@
 | 编号 | 优先级 | 状态 | 任务 | 完成条件与进展 |
 | --- | --- | --- | --- | --- |
 | [DAILY-019](https://github.com/weitongxucc-dev/daily/issues/19) | P0 | 已完成 | 统一 Daily Mac 优先多 Bot 工作台底座与 Wave 1–2 核心能力合入 `main` | 已完成 T1–T5（`b34d030`、`1d10b10`、`c070631`、`c7d1bab`、`0b9f404`、`a9a8509`）并合入 `main`（`a12cd1b`）：覆盖统一桌面壳与 macOS 锁修复、Ed25519 时效邀请码门禁、本机 Agent/外部对话扫描、默认 FDE 4-Bot 与问题闭环、6 类企业流程图谱 + 内置只读 MCP、消息微交互及 macOS Turn Island。验证：`npm run test:workbench` 71/71 通过，根级 `npm test`、`npm run typecheck`、`npm run build:desktop` 全绿，宿主活体接口冒烟通过。 |
-| [DAILY-020](https://github.com/weitongxucc-dev/daily/issues/20) | P0 | 待开始 | macOS Electron 实机验收与主界面 / Turn Island 体验打磨 | 在 `apps/workbench` 安装 Electron 二进制并实机拉起主窗口与 Turn Island，逐屏验收 `hiddenInset` 外观、悬浮白卡排版、FDE 问题闭环双浮板、企业流程图谱、话题与悬停胶囊、Turn Island 悬停/穿透/文件拖拽，以及用本地测试码跑通真实 Claude/Codex 会话；修复全部实机 GUI 缺陷。 |
+| [DAILY-020](https://github.com/weitongxucc-dev/daily/issues/20) | P0 | 进行中 | macOS Electron 实机验收与主界面 / Turn Island 体验打磨 | 在 `apps/workbench` 安装 Electron 二进制并实机拉起主窗口与 Turn Island，逐屏验收 `hiddenInset` 外观、悬浮白卡排版、FDE 问题闭环双浮板、企业流程图谱、话题与悬停胶囊、Turn Island 悬停/穿透/文件拖拽，以及用本地测试码跑通真实 Claude/Codex 会话；修复全部实机 GUI 缺陷。 |
 | [DAILY-021](https://github.com/weitongxucc-dev/daily/issues/21) | P0 | 待开始 | macOS 应用打包（`.app` / `.dmg`）、生产发码公私钥替换与签名公证 | 新增 `apps/workbench` 的 `build:mac` 脚本与图标/Bundle 配置；生成正式 Ed25519 私钥（离线保管，严禁入库）并替换开发占位 `license-public-key.pem`；配置 Apple Developer 签名与 Notarization 公证，在干净 macOS 环境验证安装与首次激活。 |
 | [DAILY-022](https://github.com/weitongxucc-dev/daily/issues/22) | P1 | 待开始 | 时效激活码商业化运营闭环（发码台账、续期引导与到期体验） | 增强 `apps/workbench/tools/issue-invite.mjs` 支持批量发码与本地脱敏台账；实机打磨到期前 3 天温和提醒、顺延续期与到期只读导出体验；评估可选吊销策略或在线核验边界。 |
-| [DAILY-023](https://github.com/weitongxucc-dev/daily/issues/23) | P1 | 待开始 | FDE 现场采集连接器增强（录音本地转写 ASR 与企业只读 MCP 模板） | 支持访谈录音导入并转为带时间戳原文（本地 ASR 或可配置 Provider，保留原始音频与分段锚点）；提供常用企业只读业务 MCP 快速模板（飞书/钉钉文档、只读数据库、工单/ERP）并接入采集卡与图谱提案。 |
+| [DAILY-023](https://github.com/weitongxucc-dev/daily/issues/23) | P1 | 进行中 | FDE 现场采集连接器增强（录音本地转写 ASR 与企业只读 MCP 模板） | 支持访谈录音导入并转为带时间戳原文（本地 ASR 或可配置 Provider，保留原始音频与分段锚点）；提供常用企业只读业务 MCP 快速模板（飞书/钉钉文档、只读数据库、工单/ERP）并接入采集卡与图谱提案。 访谈本地转写已合入 #47。企业只读模板及其采集卡、图谱链路待验收。 |
 | [DAILY-024](https://github.com/weitongxucc-dev/daily/issues/24) | P2 | 待开始 | 多设备与团队可选云同步（衔接 `DAILY-017` 云端设计） | 保持本地优先与断网可读导出，按企业空间增量同步问题闭环、企业流程图谱、话题与产物索引；凭据与私钥始终留存本地 `safeStorage` 永不上云；验证跨设备查看同一证据。 |
+
+### 12 月 11 日排期
+
+以 `main` 的 `26c7e5f` 为基线。以下 22 项在 GitHub 上仍开放。三条在途任务各交一份可复跑的验收记录和独立 PR。
+
+| 优先级 | Issue | 下一次验收 |
+| --- | --- | --- |
+| P0 · 已开工 | #20 | 在 MacBook Air 启动 Electron 主窗口和 Turn Island。关闭主窗后，从岛返回同一会话，再检查焦点、穿透和文件拖入。 |
+| P0 · 已开工 | #5 | 从研究事项录入 I-01 和 W-17。未审核或有冲突的上下文应产生零个下游对象；审核通过后，分别用单助手和 Squad 生成方案与交付物，重启后能追溯原证据。 |
+| P0 · 已开工 | #6 | 让单助手和 Squad 分别在等待审批、执行写入时中断。从桌面重启后核对原 Run、审批决定、实际写入次数及审计记录，覆盖重试与取消。 |
+| P0 · 接续 | #2、#3、#4、#21 | 沿用 #20 的 Mac 环境验证真实模型会话，以及空工作区、重启和重新选择工作区。沿用 #5 的事项验收自定义类型、父子关系和字段编辑。Mac 体验通过后，用有效签名身份验收发行包、公证与干净机安装。 |
+| P1 · 先复验已有实现 | #33、#34、#11 | 从设置搜索定位字段并切换身份；从资料库找回已归档来源的定稿。复用 #20 的 Mac 记录和 #6 的跨进程用例补桌面回归。 |
+| P1 · 采集与取证 | #23、#7、#8 | 访谈本地转写已合入。接下来用企业只读 MCP 模板取一份研究材料，核对授权、采集卡、图谱提案和原文追溯。 |
+| P1 · 验收与交付 | #28、#12、#10、#9 | 依次验证运行网页停止与重连、交付文件格式和稿次、跨工作区迁移、GitHub 交付回执。 |
+| P1 · 运营与云端 | #22、#18、#17 | 发行前核对续期和到期体验；用试点补运营指标；在可选云端工作启动时先验证本地与云端的数据边界。 |
+| P2 · 按需求启动 | #35、#24 | 有持续改版的小应用时验收已发布版本的引用。待 #17 的数据边界确定后验收多设备云同步。 |
 
 ### 空间与组网
 
 | Issue | 优先级 | 状态 | 试点交付 |
 | --- | --- | --- | --- |
-| [#32 跨宿主委派、授权与回传](https://github.com/weitongxucc-dev/daily/issues/32) | P1 | Windows / macOS 实机通过 | 同一张 I-01 / W-17 工单断线重发只开工一次，待审离网后重连保持原 Run，执行前撤权为零次开工，批准后撤销回传为零条送达。[两端记录](acceptance/mac-field-network-receipt.md) |
+| [#32 跨宿主委派、授权与回传](https://github.com/weitongxucc-dev/daily/issues/32) | P1 | 已完成 | 同一张 I-01 / W-17 工单断线重发只开工一次，待审离网后重连保持原 Run，执行前撤权为零次开工，批准后撤销回传为零条送达。[两端记录](acceptance/mac-field-network-receipt.md) [五项验收](https://github.com/weitongxucc-dev/daily/issues/32#issuecomment-7619041371) |
 
 2026-12-11，Windows 与 MacBook Air 使用两个独立的 Daily 数据目录和 HTTPS 宿主，访谈 I-01 与工作簿 W-17 在受托端建档。第一次在 Mac 宿主停止时对同一话题重复派单，恢复后核对一次，批准前再次重启 Mac 宿主。原话题只收到一条汇总「W-17 首次人工响应 12 分钟，时限 30 分钟。证据 I-01、W-17」。另一名项目成员看不到这条记录。
 
@@ -55,17 +71,17 @@
 
 | Issue | 优先级 | 状态 | 可由用户验证的行为 |
 | --- | --- | --- | --- |
-| [#25 中文排版与密度](https://github.com/weitongxucc-dev/daily/issues/25) | P0 | 进行中 | Windows 已复测八个页面。消息名称、摘要、时间分级；助手回复在默认字号为 16px/28px，放大至 125% 为 20px/35px。窄屏验证标题层级和正文溢出。[消息](screenshots/workbench-chat-typography.png) · [助手回复](screenshots/workbench-agent-turn.png)。macOS 留在 #20 实机核对。 |
-| [#26 原话题进度与答复](https://github.com/weitongxucc-dev/daily/issues/26) | P0 | 进行中 | 多位助手收到同一条派活后，在原话题问进度能逐位得到宿主记录。读者能读结论、展开实际动作、打开对应稿次。 |
-| [#27 网页稿现场观察](https://github.com/weitongxucc-dev/daily/issues/27) | P0 | 进行中 | 顾问在指定静态网页稿上分别记录预期和实测，将支持、反证或局限带回对应问题；后续改稿仍可复核原观察。 |
+| [#25 中文排版与密度](https://github.com/weitongxucc-dev/daily/issues/25) | P0 | 已完成 | Windows 已复测八个页面。消息名称、摘要、时间分级；助手回复在默认字号为 16px/28px，放大至 125% 为 20px/35px。窄屏验证标题层级和正文溢出。[消息](screenshots/workbench-chat-typography.png) · [助手回复](screenshots/workbench-agent-turn.png)。macOS 留在 #20 实机核对。 |
+| [#26 原话题进度与答复](https://github.com/weitongxucc-dev/daily/issues/26) | P0 | 已完成 | 多位助手收到同一条派活后，在原话题问进度能逐位得到宿主记录。读者能读结论、展开实际动作、打开对应稿次。 |
+| [#27 网页稿现场观察](https://github.com/weitongxucc-dev/daily/issues/27) | P0 | 已完成 | 顾问在指定静态网页稿上分别记录预期和实测，将支持、反证或局限带回对应问题；后续改稿仍可复核原观察。 |
 | [#28 验收运行中的网页](https://github.com/weitongxucc-dev/daily/issues/28) | P1 | 待开始 | 在 #27 的稿次和来源基础上，区分正在运行的服务与静态稿，验证可访问性、服务停止及重新连接后的行为。 |
-| [#29 客户签收指定稿次](https://github.com/weitongxucc-dev/daily/issues/29) | P1 | 跨机签收通过 | 内部写入 v3 后，Mac 具名测试客户签收同一工单定稿 v2 的 W-17 原文。Windows 回查文档、收件人、阅读和签收时间与第 3 行引文。[跨机签收](acceptance/mac-field-network-receipt.md) · [退回及撤销回归](acceptance/issue29-client-receipts.md) |
+| [#29 客户签收指定稿次](https://github.com/weitongxucc-dev/daily/issues/29) | P1 | 已完成 | 内部写入 v3 后，Mac 具名测试客户签收同一工单定稿 v2 的 W-17 原文。Windows 回查文档、收件人、阅读和签收时间与第 3 行引文。[跨机签收](acceptance/mac-field-network-receipt.md) · [退回及撤销回归](acceptance/issue29-client-receipts.md) [三项验收](https://github.com/weitongxucc-dev/daily/issues/29#issuecomment-7619040839) |
 
-前三项在独立分支开发。真实模型的现场诊断仍由 #16 验收，macOS 的系统字体、窗口行为和发行签名分别由 #20、#21 验收。#27 的内部观察和 #29 的客户签收是两条独立记录。
+#25、#26、#27 已合入主线。真实模型的现场诊断见 #16 的整单验收记录。macOS 的系统字体、窗口行为和发行签名分别由 #20、#21 验收。#27 的内部观察和 #29 的客户签收各自保留独立记录。
 
 | Issue | 优先级 | 状态 | 成员页验收 |
 | --- | --- | --- | --- |
-| [#31 助手档案、现场权限与动态](https://github.com/weitongxucc-dev/daily/issues/31) | P0 | 进行中 | 管理员保存模型、经验和现场权限，成员从可见工作回原会话。收回采集卡或图谱提案权限后，宿主在写入前重查。配置记录可核对修改者、版本和授权变化。 |
+| [#31 助手档案、现场权限与动态](https://github.com/weitongxucc-dev/daily/issues/31) | P0 | 已完成 | 管理员保存模型、经验和现场权限，成员从可见工作回原会话。收回采集卡或图谱提案权限后，宿主在写入前重查。配置记录可核对修改者、版本和授权变化。 |
 
 从 Windows 便携包的「成员」可复跑[助手设置](screenshots/assistant-settings.png)和[配置变更记录](screenshots/assistant-activity.png)。目前「学到的」由管理员确认并写入；按助手控制可委派对象与回传来源属于 [#16](https://github.com/weitongxucc-dev/daily/issues/16) 的协同验收。后台提醒预算和独立收件箱仍待设计。
 
