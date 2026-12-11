@@ -17,8 +17,7 @@ export async function until(read, accept) {
   do { value = await read(); if (accept(value)) return value; await delay(150); } while (Date.now() < end);
   throw Error("等待双端状态超时：" + JSON.stringify(value));
 }
-export async function host(label, address = "127.0.0.1") {
-  const folder = mkdtempSync(join(tmpdir(), "daily-network-" + label + "-"));
+export async function fixtureTLS(folder, address = "127.0.0.1") {
   const exe = process.platform === "win32" && existsSync("C:/Program Files/Git/usr/bin/openssl.exe")
     ? "C:/Program Files/Git/usr/bin/openssl.exe" : "openssl";
   const key = join(folder, "tls.key"), cert = join(folder, "tls.crt");
@@ -33,6 +32,12 @@ export async function host(label, address = "127.0.0.1") {
   await once(socket,"listening");
   const port = socket.address().port;
   await new Promise((resolve) => socket.close(resolve));
+  return { port, cert, key };
+}
+
+export async function host(label, address = "127.0.0.1") {
+  const folder = mkdtempSync(join(tmpdir(), "daily-network-" + label + "-"));
+  const { port, cert, key } = await fixtureTLS(folder, address);
   let child, base, space;
   async function start() {
     child = spawn(process.execPath, ["test/host-fixture.mjs","--regression-license"], { cwd: root, windowsHide: true,

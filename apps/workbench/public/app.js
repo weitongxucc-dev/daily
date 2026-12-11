@@ -1547,6 +1547,9 @@ function openDoc(id) {
             d.id,
           )
         : library.controls(d)) +
+      (d.reviewedSource ? button("查看来源方案", "plan.detail", d.reviewedSource.solution) +
+        (S().publications || []).filter(p => p.clientDelivery && p.versions.some(v => v.doc === d.id))
+          .map(p => button("查看客户交付与签收 · v" + p.current, "pub-history", p.id)).join("") : "") +
       filePages.reviewControls(d) +
       '<footer><a class="btn" href="/files/' +
       d.id +

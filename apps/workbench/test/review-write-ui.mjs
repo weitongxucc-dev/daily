@@ -7,7 +7,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { _electron } from "playwright-core";
 import { workbenchWindow } from "./main-window.mjs";
-import { seedEvidence, until } from "./network-fixture.mjs";
+import { fixtureTLS, seedEvidence, until } from "./network-fixture.mjs";
+import { verifyReceiptBrowser } from "./client-receipts-ui.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const binary = process.env.MIRADESK_TEST_EXE;
@@ -76,8 +77,8 @@ async function fromTopic() {
   await page.locator('#main [data-act="plan.detail"][data-id="' + item + '"]').click();
   await dialog().getByRole("heading", { name: /W-17 审批复核/ }).waitFor();
 }
-async function invite(docs) {
-  const id = await command("item.inviteReviewer", { id: item, assistant: reviewer, text: "核对 W-17 首次人工响应",
+async function invite(docs, assistant = reviewer) {
+  const id = await command("item.inviteReviewer", { id: item, assistant, text: "核对 W-17 首次人工响应",
     docs, revisions: Object.fromEntries((await snapshot()).docs.filter(doc => docs.includes(doc.id)).map(doc => [doc.id, doc.revision || 1])) });
   const run = await until(snapshot, s => s.tasks.some(t => t.reviewId === id && t.versions.length));
   return { id, run: run.tasks.find(t => t.reviewId === id).id };
@@ -107,8 +108,10 @@ try {
   const port = socket.address().port;
   await new Promise(resolve => socket.close(resolve));
   base = "http://127.0.0.1:" + port;
+  const tls = await fixtureTLS(data);
   env = { ...process.env, DAILY_WORKBENCH_DATA: data, DAILY_WORKBENCH_PORT: String(port),
-    DAILY_WORKBENCH_LAN_IP: "", DAILY_WORKBENCH_SITE_PORT: "" };
+    DAILY_WORKBENCH_LAN_IP: "127.0.0.1", DAILY_WORKBENCH_LAN_PORT: String(tls.port),
+    DAILY_WORKBENCH_TLS_CERT: tls.cert, DAILY_WORKBENCH_TLS_KEY: tls.key, DAILY_WORKBENCH_SITE_PORT: "" };
   delete env.ELECTRON_RUN_AS_NODE;
   await startHost();
   space = (await snapshot()).id;
@@ -172,6 +175,74 @@ try {
   await page.locator("#thread-msg-" + result.receipt).getByText(/本机写入回执 · W-17 09:00 提交，09:12/).waitFor();
   console.log(JSON.stringify({ item, review: review.id, run: result.run, origin: topic, write: id,
     evidence: result.evidence, receipt: result.receipt, calls: calls().length, source: result.source, result: result.result }));
+
+  stage = "核对相反证据并生成可追溯交付";
+  const getItem = async () => (await snapshot()).items.find(i => i.id === item);
+  const requestDelivery = async decision => post("item.prepareReviewedDelivery", { id: item, decision, expectedRevision: (await getItem()).revision });
+  assert.equal((await requestDelivery("pending")).ok, false);
+  const single = process.env.DAILY_REVIEW_SINGLE === "1";
+  const interviewReview = single ? null : await invite([docs[0]], await command("assistant.save", {
+    name: "访谈复核员", role: "记录单方访谈的范围", engine: "local" }));
+  await fromTopic();
+  const hypothesis = "主管回忆所有工单超时，尚待核对日志。";
+  const summary = "W-17 于 09:00 提交、09:12 首次人工响应，耗时 12 分钟，在 30 分钟时限内；全量超时率待核算。";
+  async function decide(which, first) {
+    await dialog().locator('[data-act="plan.decision"][data-id="' + item + ':' + which.id + '"]').click();
+    await dialog().getByLabel("I-01.wav · v2").selectOption({ index: 0 });
+    if (first || single) await dialog().getByLabel("修改前诊断").fill(single ? hypothesis : "待确认首次响应时限");
+    if (!first) await dialog().getByLabel("W-17.xlsx · v1").selectOption([{label:"记录!B2 · 09:00"},{label:"记录!C2 · 09:12"}]);
+    await dialog().getByLabel("处理意见").selectOption(first ? "partial" : "adopt");
+    await dialog().getByLabel("定案理由").fill(first ? "单方回忆仍需工单日志支持。" : "W-17 两个时间戳对该单构成反证。");
+    await dialog().getByLabel("定案后诊断").fill(first ? hypothesis : summary);
+    await dialog().getByRole("button",{ name:"确认定案" }).click();
+    await dialog().getByRole("heading", { name:/诊断对照/ }).waitFor();
+    return (await getItem()).decisions.at(-1);
+  }
+  let partial;
+  if (interviewReview) {
+    partial = await decide(interviewReview, true);
+    const blocked = await requestDelivery(partial.id);
+    assert.match((await blocked.json()).error, /审查意见待负责人处理/);
+    assert.equal((await snapshot()).items.filter(row => row.reviewedSource).length, 0);
+    await dialog().getByRole("button", { name:"返回事项" }).click();
+  }
+  const verdict = await decide(review, false);
+  assert.equal(verdict.before.summary, hypothesis);
+  assert.ok(verdict.citations.some(c => c.cell === "C2" && c.quote === "09:12"));
+  await dialog().getByRole("button", { name:"根据定案准备交付" }).click();
+  await dialog().getByRole("button", { name:"打开交付稿" }).waitFor();
+  const savedDelivery = (await getItem()).decisions.at(-1).delivery;
+  assert.equal(await command("item.prepareReviewedDelivery", { id:item, decision:verdict.id }), savedDelivery.item);
+  if (screenshots) await dialog().screenshot({ path: join(screenshots, "reviewed-solution.png") });
+  await dialog().getByRole("button", { name:"打开交付稿" }).click();
+  assert.match(await dialog().innerText(), /记录!B2.*09:00/);
+  await stopHost();
+  await startHost();
+  const reopened = await snapshot();
+  const solution = reopened.items.find(row => row.id === savedDelivery.item);
+  const doc = reopened.docs.find(row => row.id === savedDelivery.doc);
+  assert.equal(solution.reviewedSource.item, item);
+  assert.deepEqual(doc.reviewedSource.evidence, [result.evidence]);
+  assert.deepEqual(doc.reviewedSource.decisions, partial ? [verdict.id, partial.id] : [verdict.id]);
+  assert.equal(doc.reviewedSource.solution, solution.id);
+  assert.equal(reopened.channels.flatMap(c => c.messages).find(m => m.id === solution.message).reply, topic);
+  const signed = await verifyReceiptBrowser({ base, space, cmd: command, data,
+    reviewed: { id:doc.id, title:doc.title, summary, binary } });
+  assert.equal(signed.doc, doc.id);
+  assert.equal(signed.sourceRevision, 2);
+  console.log("同单固定稿次签收", JSON.stringify({ item, topic, draft:verdict.draft, review:review.id,
+    decision:verdict.id, solution:solution.id, doc:doc.id, evidence: result.evidence, write:id,
+    signedBy:signed.actorId, version:signed.version, customerQuote:signed.quote }));
+  await desktop();
+
+  await fromTopic();
+  await dialog().getByRole("button", { name:/查看诊断对照/ }).click();
+  await dialog().getByRole("button", { name:"查看方案交付" }).click();
+  await dialog().getByRole("button", { name:"打开交付稿" }).click();
+  await dialog().getByRole("button", { name:/查看客户交付与签收/ }).click();
+  await dialog().getByText("已签收", {exact:true}).waitFor();
+  assert.match(await dialog().innerText(), /内部资料当前 v3/);
+  await dialog().getByRole("button", { name:"关闭", exact:true }).first().click();
 
   stage = "取消后重启并重送请求";
   const canceledReview = await invite(docs);
