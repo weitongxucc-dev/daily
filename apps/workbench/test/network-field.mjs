@@ -1,7 +1,7 @@
 // Two independently operated hosts. Only test milestones and signed invitations
 // travel via the rendezvous; execution and receipts use Daily's HTTPS protocol.
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { readFileSync, writeFileSync } from "node:fs";
 import https from "node:https";
@@ -9,12 +9,26 @@ import { isIPv4 } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 import { host, seedEvidence, until } from "./network-fixture.mjs";
 
-const [role, configPath, address, peerAddress] = process.argv.slice(2);
-assert.ok(["source", "target"].includes(role) && isIPv4(address));
+const args = process.argv.slice(2);
+const [role, configPath, address, peerAddress] = args.filter((arg) => !arg.startsWith("--"));
+const flags = args.filter((arg) => arg.startsWith("--"));
+assert.ok(flags.length <= 1 && flags.every((flag) => ["--departure", "--integrated"].includes(flag)));
+const mode = flags[0]?.slice(2) || "network";
+assert.ok(["source", "target"].includes(role) && configPath && isIPv4(address));
+const fingerprint = createHash("sha256");
+for (const file of ["host.mjs", "pairing.mjs", "space-network.mjs", "public/space-network.js", "client-receipts.mjs", "library.mjs"]) {
+  fingerprint.update(file + "\0");
+  fingerprint.update(readFileSync(new URL("../" + file, import.meta.url), "utf8").replace(/\r\n/g, "\n"));
+}
+const build = fingerprint.digest("hex");
+const realDevices = process.env.DAILY_FIELD_ALLOW_LOOPBACK !== "1";
+const proof = { platform: process.platform, node: process.versions.node, build };
 const location = async (h, id) => (await h.snapshot()).network.links.find((l) => l.id === id);
 const waitLink = (h, id, check) => until(() => location(h, id), (l) => l && check(l));
-const targetKeys = new Set(["card", "offline", "delivery", "reviewed", "returnRevoked", "beforeOffline", "final"]);
-const sourceKeys = new Set(["invites", "ready", "queued", "sourceOffline", "observedRevocation", "restore", "checked"]);
+const targetKeys = new Set(["card", "offline", "delivery", "reviewed", "returnRevoked", "beforeOffline", "final",
+  "departurePending", "departureBlocked", "departureReconnected", "clientDone", "clientConfirmed"]);
+const sourceKeys = new Set(["invites", "ready", "queued", "sourceOffline", "observedRevocation", "restore", "checked",
+  "departed", "clientCopy", "clientVerified"]);
 const deadline = Date.now() + 25 * 60_000;
 async function waitValue(read, name) {
   while (Date.now() < deadline) {
@@ -27,6 +41,8 @@ async function waitValue(read, name) {
 
 async function source(h) {
   assert.ok(isIPv4(peerAddress) && (address !== peerAddress || address === "127.0.0.1"));
+  if (mode !== "network" && realDevices)
+    assert.ok(address !== peerAddress && process.platform === "win32", "现场来源端须为独立 Windows 宿主");
   const mailbox = new Map();
   const token = randomBytes(32).toString("hex");
   const server = https.createServer({ cert: readFileSync(h.cert), key: readFileSync(h.key) }, async (req, res) => {
@@ -57,17 +73,20 @@ async function source(h) {
   const wait = (name) => waitValue((n) => mailbox.get(n), name);
   try {
     writeFileSync(configPath, JSON.stringify({ origin: "https://" + address + ":" + server.address().port,
-      token, cert: readFileSync(h.cert, "utf8"), address: peerAddress }), {flag:"wx",mode:0o600});
+      token, cert: readFileSync(h.cert, "utf8"), address: peerAddress, mode, build }), {flag:"wx",mode:0o600});
     console.log("等待对端启动", peerAddress);
-    const card = await wait("card");
+    const { card, proof: target } = await wait("card");
     assert.equal(new URL(card.origin).hostname, peerAddress);
+    assert.equal(target.build, build, "两端 Daily 源码指纹不同");
+    if (mode !== "network" && realDevices) assert.equal(target.platform, "darwin");
+    console.log(JSON.stringify({ mode, source: proof, target, field: realDevices && address !== peerAddress }));
     const s = await h.snapshot(), channel = s.channels[0].id;
     const person = await h.command("member.save",{name:"现场顾问",role:"member"});
     const other = await h.command("member.save",{name:"其他项目顾问",role:"member"});
     let user = await h.paired(person);
     const outsider = await h.paired(other);
     const links = [], invites = [];
-    for (let i=0; i<3; i++) {
+    for (let i=0; i<(mode === "network" ? 3 : 1); i++) {
       const id = await h.command("mesh.invite",{peer:card,channel,member:person});
       const row = await waitLink(h,id,(l)=>l.presence?.state === "invited");
       links.push(id); invites.push(row.invite);
@@ -78,6 +97,32 @@ async function source(h) {
     mailbox.set("ready",true);
     const dispatch = (actor, link, message) => actor.command("mesh.dispatch",{link,message,ticket:"W-17"});
     const topic = () => user.command("message.send",{channel,text:"核对 W-17 昨日首次人工响应"});
+    if (mode !== "network") {
+      const message = await topic(), job = await dispatch(user, success, message);
+      const pending = await wait("departurePending");
+      assert.equal(pending.job, job);
+      assert.equal(pending.state, "review");
+      assert.ok(pending.run);
+      assert.equal((await waitLink(h, success, (l) => l.jobs[0]?.state === "review")).pendingJobs, 1);
+      await h.command("mesh.leave", { link: success });
+      mailbox.set("departed", true);
+      const blocked = await wait("departureBlocked");
+      assert.deepEqual(blocked, { job, state: "blocked", reason: "对端已离网", pendingJobs: 0 });
+      assert.deepEqual(await wait("departureReconnected"), blocked);
+      const historical = (await location(h, success)).jobs.find((row) => row.id === job);
+      assert.equal(historical.state, "blocked");
+      assert.equal(historical.message, message);
+      const view = await user.snapshot();
+      const receipts = view.spaces[0].channels.find((c) => c.id === channel).messages.filter((m) => m.networkJob === job);
+      assert.equal(receipts.length, 0);
+      console.log(JSON.stringify({ departure: { link: success, job, message, run: pending.run, blocked, replies: receipts.length } }));
+      if (mode === "integrated") {
+        const pipeline = await import("./field-signoff-pipeline.mjs");
+        const { serveFieldDelivery } = await import("./network-field-receipt.mjs");
+        await serveFieldDelivery(h, mailbox, wait, pipeline);
+      }
+      return;
+    }
     await wait("offline");
     await waitLink(h,success,(l)=>l.presence?.online === false);
     const origin = await topic(), job = await dispatch(user,success,origin);
@@ -123,6 +168,9 @@ async function source(h) {
 async function target(h) {
   const binding = JSON.parse(readFileSync(configPath,"utf8"));
   assert.equal(binding.address,address);
+  assert.equal(binding.mode, mode);
+  assert.equal(binding.build, build, "Mac 运行的源码指纹与 Windows 验收包不同");
+  if (mode !== "network" && realDevices) assert.equal(process.platform, "darwin", "现场受托端须为 macOS");
   const send = (name, value) => new Promise((resolve,reject) => {
     const req = https.request(binding.origin + "/" + name, { ca:binding.cert, method:value===undefined?"GET":"POST",
       agent:false, headers:{authorization:"Bearer " + binding.token}, signal:AbortSignal.timeout(8000) }, (res)=>{
@@ -135,12 +183,41 @@ async function target(h) {
   });
   const wait = (name)=>waitValue(send,name);
   const grant = await seedEvidence(h);
-  await send("card",(await h.snapshot()).network.card);
+  await send("card", { card: (await h.snapshot()).network.card, proof });
   const invites = await wait("invites");
   const links = [];
   for (const invitation of invites) links.push(await h.command("mesh.accept",{invitation,...grant}));
   const [success,noReturn,noRead] = links;
-  await wait("ready"); await h.stop(); await send("offline",true);
+  await wait("ready");
+  if (mode !== "network") {
+    const pending = await waitLink(h, success, (l) => l.jobs[0]?.state === "review");
+    const { id: job, state, run } = pending.jobs[0];
+    assert.equal(pending.pendingJobs, 1);
+    assert.equal(pending.jobs[0].summary, "12 / 30 分钟");
+    await send("departurePending", { job, state, run });
+    await wait("departed");
+    const verifyBlocked = async () => {
+      const row = await waitLink(h, success, (l) => l.presence?.online && l.presence.state === "left");
+      assert.equal(row.presence.returns, false);
+      await assert.rejects(h.command("mesh.release", { link: success, job }), /对端已离网/);
+      assert.equal(row.jobs.length, 1);
+      assert.equal(row.jobs[0].run, run);
+      assert.equal(row.jobs[0].delivery, undefined);
+      return { job, state: row.jobs[0].state, reason: row.jobs[0].reason, pendingJobs: row.pendingJobs };
+    };
+    await send("departureBlocked", await verifyBlocked());
+    await h.stop();
+    await h.start();
+    const reconnected = await verifyBlocked();
+    await send("departureReconnected", reconnected);
+    console.log(JSON.stringify({ ...proof, departure: { ...reconnected, run } }));
+    if (mode === "integrated") {
+      const { signFieldDelivery } = await import("./network-field-receipt.mjs");
+      await signFieldDelivery(binding, send, wait);
+    }
+    return;
+  }
+  await h.stop(); await send("offline",true);
   await wait("queued"); await h.start();
   const review = await waitLink(h,success,(l)=>l.jobs[0]?.state==="review");
   const {id:job,run,summary} = review.jobs[0];
