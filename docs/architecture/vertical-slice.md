@@ -44,6 +44,10 @@ Daily Issue
 
 验收测试没有调用真实 REA 服务。真实 CLI 只会在桌面端设置 `reaCli` 后，通过 `DailyRuntimeService` 启动用户配置的本地命令。实际 CLI 的命令、版本和 provider 结果需要在目标设备上另行记录。
 
+## 审核到交付的桌面复跑
+
+在本地 Electron 桌面用 I-01／W-17 合成材料完成单 Agent 和 Squad 的交付链路。验收记录包含宿主门禁、来源关系和重启后的 Audit。[#5 验收记录](../acceptance/issue05-reviewed-context-delivery.md)
+
 ## 故障状态和恢复
 
 - Connector 成功时，Run 依次经历 `queued → dispatched → running → completed`，Evidence 保留来源、覆盖范围、限制和未知项。

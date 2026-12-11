@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MockReaTransport } from "../../connectors/src/index.ts";
@@ -134,6 +134,52 @@ try {
   assert.deepEqual(restoredSolution?.inputContextPackageIds, [contextPackage.id]);
   assert.equal(restarted.getContextPackage(contextPackage.id)?.status, "approved");
   assert.ok(restarted.listAuditRecords(solution.id).some((record) => record.action === "issue.created"));
+
+  writeFileSync(join(workspaceDirectory, "I-01.md"), "主管回忆每条工单均超 30 分钟。", "utf8");
+  writeFileSync(join(workspaceDirectory, "W-17.csv"), "工单,提交,首次人工响应\nW-17,09:00,09:12", "utf8");
+  const firstAgent = service.createAgent({ name: "访谈复核", instructions: "核对访谈", connectorIds: ["local-files"],
+    approvalPolicy: { default: "none", highRiskActions: [], allowAgentToCreateIssues: false }, access: "workspace" });
+  const secondAgent = service.createAgent({ name: "日志复核", instructions: "核对日志", connectorIds: ["local-files"],
+    approvalPolicy: firstAgent.approvalPolicy, access: "workspace" });
+  const diagnosis = service.createLocalIssue({ title: "首次响应", description: "核对 I-01 / W-17",
+    typeId: "research", agentIds: [firstAgent.id, secondAgent.id] });
+  const squad = service.createSquadRun({ issueId: diagnosis.id, strategy: "parallel" });
+  const childRuns = await Promise.all([firstAgent, secondAgent].map((member) => service.executeSquadAgent({
+    squadRunId: squad.id, agentId: member.id, question: "核对时间戳", targetPath: "workspace://current-project",
+  })));
+  const shared = service.summarizeSquadRun(squad.id).contextPackage!;
+  assert.equal(shared.status, "draft");
+  assert.deepEqual(shared.findings.map((item) => item.statement.split("\n")[0]), ["I-01.md", "W-17.csv"]);
+  assert.deepEqual(new Set(shared.conclusionSources?.map((item) => item.runId)), new Set(childRuns.map(({ run }) => run.id)));
+  assert.throws(() => service.createMarkdownDeliverable(diagnosis.id, shared.id, "Blocked"), /Approve the Context Package/);
+  const open = service.recordContextConflict({ contextPackageId: shared.id, statement: "核对是否每条工单均超时",
+    findingIds: shared.findings.map((item) => item.id) });
+  const conflict = open.contradictions[0];
+  assert.throws(() => service.reviewContextPackage(shared.id, "approved"), /全部上下文冲突/);
+  const review = { contextPackageId: shared.id, conflictId: conflict.id, status: "resolved" as const };
+  assert.throws(() => service.reviewContextConflict({ ...review, selectedViewId: "unrelated" }), /不属于此冲突/);
+  service.reviewContextConflict({ ...review, selectedViewId: conflict.viewIds?.[1], resolution: "W-17 为反例，整体比率待测" });
+  const approved = service.reviewContextPackage(shared.id, "approved");
+  assert.equal(service.summarizeSquadRun(squad.id).contextPackage?.digest, approved.digest);
+  assert.throws(() => service.reviewContextConflict({ ...review, status: "open" }), /已锁定/);
+  assert.throws(() => service.createMarkdownDeliverable(unrelatedIssue.id, shared.id, "Wrong source"), /与目标 Issue 无关/);
+  const handoff = await service.createSolutionIssue({ sourceIssueId: diagnosis.id, contextPackageId: shared.id, title: "核算整体超时率" });
+  assert.deepEqual(service.listIssueEvidence(handoff.id).map((item) => item.id), approved.evidenceRefs);
+  const markdown = service.createMarkdownDeliverable(handoff.id, shared.id, "首响简报");
+  const markdownPath = join(directory, "response-time.md");
+  service.exportDeliverable(markdown.id, markdownPath);
+  const restoredDelivery = new DailyRuntimeService(dataDirectory);
+  assert.deepEqual(restoredDelivery.listDeliverables(handoff.id), [markdown]);
+  assert.equal(readFileSync(markdownPath, "utf8"), markdown.content);
+  for (const text of ["09:00", "09:12", diagnosis.id, handoff.id, approved.digest, "W-17 为反例"]) {
+    assert.ok(markdown.content.includes(text), text);
+  }
+  assert.equal(restoredDelivery.getContextPackage(shared.id)?.digest, approved.digest);
+  assert.deepEqual(restoredDelivery.listAuditRecords(shared.id).map((record) => record.action),
+    ["context.created", "context.conflict.recorded", "context.conflict.reviewed", "context.reviewed"]);
+  assert.equal(restoredDelivery.listAuditRecords(handoff.id)[0].details?.contextVersion, approved.version);
+  assert.deepEqual(restoredDelivery.listAuditRecords(markdown.id).map((record) => record.action),
+    ["deliverable.created", "deliverable.exported"]);
 } finally {
   rmSync(directory, { recursive: true, force: true });
   rmSync(electronStubDirectory, { recursive: true, force: true });

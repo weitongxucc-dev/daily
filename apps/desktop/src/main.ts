@@ -197,6 +197,10 @@ else void app.whenReady().then(() => {
     assertTrustedSender(event);
     return runtimeService.getContextConflictSources(input.contextPackageId, input.conflictId);
   });
+  ipcMain.handle("context:record-conflict", (event, input: Parameters<DailyRuntimeService["recordContextConflict"]>[0]) => {
+    assertTrustedSender(event);
+    return runtimeService.recordContextConflict(input);
+  });
   ipcMain.handle("context:conflict-review", (event, input: Parameters<DailyRuntimeService["reviewContextConflict"]>[0]) => {
     assertTrustedSender(event);
     return runtimeService.reviewContextConflict(input);

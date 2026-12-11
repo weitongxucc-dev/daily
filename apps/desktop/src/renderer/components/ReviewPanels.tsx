@@ -6,10 +6,12 @@ export function IssueTraceabilityPanel({
   issue,
   artifacts,
   verifications,
+  onOpenSource,
 }: {
   issue: Issue;
   artifacts: DeliveryArtifact[];
   verifications: DeliveryVerification[];
+  onOpenSource: (id: string) => void;
 }) {
   return (
     <section className="panel traceability-panel">
@@ -20,7 +22,11 @@ export function IssueTraceabilityPanel({
         <div>
           <dt>上游 Issue</dt>
           <dd>
-            <code>{issue.parentIssueId ?? "—"}</code>
+            {issue.parentIssueId
+              ? <button className="text-button" type="button" onClick={() => onOpenSource(issue.parentIssueId!)}>
+                打开上游任务 {issue.parentIssueId}
+              </button>
+              : "—"}
           </dd>
         </div>
         <div>
@@ -150,7 +156,7 @@ function ConflictEditor({
             <button
               className="secondary-button"
               type="button"
-              disabled={busy}
+              disabled={busy || !resolution.trim()}
               onClick={() => review("accepted_uncertainty")}
             >
               接受不确定性
@@ -167,6 +173,52 @@ function ConflictEditor({
         </>
       )}
     </div>
+  );
+}
+
+type RecordConflictInput = Parameters<NonNullable<Desktop["recordContextConflict"]>>[0];
+
+export function RecordConflictForm({ context, busy, onRecord }: {
+  context: ContextPackageRecord;
+  busy: boolean;
+  onRecord: (input: RecordConflictInput) => Promise<boolean>;
+}) {
+  const [statement, setStatement] = useState("");
+  const [left, setLeft] = useState("");
+  const [right, setRight] = useState("");
+  const findings = (context.findings ?? []).filter((finding) => finding.evidenceIds.length);
+  if (findings.length < 2) return null;
+  const options = (except: string) => findings.filter((finding) => finding.id !== except).map((finding) =>
+    <option key={finding.id} value={finding.id}>{finding.statement.slice(0, 150)}</option>);
+  return (
+    <details className="conflict-editor">
+      <summary>记录证据冲突</summary>
+      <form onSubmit={async (event) => {
+        event.preventDefault();
+        const section = event.currentTarget.closest("details");
+        if (await onRecord({ contextPackageId: context.id, statement, findingIds: [left, right] })) {
+          if (section) section.open = false;
+          setStatement("");
+          setLeft("");
+          setRight("");
+        }
+      }}>
+        <label>第一条发现
+          <select required value={left} onChange={(event) => setLeft(event.target.value)}>
+            <option value="">请选择</option>{options(right)}
+          </select>
+        </label>
+        <label>第二条发现
+          <select required value={right} onChange={(event) => setRight(event.target.value)}>
+            <option value="">请选择</option>{options(left)}
+          </select>
+        </label>
+        <label>冲突说明
+          <textarea required maxLength={1000} value={statement} onChange={(event) => setStatement(event.target.value)} />
+        </label>
+        <button className="secondary-button" type="submit" disabled={busy || !left || !right || !statement.trim()}>保存冲突</button>
+      </form>
+    </details>
   );
 }
 
