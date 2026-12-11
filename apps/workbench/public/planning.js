@@ -150,6 +150,7 @@ export function planningUI({
         d.state === "failed" ? d.reason : taskState[delegatedTask?.status] || "已开工") + "</p>" +
       (d.after && itemBy(d.after) ? "<p>前置事项 " + link(itemBy(d.after)) + "</p>" : "") +
       (grants ? "<ul>" + grants + "</ul>" : "") +
+      (canManage && d.held ? textBtn("放行委派", "releaseDelegation") : "") +
       (canManage ? textBtn("撤销委派", "cancelDelegation") : "") + "</section>" : "";
     const reviews = (item.reviews || []).map((review) => {
       const run = space().tasks.find((t) => t.id === review.task);
@@ -603,6 +604,10 @@ export function planningUI({
           "发表",
         );
         return;
+      case "plan.releaseDelegation":
+        await cmd("item.releaseDelegation", { id: item.id, expectedRevision: item.revision });
+        detail(itemBy(item.id));
+        return;
       case "plan.cancelDelegation":
       case "plan.revokeEvidence":
         await cmd(name === "plan.revokeEvidence" ? "item.revokeEvidence" : "item.cancelDelegation", {
@@ -620,12 +625,13 @@ export function planningUI({
             "assistant",
             space().assistants.map((a) => [a.id, a.name]),
             item.owner,
-          ) + select("前置事项", "after", [["", "立即开工"], ...items().filter((i) =>
+          ) + select("前置事项", "after", [["", "无前置事项"], ...items().filter((i) =>
             i.id !== id && i.channel === item.channel && i.status !== "canceled" &&
             (!i.privateOwner || i.privateOwner === audience)).map((i) => [i.id, label(i) + " · " + i.title])]) +
+          '<div><input id="hold-delegation" name="held" type="checkbox"> <label for="hold-delegation">先存为储备，手动放行</label></div>' +
           evidence.html,
           async (f) => {
-            await cmd("item.delegate", { id, assistant: f.get("assistant"), after: f.get("after"),
+            await cmd("item.delegate", { id, assistant: f.get("assistant"), after: f.get("after"), held: f.has("held"),
               ...evidence.selection(f), expectedRevision: item.revision });
             detail(itemBy(id));
           },

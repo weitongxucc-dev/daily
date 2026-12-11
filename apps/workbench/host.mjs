@@ -547,6 +547,7 @@ const executionCommands = new Set([
   "session.jump",
   "item.dispatch",
   "item.delegate",
+  "item.releaseDelegation",
   "item.inviteReviewer",
   "schedule.run",
 ]);

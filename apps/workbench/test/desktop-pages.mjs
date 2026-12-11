@@ -36,6 +36,7 @@ const host = spawn(binary || process.execPath, [fixture, "--regression-license",
   windowsHide: true,
   stdio: ["ignore", "pipe", "pipe"],
 });
+let mcp;
 let app,
   stage = "startup";
 try {
@@ -405,7 +406,6 @@ try {
     assert.ok(reviewedTask?.versions.length, "等待审查稿超时");
     return reviewedTask;
   }
-  let lastInput;
   await command("assistant.save", { name: "响应时限审查员", role: "用提供的日志和访谈核对首次人工响应时限。", engine });
   const upload = async (name, bytes) => {
     const response = await fetch(base + "/api/upload?" + new URLSearchParams({ space: s.id, name }), {
@@ -428,6 +428,64 @@ try {
   await form.getByRole("button", { name: "保存转录" }).click();
   await form.getByRole("button", { name: "修改时间戳转录" }).waitFor();
   await form.getByRole("button", { name: "关闭", exact: true }).click();
+  const prerequisite = await command("item.create", { channel: s.channels[0].id, title: "确认当天的核算范围" });
+  const policy = await command("doc.save", { title: "首次响应口径", body: "适用于昨日工单。\n以首次人工响应计算，时限为 30 分钟。" });
+  await openItem(key);
+  await form.getByRole("button", { name: "派给助手" }).click();
+  await form.getByLabel("执行助手").selectOption(local.id);
+  await form.getByLabel("先存为储备，手动放行").check();
+  await form.getByLabel("前置事项").selectOption(prerequisite);
+  await form.getByLabel("主管访谈 I-01.wav · v2").check();
+  await form.getByLabel("工单日志 W-17.xlsx · v1").check();
+  await form.getByRole("button", { name: "确认委派" }).click();
+  await form.getByText(/储备中，等待放行/).first().waitFor();
+  const ticket = async () => (await snapshot()).items.find((i) => i.id === key);
+  assert.ok(!(await ticket()).task);
+  await form.getByRole("button", { name: "放行委派" }).click();
+  await form.getByText(/已放行委派 · 等待前置事项/).first().waitFor();
+  assert.ok(!(await ticket()).task);
+  await form.getByRole("button", { name: "关闭", exact: true }).click();
+  await openItem(prerequisite);
+  await form.getByRole("button", { name: "完成事项", exact: true }).click();
+  await form.getByRole("button", { name: "重新打开" }).waitFor();
+  await form.getByRole("button", { name: "关闭", exact: true }).click();
+  let primary;
+  for (let tries = 0; tries < 100; tries++) {
+    const state = await snapshot();
+    primary = state.tasks.find((t) => t.delegatedItem === key && !t.reviewId);
+    if (primary?.versions.length && state.channels[0].messages.some((m) => m.reply === origin && m.artifact === primary.versions[0])) break;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  assert.ok(primary?.versions.length);
+  assert.ok((await snapshot()).channels[0].messages.some((m) => m.reply === origin && m.artifact === primary.versions[0]));
+  assert.equal((await ticket()).owner, local.id);
+  assert.equal((await ticket()).task, primary.id);
+
+  stage = "同工单配置、调用与撤回 MCP 审查工具";
+  const mcpModel = process.env.DAILY_TEST_MCP_MODEL || providerModel;
+  mcp = await startResponseTimeTool();
+  const catalog = async () => {
+    await page.keyboard.press("Control+k");
+    await page.locator("#query").fill("工作空间设置");
+    await page.locator("#query").press("Enter");
+    await form.getByRole("button", { name: "MCP 工具目录" }).click();
+  };
+  const assistant = (await snapshot()).assistants.find((a) => a.name === "响应时限审查员").id;
+  const args = { ticket: "W-17", start: "09:00", end: "09:12" };
+  await catalog();
+  await form.getByRole("button", { name: "添加服务" }).click();
+  await form.getByLabel("显示名称").fill("响应时限核算");
+  await form.getByLabel("Streamable HTTP 地址").fill(mcp.url);
+  await form.getByRole("button", { name: "添加服务" }).click();
+  await form.getByRole("button", { name: "浏览工具" }).click();
+  await form.getByRole("button", { name: "配置审查工具" }).click();
+  await form.getByLabel("审查助手").selectOption(assistant);
+  await form.getByLabel("发送给服务的 JSON 参数").fill(JSON.stringify(args));
+  await form.getByRole("button", { name: "保存并启用" }).click();
+  await form.getByRole("button", { name: "停用审查工具" }).waitFor();
+  const binding = (await snapshot()).connectors.find((row) => row.url === mcp.url).bindings[0].id;
+  await form.getByRole("button", { name: "关闭", exact: true }).click();
+
   for (const [index, question] of reviewQuestions.entries()) {
     stage = "工单响应审查与定案 · 第 " + (index + 1) + " 次";
     await openItem(key);
@@ -435,31 +493,50 @@ try {
     await form.getByLabel("评论", { exact: true }).fill("@响应时限审查员 " + question);
     await form.getByRole("button", { name: "发表", exact: true }).click();
     await form.getByLabel("主管访谈 I-01.wav · v2").check();
-    if (index) await form.getByLabel("工单日志 W-17.xlsx · v1").check();
-    if (providerModel) await selectDiagnostic(index ? 0.6 : 0.2, 2048);
+    const model = index ? mcpModel : providerModel;
+    if (index) {
+      await form.getByLabel("工单日志 W-17.xlsx · v1").check();
+      await form.getByLabel("首次响应口径 · v1").check();
+      await form.getByLabel("本次审查调用的 MCP 工具").selectOption(binding);
+    }
+    if (model) await selectDiagnostic(index ? 0.6 : 0.2, 2048, model);
     await form.getByRole("button", { name: "确认邀请" }).click();
     await form.getByRole("heading", { name: "协助审查" }).waitFor();
     const reviewId = (await snapshot()).items.find((row) => row.id === key).reviews[index].id;
     const reviewedTask = await waitForReview(reviewId);
-    if (providerModel) {
+    assert.equal((await ticket()).task, primary.id);
+    assert.equal((await ticket()).owner, local.id);
+    assert.notEqual(reviewedTask.id, primary.id);
+    assert.equal(reviewedTask.assistant, assistant);
+    assert.deepEqual(reviewedTask.inputs.map((d) => d.id).sort(), (index ? [interview, sample, policy] : [interview]).sort());
+    assert.deepEqual(mcp.calls, index ? [{ name: "response_time", arguments: args }] : []);
+    if (index) {
+      assert.equal(reviewedTask.mcpBinding, binding);
+      assert.equal(reviewedTask.mcpReceipts.length, 1);
+      assert.equal(reviewedTask.mcpReceipts[0].text, "W-17 首次响应 12 分钟");
+      await form.getByText("工具回执 · 响应时限核算 · response_time", { exact: true }).click();
+      await form.getByText(reviewedTask.mcpReceipts[0].text, { exact: true }).waitFor();
+      if (shots) await page.screenshot({ path: join(shots, "review-mcp-receipt.png"), animations: "disabled" });
+    }
+    if (model) {
       assert.equal(reviewedTask.engine, "llamacpp");
       const receipt = reviewedTask.diagnosticRuns.at(-1);
-      assert.equal(receipt.model, providerModel);
+      assert.equal(receipt.model, model);
       assert.ok(Math.abs(receipt.temperature - (index ? 0.6 : 0.2)) < 0.00001);
       assert.ok(receipt.input > 0 && receipt.output > 0 && receipt.input + receipt.output <= 2048);
       await form.getByText("实际输入 " + receipt.input + "、输出 " + receipt.output + " token", { exact: false }).last().waitFor();
-      lastInput = receipt.input;
       console.log("审查回执", index + 1, JSON.stringify(receipt));
     }
     await form.locator('[data-act="plan.decision"][data-id="' + key + ':' + reviewId + '"]').click();
     await form.getByText("查看所选稿原文").click();
     const draftBody = await form.locator("[data-draft-body]").innerText();
     assert.match(draftBody, /I[-‑–]?01/i);
-    if (providerModel) assert.ok(draftBody.startsWith("对原判断 · " + (index ? "有反证" : "证据不足")), draftBody);
-    if (index && (providerModel || engine !== "local")) {
+    if (model) assert.match(draftBody, /追问 · \S[\s\S]*引文 · \S/);
+    if (model) assert.ok(draftBody.startsWith("对原判断 · " + (index ? "有反证" : "证据不足")), draftBody);
+    if (index && (model || engine !== "local")) {
       const diagnosis = draftBody.split("追问 · ")[0].split("引文 · ")[0];
       assert.match(diagnosis, /12\s*分|十二分钟/);
-      if (providerModel) {
+      if (model) {
         assert.match(diagnosis, /并非|推翻|反例|反驳|不支持|未超|没有超|不成立|不超|不全|不准确|不符合|否定|相矛盾|时限内|之内/);
         console.log("反证审查", diagnosis);
         if (shots) await page.screenshot({ path: join(shots, "diagnostic-review.png"), animations: "disabled" });
@@ -469,6 +546,7 @@ try {
     if (index) await form.getByLabel("工单日志 W-17.xlsx · v1").selectOption([
       { label: "记录!B2 · 09:00" }, { label: "记录!C2 · 09:12" }]);
     else await form.getByLabel("修改前诊断").fill(baseline);
+    if (index) await form.getByLabel("首次响应口径 · v1").selectOption("2");
     await form.getByLabel("处理意见").selectOption(index ? "adopt" : "partial");
     await form.getByLabel("定案理由").fill(index ? rationale : "访谈没有附日志，先将主管的回忆记录为待验证假设。");
     await form.getByLabel("定案后诊断").fill(index ? corrected : hypothesis);
@@ -480,6 +558,10 @@ try {
       assert.ok((await record.innerText()).includes("记录!C2"));
       assert.ok((await record.innerText()).includes(hypothesis));
       assert.ok((await record.innerText()).includes(corrected));
+      if (shots) await page.screenshot({ path: join(shots, "issue16-diagnosis-chain.png"), animations: "disabled" });
+      await record.getByRole("button", { name: "核对原文位置" }).click();
+      assert.match(await form.locator("mark").innerText(), /^2\s+以首次人工响应计算，时限为 30 分钟。$/);
+      await form.getByRole("button", { name: "返回诊断对照" }).click();
       await record.getByRole("button", { name: "定位到录音" }).click();
       await form.getByText("已定位到 00:03").waitFor();
       const player = form.locator("audio");
@@ -488,6 +570,9 @@ try {
       await page.waitForFunction(() => document.querySelector("#modalForm audio")?.currentTime > 3.2);
       await player.evaluate((el) => el.pause());
       if (shots) await page.screenshot({ path: join(shots, "original-interview.png"), animations: "disabled" });
+      await form.getByRole("button", { name: "返回诊断对照" }).click();
+      await record.locator("blockquote").filter({ hasText: "记录!B2" }).getByRole("button", { name: "定位到单元格" }).click();
+      assert.equal(await form.locator('[data-selected-cell="B2"]:focus').innerText(), "09:00");
       await form.getByRole("button", { name: "返回诊断对照" }).click();
       await record.locator("blockquote").filter({ hasText: "记录!C2" }).getByRole("button", { name: "定位到单元格" }).click();
       const selected = form.locator('[data-selected-cell="C2"]:focus');
@@ -499,13 +584,27 @@ try {
       const persisted = (await snapshot()).items.find((row) => row.id === key);
       assert.equal(await record.getByRole("button", { name: "打开第 1 稿审查意见" }).getAttribute("data-id"), persisted.decisions[1].draft);
       assert.equal(persisted.decisions.length, 2);
+      const decision = persisted.decisions[1];
+      assert.equal(decision.actor, "owner");
+      assert.equal(decision.reviewId, reviewId);
+      assert.equal(decision.task, reviewedTask.id);
+      assert.equal(decision.draft, reviewedTask.versions.at(-1));
+      assert.equal(decision.reason, rationale);
+      assert.equal(decision.before.summary, hypothesis);
+      assert.equal(decision.after.summary, corrected);
+      assert.equal(persisted.owner, local.id);
+      assert.equal(persisted.task, primary.id);
+      console.log("同单定案", JSON.stringify({ ticket: "T-" + persisted.seq, primary: primary.id, review: reviewId,
+        run: decision.task, draft: decision.draft, decision: decision.id, model: reviewedTask.model,
+        before: decision.before.version, after: decision.after.version, mcp: reviewedTask.mcpReceipts[0].text }));
       await record.getByRole("button", { name: "打开第 1 稿审查意见" }).click();
       await form.getByRole("heading", { level: 1, name: /审查 T-/ }).waitFor();
     }
     await form.getByRole("button", { name: "关闭", exact: true }).click();
   }
   if (providerModel) {
-    for (const budget of [1, lastInput + 1]) {
+    const budgets = [1];
+    for (const budget of budgets) {
       stage = "同工单预算停止 · " + budget;
       await openItem(key);
       await form.getByRole("button", { name: "评论", exact: true }).click();
@@ -522,6 +621,7 @@ try {
       assert.equal(stopped.versions.length, 0);
       assert.equal(item.decisions.length, 2);
       if (budget === 1) {
+        budgets.push(Number(stopped.budgetStop.match(/输入需要 (\d+) token/)[1]) + 1);
         assert.equal(stopped.diagnosticRuns?.length || 0, 0);
         assert.deepEqual(stopped.usage.at(-1).counts, { input: 0, output: 0 });
       }
@@ -542,79 +642,33 @@ try {
       await form.getByRole("button", { name: "关闭", exact: true }).click();
     }
   }
-  stage = "同工单配置、调用与撤回 MCP 审查工具";
-  const mcpModel = process.env.DAILY_TEST_MCP_MODEL || providerModel;
-  const mcp = await startResponseTimeTool();
-  try {
-    const catalog = async () => {
-      await page.keyboard.press("Control+k");
-      await page.locator("#query").fill("工作空间设置");
-      await page.locator("#query").press("Enter");
-      await form.getByRole("button", { name: "MCP 工具目录" }).click();
-    };
-    const assistant = (await snapshot()).assistants.find((a) => a.name === "响应时限审查员").id;
-    const args = { ticket: "W-17", start: "09:00", end: "09:12" };
-    await catalog();
-    await form.getByRole("button", { name: "添加服务" }).click();
-    await form.getByLabel("显示名称").fill("响应时限核算");
-    await form.getByLabel("Streamable HTTP 地址").fill(mcp.url);
-    await form.getByRole("button", { name: "添加服务" }).click();
-    await form.getByRole("button", { name: "浏览工具" }).click();
-    await form.getByRole("button", { name: "配置审查工具" }).click();
-    await form.getByLabel("审查助手").selectOption(assistant);
-    await form.getByLabel("发送给服务的 JSON 参数").fill(JSON.stringify(args));
-    await form.getByRole("button", { name: "保存并启用" }).click();
-    await form.getByRole("button", { name: "停用审查工具" }).waitFor();
-    const binding = (await snapshot()).connectors.find((row) => row.url === mcp.url).bindings[0].id;
-    await form.getByRole("button", { name: "关闭", exact: true }).click();
-    for (const enabled of [true, false]) {
-      if (!enabled) {
-        await catalog();
-        await form.getByRole("button", { name: "停用审查工具" }).click();
-        await form.getByRole("button", { name: "启用审查工具" }).waitFor();
-        await form.getByRole("button", { name: "关闭", exact: true }).click();
-        await assert.rejects(command("item.inviteReviewer", { id: key, assistant, text: "复核响应", docs: [interview, sample],
-          revisions: { [interview]: 2, [sample]: 1 }, mcpBinding: binding }), /未获此 MCP 工具授权/);
-      }
-      await openItem(key);
-      await form.getByRole("button", { name: "评论", exact: true }).click();
-      await form.getByLabel("评论", { exact: true }).fill("@响应时限审查员 " + reviewQuestions[1]);
-      await form.getByRole("button", { name: "发表", exact: true }).click();
-      await form.getByLabel("主管访谈 I-01.wav · v2").check();
-      await form.getByLabel("工单日志 W-17.xlsx · v1").check();
-      const select = form.getByLabel("本次审查调用的 MCP 工具");
-      if (enabled) await select.selectOption(binding);
-      else assert.equal(await select.count(), 0);
-      if (mcpModel) await selectDiagnostic(0.2, 2048, mcpModel);
-      const submitted = page.waitForResponse((res) => res.url() === base + "/api/command" &&
-        res.request().postDataJSON()?.op === "item.inviteReviewer");
-      await form.getByRole("button", { name: "确认邀请" }).click();
-      const response = await submitted;
-      const payload = response.request().postDataJSON().params;
-      assert.equal(payload.mcpBinding, enabled ? binding : undefined);
-      const result = await response.json();
-      assert.equal(response.status(), 200, result.error);
-      await form.getByRole("heading", { name: "协助审查" }).waitFor();
-      const review = (await snapshot()).items.find((row) => row.id === key).reviews.find((r) => r.id === result.id);
-      assert.ok(review, "审查邀请未落入本工单");
-      assert.equal(review.mcpBinding, enabled ? binding : undefined);
-      const task = await waitForReview(review.id);
-      assert.deepEqual(task.inputs.map((d) => d.id).sort(), [interview, sample].sort());
-      assert.equal(task.assistant, assistant);
-      assert.deepEqual(mcp.calls, [{ name: "response_time", arguments: args }]);
-      assert.equal(task.mcpReceipts?.length || 0, enabled ? 1 : 0);
-      if (enabled) {
-        assert.equal(task.mcpReceipts[0].text, "W-17 首次响应 12 分钟");
-        await form.getByText("工具回执 · 响应时限核算 · response_time", { exact: true }).click();
-        await form.getByText(task.mcpReceipts[0].text, { exact: true }).waitFor();
-        if (shots) await page.screenshot({ path: join(shots, "review-mcp-receipt.png"), animations: "disabled" });
-      }
-      if (mcpModel) assert.equal(task.diagnosticRuns.at(-1).model, mcpModel);
-      console.log("MCP 审查完成", enabled ? "启用" : "停用", task.id, "累计 tools/call", mcp.calls.length,
-        "本轮回执", task.mcpReceipts?.length || 0, task.engine);
-      await form.getByRole("button", { name: "关闭", exact: true }).click();
-    }
-  } finally { await mcp.close(); }
+  stage = "同工单停用 MCP，复核旧授权和新审查";
+  await catalog();
+  await form.getByRole("button", { name: "停用审查工具" }).click();
+  await form.getByRole("button", { name: "启用审查工具" }).waitFor();
+  await form.getByRole("button", { name: "关闭", exact: true }).click();
+  await assert.rejects(command("item.inviteReviewer", { id: key, assistant, text: "复核响应", docs: [interview, sample, policy],
+    revisions: { [interview]: 2, [sample]: 1, [policy]: 1 }, mcpBinding: binding }), /未获此 MCP 工具授权/);
+  await openItem(key);
+  await form.getByRole("button", { name: "评论", exact: true }).click();
+  await form.getByLabel("评论", { exact: true }).fill("@响应时限审查员 " + reviewQuestions[1]);
+  await form.getByRole("button", { name: "发表", exact: true }).click();
+  for (const label of ["主管访谈 I-01.wav · v2", "工单日志 W-17.xlsx · v1", "首次响应口径 · v1"])
+    await form.getByLabel(label).check();
+  assert.equal(await form.getByLabel("本次审查调用的 MCP 工具").count(), 0);
+  if (mcpModel) await selectDiagnostic(0.6, 2048, mcpModel);
+  await form.getByRole("button", { name: "确认邀请" }).click();
+  await form.getByRole("heading", { name: "协助审查" }).waitFor();
+  const disabled = await waitForReview((await ticket()).reviews.at(-1).id);
+  assert.equal(disabled.mcpReceipts?.length || 0, 0);
+  assert.deepEqual(mcp.calls, [{ name: "response_time", arguments: args }]);
+  const finalSpace = await snapshot();
+  assert.equal(finalSpace.tasks.filter((t) => t.delegatedItem === key && !t.reviewId).length, 1);
+  assert.equal((await ticket()).decisions.length, 2);
+  assert.equal((await ticket()).owner, local.id);
+  assert.equal((await ticket()).task, primary.id);
+  console.log("停用后同单审查", disabled.id, "本轮 0 次，服务累计调用", mcp.calls.length);
+  await form.getByRole("button", { name: "关闭", exact: true }).click();
   stage = "窄屏";
   await page.setViewportSize({ width: 390, height: 844 });
   for (const view of Object.keys(pages)) {
@@ -636,6 +690,7 @@ try {
   process.exitCode = 1;
 } finally {
   try {
+    if (mcp) await mcp.close();
     if (app) await app.close();
   } finally {
     if (host.exitCode === null && host.signalCode === null) {

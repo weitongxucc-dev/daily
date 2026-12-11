@@ -77,7 +77,7 @@ export async function runDiagnostic(task, previous, signal, reserve, settle) {
     const lines = source.map((line, j) => {
       if (!line.trim()) return "";
       const key = "E" + (i + 1) + ":" + (j + 1);
-      citations.set(key, title + " · " + line);
+      citations.set(key, title + " · " + (original ? "" : "第 " + (j + 1) + " 行 · ") + line);
       return "[" + key + "] " + line;
     });
     if (calculations.length) lines.push("宿主核算的时间差。回答耗时问题时使用适用的算式，与时限分别列出；引用其原始记录。", ...calculations);
@@ -85,7 +85,7 @@ export async function runDiagnostic(task, previous, signal, reserve, settle) {
   });
   const verdicts = ["证据不足", "有反证", "有证据支持"];
   const schema = { type: "object", properties: {
-    diagnosis: { type: "string", minLength: 1 }, verdict: { type: "string", enum: verdicts }, followUp: { type: "string" },
+    diagnosis: { type: "string", minLength: 1 }, verdict: { type: "string", enum: verdicts }, followUp: { type: "string", minLength: 1 },
     citations: { type: "array", items: citations.size > 0 && citations.size <= 128 ?
       { type: "string", enum: [...citations.keys()] } : { type: "string", pattern: "^E[1-9][0-9]*:[1-9][0-9]*$" },
       minItems: citations.size ? 1 : 0, maxItems: Math.min(12, citations.size) }
@@ -114,9 +114,9 @@ export async function runDiagnostic(task, previous, signal, reserve, settle) {
     throw Error("诊断服务未返回完整审查稿");
   let review;
   try { review = JSON.parse(result.content); } catch { throw Error("诊断服务返回的审查稿格式无效"); }
-  if (typeof review?.diagnosis !== "string" || !review.diagnosis.trim() || !verdicts.includes(review.verdict) || typeof review.followUp !== "string" ||
+  if (typeof review?.diagnosis !== "string" || !review.diagnosis.trim() || !verdicts.includes(review.verdict) || typeof review.followUp !== "string" || !review.followUp.trim() ||
       !Array.isArray(review.citations) || (citations.size && !review.citations.length) ||
       !review.citations.every((key) => citations.has(key))) throw Error("诊断稿缺少有效结论或引用了未授权的原文行");
-  return ["对原判断 · " + review.verdict, review.diagnosis.trim(), review.followUp && "追问 · " + review.followUp,
+  return ["对原判断 · " + review.verdict, review.diagnosis.trim(), "追问 · " + review.followUp.trim(),
     ...new Set(review.citations.map((key) => "引文 · " + citations.get(key)))].filter(Boolean).join("\n\n");
 }
