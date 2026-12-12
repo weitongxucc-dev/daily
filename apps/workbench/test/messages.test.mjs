@@ -456,3 +456,18 @@ test("群里点名后从话题继续同一个助手，待答复时不把回答�
   assert.equal(space.tasks.length,1);
   assert.equal(task.notes.at(-1),"只看周三");
 });
+
+test("确认转发前若原文或收件群版本变化，单条和合并均不得提交旧预览", () => {
+  const { space, room, cmd } = fixture();
+  const to = cmd("channel.create", { name: "复盘" });
+  const target = space.channels.find(c => c.id === to);
+  const preview = {teamRevision:0, edits:[0,0]};
+  room.messages[0].editRevision = 1;
+  assert.throws(() => cmd("message.forward", {id:"1", to, forwardCheck:{...preview, edits:[0]}}), /重新预览/);
+  assert.throws(() => cmd("message.forwardBatch", {ids:["1","2"], to, forwardCheck:preview}), /重新预览/);
+  assert.equal(target.messages.length,0);
+  target.team = {revision:2, members:["owner"], assistants:[]};
+  assert.throws(() => cmd("message.forward", {id:"2", to, forwardCheck:{...preview, edits:[0]}}), /重新预览/);
+  assert.throws(() => cmd("message.forwardBatch", {ids:["1","2"], to, forwardCheck:{...preview, edits:[1,0]}}), /重新预览/);
+  assert.equal(target.messages.length,0);
+});

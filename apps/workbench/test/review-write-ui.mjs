@@ -146,7 +146,9 @@ try {
   const message = page.locator("#msg-" + topic);
   await message.hover();
   await message.getByRole("button", { name: "更多", exact: true }).click();
-  await dialog().getByRole("button", { name: "转为事项", exact: true }).click();
+  const messageMenu = page.locator("#messageMenu");
+  await messageMenu.getByRole("button", { name: "工作操作", exact: true }).click();
+  await messageMenu.getByRole("button", { name: "转为事项", exact: true }).click();
   await dialog().getByLabel("事项标题").fill("W-17 审批复核");
   await dialog().getByRole("button", { name: "创建事项" }).click();
   item = await until(async () => (await snapshot()).items.find(i => i.message === topic)?.id, Boolean);

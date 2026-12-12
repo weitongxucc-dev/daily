@@ -126,7 +126,9 @@ try {
   stage = "从原消息显式创建一条可跟踪事项";
   await source().hover();
   await button(source(), "更多").click();
-  await button(dialog(), "转为事项").click();
+  const messageMenu = page.locator("#messageMenu");
+  await button(messageMenu, "工作操作").click();
+  await button(messageMenu, "转为事项").click();
   await button(dialog(), "创建事项").click();
   await dialog().getByRole("heading", { name: /T-1/ }).waitFor();
   await dialog().locator('[data-act="dismiss"]').first().click();

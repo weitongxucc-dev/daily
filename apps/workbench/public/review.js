@@ -47,7 +47,7 @@ function options(items, selected, onChange) {
 }
 
 // Construct only known elements; raw HTML, links and image URLs remain text.
-export function markdownPreview(value, tableView) {
+export function markdownPreview(value, tableView, preserveBlock) {
   const article = el("article", undefined, "markdownPreview");
   const appendInline = (node, text) => {
     const tokens = text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/g);
@@ -77,15 +77,18 @@ export function markdownPreview(value, tableView) {
   const lines = value.split(/\r?\n/);
   const tableCells = (text) => text.trim().replace(/^\||\|$/g, "").split("|").map((cell) => cell.trim());
   const rowPattern = /\|/;
-  let tableIndex = 0;
+  let tableIndex = 0, fenceStart = 0;
   for (let line = 0; line < lines.length; line++) {
     const text = lines[line];
     if (/^\s*```/.test(text)) {
       finishParagraph();
       block = null;
       listKind = "";
-      if (code) code = null;
-      else {
+      if (code) {
+        preserveBlock?.(code.parentElement, lines.slice(fenceStart, line + 1).join("\n"));
+        code = null;
+      } else {
+        fenceStart = line;
         code = el("code");
         const pre = el("pre");
         pre.append(code);
@@ -105,6 +108,7 @@ export function markdownPreview(value, tableView) {
         finishParagraph();
         block = null;
         listKind = "";
+        const tableStart = line;
         const table = el("table");
         const tableHead = table.createTHead().insertRow();
         for (const value of header) {
@@ -126,6 +130,7 @@ export function markdownPreview(value, tableView) {
           for (const cell of cells) appendInline(row.insertCell(), cell);
         }
         const wrap = el("div", undefined, "bubble-table");
+        preserveBlock?.(wrap, lines.slice(tableStart, line + 1).join("\n"));
         wrap.append(table);
         article.append(wrap);
         if (view.controls) article.insertAdjacentHTML("beforeend", view.controls);
@@ -163,6 +168,7 @@ export function markdownPreview(value, tableView) {
     else paragraph.push(text);
   }
   finishParagraph();
+  if (code) preserveBlock?.(code.parentElement, lines.slice(fenceStart).join("\n"));
   return article;
 }
 

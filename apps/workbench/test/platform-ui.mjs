@@ -111,13 +111,18 @@ try {
   const more = original.getByRole("button", { name: "更多", exact: true });
   await more.focus();
   await page.keyboard.press("Enter");
-  await dialog.getByRole("heading", { name: "消息操作" }).waitFor();
-  await close();
+  const menu = page.locator("#messageMenu");
+  await menu.getByRole("button", { name: "工作操作", exact: true }).waitFor();
+  assert.equal(await dialog.isVisible(), false);
+  await page.keyboard.press("Escape");
+  await menu.waitFor({ state: "hidden" });
+  assert.ok(await more.evaluate(el => document.activeElement === el));
   await page.mouse.move(0, 0);
   if (process.env.MIRADESK_TEST_SCREENSHOTS)
     await page.screenshot({ path: join(process.env.MIRADESK_TEST_SCREENSHOTS, "message-actions.png") });
   await more.click();
-  await press("分享到其他空间");
+  await menu.getByRole("button", { name: "工作操作", exact: true }).click();
+  await menu.getByRole("button", { name: "分享到其他空间", exact: true }).click();
   await press("分享正文");
   await dialog.waitFor({ state: "hidden" });
   stage = "B 回复并返回 A 原贴";
