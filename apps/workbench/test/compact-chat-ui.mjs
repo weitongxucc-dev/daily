@@ -37,18 +37,18 @@ try {
       title:size(".desk-sidehead h2"), dpr:devicePixelRatio };
   });
   const initial = await measure();
-  assert.deepEqual(initial, {name:13, hint:12, input:14, title:18, dpr:initial.dpr});
+  assert.deepEqual(initial, {name:13, hint:12, input:13, title:16, dpr:initial.dpr});
   assert.equal(await page.locator(".inspecthead").isVisible(), false);
   await shot("compact-home");
   const appearance = () => page.locator('[data-act="desk.theme"]').click();
   await appearance();
-  for (const [value, size] of [["125%",17.5],["112.5%",15.75],["93.75%",13.125],["87.5%",12.25]]) {
+  for (const [value, size] of [["125%",16.25],["112.5%",14.625],["93.75%",12.1875],["87.5%",11.375]]) {
     await dialog.locator('[data-id="' + value + '"]').click();
     assert.equal((await measure()).input,size);
   }
   await page.reload();
   await draft.waitFor();
-  assert.equal((await measure()).input,12.25);
+  assert.equal((await measure()).input,11.375);
   await appearance();
   await dialog.locator('[data-id="100%"]').click();
   await page.keyboard.press("Escape");
@@ -113,9 +113,17 @@ try {
   assert.equal(room.messages.filter(m=>m.teamSummary && m.reply===origin.id).length,1);
   assert.equal(await draft.inputValue(),"");
   const reading = await main.locator(".bubble .markdownPreview").first().evaluate(el=>getComputedStyle(el).fontSize);
-  assert.equal(reading,"14px");
+  assert.equal(reading,"13px");
   await sidebar.getByText("已汇总 · " + request, {exact:true}).waitFor();
   await main.locator(".team-report").getByText(/二楼阅览室/).first().waitFor();
+  const report = await main.locator(".team-report").innerText();
+  assert.equal(report.split("二楼阅览室").length - 1, 1);
+  assert.equal(await main.locator(".team-sources [data-act=doc]").count(), 2);
+  const progress = main.getByRole("region", {name:"协作进度"});
+  assert.equal(await progress.locator(".team-row:visible").count(), 0);
+  await progress.locator("summary").click();
+  await progress.getByRole("button",{name:"查看交稿"}).nth(2).waitFor();
+  await progress.locator("summary").click();
   await shot("compact-summary");
   await page.locator('#toolrail [data-id="activity"]').click();
   assert.equal(await page.locator("#inspect .desk-side-row").count(),1);

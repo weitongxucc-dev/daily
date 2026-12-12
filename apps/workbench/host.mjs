@@ -541,6 +541,8 @@ const assets = new Map([
     "settings-search.js",
     "session-study.js",
     "agent-turn.js",
+    "chat-activity.js",
+    "conversation.css",
     "assistant-profile.js",
     "agent-turn.css",
     "session-capture.js",

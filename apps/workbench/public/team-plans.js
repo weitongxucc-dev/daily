@@ -41,7 +41,7 @@ const labels = {
   stopped: "已停止",
 };
 export const teamStatus = status => labels[status] || status;
-export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd, toast, locationLabel }) {
+export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd, toast, locationLabel, trace }) {
   const bot = (id) => getSpace().assistants.find((a) => a.id === id);
   const file = (id) => getSpace().docs.find((d) => d.id === id);
   function sourceLinks(room, m) {
@@ -79,7 +79,7 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
       "</div>"
     );
   }
-  function card(room, entry) {
+  function card(room, entry, place = "main") {
     if (!room.team || entry.withdrawn) return "";
     if (entry.teamSummary) return sourceLinks(room, entry);
     const run = entry.teamRun;
@@ -93,6 +93,7 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
       .map((step) => {
         const subject = step.key === "summary" ? "汇总" : run.primary === step.key ? "主责" : "参与";
         const name = bot(step.assistant)?.name;
+        const task = !step.result && step.task && getSpace().tasks.find(t => t.id === step.task && t.teamOrigin === entry.id);
         const retry =
           writable() && run.actor === reader() && active && step.status === "failed" && run.used < run.budget;
         return (
@@ -106,10 +107,18 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
             ? button("查看交稿", "doc", step.result, "textbtn")
             : esc(labels[step.status] || step.status)) +
           (retry ? button("重试" + esc(name), "team.retry", entry.id + ":" + step.key) : "") +
-          "</span></div>"
+          "</span></div>" +
+          (task && trace && active ? trace(task, place) : "")
         );
       })
       .join("");
+    if (run.status === "completed") {
+      const summary = run.steps.find(step => step.key === "summary");
+      return '<section class="team-finished" aria-label="协作进度"><details class="turn-activity" data-log-view="' +
+        esc(place + "-team-" + entry.id) + '"><summary><strong>已汇总</strong> · ' +
+        (run.steps.length - 1) + ' 份原稿 · ' + esc(bot(summary?.assistant)?.name || "总控") +
+        '汇总</summary>' + rows + '<small>已用 ' + run.used + ' / ' + run.budget + ' 次调用</small></details></section>';
+    }
     return (
       '<section class="team-status" aria-label="协作进度"><div class="team-row"><strong>' +
       esc(labels[run.status]) +

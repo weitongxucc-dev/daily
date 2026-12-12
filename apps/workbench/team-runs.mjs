@@ -308,23 +308,24 @@ export function summarizeTeam(s, t, body) {
   const verified = checks.length ? "### 表格核算\n\n" + checks.map(c => "- " + c.text).join("\n") +
     "\n\n仅核对以上记录，不能据此判断全部工单。" +
     (disputed ? "模型说法与记录可能冲突，已保留各方原稿，请核对原声、日期和样本范围后再定案。" : "") + "\n\n" : "";
+  function excerpts() {
+    // Combine identical excerpts, not verdicts. Preserve every source and never merge by prefix.
+    const groups = new Map();
+    for (const d of drafts) {
+      const text = d.text.replace(/^#{1,6} +/gm, "").replace(/〔[^〕\n]+〕 (?=[^\n]+ = )/g, "")
+        .trim().replace(/\s+/g, " ");
+      if (!groups.has(text)) groups.set(text, []);
+      groups.get(text).push(d.line);
+    }
+    return Array.from(groups, ([text, names]) =>
+      "- " + names.join("、") + "　" + text.slice(0, 180) + (text.length > 180 ? "…" : ""));
+  }
   const report =
     t.engine !== "local" && !disputed
       ? body
       : [
           "### 各方贡献",
-          ...drafts.map(
-            (d) =>
-              "- " +
-              d.line +
-              "　" +
-              d.text
-                .replace(/^#{1,6} +/gm, "")
-                .replace(/〔[^〕\n]+〕 (?=[^\n]+ = )/g, "")
-                .trim()
-                .slice(0, 180)
-                .replace(/\s+/g, " "),
-          ),
+          ...excerpts(),
           "### 分歧线索",
           lines(/(?:分歧|冲突|不一致|相反|异议)[：:]/) || "未见明确标记的分歧，仍需人工比对。",
           "### 待决项",

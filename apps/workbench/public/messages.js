@@ -105,6 +105,12 @@ export function sharedContent(space, room) {
   }
   return result;
 }
+// The original carries live execution status. Keep unmodified receipts in storage
+// for older clients and read positions, but do not count them as assistant answers.
+export function plainReceipt(m) {
+  return !!(m.reply && m.relatedTask && !m.authorId && !m.pinned && !m.withdrawn &&
+    !m.editedAt && !m.artifact && !Object.keys(m.reactions || {}).length && m.body === "已接单。");
+}
 export function roomThreads(room) {
   const map = new Map();
   const index = new Map();
@@ -112,7 +118,7 @@ export function roomThreads(room) {
     const rootId = index.get(message.reply) || message.id;
     index.set(message.id, rootId);
     if (!map.has(rootId)) map.set(rootId, []);
-    map.get(rootId).push(message);
+    if (rootId === message.id || !plainReceipt(message)) map.get(rootId).push(message);
   }
   return { threads: map, rootOf: index };
 }
