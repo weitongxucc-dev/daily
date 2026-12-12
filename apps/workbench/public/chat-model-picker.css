@@ -1,0 +1,64 @@
+.model-picker-trigger {
+  display:inline-block;
+  max-inline-size:min(19ch,35vw);
+  padding:3px 7px;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+  vertical-align:middle;
+  line-height:1.5;
+  font-size:var(--type-secondary,12px);
+}
+.model-picker-trigger::after { content:" ▾"; color:var(--mute); }
+#messageModelPicker:empty, #threadModelPicker:empty, #sessionModelPicker:empty, #assistantDefaultModel:empty { display:none; }
+.model-picker-unavailable { color:var(--red,#9e2b2b); }
+.model-picker-popup {
+  position:fixed;
+  inset:auto;
+  box-sizing:border-box;
+  margin:0;
+  padding:9px;
+  inline-size:min(318px,calc(100vw - 16px));
+  max-block-size:calc(100dvh - 16px);
+  overflow:auto;
+  overscroll-behavior:contain;
+  border:1px solid var(--border);
+  border-radius:9px;
+  background:var(--paper);
+  color:var(--ink);
+  font-size:var(--type-secondary,12px);
+  box-shadow:0 7px 24px #0002;
+}
+.model-picker-popup > * + * { margin-block-start:6px; }
+.model-picker-popup :is(p, label) { margin-block-end:0; }
+.model-picker-popup :is(input,select) { inline-size:100%; font:inherit; padding:4px 6px; }
+.model-picker-scope, .model-picker-option small { color:var(--mute); }
+.model-picker-current { overflow-wrap:anywhere; }
+.model-picker-results { display:grid; max-block-size:min(200px,30dvh); overflow:auto; gap:2px; }
+.model-picker-option {
+  display:grid;
+  gap:1px;
+  padding:4px 6px;
+  text-align:start;
+  font:inherit;
+  color:inherit;
+  background:none;
+  border:1px solid transparent;
+  border-radius:5px;
+  overflow-wrap:anywhere;
+}
+.model-picker-option:hover:not(:disabled), .model-picker-option[aria-pressed=true] { background:var(--soft); }
+.model-picker-option[aria-pressed=true] { border-color:var(--accent); }
+.model-picker-option:disabled { opacity:.67; }
+.model-picker-popup :is(.model-picker-actions,.model-picker-options) {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:end;
+  justify-content:space-between;
+  gap:5px;
+}
+.model-picker-options label { display:grid; gap:2px; min-inline-size:min(120px,100%); flex:1; }
+.model-picker-error { color:var(--red,#9e2b2b); }
+.model-picker-error:empty, .model-picker-options:empty { display:none; }
+.model-picker-receipt { display:inline-block; margin-inline-end:8px; color:var(--mute); }
+#threadModelPicker { margin-inline-end:5px; }
