@@ -320,6 +320,7 @@ export function createMarketPages(ctx) {
         "teams",
         ["teams", "roles"].includes(v.members),
       ) +
+      (state().actorRole !== "viewer" ? sideRow("新建协作群", "选助手、定总控、邀请同事", "members", "crew-create") : "") +
       (manage()
         ? sideRow("新建助手", "自定义模型与能力", "plus", "agent")
         : "") +
@@ -365,7 +366,9 @@ export function createMarketPages(ctx) {
           );
         })
         .join("") +
-      "</div><footer><small>空间助手团</small>" +
+      "</div><footer>" +
+      (state().actorRole !== "viewer" && team.roleIds.every(key => installedRole(S(),findRole(key)))
+        ? b("用这个团队建群", "crew-create", team.id, "btn") : "<small>空间助手团</small>") +
       installButton("team", team.id) +
       "</footer></article>"
     );

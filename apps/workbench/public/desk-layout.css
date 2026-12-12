@@ -846,3 +846,6 @@ body.collapsed #side {
   #portraitPreview .botface { width: 2.5rem; }
   .timeline .empty h2 { font-size: var(--type-title); }
 }
+
+.timeline .emptyicon:has(.botface + .botface) { display: flex; width:auto; gap:.125rem; }
+.timeline .emptyicon:has(.botface + .botface) .botface { width:3rem; }

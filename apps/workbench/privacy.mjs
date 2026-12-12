@@ -5,10 +5,21 @@ function deny(reason = "此内容不在当前成员的访问范围内") {
   error.httpStatus = 403;
   throw error;
 }
+// A team label is a stable audience, never a list of people copied onto
+// individual messages. Membership changes therefore cover old snapshots too.
+function audienceCheck(space, actor) {
+  const labels = new Set([actor]);
+  for (const channel of space.channels) {
+    if (channel.team?.members.includes(actor) &&
+        (actor === "owner" || space.members?.some(member => member.id === actor)))
+      labels.add("team:" + channel.id);
+  }
+  return row => !row?.privateOwner || labels.has(row.privateOwner);
+}
 export function destinationOwner(space, channelId, actorId) {
   if (!channelId) return null;
   const room = space.channels.find((r) => r.id === channelId);
-  if (!room || (room.privateOwner && room.privateOwner !== actorId)) deny();
+  if (!room || !audienceCheck(space, actorId)(room)) deny();
   return room.privateOwner || null;
 }
 
@@ -136,7 +147,8 @@ export function synchronizePrivacy(s) {
 
 export function scopedSpace(s, actorId) {
   const canReadReceipt = actorId === "owner" || s.members?.some((m) => m.id === actorId && m.role !== "viewer");
-  const visible = (r) => (!r.privateOwner || r.privateOwner === actorId) && (!r.networkJob || canReadReceipt);
+  const allowed = audienceCheck(s, actorId);
+  const visible = (r) => allowed(r) && (!r.networkJob || canReadReceipt);
   const channels = s.channels.filter(visible).map((room) => {
     const messages = room.messages.filter(visible);
     if (messages.length === room.messages.length) return room;
@@ -187,8 +199,9 @@ export function authorizeContent(s, actorId, op, p) {
     ...(s.publications || []),
   ];
   const byId = new Map(rows.map((r) => [r.id, r]));
+  const inScope = audienceCheck(s, actorId);
   function allowed(row) {
-    if (row?.privateOwner && row.privateOwner !== actorId) deny();
+    if (!inScope(row)) deny();
     return row;
   }
   const get = (id) => allowed(byId.get(id));
@@ -210,7 +223,7 @@ export function authorizeContent(s, actorId, op, p) {
     deny("只允许被请教的成员答复");
   const sameAudience = (privateOwner, targetOwner) => {
     if (privateOwner && privateOwner !== targetOwner)
-      deny("私信内容不能分享到此位置");
+      deny(privateOwner.startsWith("team:") ? "群内资料不能分享到此位置" : "私信内容不能分享到此位置");
   };
   if (op === "message.emote") {
     sameAudience(get(p.doc)?.privateOwner, room?.privateOwner);

@@ -1,3 +1,4 @@
+import { teamMembers } from "./team-members.js";
 import { createBotMotion } from "./bot-motion.js";
 import { appearance, portrait, portraitEditor } from "./bot-portrait.js";
 import { teamPlans } from "./team-plans.js";
@@ -645,7 +646,7 @@ function chatView() {
     parent = r.messages.find((m) => m.id === replyId);
   const returnChannel = assistantEntry?.space === S().id && assistantEntry.target === r.id &&
     S().channels.find((channel) => channel.id === assistantEntry.source);
-  const showAssistantEntry = !visibleMessages.length && !a && state.actorRole !== "viewer";
+  const showAssistantEntry = !visibleMessages.length && !a && !r.team && state.actorRole !== "viewer";
   if (messageView().page !== "room") return mailboxPage();
   const v = messageView();
   if (v.visit !== r.id) {
@@ -663,7 +664,9 @@ function chatView() {
   return (
     head(
       r.name,
-      a ? "你的助手私信 · " + a.role : "空间中的讨论、任务和交付",
+      r.team ? "总控 · " + (assistant(r.team.lead)?.name || "待选择") + "　" + r.team.assistants.length + " 位助手" :
+        a ? "你的助手私信 · " + a.role : "空间中的讨论、任务和交付",
+      (r.team ? ib("members", "群成员", "crew-edit") : "") +
       (returnChannel ? button("返回原频道", "assistant-return", returnChannel.id, "textbtn") : "") +
         (v.unreadStart ? button("跳到未读", "jump", v.unreadStart, "textbtn") : "") +
         ib("inbox", "收件箱", "mail.page", "inbox") +
@@ -695,13 +698,14 @@ function chatView() {
           .join("")
       : empty(
           a ? "agents" : "hash",
-          a ? "给" + a.name + "发条消息" : showAssistantEntry ? "要请哪位助手帮忙？" : r.name,
-          a ? a.role : showAssistantEntry ? "选好助手后，在私信里说说你要做什么。" : "这个频道还没有消息。",
+          r.team ? "大家到齐了，发一条需求吧" : a ? "给" + a.name + "发条消息" : showAssistantEntry ? "要请哪位助手帮忙？" : r.name,
+          r.team ? "发送后点「分工协作」，核对每位助手的任务和资料。" : a ? a.role : showAssistantEntry ? "选好助手后，在私信里说说你要做什么。" : "这个频道还没有消息。",
           showAssistantEntry
             ? (assistantsWithPrivateChat().length
               ? button(icon("agents") + " 按职责找助手", "assistant-open", "", "btn primary")
               : button("查看助手", "tab", "agents", "btn primary"))
             : "",
+          r.team ? r.team.assistants.slice(0,4).map(id => portrait(assistant(id))).join("") :
           a ? portrait(a) : showAssistantEntry ? portrait({ shape: "星环", tone: "墨黑" }) : "",
         )) +
     "</section>" +
@@ -1678,8 +1682,8 @@ function assign(origin) {
     select(
       "交给谁",
       "assistant",
-      choices(),
-      r.assistantId || S().assistants[0].id,
+      choices().filter(([id]) => !r.team || r.team.assistants.includes(id)),
+      r.team?.lead || r.assistantId || S().assistants[0].id,
     ) +
     field("工作要求", "text", m?.body || drafts.get(r.id) || "", true) +
     (S().docs.length
@@ -1752,7 +1756,7 @@ function suggestMentions(box) {
   if (!choices) return;
   const token = mentionToken(box);
   const matches = token && !room().assistantId ?
-    S().assistants.filter((a) => a.name.toLocaleLowerCase().includes(token[1].toLocaleLowerCase())).slice(0, 8) : [];
+    S().assistants.filter((a) => (!room().team || room().team.assistants.includes(a.id)) && a.name.toLocaleLowerCase().includes(token[1].toLocaleLowerCase())).slice(0, 8) : [];
   choices.innerHTML = matches.map((a) => button("@" + esc(a.name), "mention.pick", box.id + ":" + a.id)).join("");
   choices.hidden = !matches.length;
 }
@@ -2213,6 +2217,10 @@ async function act(name, id) {
       localStorage.space = id;
       changeTab("chat");
       return;
+    case "crew-create":
+    case "crew-edit":
+      return teamMembers({ space:s, actor:{id:state.actorId,role:state.actorRole}, modal, cmd, goRoom, esc },
+        name === "crew-edit" ? r : null, id);
     case "channel":
       modal("新建频道", field("频道名称", "name"), async (f) =>
         goRoom(await cmd("channel.create", { name: f.get("name") })),
