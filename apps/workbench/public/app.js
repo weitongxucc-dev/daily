@@ -1,5 +1,5 @@
 import { writingReview } from "./writing-review.js";
-import { editDraft } from "./draft-editor.js";
+import { editDraft, readerEditTarget } from "./draft-editor.js";
 import { mountUpload } from "./upload-reader.js";
 import { documentTitle, openFileReader, readerVersion } from "./document-reader.js";
 import { documentTarget } from "./document-target.js";
@@ -1696,7 +1696,7 @@ function editInReader(title, html, submit, label) {
   const priorTitle = heading.textContent;
   const form = document.createElement("form");
   form.id = "readerEditor";
-  form.innerHTML = html + '<footer><button type="button" class="btn">取消</button>' +
+  form.innerHTML = html + '<footer><button type="button" class="btn">返回阅读</button>' +
     '<button type="submit" class="btn primary">' + esc(label) + '</button></footer>';
   original.hidden = true;
   heading.textContent = title;
@@ -1712,10 +1712,50 @@ function editInReader(title, html, submit, label) {
     const send = form.querySelector("footer .primary");
     if (send.disabled) return;
     send.disabled = true;
+    form.querySelector("[data-form-error]").textContent = "";
     try { await submit(new FormData(form)); }
     catch (err) { form.querySelector("[data-form-error]").textContent = err.message; }
-    finally { send.disabled = false; }
+    finally { send.disabled = form.querySelector(".draft-conflict")?.hidden === false; }
   };
+  return form;
+}
+function openReaderDraft(target) {
+  const source = doc(target.docId);
+  if (!source || state.actorRole === "viewer" || !reading || reading.id !== target.docId ||
+      $("#readerEditor")) return;
+  const opened = reading, space = S().id, actorId = state.actorId;
+  const editable = readerEditTarget(source, target.fileIndex, actorId);
+  if (!editable || editable.path !== target.path) return toast("请重新打开选中的正文。");
+  target = { ...target, inPlace: editable.inPlace };
+  const name = target.path.split(/[\\/]/).at(-1) || source.title;
+  reading.writing?.cancel();
+  return editDraft({
+    modal: editInReader, esc, target, name, space, actorId,
+    async save(base, title, body, requestId) {
+      if (S().id !== space || actorId !== state.actorId || state.actorRole === "viewer" || reading !== opened)
+        throw Error("请使用当前身份重新打开资料。");
+      const params = { space, id: base.docId, fileIndex: base.fileIndex, path: base.path,
+        expectedRevision: base.revision, expectedInPlace: Boolean(base.inPlace), title, body };
+      let response;
+      try {
+        response = await fetch("/api/command", { method: "POST", headers: { "content-type": "application/json" },
+          body: JSON.stringify({ op: "doc.revise", params, requestId }) });
+      } catch {
+        throw Error("宿主未响应。草稿仍在此设备，可重新连接后再保存。");
+      }
+      const result = await response.json();
+      if (!response.ok) throw Object.assign(Error(result.error), { draftConflict: result.draftConflict });
+      return result.id;
+    },
+    async onSaved(id) {
+      try {
+        await load();
+        if (reading === opened && S().id === space && state.actorId === actorId) openDoc(id);
+      } catch {
+        toast("版本已保存。恢复连接后，可从资料库打开。");
+      }
+    },
+  });
 }
 function openDoc(id, options = "") {
   const { recordingTask = "", fileIndex } = typeof options === "string" ? { recordingTask: options } : options;
@@ -2461,22 +2501,11 @@ async function act(name, id) {
       return;
     }
     case "reader.edit": {
-      reading?.writing?.cancel();
-      const opened = reading?.target;
-      const target = currentReaderTarget(opened);
-      const source = target?.docId === id && doc(id);
-      if (!source || state.actorRole === "viewer") return;
-      const { text } = target;
-      if (!text || text.length > 200000) return toast("只支持编辑 20 万字以内的正文。");
-      const space = S().id;
-      const name = target.fileIndex === -1 ? documentTitle(source) : target.path.split(/[\\/]/).at(-1);
-      return editDraft({modal: editInReader,esc,text,name,
-        audience:source.privateOwner ? "副本保留原文的可见范围" : "副本在当前空间可见",
-        save:async (title, body) => {
-          if (S().id !== space || !currentReaderTarget(opened)) throw Error("请重新打开原文再保存");
-          const copy = await cmd("doc.save",{space,doc:id,title,body});
-          if (reading?.id === id && S().id === space) openDoc(copy);
-        }});
+      if (reading?.id !== id || state.actorRole === "viewer") return;
+      const target = currentReaderTarget(reading.target);
+      if (!target) return toast("请重新打开选中的正文。");
+      if (target.text.length > 200000) return toast("只支持编辑 20 万字以内的正文。");
+      return openReaderDraft(target);
     }
     case "thread.quote":
     case "thread.unquote": {

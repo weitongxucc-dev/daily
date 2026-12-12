@@ -178,14 +178,15 @@ try {
   await dialog.locator("#copyMode").click();
   assert.equal(await editor.locator("strong").last().innerText(),"Revised");
   if (shots) await page.screenshot({path: join(shots, "editor.png"), animations: "disabled"});
-  await dialog.getByRole("button",{name:"保存副本"}).click();
+  await dialog.getByRole("button",{name:"保存版本"}).click();
   await preview.locator("strong").filter({hasText:"Revised"}).waitFor();
   const updated = await h.snapshot();
-  const original = updated.docs.find(d=>d.id===id), copy = updated.docs.find(d=>d.title==="科学的春天 副本.md");
+  const original = updated.docs.find(d=>d.id===id), copy = updated.docs.find(d=>d.title==="科学的春天 私人续稿.md");
   assert.ok(copy && copy.id !== original.id && original.privateOwner);
   assert.equal(copy.privateOwner, original.privateOwner);
   assert.equal(original.files[1].text, files[1].text);
-  assert.equal(copy.body.trim(),draft.trim());
+  assert.equal(copy.body.replaceAll("\r\n", "\n"), draft);
+  assert.ok(copy.body.includes("|:---|---:|\r\n") && copy.body.includes("```js\r\nconst x = 1;\r\n```"));
   assert.ok(await edit.isVisible());
   assert.ok(await select.isHidden());
   await dialog.getByRole("button", { name: "关闭预览" }).click();
