@@ -234,7 +234,7 @@ export function authorizeContent(s, actorId, op, p) {
       current?.privateOwner || room?.privateOwner,
       get(p.to)?.privateOwner,
     );
-  if (op === "message.send" || op === "message.post" || op === "task.create") {
+  if (op === "message.send" || op === "message.post" || op === "team.confirm" || op === "task.create") {
     for (const id of p.docs || [])
       sameAudience(get(id)?.privateOwner, room?.privateOwner);
     if (source) sameAudience(source.privateOwner, room?.privateOwner);

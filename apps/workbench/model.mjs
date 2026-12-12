@@ -314,6 +314,22 @@ export function runCommand(state, op, p, requireExecution) {
     return value.id;
   }
   const s = find(state.spaces, p.space);
+  // Creating the original and starting the approved plan share one transaction.
+  // Do not route @mentions through chatPlan as a second, independent instruction.
+  if (op === "team.confirm" && p.draft !== undefined) {
+    const room = find(s.channels, p.channel);
+    const actor = p.actorId || "owner";
+    const audience = destinationOwner(s, room.id, actor);
+    check(room.team && !p.id && Array.isArray(p.docs), "请在协作群重新确认分工");
+    const docs = [...new Set(p.docs)].map(key => {
+      const doc = find(s.docs, key);
+      check(!doc.deletedAt && (!doc.privateOwner || doc.privateOwner === audience), "附件已不可用");
+      return key;
+    });
+    const pending = message({ messages: [] }, string(p.draft, "需求"), p.actorName || "我",
+      { authorId: actor, docs });
+    return teamCommand(s, op, p, makeTask, pending);
+  }
   if (["team.confirm","team.retry","team.cancel","team.revoke"].includes(op))
     return teamCommand(s,op,p,makeTask);
   if (op === "team.create" || op === "team.update") return editTeam(s, p, op === "team.create");

@@ -413,7 +413,7 @@
   border-radius: 12px;
 }
 .df-empty h3 {
-  font-size: 1.0625rem;
+  font-size: var(--type-section);
   margin: 15px 0 7px;
   color: var(--ink);
 }
@@ -447,7 +447,7 @@
   margin: auto;
 }
 .df-preview > .df-empty h3 {
-  font-size: 1.3125rem;
+  font-size: var(--type-title);
 }
 .df-preview pre,
 .df-memory p {

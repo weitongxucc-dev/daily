@@ -40,6 +40,7 @@ const labels = {
   blocked: "等待前序",
   stopped: "已停止",
 };
+export const teamStatus = status => labels[status] || status;
 export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd, toast, locationLabel }) {
   const bot = (id) => getSpace().assistants.find((a) => a.id === id);
   const file = (id) => getSpace().docs.find((d) => d.id === id);
@@ -130,7 +131,7 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
       "</section>"
     );
   }
-  function open(room, entry) {
+  function open(room, entry, onSent) {
     const s = getSpace(),
       team = room.team;
     const lead = bot(team.lead);
@@ -139,7 +140,7 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
     const files = (entry.docs || [])
       .map(file)
       .filter((d) => d && (!d.privateOwner || d.privateOwner === room.privateOwner));
-    const proposal = suggestDivision(entry.body, people, lead.id);
+    const proposal = suggestDivision(entry.body, people, lead.id, files.length > 0);
     const preferred = proposal.find(r=>r.primary).id;
     const options = people
       .map(
@@ -166,12 +167,12 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
           '><label>分工要求<textarea name="instruction" maxlength="1000" rows="2">' +
           esc(instruction) +
           "</textarea></label>" +
-          '<label>先等谁交稿<select name="after"><option value="">并行开工</option>' +
+          '<details><summary>执行顺序</summary><label>先等谁交稿<select name="after"><option value="">并行开工</option>' +
           people
             .filter((b) => b.id !== a.id)
             .map((b) => '<option value="' + esc(b.id) + '">' + esc(b.name) + "</option>")
             .join("") +
-          "</select></label>" +
+          "</select></label></details>" +
           (files.length
             ? '<div class="checks"><small>授权给' +
               esc(a.name) +
@@ -199,13 +200,16 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
       '<div class="team-plan"><p class="handoff-preview">' +
         esc(entry.body) +
         "</p>" +
-        '<div class="team-chief">'+portrait(lead)+'<div><b>总控 · '+esc(lead.name)+'</b><small>按需求和职责在本机建议分工，确认后才调用助手。</small></div></div>'+
-        '<label>主责<select name="primary">'+options+'</select></label><div class="team-people">'+members+'</div>'+
+        '<div class="team-chief">'+portrait(lead)+'<div><b>总控 · '+esc(lead.name)+'</b><small>负责收齐交稿，在群里给出一份汇总。</small></div></div>'+
+        '<label>谁来主笔<select name="primary">'+options+'</select></label><div class="team-people">'+members+'</div>'+
         '<p class="team-estimate" role="status"></p>'+
-        '<p>每人只收到原需求、勾选的附件和指定的前序稿。总控汇总全部交稿，稿中可能包含原文。群内成员可见。</p>'+
-        '<div class="team-settings"><label>调用预算（含重试和汇总）<input type="number" name="budget" min="3" max="100" required value="5"></label>' +
+        '<p class="team-missing" role="status" hidden></p>' +
+        (files.length
+          ? '<p>群成员可见需求、附件和交稿。每位助手只读取为它勾选的附件及指定的前序稿。汇总可能包含原文。</p>'
+          : '<p>确认后，群成员都能看到需求和交稿。</p>') +
+        '<details class="team-advanced"><summary>调用上限与失败处理</summary><div class="team-settings"><label>调用预算（含重试和汇总）<input type="number" name="budget" min="3" max="100" required value="5"></label>' +
         '<label>停止条件<select name="stop"><option value="pause">首次失败暂停后续</option><option value="continue">独立步骤继续</option></select></label></div>' +
-        "<small>每个步骤占一次，预算用完即停。已启动的步骤可完成。本地归档只整理材料，不做模型判断。</small>" +
+        "<small>每个步骤占一次，预算用完即停。已启动的步骤可完成。本地归档只整理材料，不做模型判断。</small></details>" +
         '<p role="alert" data-form-error></p></div>',
       async (f) => {
         if (s.id !== getSpace().id) throw Error("空间已切换，请重新确认");
@@ -227,7 +231,7 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
           });
         await cmd("team.confirm", {
           channel: room.id,
-          id: entry.id,
+          ...(onSent ? { draft: entry.body, docs: entry.docs } : { id: entry.id }),
           expectedRevision: entry.editRevision || 0,
           signature: teamSignature(room),
           leadRevision: lead.profileRevision || 0,
@@ -236,8 +240,9 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
           budget: Number(f.get("budget")),
           stop: f.get("stop"),
         });
+        onSent?.();
       },
-      "确认分工",
+      onSent ? "发送并开始协作" : "确认分工",
     );
     const rows = [...document.querySelectorAll("#modalForm [data-participant]")];
     const form=document.getElementById("modalForm");
@@ -260,10 +265,23 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
         grants+=row.querySelectorAll("[name=grant]:checked").length;
       }
       form.elements.budget.min=String(Math.max(3,chosen.size+1));
+      if (!form.elements.budget.validity.valid) form.querySelector(".team-advanced").open = true;
+      for (const row of rows) {
+        const select = row.querySelector("select");
+        row.querySelector("summary").textContent = select.value
+          ? "等待 " + select.selectedOptions[0].textContent + " 交稿" : "执行顺序 · 并行";
+      }
       form.querySelector(".team-estimate").textContent=chosen.size<2 ? "请至少选择两位参与者。" :
         chosen.size+" 位助手 · "+(edges?edges+" 项前后依赖":"并行开工")+" · 含汇总至少 "+(chosen.size+1)+" 次调用"+
         (files.length && !grants ? " · 尚未授权任何附件" : "");
-      form.querySelector("footer .primary").disabled=chosen.size<2;
+      const missing = selected.filter(row => bot(row.dataset.participant)?.engine === "local" &&
+        !row.querySelector("[name=after]").value && !row.querySelector("[name=grant]:checked"));
+      const note = form.querySelector(".team-missing");
+      note.hidden = !missing.length;
+      note.textContent = missing.map(row => bot(row.dataset.participant).name).join("、") +
+        "只能归档材料。" + (files.length ? "请勾选要交给它的附件。" : "请先附上材料，或改选能直接写作的助手。") +
+        "也可以在「执行顺序」里选择等其他助手交稿。";
+      form.querySelector("footer .primary").disabled=chosen.size<2 || !!missing.length;
     }
     form.addEventListener("change",refresh);
     refresh();
@@ -286,5 +304,5 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
       "确认" + title,
     );
   }
-  return { card, act };
+  return { card, act, preview: open };
 }

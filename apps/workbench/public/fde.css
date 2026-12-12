@@ -71,7 +71,7 @@
 }
 
 .fde-panelhead h2 {
-  font-size: 1.1875rem;
+  font-size: var(--type-section);
 }
 
 .fde-panelhead,

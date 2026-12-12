@@ -1,3 +1,4 @@
+import { teamStatus } from "./team-plans.js";
 import { portrait } from "./bot-portrait.js";
 import { deliveryPage } from "./delivery-pages.js";
 
@@ -5,13 +6,13 @@ export const places = [
   ["chat", "消息"],
   ["tasks", "会话"],
   ["docs", "资料库"],
-  ["loops", "问题闭环"],
-  ["graph", "企业图谱"],
   ["members", "成员"],
   ["items", "事项"],
   ["plugins", "插件"],
   ["workspace", "工作区"],
   ["automation", "自动化"],
+  ["loops", "问题闭环"],
+  ["graph", "企业图谱"],
 ];
 
 export const glyphs = {
@@ -41,6 +42,7 @@ export const glyphs = {
 
 export function createShell({
   settingsModal,
+  sizeChoices,
   S,
   state,
   icon,
@@ -69,11 +71,7 @@ export function createShell({
   const picked = (view) =>
     drawer.has(view)
       ? drawer.get(view)
-      : view === "chat"
-        ? "activity"
-        : view === "tasks"
-          ? "messages"
-          : "";
+      : view === "tasks" ? "messages" : "";
   const sideHead = (title, actions = "") =>
     '<header class="desk-sidehead"><div><h2>' +
     esc(title) +
@@ -102,9 +100,12 @@ export function createShell({
   function rooms(roomsList, selected) {
     return roomsList
       .map((c) => {
-        const m = c.messages.at(-1),
-          desc =
-            m?.body ||
+        const m = c.messages.at(-1);
+        const original = c.team && m && !m.withdrawn &&
+          (m.teamRun ? m : m.reply && c.messages.find(row => row.id === m.reply && !row.withdrawn));
+        const desc = original?.teamRun && (m === original || m.relatedTask)
+          ? teamStatus(original.teamRun.status) + " · " + original.body
+          : m?.body ||
             S().assistants.find((a) => a.id === c.assistantId)?.role ||
             (c.team ? "协作群 · " + c.team.assistants.length + " 位助手" : "频道");
         return (
@@ -146,6 +147,7 @@ export function createShell({
         return (
           !!pref.archived === (v.filter === "archive") &&
           (v.filter !== "dm" || c.assistantId) &&
+          (v.filter !== "group" || c.team) &&
           (v.filter !== "channel" || !c.assistantId) &&
           (v.filter !== "unread" || unreadCount(c, reader) > 0) &&
           [c.name, ...c.messages.map((m) => m.body)].some((x) =>
@@ -165,6 +167,7 @@ export function createShell({
     const tabs = [
       ["all", "全部"],
       ["dm", "私信"],
+      ["group", "群聊"],
       ["topics", "话题"],
     ]
       .map(([k, n]) =>
@@ -201,11 +204,15 @@ export function createShell({
     return (
       sideHead("消息", ib("plus", "发起聊天", "desk.newChat")) +
       queryBox("chat", "搜索消息") +
+      (state().actorRole !== "viewer" ? '<div class="chat-start">' +
+        button(icon("agents") + " 找助手", "assistant-open", "", "btn") +
+        button(icon("members") + " 新建协作群", "crew-create", "", "btn") + '</div>' : "") +
       '<div class="desk-tabs">' +
       tabs +
       ib("more", "消息列表选项", "desk.chatMenu") +
       '</div><div class="desk-rooms">' +
-      (topics ? threadRows : rooms(filtered, room().id)) +
+      (topics ? threadRows : filtered.length ? rooms(filtered, room().id)
+        : '<p class="chat-no-match">' + (match ? "没有匹配的对话" : v.filter === "group" ? "还没有群聊。新建协作群，邀请助手一起完成一件事。" : "这里暂时没有对话") + '</p>') +
       "</div>"
     );
   }
@@ -308,8 +315,7 @@ export function createShell({
             '" data-act="tab" data-id="' +
             k +
             '">' +
-            icon(k) +
-            "</button>",
+            icon(k) + "<small>" + n + "</small></button>",
         )
         .join("") +
       ib("more", "更多", "desk.more") +
@@ -464,11 +470,27 @@ export function createShell({
           )
           .join("")
       );
-    const rows = S().tasks.filter(
-      (t) =>
-        t.status !== "archived" &&
-        t.title.toLowerCase().includes(q("activity").toLowerCase()),
-    );
+    const shown = new Set();
+    const rows = [];
+    const query = q("activity").toLowerCase();
+    for (const t of S().tasks) {
+      if (t.status === "archived") continue;
+      if (!t.teamOrigin) {
+        if (t.title.toLowerCase().includes(query))
+          rows.push({ title:t.title, status:statusName[t.status], action:"task", id:t.id });
+        continue;
+      }
+      if (shown.has(t.teamOrigin)) continue;
+      const group = S().channels.find(c => c.id === t.channel);
+      const origin = group?.messages.find(m => m.id === t.teamOrigin);
+      if (!origin?.teamRun || origin.withdrawn) continue;
+      const title = group.name + " · " + origin.body;
+      if (!title.toLowerCase().includes(query) && !t.title.toLowerCase().includes(query)) continue;
+      shown.add(t.teamOrigin);
+      const summary = group.messages.find(m => m.reply === origin.id && m.teamSummary && !m.withdrawn);
+      rows.push({ title:title.slice(0, 90), status:teamStatus(origin.teamRun.status),
+        action:"found", id:group.id + ":" + (summary || origin).id });
+    }
     return (
       header +
       queryBox("activity", "搜索助手事项") +
@@ -478,9 +500,9 @@ export function createShell({
               button(
                 esc(t.title) +
                   "<small>" +
-                  esc(statusName[t.status]) +
+                  esc(t.status) +
                   "</small>",
-                "task",
+                t.action,
                 t.id,
                 "desk-side-row",
               ),
@@ -544,6 +566,7 @@ export function createShell({
         return run("thread", mid);
       }
       case "desk.chatFilter":
+        messageView().thread = null;
         messageView().filter = id === "topics" ? "all" : id;
         messageView().page = id === "topics" ? "topics" : "room";
         break;
@@ -582,7 +605,7 @@ export function createShell({
       case "desk.theme":
         return settingsModal(
           "外观",
-          ["light", "dark", "auto"]
+          sizeChoices() + '<p>主题</p>' + ["light", "dark", "auto"]
             .map((v, i) =>
               button(["浅色", "深色", "跟随系统"][i], "desk.color", v),
             )

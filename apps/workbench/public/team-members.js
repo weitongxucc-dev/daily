@@ -17,7 +17,7 @@ export function teamMembers({ space, actor, modal, cmd, goRoom, esc }, room, tem
     const chosen = person ? row.id === actor.id || team?.members.includes(row.id) : selected.includes(row.id);
     if (!editable && !chosen) return "";
     const key = "pick-" + esc(row.id);
-    const desc = person ? roles[row.role] : row.role;
+    const desc = person ? roles[row.role] : (row.engine === "local" ? "仅归档已有材料 · " : "") + row.role;
     return '<div class="crew-row"><input type="checkbox" id="' + key + '" name="' +
       (person ? "members" : "assistants") + '" value="' + esc(row.id) + '" aria-label="' + esc(row.name) + '"' +
       (chosen ? " checked" : "") + (!editable || (person && row.id === actor.id) ? " disabled" : "") +

@@ -45,7 +45,8 @@ try {
     const second = (await h.snapshot()).assistants.find((a) => a.id === id2);
     const data = { name: mode, lead: lead.id, assistants: [lead.id, id2], members: [member] };
     const channel = await h.command("team.create", data);
-    const id = await h.command("message.post", { channel, text: "拟定下季度读书会初稿" });
+    const source = await h.command("doc.save", { channel, title:"读书会初稿", body:"周末下午两点，二楼阅览室。" });
+    const id = await h.command("message.post", { channel, text: "拟定下季度读书会初稿", docs:[source] });
     const view = async () => (await h.snapshot()).channels.find((c) => c.id === channel);
     const plan = {
       channel,
@@ -60,7 +61,7 @@ try {
         assistant: a.id,
         after: i ? lead.id : "",
         profileRevision: a.profileRevision || 0,
-        docs: [],
+        docs: i ? [] : [{id:source,revision:1}],
         instruction: "阅读初稿",
       })),
     };

@@ -208,3 +208,29 @@ test("总控只采用已引用且同一行的三个值，出现矛盾回退原�
   entries[6].quote="00:04";
   assert.deepEqual(checked(),[]);
 });
+
+
+test("群草稿只在确认后发布，错误授权或成员变化不留消息，正文点名不额外启动", () => {
+  const { s, cmd, plan, room, file } = setup();
+  const draft = { ...plan, id:undefined, draft:"@" + s.assistants[0].name + " 安排读书会", docs:[file] };
+  const before = room.messages.length;
+  assert.throws(() => cmd("team.confirm", { ...draft, signature:"stale" }), /变化/);
+  assert.throws(() => cmd("team.confirm", { ...draft, docs:[] }), /请确认本条消息的附件/);
+  assert.throws(() => cmd("team.confirm", { ...draft, actorId:"outside" }));
+  assert.equal(room.messages.length, before);
+  assert.equal(s.tasks.length, 0);
+  const id = cmd("team.confirm", draft);
+  assert.equal(room.messages.filter(m => m.body === draft.draft).length, 1);
+  assert.equal(s.tasks.length, 1);
+  assert.equal(s.tasks[0].teamOrigin, id);
+});
+
+
+test("仅归档的助手必须拿到材料或前序稿，不能空跑后汇总", () => {
+  const { s, cmd, plan, room } = setup();
+  s.assistants[1].engine = "local";
+  plan.steps[1].after = "";
+  assert.throws(() => cmd("team.confirm", plan), /本地归档需要/);
+  assert.equal(room.messages[0].teamRun, undefined);
+  assert.equal(s.tasks.length, 0);
+});
