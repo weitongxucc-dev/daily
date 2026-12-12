@@ -1,3 +1,5 @@
+import { plainReceipt } from "./messages.js";
+import { chatActivity } from "./chat-activity.js";
 import { teamMembers } from "./team-members.js";
 import { createBotMotion } from "./bot-motion.js";
 import { appearance, portrait, portraitEditor } from "./bot-portrait.js";
@@ -522,34 +524,57 @@ function emotePicker() {
         button("移出收藏", "emoji-remove", image.id) + "</div>";
     }).join("") || "<p>在聊天图片的消息操作里可以收藏表情。</p>"));
 }
+const activityUI = chatActivity({ esc, assistant, doc, button, drafts, writable: () => state.actorRole !== "viewer" });
 const teamActions = teamPlans({getSpace:S,reader:messageReader,writable:()=>state.actorRole!=="viewer",
-  esc,button,modal,cmd,toast,locationLabel});
-function renderChatResult(m, delivery) {
-  if (!delivery) return bubble(m) + conversationLinks(m);
+  esc,button,modal,cmd,toast,locationLabel,trace:activityUI.trace});
+function renderChatResult(m, delivery, place = "main") {
+  const id = place === "main" ? m.id : "thread-" + m.id;
+  if (!delivery) return bubble({ ...m, id }) + conversationLinks(m);
   const run = findTask(delivery.task);
-  const text = bubble({ id: m.id, body: delivery.body });
+  // The full report keeps the export appendix. In chat the same sources are clickable below.
+  let body = delivery.body;
+  if (m.teamSummary && run?.teamOrigin) {
+    const appendix = body.lastIndexOf("\n\n### 贡献来源\n\n[1] ");
+    if (appendix > 0) body = body.slice(0, appendix).replace(/^## 协作汇总\n\n/, "");
+    if (run.engine === "local") {
+      body = body.replace("\n\n### 分歧线索\n\n未见明确标记的分歧，仍需人工比对。", "")
+        .replace("\n\n### 待决项\n\n请确认各稿是否满足原需求。", "");
+    }
+  }
+  const text = (run ? activityUI.trace(run, place, delivery) : "") + bubble({ id, body });
   if (!run?.teamOrigin) return text + deliveryCard(delivery) + conversationLinks(m);
   if (m.teamSummary) {
     return '<div class="team-report">' + text + '<div class="team-controls">' +
       button("打开完整汇总", "doc", delivery.id) + conversationLinks(m) + "</div></div>";
   }
-  const label = run.inputs.length ? "已交稿 · " + run.inputs.length + " 份输入" : "已交稿";
-  return '<details class="team-draft"><summary>' + esc(label) +
-    ' · 展开查看</summary>' + text + deliveryCard(delivery) + conversationLinks(m) + "</details>";
+  const excerpt = delivery.body.replace(/^#+\s*/, "").replace(/\s+/g, " ").trim();
+  const label = excerpt.slice(0, 46) + (excerpt.length > 46 ? "…" : "");
+  return '<details class="team-draft turn-activity" data-log-view="' + esc(place + "-draft-" + m.id) +
+    '"><summary>' + '查看原稿 · ' + esc(label) + '</summary>' + text + deliveryCard(delivery) + conversationLinks(m) + "</details>";
 }
-function message(m) {
-  const r = room(),
-    assigned = m.task ? S().tasks.filter((t) => t.origin === m.id || t.id === m.task) : [],
+function runFromSameGroup(parent, m) {
+  return parent.teamRun && m.artifact && parent.teamRun.steps.some(step => step.result === m.artifact);
+}
+function assignedTo(m) {
+  if (!m.task || m.withdrawn) return [];
+  return S().tasks.filter(t => t.channel === room().id && !t.teamOrigin && (t.origin === m.id || t.id === m.task));
+}
+function message(m, previous, topics) {
+  if (plainReceipt(m))
+    return '<article id="msg-' + esc(m.id) + '" class="message chat-receipt" aria-hidden="true"></article>';
+  const r = room(), own = isOwn(m, messageReader()),
+    assigned = assignedTo(m),
+    replies = topics.get(m.id)?.length - 1,
     handoff = state.actorRole !== "viewer" && channelHandoff(r, m, messageReader(), assigned),
     parent = r.messages.find((x) => x.id === m.reply),
     delivery = messageDelivery(m);
   return (
-    '<article class="message" id="msg-' +
+    '<article class="message' + (own ? " from-me" : " from-peer") + (r.assistantId ? " direct" : "") +
+    '" id="msg-' +
     m.id +
     '">' +
-    (isOwn(m, messageReader())
-      ? avatar(m.author, "self")
-      : desk.face(m.author, r.assistantId || (m.relatedTask && S().tasks.find(t => t.id === m.relatedTask)?.assistant))) +
+    (own ? (r.assistantId ? "" : avatar(m.author, "self"))
+      : desk.face(m.author, m.assistantId || r.assistantId || (m.relatedTask && findTask(m.relatedTask)?.assistant))) +
     '<div class="msgbody"><div class="byline"><b>' +
     esc(m.author) +
     "</b><time>" +
@@ -566,7 +591,7 @@ function message(m) {
       ib("more", "更多", "mail.message", m.id) +
       "</div>" : "") +
     "</div>" +
-    (parent
+    (parent && !(m.teamSummary || runFromSameGroup(parent, m)) && !((parent === previous && (m.quickReply || parent.answered || (r.assistantId && !delivery && !m.authorId))) || m.answered)
       ? button(
           icon("reply") + " " + esc(visibleMessageBody(parent).slice(0, 68)),
           "jump",
@@ -595,7 +620,10 @@ function message(m) {
         button(icon("clip") + " " + esc(doc(key)?.title || "资料"), "doc", key),
       )
       .join("") +
-    (assigned[0]?.channelRole ? assigned.reverse() : assigned).map(taskCard).join("") +
+    (assigned[0]?.channelRole ? assigned.reverse() : assigned).map(t => activityUI.current(t, "main")).join("") +
+    (replies > 1 || assigned.length || m.teamRun
+      ? button(icon("chat") + (replies > 0 ? replies + " 条回复" : "打开话题"), "thread", m.id, "textbtn open-topic")
+      : "") +
     (handoff ? button(icon("agents") + (handoff.draft ? " 邀请另一位助手复核" : " 交给助手"),
       "channel-handoff", m.id, "contextchip") : "") +
     teamActions.card(r,m) +
@@ -654,11 +682,16 @@ function pickAssistant() {
 function chatView() {
   const r = room(),
     visibleMessages = r.messages.filter((m) => !m.deleted),
+    topics = roomThreads(r).threads,
     inputDocs = selectedDocs(),
     a = assistant(r.assistantId),
     parent = r.messages.find((m) => m.id === replyId);
   const returnChannel = assistantEntry?.space === S().id && assistantEntry.target === r.id &&
     S().channels.find((channel) => channel.id === assistantEntry.source);
+  const pending = a && state.actorRole !== "viewer"
+    ? S().tasks.filter(t => t.channel === r.id && t.status === "waiting" && t.question && t.question.kind !== "handoff"
+      && visibleMessages.some(m => m.id === t.origin && m.task && !m.withdrawn))
+    : [];
   const showAssistantEntry = !visibleMessages.length && !a && !r.team && state.actorRole !== "viewer";
   if (messageView().page !== "room") return mailboxPage();
   const v = messageView();
@@ -687,8 +720,8 @@ function chatView() {
   return (
     head(
       r.name,
-      r.team ? "总控 · " + (assistant(r.team.lead)?.name || "待选择") + "　" + r.team.assistants.length + " 位助手" :
-        a ? "私信 · " + a.role : "频道 · 直接发送给成员，@ 助手请它回答",
+      r.team ? r.team.assistants.length + " 位助手 · " + (assistant(r.team.lead)?.name || "总控") + "负责汇总" :
+        a ? "私信 · " + (a.engine === "local" ? "本地归档" : engineNames[a.engine] || "助手") : "频道 · 直接发送给成员，@ 助手请它回答",
       (r.team ? ib("members", "群成员", "crew-edit") : "") +
       (returnChannel ? button("返回原频道", "assistant-return", returnChannel.id, "textbtn") : "") +
         (v.unreadStart ? button("跳到未读", "jump", v.unreadStart, "textbtn") : "") +
@@ -716,7 +749,7 @@ function chatView() {
               (v.unreadStart === m.id
                 ? '<div class="maildivider">未读消息</div>'
                 : "") +
-              message(m),
+              message(m, visibleMessages[i - 1], topics),
           )
           .join("")
       : empty(
@@ -735,6 +768,8 @@ function chatView() {
     "</section>" +
     '<form class="composer" id="composer">' +
     licenseUI.banner() +
+    (pending.length === 1 && !parent
+      ? button(icon("reply") + " 回到待答复的问题", "question.focus", pending[0].id, "textbtn question-jump") : "") +
     (parent
       ? '<div class="contextchip">回复 ' +
         esc(parent.body.slice(0, 45)) +
@@ -751,7 +786,7 @@ function chatView() {
     (a
       ? (returnChannel || !visibleMessages.length
         ? "用一句话告诉" + esc(a.name) + "你想做什么…"
-        : "问问职责、说「找回上周那份方案」，或交给" + esc(a.name) + "一件事…")
+        : "给" + esc(a.name) + "发消息…")
       : r.team ? "写下需求，点「安排分工」。只发群消息按 Enter…" : "给频道发消息，或 @ 一位助手提问…") +
     '">' +
     esc(drafts.get(r.id) || "") +
@@ -1398,8 +1433,11 @@ function render() {
   const oldId = active?.dataset.id ?? "";
   const reference = $("#main .session-reference");
   const referenceScroll = reference?.scrollTop || 0;
-  const logs = new Map([...document.querySelectorAll("#main .turn-activity")].map((el) => [el.dataset.logView, el.open]));
+  const logs = new Map([...document.querySelectorAll("#main .turn-activity, #inspect .turn-activity")].map((el) => [el.dataset.logView, el.open]));
   const focusedLog = active?.closest(".turn-activity")?.dataset.logView;
+  const priorThread = $(".threadpane");
+  const priorOffset = priorThread?.scrollTop;
+  const threadAtEnd = priorThread && priorThread.scrollHeight - priorOffset - priorThread.clientHeight < 30;
   const area = $(".scrollarea"),
     prevScroll = area?.scrollTop || 0,
     atEnd = area && area.scrollHeight - area.clientHeight - prevScroll < 50;
@@ -1477,10 +1515,14 @@ function render() {
           ? prevScroll
           : 0;
   if (same) {
-    for (const el of document.querySelectorAll("#main .turn-activity")) {
+    for (const el of document.querySelectorAll("#main .turn-activity, #inspect .turn-activity")) {
       if (logs.has(el.dataset.logView)) el.open = logs.get(el.dataset.logView);
-      if (el.dataset.logView === focusedLog) el.querySelector("summary").focus({ preventScroll: true });
+      if (el.dataset.logView === focusedLog && active?.tagName === "SUMMARY")
+        el.querySelector("summary").focus({ preventScroll: true });
     }
+    const pane = $(".threadpane");
+    if (pane) pane.scrollTop = priorThread?.dataset.root === messageView().thread && !threadAtEnd
+      ? priorOffset : pane.scrollHeight;
     const nextReference = $("#main .session-reference");
     if (reference && nextReference?.dataset.peer === reference.dataset.peer)
       nextReference.scrollTop = referenceScroll;
@@ -2221,6 +2263,16 @@ async function act(name, id) {
       if (d.open) d.close();
       return;
     }
+    case "question.focus": {
+      const control = document.querySelector('#main .chat-question form[data-task="' + CSS.escape(id) + '"] :is(textarea,select)');
+      control?.scrollIntoView({ block: "center" });
+      control?.focus();
+      return;
+    }
+    case "thread.locate":
+      await mailAction("mail.closeThread", id);
+      jump(id);
+      return;
     case "thread": {
       messageView().thread = roomThreads(r).rootOf.get(id);
       showInspect = true;
@@ -3121,33 +3173,24 @@ function renderThreadDock() {
     '<div class="inspecthead"><b>消息话题</b>' +
     ib("close", "关闭话题", "mail.closeThread", key) +
     "</div>" +
-    '<div class="threadpane"><small>' +
-    esc(r.name) +
-    " · " +
-    (rows.length - 1) +
-    " 条回复</small>" +
-    rows
-      .map(
-        (m) => {
-          const delivery = messageDelivery(m);
-          return '<article class="threadmsg" id="thread-msg-' + esc(m.id) + '"><b>' +
-          esc(m.author) +
-          "</b> <time>" +
-          time(m.at) +
-          '</time>' +
-          (delivery ? bubble({ id: "thread-" + m.id, body: delivery.body }) + deliveryCard(delivery) :
-            '<p class="prose">' + esc(m.body) + '</p>') +
-          conversationLinks(m) +
-          (m.docs || [])
-            .map((id) => button(esc(doc(id)?.title || "资料"), "doc", id))
-            .join("") +
-          "</article>";
-        },
-      )
-      .join("") +
-    '<form id="threadForm"><label>回复话题<textarea id="threadReply" rows="3" required>' +
+    '<div class="threadpane" data-root="' + esc(key) + '"><small>' +
+    esc(r.name) + " · " + (rows.length - 1) + " 条回复</small>" +
+    rows.map((m, index) => {
+      const delivery = messageDelivery(m);
+      const face = isOwn(m, messageReader()) ? avatar(m.author, "self") :
+        desk.face(m.author, m.assistantId || findTask(m.relatedTask)?.assistant || r.assistantId);
+      return '<article class="threadmsg" id="thread-msg-' + esc(m.id) + '">' +
+        '<div class="thread-by">' + face + '<b>' + esc(m.author) + '</b><time>' + time(m.at) +
+        '</time>' + (!index ? button("回到原消息","thread.locate",m.id,"textbtn") : "") + '</div>' +
+        renderChatResult(m,delivery,"thread") +
+        (m.docs || []).map(id => button(esc(doc(id)?.title || "资料"), "doc", id)).join("") +
+        assignedTo(m).map(t => activityUI.current(t,"thread")).join("") +
+        (m.teamRun || m.teamSummary ? teamActions.card(r,m,"thread") : "") +
+        '</article>';
+    }).join("") +
+    '</div><form id="threadForm"><label>回复话题<textarea id="threadReply" rows="2" required>' +
     esc(drafts.get(draftKey) || "") +
-    '</textarea></label><div id="threadReplyMentions" class="checks" aria-label="提及助手" hidden></div><button class="btn primary">回复</button></form></div>';
+    '</textarea></label><div id="threadReplyMentions" class="checks" aria-label="提及助手" hidden></div><button class="btn primary">回复</button></form>';
   const el = $("#threadReply");
   el.oninput = () => drafts.set(draftKey, el.value);
   $("#threadForm").onsubmit = async (e) => {
@@ -3491,6 +3534,32 @@ document.addEventListener("change", (e) => {
       e.target.value === "steer"
         ? (task().engine === "codex" ? "运行中可将补充送入当前轮次" : "优先处理补充要求，保留当前轮次")
         : "本轮结束后按顺序执行";
+});
+const answering = new Set();
+function rememberAnswer(event) {
+  const key = event.target.form?.dataset.answer;
+  if (key) drafts.set("answer:" + key, event.target.value);
+}
+document.addEventListener("input", rememberAnswer);
+document.addEventListener("change", rememberAnswer);
+document.addEventListener("submit", async event => {
+  const form = event.target;
+  const key = form.dataset.answer;
+  if (!key) return;
+  event.preventDefault();
+  const text = form.elements[0].value.trim();
+  if (!text || answering.has(key)) return;
+  answering.add(key);
+  form.querySelector("button").disabled = true;
+  try {
+    await cmd("task.answer", { id:form.dataset.task, question:key, text, inChat:true });
+    drafts.delete("answer:" + key);
+  } catch (error) {
+    toast(error.message);
+    form.querySelector("button").disabled = false;
+  } finally {
+    answering.delete(key);
+  }
 });
 let sending = false;
 document.addEventListener("submit", async (e) => {

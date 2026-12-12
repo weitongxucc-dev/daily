@@ -398,7 +398,11 @@ export function runCommand(state, op, p, requireExecution) {
     const docs = [...new Set(p.docs || [])].map((key) => find(s.docs, key));
     const text = string(p.text || (docs.length ? "整理所附资料" : ""), "消息");
     const { actions, clarify, missingProgress } = chatPlan(s, room, reply, text, docs.length > 0, actor);
-    if (actions.some((a) => !a.profile && !a.lookup && !a.progress)) requireExecution?.();
+    if (actions.some(a => !a.instant && !a.lookup && !a.progress)) {
+      check(!actions.some(a => !a.instant && !a.lookup && !a.progress && a.task?.status === "waiting"),
+        "助手在等你的决定，请在问题下方答复后继续。");
+      requireExecution?.();
+    }
     const entry = message(room, text, p.actorName || "我", {
       authorId: actor, docs: docs.map((d) => d.id), ...(reply && { reply: reply.id }),
     });
@@ -406,13 +410,13 @@ export function runCommand(state, op, p, requireExecution) {
       message(room, "这条话题有多位助手在处理。请 @ 要补充要求的助手。", "工作台", { reply: entry.id });
     }
     if (missingProgress) message(room, progressBody(null), "工作台", { reply: entry.id, progressReply: true });
-    for (const { assistant, profile, prompt, task, lookup, progress } of actions) {
+    for (const { assistant, instant, prompt, task, lookup, progress } of actions) {
       if (progress) {
         message(room, progressBody(task), assistant.name, {
           reply: entry.id, assistantId: assistant.id, progressReply: true, ...(task && { relatedTask: task.id }),
         });
-      } else if (profile) {
-        message(room, assistant.role, assistant.name, { reply: entry.id });
+      } else if (instant) {
+        message(room, instant, assistant.name, { reply: entry.id, assistantId: assistant.id, quickReply: true });
       } else if (lookup) {
         entry.lookupRequest = true;
         const hits = lookupSources(s, room, actor, lookup);
@@ -897,6 +901,17 @@ export function runCommand(state, op, p, requireExecution) {
         !t.question.options.length || t.question.options.includes(choice),
         "请选择卡片中的选项",
       );
+      // The inline form explicitly replies in the originating conversation.
+      if (p.inChat) {
+        const room = find(s.channels, t.channel);
+        const original = find(room.messages, t.origin);
+        const actor = p.actorId || "owner";
+        check(p.question === t.question.id && !original.withdrawn &&
+          (!room.team || room.team.members.includes(actor)), "原问题已变化，请刷新对话");
+        const ask = message(room, t.question.text, find(s.assistants, t.assistant).name,
+          { assistantId:t.assistant, reply:original.id, answered:true });
+        message(room, choice, p.actorName || "我", { authorId:actor, reply:ask.id });
+      }
       t.notes.push(t.question.text + " → " + choice);
       log(t, choice, "user");
       t.question = null;

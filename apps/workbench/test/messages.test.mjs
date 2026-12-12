@@ -150,7 +150,8 @@ test("能力简介使用真实岗位，不产生交付；私信执行和原话�
   const args = { space: space.id, channel: dm.id };
   const rejectExecution = () => { throw Error("需先激活"); };
   runCommand(db, "message.post", { ...args, text: "你能做什么？" }, rejectExecution);
-  assert.equal(dm.messages.at(-1).body, space.assistants[0].role);
+  assert.ok(dm.messages.at(-1).body.includes(space.assistants[0].role));
+  assert.match(dm.messages.at(-1).body, /例如/);
   assert.equal(space.docs.length, 0);
   assert.equal(space.tasks.length, 0);
   assert.throws(() => runCommand(db, "message.post", { ...args, text: "交付周报" }, rejectExecution), /激活/);
@@ -406,4 +407,52 @@ test("频道资料按频道和最近来源去重，并在撤回或取消置顶�
     ["https://example.com/a"],
   );
   assert.equal(shared().media[0].message.id, "1");
+});
+
+
+test("私信残句和归档帮助不执行，附有材料的短要求仍可派发", () => {
+  const { db, space } = fixture();
+  const dm = space.channels[1];
+  const args = {space:space.id,channel:dm.id};
+  const reject = () => { throw Error("不可执行"); };
+  for (const text of ["的", "你好", "在吗？"]) {
+    runCommand(db, "message.post", {...args,text}, reject);
+    assert.ok(dm.messages.at(-1).quickReply);
+  }
+  const local = space.assistants.find(a=>a.engine==="local");
+  const room = space.channels.find(c=>c.assistantId===local.id);
+  runCommand(db,"message.post",{...args,channel:room.id,text:"你能做什么"},reject);
+  assert.match(room.messages.at(-1).body,/点输入框下的「＋」/);
+  assert.equal(space.tasks.length,0);
+  const doc = runCommand(db,"doc.save",{space:space.id,title:"读书会",body:"准备书签"});
+  assert.throws(() => runCommand(db,"message.post",{...args,text:"的",docs:[doc]},reject),/不可执行/);
+});
+
+test("群里点名后从话题继续同一个助手，待答复时不把回答吞成备注", () => {
+  const { db, space } = fixture();
+  const [a,b] = space.assistants;
+  const cmd = (op, p) => runCommand(db,op,{space:space.id,...p});
+  const channel = cmd("team.create",{name:"策划",assistants:[a.id,b.id],lead:a.id,members:[]});
+  const id = cmd("message.post",{channel,text:"@" + a.name + " 查两份通知"});
+  const room = space.channels.find(c=>c.id===channel);
+  const task = space.tasks[0];
+  task.privateOwner = room.privateOwner;
+  room.messages[0].privateOwner = room.privateOwner;
+  task.status = "waiting";
+  task.question = {id:"q1",text:"先看哪一篇？",options:["初稿","复稿"]};
+  assert.throws(()=>cmd("message.post",{channel,reply:id,text:"复稿"}),/答复/);
+  assert.deepEqual(task.notes,[]);
+  const answer = {id:task.id,text:"复稿",inChat:true,question:"q1"};
+  const previous = room.messages.length;
+  assert.throws(()=>cmd("task.answer",{...answer,question:"q2"}),/更新/);
+  assert.throws(()=>cmd("task.answer",{...answer,text:"其他"}),/选项/);
+  assert.equal(room.messages.length,previous);
+  cmd("task.answer",answer);
+  assert.equal(task.status,"queued");
+  assert.equal(room.messages.at(-1).body,"复稿");
+  assert.equal(roomThreads(room).rootOf.get(room.messages.at(-1).id),id);
+  assert.throws(()=>cmd("task.answer",answer),/已经处理/);
+  cmd("message.post",{channel,reply:id,text:"只看周三"});
+  assert.equal(space.tasks.length,1);
+  assert.equal(task.notes.at(-1),"只看周三");
 });

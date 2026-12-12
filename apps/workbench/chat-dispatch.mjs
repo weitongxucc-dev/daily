@@ -33,11 +33,13 @@ function threadTasks(space, room, reply, actor) {
   if (!reply) return [];
   const messages = new Map(room.messages.map((m) => [m.id, m]));
   const seen = new Set();
+  const inScope = owner => !owner || owner === actor ||
+    (room.team?.members.includes(actor) && owner === room.privateOwner);
   for (let m = reply; m && !seen.has(m.id); m = messages.get(m.reply)) {
     seen.add(m.id);
-    if (m.privateOwner && m.privateOwner !== actor) break;
+    if (!inScope(m.privateOwner) || m.withdrawn) break;
     const tasks = space.tasks.filter((t) =>
-      t.channel === room.id && (!t.privateOwner || t.privateOwner === actor) &&
+      t.channel === room.id && inScope(t.privateOwner) &&
       (t.origin === m.id || t.id === m.relatedTask || t.id === m.task));
     if (tasks.length) return tasks;
   }
@@ -116,6 +118,21 @@ export function lookupSources(space, room, actor, query, now = new Date()) {
   return hits.sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 8);
 }
 
+// Keep short, deterministic help out of the execution queue.
+function quickReply(assistant, prompt, profile) {
+  if (profile) {
+    if (assistant.engine === "local")
+      return "我能把你选的材料整理成一份带出处的文档。\n\n点输入框下的「＋」选资料，再告诉我要保留什么。比如「把这两次会议的决定和待办整理到一起」。\n\n我在本机归档，不会联网查资料或替你判断。";
+    const example = /写作|文案/.test(assistant.name) ? "把这段话改成一封简短的客户邮件" :
+      /研究|取证/.test(assistant.name) ? "对照这两份记录，列出矛盾的地方并标明出处" : "根据这份材料，列出能确定的事和还需要我补充的内容";
+    return assistant.role + "\n\n可以直接告诉我想拿到什么，例如「" + example + "」。有材料可以点「＋」一起发给我。";
+  }
+  if (/^(?:的|了|呃|额|嗯|啊|在吗|你好|您好|嗨|hi|hello)[！!，,。.？?…\s]*$/iu.test(prompt))
+    return assistant.engine === "local" ? "想整理哪份材料？点「＋」选好资料，再告诉我要保留哪些内容。" :
+      "我在。想让我帮你做什么？发一句完整的要求就行。";
+  return "";
+}
+
 export function chatPlan(space, room, reply, text, hasDocs, actor) {
   if (!hasDocs && /^(?:[\p{Extended_Pictographic}\p{Emoji_Modifier}\u200d\ufe0f\s])+$/u.test(text))
     return { actions: [], clarify: false };
@@ -164,7 +181,8 @@ export function chatPlan(space, room, reply, text, hasDocs, actor) {
     const prompt = separate ? own : (spans.length === 1 && !text.slice(0, spans[0].start).trim() && own ? own : text);
     const profile = !hasDocs && /^(?:请问[，,\s]*)?(?:你能做什么|你能帮我做什么|你会做什么|你负责什么|你的职责是什么|你是谁|介绍一下自己|what can you do)[？?。!！\s]*$/iu.test(prompt);
     const task = active.find((t) => t.assistant === assistant.id);
-    return { assistant, prompt, profile, task, lookup: !hasDocs && lookupRequest(prompt) };
+    const instant = !hasDocs && (profile || (!task && !reply)) ? quickReply(assistant, prompt, profile) : "";
+    return { assistant, prompt, instant, task, lookup: !hasDocs && lookupRequest(prompt) };
   });
   return { actions, clarify: false };
 }

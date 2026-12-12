@@ -103,9 +103,16 @@ export function createShell({
         const m = c.messages.at(-1);
         const original = c.team && m && !m.withdrawn &&
           (m.teamRun ? m : m.reply && c.messages.find(row => row.id === m.reply && !row.withdrawn));
+        const taskId = m && !m.withdrawn && (m.relatedTask || m.task);
+        const current = taskId && S().tasks.find(t => t.channel === c.id && t.id === taskId);
+        const draft = m?.artifact && !m.withdrawn && S().docs.find(d => d.id === m.artifact && !d.deletedAt);
+        const preview = current?.status === "waiting" ? "待答复 · " + (current.question?.text || "需要确认") :
+          current?.status === "running" ? "处理中 · " + current.title :
+          current?.status === "queued" ? "排队中 · " + current.title :
+          draft?.body?.slice(0,140).replace(/^#+\s*/,"").replace(/\s+/g," ");
         const desc = original?.teamRun && (m === original || m.relatedTask)
           ? teamStatus(original.teamRun.status) + " · " + original.body
-          : m?.body ||
+          : preview || m?.body ||
             S().assistants.find((a) => a.id === c.assistantId)?.role ||
             (c.team ? "协作群 · " + c.team.assistants.length + " 位助手" : "频道");
         return (
