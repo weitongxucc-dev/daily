@@ -322,10 +322,12 @@ try {
   await btn("打开文件详情").click();
   await openDocumentTools();
   await download("导出 Word 文档", ".docx");
-  await submit("专注模式");
-  await submit("退出专注");
-  await openDocumentTools();
-  await submit("审阅原文");
+  const focus = reader.getByRole("button", { name: "专注", exact: true });
+  await focus.click();
+  assert.equal(await focus.getAttribute("aria-pressed"), "true");
+  await focus.click();
+  assert.equal(await focus.getAttribute("aria-pressed"), "false");
+  await submit("评论");
   await page.locator("#dfSource").evaluate((el) => el.setSelectionRange(1, 4));
   await dialog.getByLabel("审阅意见").fill("请核对这段证据");
   await submit("保存选段意见");
@@ -334,8 +336,7 @@ try {
   await submit("关闭");
   if (await reader.isVisible()) await reader.getByRole("button",{name:"关闭预览"}).click();
   await btn("打开文件详情").click();
-  await openDocumentTools();
-  await submit("审阅原文");
+  await submit("评论");
   await submit("用选段佐证问题");
   await submit("加入证据");
   await dialog.waitFor({ state: "hidden" });
