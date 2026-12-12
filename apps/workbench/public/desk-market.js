@@ -87,6 +87,8 @@ const directory = directoryRows.map(
   }),
 );
 const findRole = (id) => roles.find((r) => r.id === id);
+// The catalog index determines existing avatars. Only reorder the market shelf.
+const roleShelf = [...new Set([...teams.flatMap(t => t.roleIds), ...roles.map(r => r.id)])].map(findRole);
 const isMatch = (query, ...fields) =>
   fields
     .join(" ")
@@ -398,8 +400,9 @@ export function createMarketPages(ctx) {
     const v = viewState();
     const cards =
       v.members === "roles"
-        ? roles
-            .filter((r) => isMatch(v.teamQuery, r.name, r.role))
+        ? roleShelf
+            .filter((r) => isMatch(v.teamQuery, r.name, r.role,
+              ...teams.filter(t => t.roleIds.includes(r.id)).map(t => t.name)))
             .map(roleCard)
         : teams
             .filter((t) =>

@@ -103,7 +103,6 @@ export function space(name) {
   };
   initializeLoops(result);
   initializeGraph(result);
-  installTemplates(result, "team", "fde", "codex");
   return result;
 }
 export function initial() {
@@ -263,7 +262,7 @@ function installTemplates(space, kind, templateId, runner, actor) {
     if (installedRole(space, template)) continue;
     const a = assistant(template.name, template.role, runner);
     a.marketRole = template.id;
-    if (actor) recordProfileChange(a, ["从助手市场添加"], actor);
+    recordProfileChange(a, ["从助手市场添加"], actor);
     space.assistants.push(a);
     space.channels.push(channel(a.name, a.id));
   }

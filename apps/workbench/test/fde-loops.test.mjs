@@ -278,7 +278,7 @@ test("任意消息保留来源引用，私信线索限定给当前成员，共�
   cmd("message.toLoop", { id: sharedMessage, channel, to: id });
   assert.equal(loop.intakeMessages.length, 2);
   assert.deepEqual(scopedSpace(space, "teammate").loops[0].intakeMessages.map((entry) => entry.source.id), [sharedMessage]);
-  const assistant = space.assistants.find((a) => a.marketRole === "fde-lead").id;
+  const assistant = cmd("assistant.installMarket", { kind: "role", id: "fde-lead", engine: "codex" });
   const task = cmd("loop.startSession", { id, channel, assistant, text: "列出采集卡" });
   assert.deepEqual(loop.linkedSessionIds, [task]);
   assert.equal(space.tasks[0].fde.intakeMessages[0].source.id, sharedMessage);
