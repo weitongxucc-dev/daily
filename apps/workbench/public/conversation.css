@@ -52,8 +52,18 @@
 .run-line .botface, .thread-by :is(.avatar,.botface) { width:22px; height:22px; font-size:12px; }
 .run-line .textbtn, .thread-by .textbtn { color:var(--accent); }
 .chat-trace { margin:2px 0 4px; color:var(--mute); font-size:var(--type-secondary); }
-.chat-trace summary { cursor:pointer; width:fit-content; }
-.chat-trace summary:hover { color:var(--ink); }
+.trace-button { display:inline-flex; align-items:center; gap:7px; background:none; color:var(--mute); font:inherit; font-size:12px; border:0; padding:3px 0; cursor:pointer; }
+.trace-button:hover,.trace-button[aria-expanded=true] { color:var(--ink); }
+.trace-button[aria-expanded=false] + .trace-log { display:none; }
+.trace-state { width:7px; height:7px; border-radius:50%; background:currentColor; opacity:.58; }
+.trace-count { border-left:1px solid var(--border); padding-left:7px; }
+.trace-state.working { color:var(--accent); opacity:1; }
+.answer-stream:not(:empty) { margin:6px 0 8px 29px; white-space:pre-wrap; font-size:var(--type-reading); line-height:1.75; overflow-wrap:anywhere; }
+.answer-stream:not(:empty)::after { content:""; display:inline-block; height:1em; width:2px; background:var(--accent); vertical-align:text-bottom; margin-left:3px; }
+@media (prefers-reduced-motion:no-preference) {
+  .trace-state.working, .answer-stream:not(:empty)::after { animation:answering 1.2s ease-in-out infinite alternate; }
+}
+@keyframes answering { to { opacity:.28; } }
 .chat-trace ol { margin:4px 0 4px 4px; padding:0 0 0 10px; list-style:none; border-left:1px solid var(--border); }
 .chat-trace li { line-height:1.8; overflow-wrap:anywhere; }
 .chat-trace time { margin-inline-end:10px; }
@@ -157,7 +167,6 @@
   #messageMenu .reactionbar button:hover { transform:translateY(-2px) scale(1.1); }
 }
 
-#dialog:has(#uploadPreview) { width:min(850px,94vw); }
 #uploadPreview { overflow:auto; margin-top:12px; min-height:110px; max-height:65vh; }
 #uploadPreview [data-upload-body] { overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.7; font-size:var(--type-reading); }
 #uploadPreview table { border-collapse:collapse; min-width:100%; font-size:var(--type-ui); }
@@ -169,7 +178,6 @@
   #main .timeline .message .msgtools > button, #inspect .threadmsg .msgtools { pointer-events:auto; }
 }
 
-#dialog:has(#copyEditor) { width:min(880px,94vw); max-width:94vw; }
 #copyTools { display:flex; gap:4px; align-items:center; margin-top:12px; flex-wrap:wrap; }
 #copyTools .textbtn { margin-left:auto; }
 #copyTools .btn { font-size:var(--type-secondary); padding:4px 9px; }

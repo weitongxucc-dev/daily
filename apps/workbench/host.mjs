@@ -251,6 +251,22 @@ async function run(sid, tid, pendingItem, reviewId) {
     if (!executionAvailable()) return;
     const freshDirectory = restricted ? mkdtempSync(join(tmpdir(), "daily-reauthorized-")) : null;
     if (restricted) t.repository = null;
+    // Ephemeral preview for local readers only. Durable state contains final deliveries only.
+    let previewTimer, partial = "";
+    function onText(chunk, reset) {
+      if (controller.signal.aborted || originalsOnly || t.diagnostic || t.fde || t.delegatedItem || t.revokedInputs?.length) return;
+      if (reset) partial = "";
+      if (partial.length < 200000) partial += chunk;
+      if (!previewTimer) previewTimer = setTimeout(() => {
+        previewTimer = null;
+        if (controller.signal.aborted || running.get(tid) !== controller) return;
+        // Questions, handoffs and multi-file envelopes must not flash as raw JSON.
+        const plain = partial.trimStart();
+        controller.answer = !plain || /^(?:[{\x60<]|\[\s*(?:$|[{"\[]))/.test(plain) ? "" : partial.slice(0,200000);
+        for (const res of clients) if (res.localPreview && !res.writableNeedDrain)
+          res.write("event: answer\ndata: update\n\n");
+      }, 90);
+    }
     let body, budgetStopped = false,
       measured = false,
       engineCompleted = false;
@@ -294,6 +310,7 @@ async function run(sid, tid, pendingItem, reviewId) {
             updateMeasurement(current, epoch, reading, rates),
           ),
         t.delegatedItem || t.channelRole || restricted ? null : graphSnapshot(s),
+        onText,
       );
       if (originalsOnly && t.engine !== "local" && containsModelAction(readDelivery(body).body)) throw Error(originalReplyFailed);
       engineCompleted = true;
@@ -307,6 +324,8 @@ async function run(sid, tid, pendingItem, reviewId) {
       });
       throw error;
     } finally {
+      clearTimeout(previewTimer);
+      delete controller.answer;
       if (measured)
         metering((current) =>
           endMeasurement(
@@ -1331,7 +1350,14 @@ async function handle(req, res, paired = false) {
         localClient: !paired,
         pairingEnabled: !paired && Boolean(pairing),
       });
+    if (req.method === "GET" && path === "/api/live-answers" && !paired) {
+      const space = visibleSpaces.find(s => s.id === url.searchParams.get("space"));
+      res.setHeader("Cache-Control", "no-store");
+      return json(res, 200, (space?.tasks || []).filter(t => t.status === "running" && running.get(t.id)?.answer &&
+        !t.revokedInputs?.length).map(t => ({id:t.id, epoch:t.epoch, text:running.get(t.id).answer})));
+    }
     if (req.method === "GET" && path === "/api/events") {
+      res.localPreview = !paired;
       res.writeHead(200, {
         "content-type": "text/event-stream",
         connection: "keep-alive",

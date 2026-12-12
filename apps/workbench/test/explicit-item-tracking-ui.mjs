@@ -25,11 +25,11 @@ async function itemList(page) {
 }
 
 async function openDelivery(page, link, version) {
-  const dialog = page.getByRole("dialog");
+  const dialog = page.locator("#readerDock");
   await link.click();
   await dialog.locator(".docmeta").getByText(`第 ${version} 稿`, { exact: false }).waitFor();
-  await dialog.locator("#documentPreview").getByText(evidence, { exact: false }).first().waitFor();
-  await dialog.locator('[data-act="dismiss"]').first().click();
+  await page.locator("#readerDock").locator("#documentPreview").getByText(evidence, { exact: false }).first().waitFor();
+  await page.locator("#readerDock").locator('[data-act="reader.close"]').first().click();
   await dialog.waitFor({ state: "hidden" });
 }
 
@@ -80,7 +80,7 @@ try {
   await rail(owner, "chat").click();
   await side.getByRole("button", { name: /工作频道/ }).first().click();
   await source.hover();
-  await action(source, "thread", origin).click();
+  await source.getByRole("button",{name:"在话题中回复",exact:true}).click();
   const thread = owner.locator(".threadpane");
   await openDelivery(owner, action(thread, "doc", draft), 2);
   await button(owner, "关闭话题").click();

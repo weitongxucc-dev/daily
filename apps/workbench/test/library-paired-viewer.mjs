@@ -41,10 +41,14 @@ try {
   await results.getByText("匹配 1 项资料").waitFor();
   const row = results.locator('[data-act="files.open"][data-id="' + draft + '"]');
   await row.click();
-  await button(dialog, "标为定稿").click();
+  const reader = page.locator("#readerDock");
+  await reader.locator(".reader-controls summary").first().click();
+  await button(reader, "标为定稿").click();
   await button(dialog, "确认定稿").click();
-  await dialog.getByText(/定稿 v1/).first().waitFor();
-  await button(dialog, "关闭").click();
+  await dialog.waitFor({state:"hidden"});
+  await reader.locator(".reader-controls summary").first().click();
+  await reader.getByText(/定稿 v1/).first().waitFor();
+  await button(reader, "关闭预览").click();
   await h.command("member.save", { id: member, name: "复核人", role: "viewer" });
   await page.reload();
   await page.locator('#rail [data-id="docs"]').click();
@@ -55,8 +59,9 @@ try {
   assert.ok(!projected.spaces[0].docs.some(d => d.id === privateDraft));
   assert.ok(!projected.spaces[0].tasks.some(t => t.id === privateTask));
   await row.click();
-  assert.equal(await button(dialog, "标为定稿").count(), 0);
-  await button(dialog, "打开来源会话").click();
+  await reader.locator(".reader-controls summary").first().click();
+  assert.equal(await button(reader, "标为定稿").count(), 0);
+  await button(reader, "打开来源会话").click();
   await page.locator("#main").getByText("共享复核稿", { exact: true }).first().waitFor();
   const status = await page.evaluate(async ({space, id}) => (await fetch("/api/command", {
     method: "POST", headers: { "content-type": "application/json" },

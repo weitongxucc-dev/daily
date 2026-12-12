@@ -46,3 +46,18 @@ test("Claude 跳过无效或过长的记录，从独立 result 取完整交付�
   );
   assert.throws(() => fail.finish(), /未完成/);
 });
+
+test("Claude 增量只取当前助手的公开正文，不投送推理、工具或子助手内容",()=>{
+  const chunks=[];
+  const parser=engineEvents("claude",()=>{},()=>{},value=>chunks.push(value));
+  for(const [type,text,parent_tool_use_id] of [
+    ["thinking_delta","hidden"],["input_json_delta","input"],["text_delta","sub","tool"],
+    ["text_delta","春"],["text_delta","天"]
+  ]) {
+    const line=JSON.stringify({type:"stream_event",parent_tool_use_id,
+      event:{type:"content_block_delta",delta:{type,text}}});
+    parser.push(line.slice(0,20));
+    parser.push(line.slice(20)+"\n");
+  }
+  assert.deepEqual(chunks,["春","天"]);
+});

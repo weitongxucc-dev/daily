@@ -153,6 +153,7 @@ let skillShelf = false;
 const managesSkills = () =>
   ["owner", "admin"].includes(state.actorRole || "owner");
 const messageViews = new Map();
+let answers = [], answerSequence = 0;
 const messageReader = () => state.actorId || "owner";
 function messageView() {
   if (!messageViews.has(sid))
@@ -1442,6 +1443,9 @@ function render() {
   const key = [sid, tab, roomId, tid, messageView().page].join("|"),
     same = render.last === key;
   render.last = key;
+  if (answers?.length) answers = answers.filter(a=>S().tasks.some(t=>t.id===a.id && t.status==="running" && t.epoch===a.epoch && !t.revokedInputs?.length));
+  if (reading && (reading.context !== readerContext() || !doc(reading.id) || doc(reading.id).deletedAt))
+    closeReader(false);
   const shell = $("#shell");
   shell.dataset.place = tab;
   const panel = desk.picked(tab);
@@ -1495,6 +1499,7 @@ function render() {
   }
   renderThreadDock();
   toolsUI.refresh();
+  paintAnswers();
   bubbleObserver.disconnect();
   for (const body of document.querySelectorAll(".bubble-frame > .markdownPreview"))
     bubbleObserver.observe(body);
@@ -1515,7 +1520,10 @@ function render() {
           : 0;
   if (same) {
     for (const el of document.querySelectorAll("#main .turn-activity, #inspect .turn-activity")) {
-      if (logs.has(el.dataset.logView)) el.open = logs.get(el.dataset.logView);
+      if (logs.has(el.dataset.logView)) {
+        el.open = logs.get(el.dataset.logView);
+        el.querySelector(".trace-button")?.setAttribute("aria-expanded",String(!!el.open));
+      }
       if (el.dataset.logView === focusedLog && active?.tagName === "SUMMARY")
         el.querySelector("summary").focus({ preventScroll: true });
     }
@@ -1601,9 +1609,84 @@ function jump(id) {
     (document.getElementById("thread-msg-" + id) || document.getElementById("msg-" + id))?.scrollIntoView({ block: "center" }),
   );
 }
+// Keep the reader mounted outside the live-updating message and thread trees.
+const readerPane = $("#readerDock");
+let reading;
+function readerContext() {
+  return [sid, messageReader(), state.actorRole, tab, roomId, tid].join("|");
+}
+function preserveTimeline(change) {
+  const list = $("#main .timeline");
+  const end = list && list.scrollHeight - list.clientHeight - list.scrollTop < 12;
+  const top = list?.getBoundingClientRect().top;
+  const anchor = !end && list && [...list.querySelectorAll("article")].find(el => el.getBoundingClientRect().bottom > top);
+  const y = anchor && anchor.getBoundingClientRect().top;
+  change();
+  if (end) list.scrollTop = list.scrollHeight;
+  else if (anchor) list.scrollTop += anchor.getBoundingClientRect().top - y;
+}
+function closeReader(restore = true) {
+  if (!reading) return;
+  const { trigger, threadTop } = reading;
+  reading = null;
+  preserveTimeline(() => {
+    readerPane.hidden = true;
+    readerPane.replaceChildren();
+    readerPane.classList.remove("df-focus");
+    delete $("#shell").dataset.reading;
+  });
+  const pane = $(".threadpane");
+  if (pane && threadTop != null) pane.scrollTop = threadTop;
+  if (restore) (trigger?.isConnected ? trigger : $("#draft"))?.focus({preventScroll:true});
+}
+function editInReader(title, html, submit, label) {
+  const original = readerPane.querySelector(".reader-scroll");
+  const heading = $("#readerTitle");
+  const priorTitle = heading.textContent;
+  const form = document.createElement("form");
+  form.id = "readerEditor";
+  form.innerHTML = html + '<footer><button type="button" class="btn">取消</button>' +
+    '<button type="submit" class="btn primary">' + esc(label) + '</button></footer>';
+  original.hidden = true;
+  heading.textContent = title;
+  readerPane.append(form);
+  form.querySelector("footer button").onclick = () => {
+    form.remove();
+    original.hidden = false;
+    heading.textContent = priorTitle;
+    original.querySelector('[data-act="reader.edit"]')?.focus({preventScroll:true});
+  };
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const send = form.querySelector("footer .primary");
+    if (send.disabled) return;
+    send.disabled = true;
+    try { await submit(new FormData(form)); }
+    catch (err) { form.querySelector("[data-form-error]").textContent = err.message; }
+    finally { send.disabled = false; }
+  };
+}
 function openDoc(id, recordingTask = "") {
   const d = doc(id);
-  if (!d) return toast("资料不存在");
+  if (!d || d.deletedAt) return toast("资料不存在");
+  if ($("#dialog").open) $("#dialog").close();
+  const show = (title, html) => {
+    const trigger = document.activeElement;
+    reading = { id, context: readerContext(), threadTop: reading?.threadTop ?? $(".threadpane")?.scrollTop,
+      trigger: readerPane.contains(trigger) ? reading?.trigger : trigger };
+    preserveTimeline(() => {
+      readerPane.classList.remove("df-focus");
+      readerPane.innerHTML = '<header><h2 id="readerTitle"></h2>' +
+        ib("close", "关闭预览", "reader.close") + '</header><div class="reader-scroll">' + html + '</div>';
+      readerPane.querySelector("#readerTitle").textContent = title;
+      readerPane.hidden = false;
+      $("#shell").dataset.reading = "true";
+      document.body.classList.remove("menuopen");
+    });
+    operations.reflectPermissions(readerPane);
+    readerPane.querySelector('[data-act="reader.close"]').focus({preventScroll:true});
+    return readerPane;
+  };
   if (d.blob) {
     const src = "/media/" + encodeURIComponent(d.id),
       mime = d.blob.mime;
@@ -1626,7 +1709,7 @@ function openDoc(id, recordingTask = "") {
             tag +
             ">"
           : "";
-    modal(
+    show(
       d.title,
       "<small>" +
         esc(({docx:"Word 文档",xlsx:"Excel 工作簿",pdf:"PDF 文档",md:"Markdown",txt:"文本文件",
@@ -1684,12 +1767,12 @@ function openDoc(id, recordingTask = "") {
         : button("本机发布", "publish", d.id)) +
       "</footer>";
   if (d.files?.length || /\.(?:md|markdown)$/i.test(d.title))
-    return openFileReader(d, { modal, meta, controls, canEdit: state.actorRole !== "viewer" });
-  modal(d.title,
+    return openFileReader(d, { show, meta, controls, canEdit: state.actorRole !== "viewer" });
+  show(d.title,
     '<div class="docmeta">' + meta +
     '</div><div id="documentPreview"></div><details><summary>Markdown 源文</summary><pre class="docbody">' +
     esc(d.body) + "</pre></details>" +
-    controls);
+    '<details class="reader-controls"><summary>文档操作</summary>' + controls + '</details>');
   $("#documentPreview").append(markdownPreview(d.body, (_,visibleRows) => ({visibleRows})));
 }
 function handoffMessage(r, id) {
@@ -1825,6 +1908,16 @@ function suggestMentions(box) {
   choices.hidden = !matches.length;
 }
 async function act(name, id) {
+  if (name === "trace.toggle") {
+    const control = document.getElementById(id);
+    if (!control) return;
+    const target = control.closest(".chat-trace");
+    target.open = !target.open;
+    control.setAttribute("aria-expanded",String(target.open));
+    return;
+  }
+  if (name === "reader.close") return closeReader();
+  if (reading && ["thread","desk.drawer","inspector"].includes(name)) closeReader(false);
   if (name === "retry-load") return connectWorkspace();
   if (name === "font.choose" && fontSizes.some(([size]) => size === id)) {
     localStorage.fontSize = id;
@@ -2268,12 +2361,12 @@ async function act(name, id) {
       const text = file ? file.text : source.body;
       if (!text || text.length > 200000) return toast("只支持编辑 20 万字以内的正文。");
       const space = S().id;
-      return editDraft({modal,esc,text,name:file?.path.split(/[\\/]/).at(-1) || source.title,
+      return editDraft({modal: editInReader,esc,text,name:file?.path.split(/[\\/]/).at(-1) || source.title,
         audience:source.privateOwner ? "副本保留原文的可见范围" : "副本在当前空间可见",
         save:async (title, body) => {
           if (S().id !== space || !doc(id)) throw Error("请重新打开原文再保存");
           const copy = await cmd("doc.save",{space,doc:id,title,body});
-          openDoc(copy);
+          if (reading?.id === id && S().id === space) openDoc(copy);
         }});
     }
     case "thread.quote":
@@ -3670,6 +3763,11 @@ document.addEventListener("keydown", (e) => {
     }
   }
   if (e.key === "Escape" && !$("#dialog").open) {
+    if (reading) {
+      e.preventDefault();
+      closeReader();
+      return;
+    }
     if (document.body.classList.contains("menuopen")) {
       document.body.classList.remove("menuopen");
       $("#main [data-act=sidebar]")?.focus();
@@ -3963,7 +4061,34 @@ setInterval(() => {
   if (!document.hidden) refreshLicense();
 }, 15_000);
 refreshLicense();
+
+function paintAnswers() {
+  for (const el of document.querySelectorAll("[data-answer-stream]")) {
+    const row = answers.find(a => a.id === el.dataset.answerStream && a.epoch === Number(el.dataset.epoch));
+    const list = el.closest(".timeline,.threadpane");
+    const tail = list && list.scrollHeight - list.clientHeight - list.scrollTop < 32;
+    el.textContent = row?.text || "";
+    const status = el.closest(".chat-run")?.querySelector(".trace-label");
+    if (status && row?.text) status.textContent = "正在撰写";
+    if (tail) list.scrollTop = list.scrollHeight;
+  }
+}
+async function receiveAnswer() {
+  if (!state?.localClient) return;
+  const space = sid, seq = ++answerSequence;
+  try {
+    const res = await fetch("/api/live-answers?space=" + encodeURIComponent(space), {cache:"no-store"});
+    if (!res.ok) return;
+    const data = await res.json();
+    if (space === sid && seq === answerSequence) {
+      answers = data;
+      paintAnswers();
+    }
+  } catch { /* reconnect and final state restore the reply */ }
+}
 const stream = new EventSource("/api/events");
+stream.addEventListener("answer", receiveAnswer);
+stream.addEventListener("open", receiveAnswer);
 const usage = usageUI({
   state: () => state,
   space: S,

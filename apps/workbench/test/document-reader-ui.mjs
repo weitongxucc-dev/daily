@@ -21,7 +21,7 @@ try {
   const body = "已写好一篇短文，请查看交付的文件。";
   const files = [
     { path: "demo.html", text: '<script>document.title="执行失败"</script><img src="/must-not-load">' },
-    { path: "报告/科学的春天.md", text: "# 科学的春天\r\n\r\n**第一章** 从观察出发。\r\n\r\n|季节|记录|\r\n|:---|---:|\r\n|春天|花开|\r\n\r\n```js\r\nconst x = 1;\r\n```\r\n\r\n## 向自然提问\r\n\r\n- 第一次观察\r\n- 第二次观察\r\n" },
+    { path: "报告/科学的春天.md", text: "# 科学的春天\r\n\r\n**第一章** 从观察出发。\r\n\r\n窗台上的第一片嫩叶是什么时候长出来的？我一直以为是在昨夜。翻开上周的观察本，才发现照片里的枝头，早已露出一点绿。\r\n\r\n同桌把花盆往窗边挪了半尺，又拿尺子量了量那株幼苗。我们商量好，往后每天同一时间，记下它的高度，再把天气写在旁边。\r\n\r\n|季节|记录|\r\n|:---|---:|\r\n|春天|花开|\r\n\r\n```js\r\nconst x = 1;\r\n```\r\n\r\n## 向自然提问\r\n\r\n- 第一次观察\r\n- 第二次观察\r\n" },
     { path: "另一篇.MD", text: "# 第二篇\n\n另一份正文。" },
     { path: "数据.txt", text: "这是文本文件。\n<iframe src='/must-not-load'></iframe>" }
   ];
@@ -44,9 +44,9 @@ try {
   const card = page.locator('#main [data-act="doc"][data-id="' + id + '"]').first();
   assert.match(await card.innerText(), /科学的春天\.md/);
   await card.click();
-  const dialog = page.locator("#dialog"), preview = dialog.locator("#documentPreview");
+  const dialog = page.locator("#readerDock"), preview = dialog.locator("#documentPreview");
   const select = dialog.locator("#documentReaderFile"), edit = dialog.getByRole("button", { name: "编辑副本" });
-  assert.equal(await dialog.locator("#dialogTitle").innerText(), "科学的春天.md");
+  assert.equal(await dialog.locator("#readerTitle").innerText(), "科学的春天.md");
   assert.equal(await select.inputValue(), "1");
   assert.equal(await preview.locator("h2").innerText(), "科学的春天");
   assert.equal(await preview.locator("li").count(), 2);
@@ -56,7 +56,25 @@ try {
   assert.ok(!((await dialog.innerText()).includes(body)));
   assert.ok(await edit.isVisible());
   assert.equal(await edit.getAttribute("data-id"), id);
-  assert.ok((await dialog.boundingBox()).width > 800);
+  const composer = page.locator("#draft");
+  assert.equal(await page.locator("dialog[open]").count(),0);
+  for (const width of [1500,1024,1400]) {
+    await page.setViewportSize({width,height:870});
+    await composer.waitFor();
+    const [box, input] = await page.evaluate(()=>["#readerDock","#draft"].map(selector=>document.querySelector(selector).getBoundingClientRect().toJSON()));
+    assert.ok(input && box && input.x + input.width <= box.x && box.width >= 380 && box.x+box.width<=width,JSON.stringify({input,box,width}));
+    assert.ok(await dialog.evaluate(d => d.scrollWidth <= d.clientWidth + 1));
+  }
+  await composer.fill("将第二段改得更简洁");
+  await dialog.getByRole("button",{name:"关闭预览"}).click();
+  assert.ok(await dialog.isHidden());
+  assert.equal(await composer.inputValue(),"将第二段改得更简洁");
+  await card.click();
+  await composer.fill("你能做什么");
+  await composer.press("Enter");
+  await page.locator("#main .message").filter({hasText:"你能做什么"}).first().waitFor();
+  assert.equal(await preview.locator("h2").innerText(),"科学的春天");
+  assert.ok(await composer.isEditable());
   if (process.env.DAILY_READER_SHOTS)
     await page.screenshot({path: join(process.env.DAILY_READER_SHOTS, "reader.png"), animations: "disabled"});
   async function download(index) {
@@ -100,6 +118,8 @@ try {
   await edit.click();
   const editor = dialog.locator("#copyEditor");
   await editor.waitFor();
+  assert.equal(await page.locator("dialog[open]").count(),0);
+  assert.ok(await composer.isEditable());
   await editor.locator("p").first().click();
   await page.keyboard.press("End");
   await page.keyboard.type(" Revised");

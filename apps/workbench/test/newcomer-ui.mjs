@@ -62,7 +62,7 @@ try {
   assert.equal(next.tasks[0].origin, task.origin);
   const revised = reply(next, dm.id, next.tasks[0]);
   await revised.locator('[data-act="doc"][data-id="' + next.tasks[0].versions.at(-1) + '"]').first().click();
-  assert.match(await dialog.locator("#documentPreview").innerText(), /提前二十分钟/);
+  assert.match(await page.locator("#readerDock").locator("#documentPreview").innerText(), /提前二十分钟/);
   await page.keyboard.press("Escape");
   assert.equal(next.items.length, 0);
   assert.equal(next.loops.length, 0);
@@ -86,7 +86,7 @@ try {
   assert.deepEqual(review.inputs.map(i => i.id), [lead.versions[0]]);
   for (const t of [lead, review]) {
     await reply(done, group.id, t).locator('[data-act="doc"][data-id="' + t.versions.at(-1) + '"]').first().click();
-    const text = await dialog.locator("#documentPreview").innerText();
+    const text = await page.locator("#readerDock").locator("#documentPreview").innerText();
     assert.match(text, /南门书亭/);
     assert.doesNotMatch(text, /志愿者留言|提前二十分钟/);
     await page.keyboard.press("Escape");

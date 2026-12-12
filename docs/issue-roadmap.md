@@ -1,5 +1,7 @@
 # Daily 路线图与 GitHub Issue 全量复核
 
+> 2026-12-12 · [0.4.10 Windows 验收](acceptance/0410-side-reader.md)覆盖右栏阅读与编辑、普通问答的增量显示、桌面内置网页。文件预览不代表完整 Office 编辑，网页查看不代表助手已能接管浏览器。
+
 2026-12-12 · [蓝图](product-blueprint-v1.md) · [主 PRD](product-requirements.md) · [专业场景](../consulting-problem-delivery-prd.md) · [上轮验收和历史安排](issue-roadmap-pre-v2.md)
 
 ## 排期决策

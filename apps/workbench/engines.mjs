@@ -110,6 +110,7 @@ export async function execute(
   registerSteer = () => {},
   measure = () => {},
   graph = null,
+  onText = () => {},
 ) {
   const hasGraph = Boolean(graph && task.engine !== "local");
   if (hasGraph) task.graphAvailable = true;
@@ -120,17 +121,17 @@ export async function execute(
       writeFileSync(snapshot, JSON.stringify(graph), { mode: 0o600 });
       const args = [fileURLToPath(new URL("./mcp-worker.mjs", import.meta.url)), "enterprise-graph", snapshot];
       const env = process.versions.electron ? { ELECTRON_RUN_AS_NODE: "1" } : {};
-      return await executeEngine(task, previous, cwd, signal, report, registerSteer, measure, graph, {
+      return await executeEngine(task, previous, cwd, signal, report, registerSteer, measure, graph, onText, {
         command: process.execPath, args, env,
       });
     } finally {
       rmSync(folder, { recursive: true, force: true });
     }
   }
-  return executeEngine(task, previous, cwd, signal, report, registerSteer, measure, hasGraph ? graph : null);
+  return executeEngine(task, previous, cwd, signal, report, registerSteer, measure, hasGraph ? graph : null, onText);
 }
 
-async function executeEngine(task, previous, cwd, signal, report, registerSteer, measure, graph, mcp) {
+async function executeEngine(task, previous, cwd, signal, report, registerSteer, measure, graph, onText, mcp) {
   if (task.engine === "kimi") {
     const target = kimiCommand();
     if (!target)
@@ -138,7 +139,7 @@ async function executeEngine(task, previous, cwd, signal, report, registerSteer,
     return kimiTurn(target, {
       cwd,
       signal,
-      report,
+      report, onText,
       model: task.model,
       prompt: promptFor(task, previous),
       ...(mcp ? { mcpServers: [{
@@ -197,7 +198,7 @@ async function executeEngine(task, previous, cwd, signal, report, registerSteer,
       report,
       registerSteer,
       measure,
-      tools,
+      tools, onText,
     );
   }
   const args = [
@@ -213,6 +214,7 @@ async function executeEngine(task, previous, cwd, signal, report, registerSteer,
     ] : []),
     "--no-session-persistence",
     "--verbose",
+    "--include-partial-messages",
     "--output-format",
     "stream-json",
   ];
@@ -225,7 +227,7 @@ async function executeEngine(task, previous, cwd, signal, report, registerSteer,
     });
     let stderr = "",
       expired = false;
-    const events = engineEvents(task.engine, report, measure);
+    const events = engineEvents(task.engine, report, measure, onText);
     function stop() {
       if (!child.pid || child.exitCode !== null) return;
       if (process.platform === "win32")

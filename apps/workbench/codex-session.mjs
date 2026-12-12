@@ -32,7 +32,9 @@ export async function executeCodex(
   registerSteer,
   measure = () => {},
   hostTools = null,
+  onText = () => {},
 ) {
+  let answerItem;
   signal.throwIfAborted();
   const scratch = mkdtempSync(join(tmpdir(), "miradesk-codex-"));
   const child = spawn(
@@ -173,6 +175,12 @@ export async function executeCodex(
       });
     }
     if (p.turnId && p.turnId !== turn) return;
+    if (frame.method === "item/started" && p.item?.type === "agentMessage") {
+      answerItem = p.item.phase === "commentary" ? null : p.item.id;
+      if (answerItem) onText("", true);
+    }
+    if (frame.method === "item/agentMessage/delta" && answerItem && p.itemId === answerItem &&
+        typeof p.delta === "string") onText(p.delta);
     if (
       frame.method === "item/completed" &&
       p.item?.type === "agentMessage" &&

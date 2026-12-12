@@ -55,7 +55,10 @@ test("Kimi 真实子进程管道，配置助手、选模型、拒绝工具请求
     const id=runCommand(db,"task.create",{...params,channel:space.channels[0].id,text:"检查文本",assistant});
     const task=space.tasks.find(t=>t.id===id),log=[];
     assert.equal(task.engine,"kimi");
-    assert.equal(await execute(task,null,dir,AbortSignal.timeout(12000),line=>log.push(line)),"已检查");
+    const chunks=[];
+    assert.equal(await execute(task,null,dir,AbortSignal.timeout(12000),line=>log.push(line),
+      undefined,undefined,null,text=>chunks.push(text)),"已检查");
+    assert.deepEqual(chunks,["已","检查"]);
     assert(log.includes("Kimi 工具权限请求已拒绝"));
     assert.throws(()=>sessionModel("kimi","","high"),/推理/);
     const expired = kimiCommand();

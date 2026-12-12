@@ -95,9 +95,13 @@ try {
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   const btn = (name) => page.getByRole("button", { name, exact: true });
-  const dialog = page.locator("#dialog"),
-    submit = (name) =>
-      dialog.getByRole("button", { name, exact: true }).click();
+  const reader = page.locator("#readerDock"), dialog = page.locator("#dialog"),
+    submit = async (name) => {
+      const button = dialog.getByRole("button", { name, exact:true });
+      if (name === "关闭" && !await dialog.isVisible() && await reader.isVisible())
+        return reader.getByRole("button", { name:"关闭预览" }).click();
+      await button.or(reader.getByRole("button", { name, exact:true })).first().click();
+    };
   await page.locator("#rail [data-id=workspace]").waitFor();
   await page.locator('#rail [data-id="tasks"]').click();
   await page.locator('#side [data-act="task"][data-id="' + report.id + '"]').first().click();
@@ -152,14 +156,16 @@ try {
   await results.getByText("匹配 2 项资料").waitFor();
   await results.locator('[data-act="files.open"][data-id="' + diagnosis.versions[1] + '"]').click();
   const openDocumentTools = async () => {
-    await dialog.locator("#documentPreview").waitFor();
-    const summary = dialog.locator(".reader-controls:not([open]) > summary");
+    await reader.locator("#documentPreview").waitFor();
+    const summary = reader.locator(".reader-controls:not([open]) > summary");
     if (await summary.count()) await summary.click();
   };
   await openDocumentTools();
   await submit("标为定稿");
   await submit("确认定稿");
-  await dialog.getByText(/定稿 v2 · 我/).waitFor();
+  await dialog.waitFor({state:"hidden"});
+  await openDocumentTools();
+  await reader.getByText(/定稿 v2 · 我/).waitFor();
   await submit("关闭");
   await hostCommand("task.revise", { id: diagnosis.id, expectedVersion: diagnosis.versions[1], text: "内部补充次日样本" });
   await results.getByText("匹配 3 项资料").waitFor({ timeout: 30000 });
@@ -174,7 +180,8 @@ try {
   await results.getByText("匹配 1 项资料").waitFor();
   assert.equal(await results.locator('[data-act="files.open"]').getAttribute("data-id"), diagnosis.versions[1]);
   await results.getByRole("button", { name: diagnosis.title, exact: true }).click();
-  await dialog.locator("#documentPreview").getByText(corrected).waitFor();
+  await reader.locator("#documentPreview").getByText(corrected).waitFor();
+  await openDocumentTools();
   await submit("打开来源会话");
   await page.locator("#main").getByText(diagnosis.title, { exact: true }).first().waitFor();
   await page.reload();
@@ -185,7 +192,8 @@ try {
   await filterLibrary(project, "", false);
   await results.getByText("匹配 6 项资料").waitFor();
   await results.getByRole("button", { name: intake.title, exact: true }).click();
-  await dialog.getByRole("button", { name: "打开来源会话" }).waitFor();
+  await openDocumentTools();
+  await reader.getByRole("button", { name: "打开来源会话" }).waitFor();
   // Render the same host response as a visitor. Paired HTTPS authorization is exercised in pairing.test.mjs.
   await page.route("**/api/state", async (route) => {
     const response = await route.fetch();
@@ -197,8 +205,8 @@ try {
     await route.fulfill({ response, json: snapshot });
   });
   await hostCommand("filedesk.personal", { id: sources[0], action: "opened" });
-  await dialog.waitFor({ state: "hidden" });
-  assert.equal(await dialog.getByRole("button", { name: "打开来源会话", includeHidden: true }).count(), 0);
+  await reader.waitFor({ state: "hidden" });
+  assert.equal(await reader.getByRole("button", { name: "打开来源会话", includeHidden: true }).count(), 0);
   await btn("筛选").click();
   assert.equal(await dialog.locator('option[value="' + intake.id + '"]').count(), 0);
   await dialog.getByLabel("工作区", { exact: true }).selectOption(project);
@@ -211,8 +219,10 @@ try {
   await results.getByText("匹配 5 项资料").waitFor(); // Two shared inputs and three shared drafts.
   assert.equal(await results.getByText(intake.title, { exact: false }).count(), 0);
   await results.locator('[data-act="files.open"][data-id="' + third + '"]').click();
-  await dialog.getByText(/草稿 v3 · 已定稿 v2/).waitFor();
-  assert.equal(await dialog.getByRole("button", { name: "标为定稿" }).count(), 0);
+  await openDocumentTools();
+  await reader.getByText(/草稿 v3 · 已定稿 v2/).waitFor();
+  assert.equal(await reader.getByRole("button", { name: "标为定稿" }).count(), 0);
+  await openDocumentTools();
   await submit("打开来源会话");
   await page.locator("#main").getByText(diagnosis.title, { exact: true }).first().waitFor();
   await page.unroute("**/api/state");
@@ -222,12 +232,15 @@ try {
   await openDocumentTools();
   await submit("标为定稿");
   await submit("确认定稿");
+  await dialog.waitFor({state:"hidden"});
   await openDocumentTools();
   await submit("编辑 Markdown");
   await dialog.getByLabel("标题", { exact: true }).fill("W-17 内部补记");
   await dialog.getByLabel("Markdown 正文").fill("草稿另行核对");
   await submit("保存版本");
-  await dialog.getByText(/草稿 v2 · 已定稿 v1/).waitFor();
+  await dialog.waitFor({state:"hidden"});
+  await openDocumentTools();
+  await reader.getByText(/草稿 v2 · 已定稿 v1/).waitFor();
   await submit("关闭");
   await filterLibrary(project, "", true);
   await results.getByRole("button", { name: "W-17.md", exact: true }).click();
@@ -305,6 +318,7 @@ try {
     .locator("#dfPreview")
     .getByText("从文件树预览这段文字", { exact: true })
     .waitFor();
+  if (await reader.isVisible()) await reader.getByRole("button",{name:"关闭预览"}).click();
   await btn("打开文件详情").click();
   await openDocumentTools();
   await download("导出 Word 文档", ".docx");
@@ -318,6 +332,7 @@ try {
   await submit("定位批注原文");
   assert.equal(await dialog.locator("mark").textContent(), "文件树");
   await submit("关闭");
+  if (await reader.isVisible()) await reader.getByRole("button",{name:"关闭预览"}).click();
   await btn("打开文件详情").click();
   await openDocumentTools();
   await submit("审阅原文");
@@ -341,6 +356,7 @@ try {
   assert.equal(await dialog.locator("mark").textContent(), "文件树");
   await submit("关闭");
   await page.locator('#rail [data-id="workspace"]').click();
+  if (await reader.isVisible()) await reader.getByRole("button",{name:"关闭预览"}).click();
   await btn("打开文件详情").click();
   await openDocumentTools();
   await submit("交给助手");
