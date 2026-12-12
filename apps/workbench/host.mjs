@@ -1,4 +1,5 @@
 import { readChanges } from "./writing.mjs";
+import { annotationCommand, annotationInput, finishAnnotation } from "./annotations.mjs";
 import { fileDeskCommand, workspaceSnapshot } from "./file-desk.mjs";
 import http from "node:http";
 import net from "node:net";
@@ -48,6 +49,7 @@ import { pumpReviewWrites, reviewWriteCommand, reviewWriteItem, reviewWriteOpera
 import { budgetUsed, DiagnosticBudgetStop, reserveDiagnostic, runDiagnostic } from "./diagnostic-provider.mjs";
 import { failureNotice, originalReplyFailed } from "./public/agent-turn.js";
 import { effectiveFieldActions } from "./public/assistant-profile.js";
+import { documentTarget } from "./public/document-target.js";
 import {
   importExternalSessions,
   scanExternalSessions,
@@ -83,7 +85,7 @@ import {
   servePublication,
 } from "./publications.mjs";
 import { workspaceChanges, deliveryChanges } from "./review.mjs";
-import { readLibrary, editLibrary, finalizeLibrary, libraryCatalog } from "./library.mjs";
+import { readLibrary, editLibrary, finalizeLibrary, libraryCatalog, reviseDocument } from "./library.mjs";
 import { execFileSync } from "node:child_process";
 import { addLoopIntake, applyCollectionCards, fdeContext, initializeLoops } from "./fde-loops.mjs";
 import {
@@ -189,6 +191,8 @@ async function run(sid, tid, pendingItem, reviewId) {
     });
     running.set(tid, controller);
     const t = structuredClone(find(find(state.spaces, sid).tasks, tid));
+    const annotation = t.annotationReview && annotationInput(s, t);
+    if (annotation) t.annotationInput = { note: annotation.row.note, quote: annotation.quote };
     if (t.reviewId || t.chatAttachments) {
       const indexed = await indexReviewWorkbooks(folder, s, t, controller.signal);
       if (indexed.length) finishRun(sid, tid, epoch, (_, current) => {
@@ -212,7 +216,7 @@ async function run(sid, tid, pendingItem, reviewId) {
     const permitted = effectiveFieldActions(s, t);
     t.collectionAllowed = !t.privateOwner && !t.comparisonOf && permitted.includes("collect");
     t.graphProposalsAllowed = !t.privateOwner && !t.comparisonOf && permitted.includes("propose");
-    if (!t.diagnostic && !originalsOnly && !t.writing) await augmentTask(t, controller.signal);
+    if (!t.diagnostic && !originalsOnly && !t.writing && !annotation) await augmentTask(t, controller.signal);
     const evidenceBot = s.assistants.some((a) => a.id === t.assistant && a.marketRole === "fde-evidence");
     if ((originalsOnly || loop || evidenceBot || t.delegatedItem) && t.engine !== "local")
       await hydrateEvidenceInputs(folder, s, t, controller.signal);
@@ -222,7 +226,7 @@ async function run(sid, tid, pendingItem, reviewId) {
     const cwd = checkout(folder, sid, t);
     // Revisions and the old Git checkout can contain quotes from a revoked input.
     // Keep the archived delivery for its readers; never feed it to a new run.
-    const restricted = Boolean(t.writing) || originalsOnly || Boolean(t.teamOrigin) || Boolean(t.revokedInputs?.length);
+    const restricted = Boolean(t.writing || annotation) || originalsOnly || Boolean(t.teamOrigin) || Boolean(t.revokedInputs?.length);
     const prior = !t.revokedInputs?.length && t.versions.length ? find(s.docs, t.versions.at(-1)) : null;
     const previous = prior
       ? prior.body +
@@ -255,7 +259,7 @@ async function run(sid, tid, pendingItem, reviewId) {
     // Ephemeral preview for local readers only. Durable state contains final deliveries only.
     let previewTimer, firstTextAt, partial = "";
     function onText(chunk, reset) {
-      if (controller.signal.aborted || t.writing || originalsOnly || t.diagnostic || t.fde || t.delegatedItem || t.revokedInputs?.length) return;
+      if (controller.signal.aborted || t.writing || annotation || originalsOnly || t.diagnostic || t.fde || t.delegatedItem || t.revokedInputs?.length) return;
       if (reset) { partial = ""; firstTextAt = undefined; }
       if (partial.length < 200000) partial += chunk;
       if (!previewTimer) previewTimer = setTimeout(() => {
@@ -283,6 +287,7 @@ async function run(sid, tid, pendingItem, reviewId) {
       }
       if (t.diagnostic && budgetUsed(t) >= t.diagnostic.maxTokens)
         throw new DiagnosticBudgetStop("预算停止 · 本次审查累计 token 已用完或已预留。");
+      if (annotation) annotationInput(find(state.spaces, sid), current);
       if (!originalsOnly && t.mcpBinding) {
         const receipt = await callReviewTool(t, () => find(state.spaces, sid), controller.signal);
         controller.signal.throwIfAborted();
@@ -345,6 +350,10 @@ async function run(sid, tid, pendingItem, reviewId) {
       flush();
     }
     if (!executionAvailable()) return;
+    if (annotation) {
+      finishRun(sid, tid, epoch, (space, task) => finishAnnotation(space, task, body));
+      return;
+    }
     const usedModel = { model: t.model || "", effort: t.effort || "" };
     const changes = t.writing && readChanges(t.writing,body);
     if (changes) body = changes.length ? "有 "+changes.length+" 条修改建议，原文未变。" : "这一段没有需要改动的句子。";
@@ -438,7 +447,12 @@ async function run(sid, tid, pendingItem, reviewId) {
     }
     finishRun(sid, tid, epoch, (s, t) => {
       const stopped = e instanceof DiagnosticBudgetStop;
-      const notice = stopped || (t.diagnostic && /^诊断/.test(e.message)) ? e.message : failureNotice(e.message);
+      let notice = stopped || (t.diagnostic && /^诊断/.test(e.message)) ? e.message : failureNotice(e.message);
+      if (t.annotationReview) {
+        try { annotationInput(s, t); }
+        catch { t.annotationStale = true; }
+        notice = t.annotationStale ? "原文或授权已变化，批注未执行。" : "批注未收到可定位的反馈，可回原文重试。";
+      }
       t.status = stopped ? "paused" : "failed";
       if (stopped) t.budgetStop = notice;
       if (!t.delegatedItem && t.origin && !t.diagnostic) {
@@ -572,9 +586,13 @@ const assets = new Map([
     "conversation.css",
     "document-reader.css",
     "document-reader.js",
+    "document-target.js",
     "writing-review.js",
+    "document-annotations.js",
+    "document-annotations.css",
     "upload-reader.js",
     "draft-editor.js",
+    "draft-editor.css",
     "assistant-profile.js",
     "agent-turn.css",
     "session-capture.js",
@@ -626,6 +644,8 @@ const assets = new Map([
 const executionCommands = new Set([
   "task.create",
   "writing.request",
+  "annotation.dispatch",
+  "annotation.resume",
   "loop.startSession",
   "message.toSession",
   "message.handoff",
@@ -793,7 +813,9 @@ function applyHostCommand(currentActor, op, params, requestId, guard) {
   params.actorName = currentActor.name;
   const result = change((next) => {
     let key;
-    if (op.startsWith("filedesk.")) {
+    if (op.startsWith("annotation.")) {
+      key = annotationCommand(next, find(next.spaces, params.space), op, params);
+    } else if (op.startsWith("filedesk.")) {
       key = fileDeskCommand(
         find(next.spaces, params.space),
         currentActor,
@@ -833,6 +855,8 @@ function applyHostCommand(currentActor, op, params, requestId, guard) {
       key = saveTranscript(find(find(next.spaces, params.space).docs, params.id), params);
     } else if (op === "doc.finalize") {
       key = finalizeLibrary(find(next.spaces, params.space), currentActor, params);
+    } else if (op === "doc.revise") {
+      key = reviseDocument(find(next.spaces, params.space), currentActor, params);
     } else if (op === "doc.edit" || op === "doc.restore") {
       key = editLibrary(find(next.spaces, params.space), op, params);
     } else if (op.startsWith("publish.")) {
@@ -1410,18 +1434,22 @@ async function handle(req, res, paired = false) {
     }
     if (req.method === "GET" && path.startsWith("/files/")) {
       const [, , key, index] = path.split("/");
-      const d = visibleSpaces.flatMap((s) => s.docs).find((d) => d.id === key);
-      if (!d) return json(res, 404, { error: "资料不存在" });
+      const params = new URL(req.url, "http://localhost").searchParams;
+      const d = visibleSpaces.filter((s) => !params.has("space") || s.id === params.get("space"))
+        .flatMap((s) => s.docs).find((d) => d.id === key);
+      if (!d || d.deletedAt) return json(res, 404, { error: "资料不存在" });
+      const target = documentTarget(d, index === undefined ? -1 : /^\d+$/.test(index) ? Number(index) : NaN);
+      if (!target) return json(res, 404, { error: "没有此文件" });
+      if (params.has("revision") && params.get("revision") !== String(target.revision))
+        return json(res, 409, { error: "稿次已变化，请重新打开后下载" });
       if (index !== undefined) {
-        const f = /^\d+$/.test(index) && d.files?.[Number(index)];
-        if (!f) return json(res, 404, { error: "没有此文件" });
         res.writeHead(200, {
           "content-type": "application/octet-stream",
           "Content-Disposition":
             "attachment; filename*=UTF-8''" +
-            encodeURIComponent(f.path.split("/").at(-1)),
+            encodeURIComponent(target.path.split(/[\\/]/).at(-1)),
         });
-        return res.end(f.text);
+        return res.end(target.text);
       }
       res.writeHead(200, {
         "Content-Type": "text/markdown; charset=utf-8",
@@ -1429,7 +1457,7 @@ async function handle(req, res, paired = false) {
           "attachment; filename*=UTF-8''" +
           encodeURIComponent(d.title.replace(/\.(md|markdown)$/i, "").slice(0, 70) + ".md"),
       });
-      return res.end(d.body);
+      return res.end(target.text);
     }
     if (
       req.method === "GET" &&
@@ -1455,6 +1483,7 @@ async function handle(req, res, paired = false) {
       json(res, e.httpStatus || 400, {
         error: e.message,
         ...(e.httpStatus && e.code ? { code: e.code } : {}),
+        ...(e.code === "doc_revision_conflict" && e.draftConflict ? { draftConflict: e.draftConflict } : {}),
         ...(e.httpStatus === 402 ? { license: license.status() } : {}),
       });
     else res.end();

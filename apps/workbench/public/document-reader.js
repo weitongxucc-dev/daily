@@ -1,95 +1,295 @@
-import { markdownPreview, standaloneTitle } from "./review.js";
+import { documentTarget } from "./document-target.js";
+import { markdownPreview, sourcePositions, standaloneTitle } from "./review.js";
 
 const markdown = path => /\.(?:md|markdown|mdown)$/i.test(path);
-const filename = file => file.path.split(/[\\/]/).at(-1);
+const filename = path => path.split(/[\\/]/).at(-1);
+const table = (_, visibleRows) => ({ visibleRows });
+const zoomSteps = [80, 90, 100, 110, 125, 150, 175, 200];
 
 export function primaryDocumentFile(doc) {
   const files = doc.files || [];
-  return files.find(file => markdown(file.path)) || files.find(file => /\.txt$/i.test(file.path));
+  return files.find(file => markdown(file.path)) || files.find(file => /\.txt$/i.test(file.path)) || files[0];
 }
 
 export function documentTitle(doc) {
   const file = primaryDocumentFile(doc);
-  if (file) return filename(file);
-  const heading = doc.task && !doc.files?.length && doc.body?.match(/^#{1,3}\s+([^\n]{1,70})/);
-  if (heading) return heading[1].replace(/\*\*/g,"").trim();
-  if (doc.task && !doc.files?.length) {
+  if (file) return filename(file.path);
+  const heading = doc.task && doc.body?.match(/^#{1,3}\s+([^\n]{1,70})/);
+  if (heading) return heading[1].replace(/\*\*/g, "").trim();
+  if (doc.task) {
     const title = standaloneTitle(doc.body) || doc.title.match(/《[^《》\r\n]{1,64}》/)?.[0];
     if (title) return title;
   }
   return doc.title;
 }
 
-export function openFileReader(doc, { show, meta, controls, canEdit, canQuote, attachWriting }) {
+export function readerVersion(doc, final = doc.libraryFinal?.revision) {
+  const { revision } = documentTarget(doc);
+  return {
+    label: doc.task ? "第 " + revision + " 稿" : "v" + revision,
+    status: final === revision ? "当前稿已定稿" : final ? "已定稿 v" + final : "当前稿未定稿",
+  };
+}
+
+// Consumers share the selected-file target. Read live permissions again before using a retained target.
+export function openFileReader(doc, {
+  show, meta, controls, space, actor, fileIndex, finalRevision, canEdit, canQuote,
+  canComment, onComment, onTarget, currentTarget, attachWriting, toast,
+}) {
   const files = doc.files || [];
-  const selected = primaryDocumentFile(doc);
-  const dialog = show(documentTitle(doc),
+  const primary = files.length ? files.indexOf(primaryDocumentFile(doc)) : -1;
+  const start = fileIndex ?? primary;
+  if (!documentTarget(doc, start) || (start === -1 && files.length)) return null;
+  const pane = show(documentTitle(doc),
     '<div id="documentReaderActions">' +
-      '<span id="readerCount"></span><select aria-label="切换文件" id="documentReaderFile"></select>' +
-      (canQuote && !files.length ? '<button type="button" class="btn" data-act="reader.quote">引用到对话</button>' : "") +
+      '<select aria-label="切换文件" id="documentReaderFile"></select>' +
+      '<select aria-label="文档目录" id="readerContents" hidden></select>' +
+      '<select aria-label="本文档缩放" id="readerZoom"></select>' +
+      (canQuote ? '<button type="button" class="btn" data-act="reader.quote">引用到对话</button>' : "") +
       (canEdit ? '<button type="button" class="btn" data-act="reader.edit" hidden>编辑副本</button>' : "") +
-      '<a class="btn" download id="documentReaderDownload">下载文件</a>' +
+      '<a class="btn" download id="documentReaderDownload">下载</a>' +
     '</div>' +
     '<div id="documentPreview" tabindex="0" role="region" aria-label="正文"></div>' +
-    '<details class="reader-source"><summary>查看源文</summary><pre class="docbody"></pre></details>' +
-    '<details class="reader-controls"><summary>交付说明与操作</summary>' +
-      '<div class="docmeta">' + meta + '</div><div id="readerSummary"></div>' + controls +
-    '</details>');
-  const select = dialog.querySelector("#documentReaderFile");
-  const preview = dialog.querySelector("#documentPreview");
-  const edit = dialog.querySelector('[data-act="reader.edit"]');
-  const download = dialog.querySelector("#documentReaderDownload");
-  const source = dialog.querySelector(".reader-source");
-  const summary = dialog.querySelector("#readerSummary");
-  if (!files.length && doc.version) {
-    const version = dialog.querySelector(".docmeta");
-    version.textContent = "第 " + doc.version + " 稿";
-    dialog.querySelector("#documentReaderActions").prepend(version);
-  }
-  if (files.length) summary.append(markdownPreview(doc.body));
-  else {
-    select.hidden = true;
-    dialog.querySelector(".reader-controls summary").textContent = "文档操作";
-  }
-  for (const [index, file] of files.entries())
-    select.add(new Option(file.path, String(index)));
-  select.add(new Option("交付说明", ""));
-  select.value = selected ? String(files.indexOf(selected)) : "";
+    '<section class="reader-source" id="readerSource" aria-label="源码" hidden>' +
+      '<h3>源码</h3><pre class="docbody" tabindex="0"></pre></section>',
+    '<span class="docmeta reader-version"></span>' +
+    '<button type="button" class="reader-tool" id="readerComments" data-document-comment aria-expanded="false">文档批注</button>' +
+    '<button type="button" class="reader-tool" data-act="reader.focus" aria-pressed="false">专注</button>' +
+    '<details class="reader-controls"><summary>更多</summary><div class="reader-more">' +
+      '<div class="reader-more-actions"><button type="button" class="btn" id="readerCopy">复制全文</button>' +
+      '<button type="button" class="btn" id="readerSourceToggle" aria-controls="readerSource" aria-pressed="false">源码并排</button></div>' +
+      '<div class="docmeta">' + meta + '</div>' +
+      (files.length ? '<details class="reader-delivery"><summary>交付说明</summary><div id="readerSummary"></div></details>' : "") +
+      controls + '</div></details>');
+
+  const get = selector => pane.querySelector(selector);
+  const scroll = get(".reader-scroll");
+  const toolbar = get("#documentReaderActions");
+  const select = get("#documentReaderFile");
+  const contents = get("#readerContents");
+  const zoom = get("#readerZoom");
+  const preview = get("#documentPreview");
+  const title = get("#readerTitle");
+  const edit = get('[data-act="reader.edit"]');
+  const quote = get('[data-act="reader.quote"]');
+  const download = get("#documentReaderDownload");
+  const comments = get("#readerComments");
+  const copy = get("#readerCopy");
+  const more = get(".reader-controls");
+  const source = get("#readerSource");
+  const sourceText = source.querySelector("pre");
+  const sourceToggle = get("#readerSourceToggle");
+  get('[data-act="files.focus"]')?.remove();
+  get('[data-act="files.review"]')?.remove();
+  for (const [index, file] of files.entries()) select.add(new Option(file.path, String(index)));
+  select.hidden = !files.length;
+  select.value = files.length ? String(start) : "";
+  if (files.length) get("#readerSummary").append(markdownPreview(doc.body));
   if (edit) edit.dataset.id = doc.id;
-  let writing;
-  function display() {
+
+  const storageKey = (type, ...ids) => ["daily.reader", type, space, actor, doc.id, ...ids].join(":");
+  const zoomKey = storageKey("zoom");
+  const sideBySideKey = storageKey("side-by-side");
+  let sideBySide = sessionStorage.getItem(sideBySideKey) === "true";
+  for (const step of zoomSteps) zoom.add(new Option(step + "%", String(step)));
+  const savedZoom = Number(localStorage.getItem(zoomKey));
+  zoom.value = zoomSteps.includes(savedZoom) ? String(savedZoom) : "100";
+  const applyZoom = () => pane.style.setProperty("--reader-zoom", Number(zoom.value) / 100);
+  applyZoom();
+
+  const sourceLines = new WeakMap();
+  let target, positionKey, blocks, headings, writing, lineStarts;
+  let syncedLine, trackedScrollTop, readingBlock;
+  const readingTop = () => toolbar.getBoundingClientRect().bottom + 12;
+  const align = (block, delta = 0) => {
+    scroll.scrollTop += block.getBoundingClientRect().top - readingTop() + delta;
+  };
+  function firstVisible(elements, top) {
+    return elements.find(block => block.getBoundingClientRect().bottom > top) || elements.at(-1);
+  }
+  function synchronizeSource(block, force = false) {
+    if (!block || source.hidden || !sourceText.firstChild) return;
+    const top = readingTop();
+    const visible = block.matches("ul,ol") ? firstVisible(Array.from(block.children), top) || block : block;
+    const line = sourceLines.get(visible);
+    if (line === undefined || (!force && line === syncedLine)) return;
+    const range = document.createRange();
+    const text = sourceText.firstChild;
+    range.setStart(text, lineStarts[line]);
+    range.setEnd(text, lineStarts[line + 1] ?? text.length);
+    const row = range.getClientRects()[0];
+    if (!row) return;
+    const padding = parseFloat(getComputedStyle(sourceText).paddingTop);
+    // Scroll only the source viewport. Moving an ancestor would disturb the rendered position.
+    sourceText.scrollTop += row.top - sourceText.getBoundingClientRect().top - sourceText.clientTop - padding;
+    syncedLine = line;
+  }
+  function savePosition(preferred, force = false) {
+    if (preview.hidden || scroll.hidden || !blocks?.length) return;
+    const top = readingTop();
+    const block = preferred || firstVisible(blocks, top);
+    const offset = Math.round(top - block.getBoundingClientRect().top);
+    localStorage.setItem(positionKey, JSON.stringify([blocks.indexOf(block), offset]));
+    trackedScrollTop = scroll.scrollTop;
+    readingBlock = block;
+    synchronizeSource(block, force);
+  }
+  function rememberPosition() {
+    savePosition(scroll.scrollTop === trackedScrollTop ? readingBlock : undefined);
+  }
+  function restorePosition() {
+    scroll.scrollTop = 0;
+    const value = localStorage.getItem(positionKey);
+    let block;
+    try {
+      const [index, offset] = value ? JSON.parse(value) : [];
+      if (Number.isInteger(index) && blocks[index] && Number.isFinite(offset)) {
+        block = blocks[index];
+        align(block, offset);
+      }
+    } catch { /* Ignore a position stored by an older reader. */ }
+    savePosition(block, true);
+  }
+  scroll.addEventListener("scroll", () => {
+    if (scroll.scrollTop !== trackedScrollTop) savePosition();
+  }, { passive: true });
+  zoom.addEventListener("change", () => {
+    rememberPosition();
+    localStorage.setItem(zoomKey, zoom.value);
+    applyZoom();
+    restorePosition();
+  });
+  contents.addEventListener("change", () => {
+    if (contents.value === "") return;
+    const heading = headings[Number(contents.value)];
+    if (!heading) return;
+    align(heading);
+    heading.focus({ preventScroll: true });
+    savePosition(heading, true);
+  });
+  function showSource(visible) {
+    source.hidden = !visible;
+    sourceToggle.setAttribute("aria-pressed", String(visible));
+  }
+  sourceToggle.onclick = () => {
+    rememberPosition();
+    sideBySide = source.hidden;
+    sessionStorage.setItem(sideBySideKey, String(sideBySide));
+    showSource(sideBySide);
+    more.open = false;
+    restorePosition();
+    preview.focus({ preventScroll: true });
+  };
+  copy.onclick = async () => {
+    const selected = currentTarget(target);
+    if (!selected) return toast("稿次或权限已变化，请重新打开");
+    try {
+      await navigator.clipboard.writeText(selected.text);
+      more.open = false;
+      preview.focus({ preventScroll: true });
+      toast("已复制当前文件");
+    } catch { toast("无法写入剪贴板"); }
+  };
+  download.addEventListener("click", event => {
+    if (currentTarget(target)) return;
+    event.preventDefault();
+    toast("稿次或权限已变化，请重新打开");
+  });
+  comments.onclick = () => {
+    const selected = currentTarget(target);
+    if (selected && canComment?.(selected, writing)) onComment?.(selected);
+  };
+  comments.onpointerdown = event => event.preventDefault();
+  const lifetime = readerLifetime(pane);
+  document.addEventListener("pointerdown", event => {
+    if (more.open && !more.contains(event.target)) more.open = false;
+  }, { signal: lifetime });
+  pane.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || !more.open) return;
+    event.stopPropagation();
+    more.open = false;
+    more.querySelector("summary").focus();
+  }, { signal: lifetime });
+
+  function updateMetadata(current, final = finalRevision) {
+    const { label, status } = readerVersion(current, final);
+    const version = get(".reader-version");
+    version.textContent = label + (final ? " · " + status : "");
+    version.title = status;
+  }
+  function display(index) {
     writing?.reset();
-    const file = select.value === "" ? null : files[Number(select.value)];
-    const text = file ? file.text : doc.body;
-    const isMarkdown = !file || markdown(file.path);
-    const title = file ? filename(file) : documentTitle(doc);
-    dialog.querySelector("#readerTitle").textContent = title;
-    const count = dialog.querySelector("#readerCount");
-    count.hidden = files.length > 0;
-    count.textContent = text.replace(/\s/g,"").length.toLocaleString("zh-CN") + " 字符";
-    preview.dataset.fileIndex = select.value;
-    download.href = "/files/" + encodeURIComponent(doc.id) + (file ? "/" + select.value : "");
-    download.download = file || markdown(title) ? title : title + ".md";
-    download.textContent = "下载";
+    target = documentTarget(doc, index);
+    if (!target) return;
+    positionKey = storageKey("position", target.revision, target.fileIndex);
+    const name = index === -1 ? documentTitle(doc) : filename(target.path);
+    const isMarkdown = index === -1 || markdown(target.path);
+    const supportedText = isMarkdown || /\.txt$/i.test(target.path);
+    const bom = target.text?.charCodeAt(0) === 0xFEFF ? 1 : 0;
+    const downloadableName = index !== -1 || markdown(name) ? name : name + ".md";
+    const href = "/files/" + encodeURIComponent(target.docId) + (index === -1 ? "" : "/" + index);
+    title.textContent = name;
+    title.title = target.path;
+    preview.dataset.fileIndex = index === -1 ? "" : String(index);
+    preview.dataset.revision = String(target.revision);
+    download.href = href + "?" + new URLSearchParams({ space, revision: String(target.revision) });
+    download.download = downloadableName;
     download.setAttribute("aria-label", isMarkdown ? "下载 Markdown" : "下载文件");
-    if (edit) edit.hidden = (!file && files.length > 0) || !isMarkdown;
-    summary.hidden = !file;
-    source.hidden = !isMarkdown;
-    source.open = false;
-    source.querySelector("pre").textContent = isMarkdown ? text : "";
-    if (isMarkdown) {
-      preview.replaceChildren(markdownPreview(text.replace(/^\uFEFF/, ""), (_, visibleRows) => ({ visibleRows }), undefined, true));
+    if (edit) edit.hidden = !isMarkdown;
+    if (quote) quote.hidden = index !== -1;
+    // These legacy actions operate on doc.body. Keep them available for direct documents.
+    for (const action of more.querySelectorAll('[data-act="files.assign"],[data-act="files.distribute"],[data-act="files.export-docx"]'))
+      action.hidden = index !== -1;
+    sourceToggle.hidden = !isMarkdown;
+    showSource(isMarkdown && sideBySide);
+    sourceText.textContent = isMarkdown ? target.text : "";
+    lineStarts = isMarkdown ? [0, ...Array.from(target.text.matchAll(/\n/g), match => match.index + 1)] : [];
+    if (!target.text) preview.textContent = "这个文件没有正文。";
+    else if (isMarkdown) {
+      const article = markdownPreview(target.text.replace(/^\uFEFF/, ""), table, undefined, true,
+        (element, line) => sourceLines.set(element, line));
+      preview.replaceChildren(article);
     } else {
-      // Never load generated HTML, image URLs, scripts or SVG as active content.
+      // Keep generated HTML, scripts and SVG inert in the reading pane.
       const raw = document.createElement("pre");
-      raw.textContent = text;
+      raw.textContent = target.text;
+      if (supportedText) sourcePositions.set(raw.firstChild, 0);
       preview.replaceChildren(raw);
     }
-    if (!text) preview.textContent = "这个文件没有正文。";
-    dialog.querySelector(".reader-scroll").scrollTop = 0;
-    if (canEdit && isMarkdown && !edit.hidden && text && text.length <= 200000)
-      writing = attachWriting?.(dialog, file ? Number(select.value) : null, text.charCodeAt(0) === 0xFEFF ? 1 : 0);
+    blocks = [...(preview.querySelector(".markdownPreview") || preview).children];
+    headings = [...preview.querySelectorAll("h2,h3,h4,h5,h6,[role=heading]")];
+    contents.replaceChildren(new Option("目录", ""));
+    for (const [order, heading] of headings.entries()) {
+      heading.tabIndex = -1;
+      contents.add(new Option(heading.textContent, String(order)));
+    }
+    contents.hidden = !headings.length;
+    updateMetadata(doc);
+    restorePosition();
+    onTarget?.(target);
+    writing = undefined;
+    if (supportedText && typeof target.text === "string" && target.text.length <= 200000)
+      writing = attachWriting?.(pane, index === -1 ? null : index, isMarkdown ? bom : 0, target, isMarkdown);
+    comments.disabled = !canComment?.(target, writing);
+    comments.title = comments.disabled ? "此文件暂不支持评论" : "";
   }
-  select.addEventListener("change", display);
-  display();
+  select.addEventListener("change", () => {
+    const next = select.value === "" ? NaN : Number(select.value);
+    if (!documentTarget(doc, next)) {
+      select.value = String(target.fileIndex);
+      return;
+    }
+    rememberPosition();
+    display(next);
+  });
+  display(start);
+  return { updateMetadata };
+}
+
+// The dock is reused across documents. Replace its one dock-level listener on each mount.
+function readerLifetime(pane) {
+  pane.readerLifetime?.abort();
+  const lifetime = new AbortController();
+  pane.readerLifetime = lifetime;
+  return lifetime.signal;
 }

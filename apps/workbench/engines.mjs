@@ -1,4 +1,5 @@
 import { writingPrompt } from "./writing.mjs";
+import { annotationPrompt } from "./annotations.mjs";
 import { responseTimeEvidence } from "./response-time.mjs";
 import { originalPrompt, usesOriginalEvidence } from "./fde-inputs.mjs";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -25,6 +26,7 @@ export const availability = () =>
 const originalInstructions = "你负责用已经提供的附件文字核对事实。以下是本轮获准资料和读取状态。未读取的附件不能作为事实或引文。只用提供的文字，不调用工具、终端、文件或联网，不模拟任何工具调用。证据不足时直接向委托人说明缺哪份资料、哪些判断尚不能成立。使用普通 Markdown 写出核对结果，在每处引用后原样复制材料行首的出处标记。括号内仅保留“出处”和用一个英文句点隔开的两组数字，不加时间、单元格或其他文字。";
 
 export function promptFor(task, previous) {
+  if (task.annotationInput) return annotationPrompt(task.annotationInput);
   if (task.writing) return writingPrompt(task.writing);
   if (usesOriginalEvidence(task)) return [
     originalInstructions,
