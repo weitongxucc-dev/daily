@@ -4,7 +4,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { delimiter, dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { beginDelegation } from "../delegation.mjs";
-import { citedDelivery, originalPrompt, indexReviewWorkbooks, saveRecognizedTranscript, saveTranscript } from "../fde-inputs.mjs";
+import { attachmentReadings, citedDelivery, originalPrompt, indexReviewWorkbooks, saveRecognizedTranscript, saveTranscript } from "../fde-inputs.mjs";
 import { saveMedia } from "../media.mjs";
 import { containsModelAction, usesOriginalEvidence } from "../fde-inputs.mjs";
 import { promptFor } from "../engines.mjs";
@@ -26,6 +26,64 @@ test("普通文件交付和现场任务保留原运行方式，附件核对保�
   assert.match(prompt, /上一稿/);
   assert.match(prompt, /"files"/);
   assert.doesNotMatch(promptFor({ ...task, revokedInputs: ["table"] }, "已撤回的数据"), /已撤回的数据/);
+});
+
+test("会议录音缺稿不能引用，补录需由原派活人确认准确版本且不覆盖首稿", () => {
+  const state = initial(), s = state.spaces[0];
+  const cmd = (op, p) => runCommand(state, op, { space: s.id, actorId: "sender", ...p });
+  const audio = { id: "recording", title: "会议.wav", body: "仅有附件元数据",
+    blob: { mime: "audio/wav", sha: "audio", duration: 20 } };
+  s.docs.push(audio);
+  const channel = s.channels.find(c => !c.assistantId);
+  const assistant = s.assistants.find(a => a.engine === "local");
+  const origin = cmd("message.post", { channel: channel.id, text: "@" + assistant.name + " 请记录分工", docs: [audio.id] });
+  const task = s.tasks.find(t => t.origin === origin);
+  const issued = structuredClone(task);
+  const readings = attachmentReadings(s, issued);
+  assert.equal(readings[0].pending, true);
+  assert.equal(usesOriginalEvidence(issued), true);
+  assert.match(promptFor(issued), /未读取录音/);
+  assert.doesNotMatch(promptFor(issued), /仅有附件元数据/);
+  assert.equal(citedDelivery("会议【出处1.1】", issued.inputs).citations.length, 0);
+  complete(s, task, "本次未能核对会议内容", [], readings);
+  assert.match(channel.messages.at(-1).body, /待补录音/);
+  const args = { id: task.id, doc: audio.id, expectedRevision: 2, expectedVersion: task.versions[0] };
+  saveTranscript(audio, { expectedRevision: 1, text: "00:04 下周复盘" });
+  assert.equal(task.inputs[0].original, undefined);
+  assert.throws(() => cmd("session.useTranscript", { ...args, actorId: "other" }), /仅派活人/);
+  assert.throws(() => cmd("session.useTranscript", { ...args, expectedVersion: "old" }), /新版/);
+  saveTranscript(audio, { expectedRevision: 2, text: "00:04 周五复盘" });
+  assert.throws(() => cmd("session.useTranscript", args), /转录已变更/);
+  assert.equal(task.status, "review");
+  args.expectedRevision = 3;
+  cmd("session.useTranscript", args);
+  assert.equal(task.status, "queued");
+  assert.equal(task.inputs[0].revision, 3);
+  assert.throws(() => cmd("session.useTranscript", args), /最新待验收稿/);
+  saveTranscript(audio, { expectedRevision: 3, text: "00:04 取消会议" });
+  assert.match(originalPrompt(task.inputs[0], 0), /周五复盘/);
+  assert.equal(s.docs.find(d => d.id === args.expectedVersion).attachmentReadings[0].pending, true);
+});
+
+test("撤回未转录录音后，补稿不能借旧的继续按钮重新授权", async () => {
+  const h = await host("audio-revocation");
+  try {
+    const audio = await h.upload("会议.wav", readFileSync(new URL("./fixtures/i01-local-asr.wav", import.meta.url)));
+    const s = await h.snapshot();
+    const room = s.channels.find(c => c.assistantId === s.assistants.find(a => a.engine === "local").id);
+    const origin = await h.command("message.post", { channel: room.id, text: "整理会议记录", docs: [audio] });
+    const first = await until(h.snapshot, sp => sp.tasks.some(t => t.origin === origin && t.status === "review"));
+    const task = first.tasks.find(t => t.origin === origin);
+    const params = { id: task.id, doc: audio };
+    await h.command("session.revokeAttachment", params);
+    await h.command("doc.transcript", { id: audio, text: "00:09 后来的转录", expectedRevision: 1 });
+    await assert.rejects(h.command("session.useTranscript", { ...params, expectedRevision: 2,
+      expectedVersion: task.versions[0] }), /撤回/);
+    const next = (await h.snapshot()).tasks.find(t => t.id === task.id);
+    assert.equal(next.inputs.length, 0);
+    assert.equal(next.status, "review");
+    assert.deepEqual(next.versions, task.versions);
+  } finally { await h.close(); }
 });
 
 const dsml = '<｜｜DSML｜｜ calls><｜｜DSML｜｜ invoke name="bash">';

@@ -1554,3 +1554,16 @@ dialog:has(.original-sheet) { width: min(48rem, 94vw); }
 #settingsLinks[hidden] {
   display: none;
 }
+
+.attachment-status {
+  margin: 8px 0;
+  font-size: var(--type-secondary);
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.attachment-status > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}

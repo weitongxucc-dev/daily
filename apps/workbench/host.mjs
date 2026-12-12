@@ -90,7 +90,7 @@ import {
   proposeGraph, queryGraph, traceProcess,
 } from "./enterprise-graph.mjs";
 import {
-  hydrateEvidenceInputs, indexReviewWorkbooks, readWorkbook, citedDelivery, usesOriginalEvidence, containsModelAction,
+  hydrateEvidenceInputs, attachmentReadings, indexReviewWorkbooks, readWorkbook, citedDelivery, usesOriginalEvidence, containsModelAction,
   requireTranscriptRevision, saveRecognizedTranscript, saveTranscript,
 } from "./fde-inputs.mjs";
 import { transcribeLocally } from "./local-asr.mjs";
@@ -190,6 +190,7 @@ async function run(sid, tid, pendingItem, reviewId) {
       });
     }
     const loop = s.loops?.find((loop) => loop.id === t.fde?.loopId);
+    const readings = attachmentReadings(s, t);
     const originalsOnly = usesOriginalEvidence(t);
     if (!originalsOnly && loop && !t.delegatedItem && !loop.deletedAt && !t.comparisonOf && !t.fde.diagnosis.diagnosisVersion) {
       const latest = fdeContext(s, loop);
@@ -367,6 +368,9 @@ async function run(sid, tid, pendingItem, reviewId) {
             })) : readDelivery(body);
       const sources = t.chatAttachments ? citedDelivery(delivery.body, issuedInputs) : null;
       if (sources) delivery.body = sources.text;
+      if (readings.some(row => row.pending)) {
+        delivery.body = "本稿未核对录音。请打开录音，选择本地转写或添加时间戳转录，再回到本轮继续核对。\n\n" + delivery.body;
+      }
       const commit = checkpoint(
         cwd,
         t.id,
@@ -374,7 +378,7 @@ async function run(sid, tid, pendingItem, reviewId) {
         delivery.body,
         delivery.files,
       );
-      complete(s, t, delivery.body, delivery.files);
+      complete(s, t, delivery.body, delivery.files, readings);
       Object.assign(find(s.docs, t.versions.at(-1)), { commit, runEpoch: epoch, ...usedModel,
         ...(sources?.citations.length && { citations: sources.citations }) });
       if (t.diagnostic) Object.assign(find(s.docs, t.versions.at(-1)), {
@@ -576,6 +580,7 @@ const executionCommands = new Set([
   "task.note",
   "task.answer",
   "session.enqueue",
+  "session.useTranscript",
   "session.jump",
   "item.dispatch",
   "item.delegate",

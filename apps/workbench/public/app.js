@@ -1109,8 +1109,27 @@ function modelFields(engine, value = {}) {
       : select("推理强度", "effort", options, value?.effort || ""))
   );
 }
+function attachmentStatus(d) {
+  if (!d.attachmentReadings?.length) return "";
+  const run = findTask(d.task);
+  const source = S().channels.find(c => c.id === run?.channel)?.messages.find(m => m.id === run?.origin);
+  const mayContinue = run?.status === "review" && run.versions.at(-1) === d.id && source && !source.withdrawn &&
+    state.actorRole !== "viewer" && (messageReader() === "owner" || source.authorId === messageReader());
+  return '<div class="attachment-status" role="group" aria-label="本轮附件读取情况">' +
+    d.attachmentReadings.map(row => {
+      const file = doc(row.id);
+      const revoked = run?.revokedInputs?.includes(row.id);
+      let actions = "";
+      if (mayContinue && row.pending && !revoked && file) {
+        actions = button(file.original ? "查看转录" : "补充转录", "doc", row.id);
+        if (file.original) actions += button("用转录继续核对", "chat.useTranscript", d.id + ":" + row.id);
+      }
+      return '<div><span>' + esc(row.title) + " · " + esc(row.detail) +
+        (revoked ? " · 已撤权" : "") + "</span>" + actions + "</div>";
+    }).join("") + "</div>";
+}
 function deliveryCard(d) {
-  return button(icon("docs") + '<span><small>本轮交付 · 第 ' + Number(d.version) +
+  return attachmentStatus(d) + button(icon("docs") + '<span><small>本轮交付 · 第 ' + Number(d.version) +
     ' 稿</small><strong>' + esc(d.title) + '</strong></span>' +
     (d.files?.length ? '<small>' + d.files.length + ' 个文件</small>' : "") +
     icon("arrow"), "doc", d.id, "version delivery-link");
@@ -2268,6 +2287,22 @@ async function act(name, id) {
       await openOriginal(cite, S(), { modal, esc, back: "" });
       return;
     }
+    case "chat.useTranscript": {
+      const [draft, file] = id.split(":");
+      const delivery = doc(draft), recording = doc(file);
+      const run = findTask(delivery?.task);
+      if (!run || !recording?.original || run.revokedInputs?.includes(file)) return toast("本会话无法使用该转录");
+      const receiver = assistant(run.assistant)?.name || "原助手";
+      modal("授权转录并继续核对", "<p>将《" + esc(recording.title) + "》的第 " + recording.revision +
+        " 版转录交给" + esc(receiver) + "，结合会话中仍获授权的资料核对，结果回到原话题。</p><p>" +
+        (run.engine === "local" ? "本轮只在本机整理。" : "转录文字将交给当前配置的 " + esc(run.engine) + " 引擎处理。") +
+        '</p><details><summary>核对转录原文</summary><p class="prose">' + esc(recording.body) +
+        '</p></details><p role="alert" data-form-error></p>', async () => {
+          await cmd("session.useTranscript", { id: run.id, doc: file, expectedRevision: recording.revision, expectedVersion: draft });
+          toast("已交给" + receiver + "，结果将回到原话题");
+        }, "授权并继续");
+      return;
+    }
     case "chat.revokeAttachment": {
       const [session, source] = id.split(":");
       await cmd("session.revokeAttachment", { id: session, doc: source });
@@ -2291,6 +2326,8 @@ async function act(name, id) {
               openDoc(id);
               document.querySelector("#modalForm details")?.setAttribute("open", "");
             }
+          } catch (error) {
+            throw Error("未生成转录。可返回录音，手动补充时间戳转录。" + error.message);
           } finally {
             progress.textContent = "";
           }
