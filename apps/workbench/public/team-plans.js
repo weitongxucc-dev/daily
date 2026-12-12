@@ -1,3 +1,5 @@
+import { suggestDivision } from "./team-suggestion.js";
+import { portrait } from "./bot-portrait.js";
 // The proposal is deterministic and local. No provider receives a prompt until confirmation.
 export function canPlanTeam(room, entry, actor) {
   return Boolean(
@@ -45,7 +47,7 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
     const run = room.messages.find((row) => row.id === m.reply)?.teamRun;
     if (!run || run.status !== "completed") return "";
     return (
-      '<div class="team-sources">' +
+      '<div class="team-sources" role="group" aria-label="各方交稿与原件">' +
       run.steps
         .slice(0, -1)
         .map((step, i) => {
@@ -64,9 +66,11 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
             )
             .join("");
           return (
-            "<div>" +
-            button("[" + (i + 1) + "] " + esc(bot(step.assistant)?.name) + " · 查看原稿", "doc", draft.id) +
-            sources +
+            '<div><div class="team-source-author">' +
+            (bot(step.assistant) ? portrait(bot(step.assistant)) : "") +
+            button("[" + (i + 1) + "] " + esc(bot(step.assistant)?.name) + " · 查看原稿", "doc", draft.id, "textbtn") +
+            "</div>" +
+            (sources ? '<div class="team-anchor-list">' + sources + "</div>" : "") +
             "</div>"
           );
         })
@@ -92,6 +96,7 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
           writable() && run.actor === reader() && active && step.status === "failed" && run.used < run.budget;
         return (
           '<div class="team-row"><b>' +
+          (bot(step.assistant) ? portrait(bot(step.assistant)) : "") +
           subject +
           " · " +
           esc(name) +
@@ -134,13 +139,15 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
     const files = (entry.docs || [])
       .map(file)
       .filter((d) => d && (!d.privateOwner || d.privateOwner === room.privateOwner));
+    const proposal = suggestDivision(entry.body, people, lead.id);
+    const preferred = proposal.find(r=>r.primary).id;
     const options = people
       .map(
         (a) =>
           '<option value="' +
           esc(a.id) +
           '"' +
-          (a.id === lead.id ? " selected" : "") +
+          (a.id === preferred ? " selected" : "") +
           ">" +
           esc(a.name) +
           "</option>",
@@ -148,25 +155,16 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
       .join("");
     const members = people
       .map((a, i) => {
-        const selected = a.id === lead.id || a.id === people.find((p) => p.id !== lead.id)?.id;
-        const initial =
-          a.id === lead.id
-            ? "根据原需求提出一份可执行的初稿，列出待确认事项。"
-            : "从你的职责出发独立核对，标明分歧、风险和待决项。";
+        const { selected, instruction } = proposal[i];
         return (
-          '<fieldset data-participant="' +
-          esc(a.id) +
-          '"><legend><label><input type="checkbox" name="join" ' +
+          '<fieldset data-participant="' + esc(a.id) +
+          '"><legend><input id="team-join-'+i+'" type="checkbox" name="join" ' +
           (selected ? "checked" : "") +
-          ">" +
-          esc(a.name) +
-          " · " +
-          esc(a.engine === "local" ? "本地归档" : a.engine) +
-          "</label></legend>" +
+          '><label for="team-join-'+i+'">'+portrait(a)+esc(a.name)+'<small>'+esc(a.engine==="local"?"本地归档":a.engine)+'</small></label></legend>'+
           "<div" +
           (selected ? "" : " hidden") +
           '><label>分工要求<textarea name="instruction" maxlength="1000" rows="2">' +
-          esc(initial + " 岗位重点：" + a.role.slice(0, 80)) +
+          esc(instruction) +
           "</textarea></label>" +
           '<label>先等谁交稿<select name="after"><option value="">并行开工</option>' +
           people
@@ -201,14 +199,10 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
       '<div class="team-plan"><p class="handoff-preview">' +
         esc(entry.body) +
         "</p>" +
-        "<p>总控 · " +
-        esc(lead.name) +
-        "　按岗位生成的本地建议，可直接修改。确认前不调用助手。</p>" +
-        '<label>主责<select name="primary">' +
-        options +
-        "</select></label>" +
-        members +
-        "<p>参与者只收到原需求、各自勾选的材料和指定的前序交稿。总控另获各份交稿用于汇总。交稿可能包含原文，回复对群成员可见。</p>" +
+        '<div class="team-chief">'+portrait(lead)+'<div><b>总控 · '+esc(lead.name)+'</b><small>按需求和职责在本机建议分工，确认后才调用助手。</small></div></div>'+
+        '<label>主责<select name="primary">'+options+'</select></label><div class="team-people">'+members+'</div>'+
+        '<p class="team-estimate" role="status"></p>'+
+        '<p>每人只收到原需求、勾选的附件和指定的前序稿。总控汇总全部交稿，稿中可能包含原文。群内成员可见。</p>'+
         '<div class="team-settings"><label>调用预算（含重试和汇总）<input type="number" name="budget" min="3" max="100" required value="5"></label>' +
         '<label>停止条件<select name="stop"><option value="pause">首次失败暂停后续</option><option value="continue">独立步骤继续</option></select></label></div>' +
         "<small>每个步骤占一次，预算用完即停。已启动的步骤可完成。本地归档只整理材料，不做模型判断。</small>" +
@@ -246,12 +240,33 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
       "确认分工",
     );
     const rows = [...document.querySelectorAll("#modalForm [data-participant]")];
-    for (const row of rows) {
-      const join = row.querySelector("[name=join]");
-      join.onchange = () => {
-        row.querySelector("div").hidden = !join.checked;
-      };
+    const form=document.getElementById("modalForm");
+    const primary=form.elements.primary;
+    function refresh(){
+      const selected=rows.filter(row=>row.querySelector("[name=join]").checked);
+      const chosen=new Set(selected.map(row=>row.dataset.participant));
+      const limited=[primary,...rows.map(row=>row.querySelector("[name=after]"))];
+      for(const select of limited){
+        for(const option of select.options) option.disabled=!!option.value && !chosen.has(option.value);
+        if(!chosen.has(select.value)) select.value=select===primary ? selected[0]?.dataset.participant || "" : "";
+      }
+      let grants=0, edges=0;
+      for(const row of rows){
+        const active=chosen.has(row.dataset.participant);
+        row.querySelector(":scope > div").hidden=!active;
+        row.querySelector("textarea").required=active;
+        if(!active) continue;
+        if(row.querySelector("select").value) edges++;
+        grants+=row.querySelectorAll("[name=grant]:checked").length;
+      }
+      form.elements.budget.min=String(Math.max(3,chosen.size+1));
+      form.querySelector(".team-estimate").textContent=chosen.size<2 ? "请至少选择两位参与者。" :
+        chosen.size+" 位助手 · "+(edges?edges+" 项前后依赖":"并行开工")+" · 含汇总至少 "+(chosen.size+1)+" 次调用"+
+        (files.length && !grants ? " · 尚未授权任何附件" : "");
+      form.querySelector("footer .primary").disabled=chosen.size<2;
     }
+    form.addEventListener("change",refresh);
+    refresh();
   }
   async function act(op, key, room) {
     const [id, step] = key.split(":");

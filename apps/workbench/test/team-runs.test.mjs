@@ -174,3 +174,12 @@ test("首次失败可暂停排队中同伴，继续策略只启动无依赖的�
     assert.equal(s.tasks.length, 2);
   }
 });
+
+import { execute } from "../engines.mjs";
+test("本地交稿不把委托说明或追问归为分歧证据", async () => {
+  const result = await execute({teamOrigin:"t", engine:"local", title:"待定：真的吗？",
+    inputs:[{title:"记录",body:"分歧：周三或周四"}], notes:["待决项：用户猜测？"], prompt:"分歧：未核实"},
+    "", "", new AbortController().signal);
+  assert.match(result,/分歧：周三或周四/);
+  assert.doesNotMatch(result,/用户猜测|未核实|真的吗/);
+});

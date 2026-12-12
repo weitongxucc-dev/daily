@@ -103,7 +103,7 @@ try {
   const sources=main.locator("#msg-"+report.id+" .team-sources");
   await sources.scrollIntoViewIfNeeded();
   await shot("team-verified-sources");
-  await sources.getByRole("button",{name:new RegExp("I-01.*"+segment.stamp)}).first().click();
+  await button(sources,"I-01.wav · "+segment.stamp+" – "+segment.endStamp).click();
   await dialog.locator("audio").waitFor();
   await page.waitForFunction(seconds=>Math.abs(document.querySelector("#dialog audio").currentTime-seconds)<0.1,segment.seconds);
   await page.keyboard.press("Escape");

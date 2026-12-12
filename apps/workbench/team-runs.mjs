@@ -272,7 +272,8 @@ export function summarizeTeam(s, t, body) {
               d.line +
               "　" +
               d.text
-                .replace(/^(#|已归集|原要求|原需求|根据原需求|从你的职责).*$/gm, "")
+                .replace(/^#{1,6} +/gm, "")
+                .replace(/〔[^〕\n]+〕 (?=[^\n]+ = )/g, "")
                 .trim()
                 .slice(0, 180)
                 .replace(/\s+/g, " "),

@@ -524,6 +524,19 @@ function emotePicker() {
 }
 const teamActions = teamPlans({getSpace:S,reader:messageReader,writable:()=>state.actorRole!=="viewer",
   esc,button,modal,cmd,toast,locationLabel});
+function renderChatResult(m, delivery) {
+  if (!delivery) return bubble(m) + conversationLinks(m);
+  const run = findTask(delivery.task);
+  const text = bubble({ id: m.id, body: delivery.body });
+  if (!run?.teamOrigin) return text + deliveryCard(delivery) + conversationLinks(m);
+  if (m.teamSummary) {
+    return '<div class="team-report">' + text + '<div class="team-controls">' +
+      button("打开完整汇总", "doc", delivery.id) + conversationLinks(m) + "</div></div>";
+  }
+  const label = run.inputs.length ? "已交稿 · " + run.inputs.length + " 份输入" : "已交稿";
+  return '<details class="team-draft"><summary>' + esc(label) +
+    ' · 展开查看</summary>' + text + deliveryCard(delivery) + conversationLinks(m) + "</details>";
+}
 function message(m) {
   const r = room(),
     assigned = m.task ? S().tasks.filter((t) => t.origin === m.id || t.id === m.task) : [],
@@ -574,8 +587,7 @@ function message(m) {
       ' 条消息</summary>' + m.bundle.ids.map((key, index) =>
         button("定位原消息 " + (index + 1), "mail.found", m.bundle.channel + ":" + key)
       ).join("") + '</details>' : "") +
-    (delivery ? bubble({ id: m.id, body: delivery.body }) + deliveryCard(delivery) : bubble(m)) +
-    conversationLinks(m) +
+    renderChatResult(m, delivery) +
     polls.card(m) +
     bridges.card(m) +
     (m.docs || [])

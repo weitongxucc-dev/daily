@@ -156,6 +156,9 @@ async function executeEngine(task, previous, cwd, signal, report, registerSteer,
       const heading = /^#{1,6}[ \t]+([^\r\n]+)/.exec(body.trimStart());
       return heading && heading[1].trim() === source.title ? [body] : ["## " + source.title, body];
     });
+    // The coordinator reads these drafts as evidence. Never turn the request
+    // or an instruction into an observed disagreement or an open question.
+    if (task.teamOrigin) return sources.join("\n\n") || "未收到可归档的正文。";
     return [
       "# " + task.title,
       sources.length ? "以下是本轮归档的资料，供核对。" :
