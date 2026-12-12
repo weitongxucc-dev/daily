@@ -83,7 +83,7 @@ import {
   servePublication,
 } from "./publications.mjs";
 import { workspaceChanges, deliveryChanges } from "./review.mjs";
-import { readLibrary, editLibrary, finalizeLibrary, libraryCatalog } from "./library.mjs";
+import { readLibrary, editLibrary, finalizeLibrary, libraryCatalog, reviseDocument } from "./library.mjs";
 import { execFileSync } from "node:child_process";
 import { addLoopIntake, applyCollectionCards, fdeContext, initializeLoops } from "./fde-loops.mjs";
 import {
@@ -575,6 +575,7 @@ const assets = new Map([
     "writing-review.js",
     "upload-reader.js",
     "draft-editor.js",
+    "draft-editor.css",
     "assistant-profile.js",
     "agent-turn.css",
     "session-capture.js",
@@ -833,6 +834,8 @@ function applyHostCommand(currentActor, op, params, requestId, guard) {
       key = saveTranscript(find(find(next.spaces, params.space).docs, params.id), params);
     } else if (op === "doc.finalize") {
       key = finalizeLibrary(find(next.spaces, params.space), currentActor, params);
+    } else if (op === "doc.revise") {
+      key = reviseDocument(find(next.spaces, params.space), currentActor, params);
     } else if (op === "doc.edit" || op === "doc.restore") {
       key = editLibrary(find(next.spaces, params.space), op, params);
     } else if (op.startsWith("publish.")) {
@@ -1455,6 +1458,7 @@ async function handle(req, res, paired = false) {
       json(res, e.httpStatus || 400, {
         error: e.message,
         ...(e.httpStatus && e.code ? { code: e.code } : {}),
+        ...(e.code === "doc_revision_conflict" && e.draftConflict ? { draftConflict: e.draftConflict } : {}),
         ...(e.httpStatus === 402 ? { license: license.status() } : {}),
       });
     else res.end();

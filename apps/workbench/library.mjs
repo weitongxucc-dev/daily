@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { scopedSpace } from "./privacy.mjs";
 import { textPatch } from "./review.mjs";
 
 function documentIn(space, id) {
@@ -129,4 +131,76 @@ export function editLibrary(space, op, params) {
     restoredFrom,
   });
   return doc.id;
+}
+
+function editableTarget(doc, fileIndex) {
+  if (doc.blob || doc.deletedAt || !Number.isSafeInteger(fileIndex) || fileIndex < -1 ||
+      (fileIndex === -1 && doc.files?.length))
+    return null;
+  const file = fileIndex < 0 ? null : doc.files?.[fileIndex];
+  if (fileIndex >= 0 && (!file || !/\.(?:md|markdown|mdown)$/i.test(file.path))) return null;
+  const text = file ? file.text : doc.body;
+  if (typeof text !== "string" || text.length > 200000) return null;
+  return {
+    docId: doc.id,
+    fileIndex,
+    revision: doc.task ? doc.version : doc.revision || 1,
+    path: file?.path || doc.filePath || doc.title,
+    text,
+    inPlace: !doc.task && !doc.libraryFinal && !doc.files?.length,
+  };
+}
+
+function draftRevisionPatch(body, latest) {
+  try { return textPatch(body, latest); }
+  catch { return { notice: "无法生成逐行对照。可以展开两份正文查看。" }; }
+}
+
+export function reviseDocument(space, actor, params) {
+  const { id, fileIndex, path, expectedRevision, title, body } = params;
+  const visible = scopedSpace(space, actor.id);
+  const source = visible.docs.find((d) => d.id === id);
+  if (!source || actor.role === "viewer")
+    throw Object.assign(Error("当前身份无法编辑这份资料"), { httpStatus: 403 });
+  const target = editableTarget(source, fileIndex);
+  const historicalPath = fileIndex === -1 && target?.revision !== expectedRevision &&
+    source.history?.find((v) => v.revision === expectedRevision)?.title;
+  if (!target || typeof path !== "string" || !path || !Number.isSafeInteger(expectedRevision) ||
+      (target.path !== path && historicalPath !== path))
+    throw Error("所选正文不可编辑，请重新打开资料");
+  target.inPlace &&= source.privateOwner === actor.id;
+  if (typeof title !== "string" || !title.trim() || title.trim().length > 120 ||
+      typeof body !== "string" || body.length > 200000)
+    throw Error("标题须为 1 至 120 字，正文最多 200,000 字");
+
+  const task = source.task && visible.tasks.find((t) => t.id === source.task);
+  const headId = task?.versions.at(-1) ?? source.id;
+  if (headId !== source.id || target.revision !== expectedRevision ||
+      (typeof params.expectedInPlace === "boolean" && target.inPlace !== params.expectedInPlace)) {
+    const head = visible.docs.find((doc) => doc.id === headId);
+    const locations = head && fileIndex >= 0
+      ? (head.files || []).flatMap((file, index) => file.path === path ? [index] : [])
+      : [fileIndex];
+    const latest = head && locations.length === 1 && editableTarget(head, locations[0]);
+    if (latest) {
+      latest.inPlace &&= head.privateOwner === actor.id;
+      latest.title = head.title;
+      latest.assistantVersion = Boolean(head.task);
+    }
+    throw Object.assign(Error(latest ? "又有一版正文，请核对差异" : "新版中找不到对应正文，已保留你的草稿"), {
+      httpStatus: 409,
+      code: "doc_revision_conflict",
+      ...(latest && { draftConflict: { latest, patch: draftRevisionPatch(body, latest.text) } }),
+    });
+  }
+  if (target.inPlace) return editLibrary(space, "doc.edit", { ...params, actorId: actor.id, actorName: actor.name });
+  if (!body.trim()) throw Error("私人续稿的正文不能为空");
+  const idOfDraft = randomUUID();
+  // A detached continuation cannot advance a task version or a shared/final pointer.
+  space.docs.unshift({
+    id: idOfDraft, title: title.trim(), body, revision: 1, created: new Date().toISOString(),
+    privateOwner: actor.id, creatorId: actor.id, editorId: actor.id, editor: actor.name,
+    editSource: { docId: target.docId, fileIndex: target.fileIndex, path: target.path, revision: target.revision },
+  });
+  return idOfDraft;
 }
