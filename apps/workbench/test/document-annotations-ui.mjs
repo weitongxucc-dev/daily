@@ -70,6 +70,7 @@ try {
     const paragraph = preview.getByText(quote, { exact: true });
     await paragraph.scrollIntoViewIfNeeded();
     const selection = await paragraph.evaluate((paragraph) => {
+      paragraph.closest("#documentPreview").focus({ preventScroll: true });
       const range = new Range();
       range.selectNodeContents(paragraph);
       window.getSelection().removeAllRanges();

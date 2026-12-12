@@ -63,13 +63,18 @@ export function writingReview({pane,file,bom,target,bots,source,cmd,openDoc,toas
   panel.setAttribute("aria-label","选段改写");
   panel.hidden = true;
   const hint = action("选段改写",compose,"btn wr-start");
+  let annotationSelection;
+  function rememberAnnotationSelection() {
+    const picked = selection(preview, bom);
+    if (picked?.ranges.length)
+      annotationSelection = { start: picked.ranges[0].start, end: picked.ranges.at(-1).stop };
+    else if (picked?.error) annotationSelection = undefined;
+    return annotationSelection;
+  }
   const noteOptions = {
     pane, externalTrigger: externalComment, liveDoc: () => doc(source), task, bots, cmd, openDoc,
     readOnly, legacyReview,
-    selected() {
-      const picked = selection(preview, bom);
-      if (picked?.ranges.length) return { start: picked.ranges[0].start, end: picked.ranges.at(-1).stop };
-    },
+    selected: rememberAnnotationSelection,
     locate(row) {
       const walker = document.createTreeWalker(preview, NodeFilter.SHOW_TEXT);
       let first, last;
@@ -89,6 +94,18 @@ export function writingReview({pane,file,bom,target,bots,source,cmd,openDoc,toas
     },
   };
   let notes = attachDocumentAnnotations(target || documentAnnotationTarget(doc(source), file ?? -1), noteOptions);
+  if (!readOnly) {
+    document.addEventListener("selectionchange", rememberAnnotationSelection, opts);
+    preview.addEventListener("pointerup", rememberAnnotationSelection, opts);
+    preview.addEventListener("keydown", event => {
+      if (!event.shiftKey && /^(Arrow|Home$|End$|Page|Escape$)/.test(event.key))
+        annotationSelection = undefined;
+    }, opts);
+    document.addEventListener("pointerdown", event => {
+      if (!event.target.closest(".document-annotations, [data-document-comment]"))
+        annotationSelection = undefined;
+    }, { ...opts, capture: true });
+  }
   hint.title = "选中正文后让助手改写";
   if (canRewrite) toolbar.querySelector('[data-act="reader.edit"]')?.before(hint);
   const pop = action("让助手改写",compose,"wr-pop");

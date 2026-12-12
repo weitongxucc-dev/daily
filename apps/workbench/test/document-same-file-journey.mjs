@@ -160,6 +160,7 @@ async function comment() {
 async function addNote(note, excerpt) {
   if (excerpt) {
     await reader().getByText(excerpt, { exact: true }).evaluate((paragraph) => {
+      paragraph.closest("#documentPreview").focus({ preventScroll: true });
       const range = new Range();
       range.selectNodeContents(paragraph);
       window.getSelection().removeAllRanges();
