@@ -47,6 +47,11 @@ function options(items, selected, onChange) {
 }
 
 // Construct only known elements; raw HTML, links and image URLs remain text.
+// Style a standalone Chinese work title without adding Markdown to the source.
+export function standaloneTitle(value) {
+  return /^(?:\*\*)?(《[^《》\r\n]{1,64}》)(?:\*\*)?[ \t]*(?:\r?\n|$)/.exec(value)?.[1];
+}
+
 export function markdownPreview(value, tableView, preserveBlock) {
   const article = el("article", undefined, "markdownPreview");
   const appendInline = (node, text) => {
@@ -70,6 +75,11 @@ export function markdownPreview(value, tableView, preserveBlock) {
   function finishParagraph() {
     if (!paragraph.length) return;
     const p = el("p");
+    if (!article.childElementCount && paragraph.length === 1 && standaloneTitle(paragraph[0])) {
+      p.className = "work-title";
+      p.setAttribute("role","heading");
+      p.setAttribute("aria-level","2");
+    }
     appendInline(p, paragraph.join("\n"));
     article.append(p);
     paragraph = [];

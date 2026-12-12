@@ -515,7 +515,8 @@ function messageDelivery(m) {
   return !m.withdrawn && m.artifact ? doc(m.artifact) : null;
 }
 function visibleMessageBody(m) {
-  return messageDelivery(m)?.body ?? m.body;
+  const delivery = messageDelivery(m);
+  return delivery?.markdownSource ? m.body : delivery?.body ?? m.body;
 }
 function stickerThumbnail(image, size) {
   return '<img loading="lazy" width="' + size + '" height="' + size +
@@ -542,6 +543,7 @@ const teamActions = teamPlans({getSpace:S,reader:messageReader,writable:()=>stat
 function renderChatResult(m, delivery, place = "main") {
   const id = place === "main" ? m.id : "thread-" + m.id;
   if (!delivery) return bubble({ ...m, id }) + conversationLinks(m);
+  if (delivery.markdownSource) return deliveryCard(delivery);
   const run = findTask(delivery.task);
   // The full report keeps the export appendix. In chat the same sources are clickable below.
   let body = delivery.body;
@@ -1206,6 +1208,9 @@ function attachmentStatus(d) {
     }).join("") + "</div>";
 }
 function deliveryCard(d) {
+  if (d.markdownSource) return button(icon("docs") + '<span><strong>' + esc(d.title) +
+    '</strong><small>原文已保存 · ' + d.body.replace(/\s/g,"").length + ' 字</small></span>' +
+    icon("arrow"), "doc", d.id, "version delivery-link");
   return attachmentStatus(d) + button(icon("docs") + '<span><small>本轮交付 · 第 ' + Number(d.version) +
     ' 稿</small><strong>' + esc(documentTitle(d)) + '</strong></span>' +
     (d.files?.length ? '<small>' + d.files.length + ' 个文件</small>' : "") +
@@ -1751,9 +1756,9 @@ function openDoc(id, recordingTask = "") {
         (S().publications || []).filter(p => p.clientDelivery && p.versions.some(v => v.doc === d.id))
           .map(p => button("查看客户交付与签收 · v" + p.current, "pub-history", p.id)).join("") : "") +
       filePages.reviewControls(d) +
-      '<footer><a class="btn" href="/files/' +
-      d.id +
-      '" download>' + (d.files?.length ? "下载交付说明" : "下载 Markdown") + "</a>" +
+      '<footer>' + (d.files?.length || (!d.task && !/\.(?:md|markdown)$/i.test(d.title))
+        ? '<a class="btn" href="/files/' + d.id + '" download>' +
+          (d.files?.length ? "下载交付说明" : "下载 Markdown") + "</a>" : "") +
       (d.commit
         ? '<a class="btn" href="/bundles/' + d.id + '" download>下载 ZIP</a>'
         : "") +
@@ -1766,8 +1771,10 @@ function openDoc(id, recordingTask = "") {
         ? "<small>私信资料</small>"
         : button("本机发布", "publish", d.id)) +
       "</footer>";
-  if (d.files?.length || /\.(?:md|markdown)$/i.test(d.title))
-    return openFileReader(d, { show, meta, controls, canEdit: state.actorRole !== "viewer" });
+  if (d.files?.length || (d.task && !d.blob) || /\.(?:md|markdown)$/i.test(d.title))
+    return openFileReader(d, { show, meta, controls, canEdit: state.actorRole !== "viewer",
+      canQuote: tab === "chat" && !task() && room()?.assistantId && room().privateOwner === d.privateOwner &&
+        !messageView().thread && state.actorRole !== "viewer" });
   show(d.title,
     '<div class="docmeta">' + meta +
     '</div><div id="documentPreview"></div><details><summary>Markdown 源文</summary><pre class="docbody">' +
@@ -1917,6 +1924,15 @@ async function act(name, id) {
     return;
   }
   if (name === "reader.close") return closeReader();
+  if (name === "reader.quote") {
+    const d = reading && doc(reading.id);
+    if (!d || d.deletedAt || state.actorRole === "viewer" || !room()?.assistantId ||
+        d.privateOwner !== room().privateOwner || !$("#draft") || messageView().thread) return;
+    attachmentDrafts.set(attachmentKey(), [...new Set([...selectedDocs(),d.id])]);
+    render();
+    $("#draft")?.focus();
+    return;
+  }
   if (reading && ["thread","desk.drawer","inspector"].includes(name)) closeReader(false);
   if (name === "retry-load") return connectWorkspace();
   if (name === "font.choose" && fontSizes.some(([size]) => size === id)) {
@@ -2361,7 +2377,7 @@ async function act(name, id) {
       const text = file ? file.text : source.body;
       if (!text || text.length > 200000) return toast("只支持编辑 20 万字以内的正文。");
       const space = S().id;
-      return editDraft({modal: editInReader,esc,text,name:file?.path.split(/[\\/]/).at(-1) || source.title,
+      return editDraft({modal: editInReader,esc,text,name:file?.path.split(/[\\/]/).at(-1) || documentTitle(source),
         audience:source.privateOwner ? "副本保留原文的可见范围" : "副本在当前空间可见",
         save:async (title, body) => {
           if (S().id !== space || !doc(id)) throw Error("请重新打开原文再保存");
@@ -3733,6 +3749,8 @@ document.addEventListener("submit", async (e) => {
       replyId = "";
     }
     render();
+    const timeline = !t && room()?.id === r.id && $("#main .timeline");
+    if (timeline) timeline.scrollTop = timeline.scrollHeight;
   } catch (err) {
     toast(err.message);
   } finally {
@@ -4067,9 +4085,16 @@ function paintAnswers() {
     const row = answers.find(a => a.id === el.dataset.answerStream && a.epoch === Number(el.dataset.epoch));
     const list = el.closest(".timeline,.threadpane");
     const tail = list && list.scrollHeight - list.clientHeight - list.scrollTop < 32;
-    el.textContent = row?.text || "";
+    if (row?.text) {
+      const article = markdownPreview(row.text, () => ({visibleRows:6}));
+      // Preserve selection in paragraphs already read while the tail grows.
+      let index = 0;
+      while (el.children[index] && el.children[index].isEqualNode(article.children[index] || null)) index++;
+      while (el.children.length > index) el.lastElementChild.remove();
+      el.append(...Array.from(article.children).slice(index));
+    } else el.replaceChildren();
     const status = el.closest(".chat-run")?.querySelector(".trace-label");
-    if (status && row?.text) status.textContent = "正在撰写";
+    if (status && row?.text) status.textContent = "正在撰写 · " + row.text.replace(/\s/g,"").length + " 字";
     if (tail) list.scrollTop = list.scrollHeight;
   }
 }

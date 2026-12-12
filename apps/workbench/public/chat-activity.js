@@ -38,6 +38,10 @@ export function chatActivity({ esc, assistant, doc, button, writable, drafts }) 
       const text = lifecycle(t,e);
       return text && e.at ? [{ at:e.at, text }] : [];
     });
+    if (delivery?.firstTextAt && steps.length) {
+      const index = steps.findIndex(step => step.at > delivery.firstTextAt);
+      steps.splice(index < 0 ? steps.length - 1 : index,0,{at:delivery.firstTextAt,text:"开始输出正文"});
+    }
     if (delivery?.citations?.length && steps.length) {
       steps.splice(-1,0,{at:steps.at(-1).at,text:"回复中引用 " + delivery.citations.length + " 处原文"});
     }
@@ -50,7 +54,7 @@ export function chatActivity({ esc, assistant, doc, button, writable, drafts }) 
     const measure = delivery && measuredRun(t, delivery);
     const key = place + "-" + (delivery?.id || t.id);
     const active = !delivery && t.status === "running";
-    const summary = active ? steps.at(-1).text : delivery ? (elapsed ? "用时 " + elapsed : "已完成") : steps.at(-1).text;
+    const summary = active ? (steps.at(-1).text === "开始处理" ? "等待助手返回正文" : steps.at(-1).text) : delivery ? (elapsed ? "用时 " + elapsed : "已完成") : steps.at(-1).text;
     const label = "trace-" + esc(key);
     return '<div class="chat-trace turn-activity" data-log-view="' + esc(key) + '">' +
       '<button type="button" class="trace-button" id="' + label + '" data-act="trace.toggle" data-id="' + label +
@@ -87,7 +91,7 @@ export function chatActivity({ esc, assistant, doc, button, writable, drafts }) 
     return '<section class="taskcard chat-run" data-id="' + esc(t.id) + '" data-motion="' + esc(t.status) +
       '" data-version="' + t.versions.length + '">' +
       '<div class="run-line">' + (a ? portrait(a) : "") + '<b>' + esc(role + (a?.name || "助手")) +
-      '</b><span>' + esc(status || "查看进度") + '</span>' + button("查看会话", "task", t.id, "textbtn") +
+      '</b>' + (t.status === 'running' ? '' : '<span>' + esc(status || "查看进度") + '</span>') + button("查看会话", "task", t.id, "textbtn") +
       '</div>' + (done ? "" : trace(t,place)) +
       (t.status === "running" ? '<div class="answer-stream" data-answer-stream="' + esc(t.id) + '" data-epoch="' + t.epoch + '"></div>' : "") +
       question(t,place) + '</section>';

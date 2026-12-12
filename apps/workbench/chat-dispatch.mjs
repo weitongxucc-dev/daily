@@ -133,6 +133,33 @@ function quickReply(assistant, prompt, profile) {
   return "";
 }
 
+// A deictic follow-up in a private conversation may refer to the immediately
+// preceding answer. Never skip a newer message to find something usable.
+function precedingDraft(space, room, actor, reply, assistant) {
+  if (room.assistantId !== assistant.id || room.privateOwner !== actor) return;
+  const message = reply || room.messages.at(-1);
+  if (!message?.artifact || message.withdrawn || message.deleted || message.privateOwner !== actor) return;
+  const doc = space.docs.find(d => d.id === message.artifact);
+  if (!doc || doc.privateOwner !== actor || doc.deletedAt || doc.files?.length) return;
+  const task = space.tasks.find(t => t.id === doc.task);
+  if (!task || task.assistant !== assistant.id || task.channel !== room.id ||
+      task.privateOwner !== actor || task.versions.at(-1) !== doc.id || !task.chatAttachments ||
+      task.inputs.length || task.revokedInputs?.length || task.teamOrigin || task.reviewId ||
+      task.delegatedItem || task.diagnostic || task.fde || task.status !== "review") return;
+  const origin = room.messages.find(m => m.id === task.origin);
+  if (!origin || origin.withdrawn || origin.deleted || origin.authorId !== actor) return;
+  return {task,doc};
+}
+
+function markdownName(prompt, source) {
+  const match = /^(?:请|麻烦)?(?:你)?(?:帮我)?(?:把|将)?(?:刚才|刚刚|上面|上一条|这篇|这份|它|这个)?(?:的|这篇|这份|这个)?(?:文章|作文|回答|回复|文稿|内容|正文|原稿|文字)?(?:原文|原样|不改字)?[，, ]*(?:直接)?(?:输出|保存|导出|转|另存|生成|整理)(?:成|为)?\s*(?:《([^《》\n]{1,70})\.(?:md|markdown)》|\.?(?:md|markdown))(?:文档|文件)?(?:[，, ]*(?:不要改字|不要修改|原文不变|保留原文))?[。！! ]*$/iu.exec(prompt);
+  if (!match) return;
+  const title = match[1] || source.body.match(/^#{1,3}\s+(.+)$/m)?.[1] ||
+    source.title.match(/《([^》]+)》/)?.[1] || "对话原文";
+  const stem = title.replace(/[<>:"/\\|?*\x00-\x1f]/g,"").replace(/[《》*]/g,"").trim().slice(0,70).replace(/[. ]+$/,"");
+  return (stem && !/^(?:con|aux|prn|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(stem) ? stem : "对话原文") + ".md";
+}
+
 export function chatPlan(space, room, reply, text, hasDocs, actor) {
   if (!hasDocs && /^(?:[\p{Extended_Pictographic}\p{Emoji_Modifier}\u200d\ufe0f\s])+$/u.test(text))
     return { actions: [], clarify: false };
@@ -180,7 +207,11 @@ export function chatPlan(space, room, reply, text, hasDocs, actor) {
     const own = instructions.filter((_, i) => spans[i].assistant === assistant).join("\n");
     const prompt = separate ? own : (spans.length === 1 && !text.slice(0, spans[0].start).trim() && own ? own : text);
     const profile = !hasDocs && /^(?:请问[，,\s]*)?(?:你能做什么|你能帮我做什么|你会做什么|你负责什么|你的职责是什么|你是谁|介绍一下自己|what can you do)[？?。!！\s]*$/iu.test(prompt);
-    const task = active.find((t) => t.assistant === assistant.id);
+    const recent = !hasDocs && precedingDraft(space, room, actor, reply, assistant);
+    const filename = recent && markdownName(prompt, recent.doc);
+    if (filename) return {assistant, prompt, markdown: {filename, source:recent.doc}};
+    const revision = recent && /^(?:请|麻烦)?(?:你)?(?:帮我)?(?:把|将)?(?:刚才这篇|刚才的|上面这篇|这篇|上一稿|第[一二三四五六七八九十\d]+段|开头|结尾|标题|最后一段).{0,24}(?:改|润色|删|缩|扩写|重写|换|加)/u.test(prompt);
+    const task = active.find((t) => t.assistant === assistant.id) || (revision ? recent.task : undefined);
     const instant = !hasDocs && (profile || (!task && !reply)) ? quickReply(assistant, prompt, profile) : "";
     return { assistant, prompt, instant, task, lookup: !hasDocs && lookupRequest(prompt) };
   });
