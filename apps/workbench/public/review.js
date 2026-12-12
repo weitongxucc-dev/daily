@@ -52,9 +52,12 @@ export function standaloneTitle(value) {
   return /^(?:\*\*)?(《[^《》\r\n]{1,64}》)(?:\*\*)?[ \t]*(?:\r?\n|$)/.exec(value)?.[1];
 }
 
-export function markdownPreview(value, tableView, preserveBlock) {
+// Retain source positions only for the reader. Match by position, not by text:
+// two identical paragraphs must remain independently selectable.
+export const sourcePositions = new WeakMap();
+export function markdownPreview(value, tableView, preserveBlock, trackSource = false) {
   const article = el("article", undefined, "markdownPreview");
-  const appendInline = (node, text) => {
+  const appendInline = (node, text, offset) => {
     const tokens = text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/g);
     for (const token of tokens) {
       if (token.startsWith("`") && token.endsWith("`") && token.length > 2)
@@ -66,12 +69,19 @@ export function markdownPreview(value, tableView, preserveBlock) {
       )
         node.append(el("strong", token.slice(2, -2)));
       else node.append(document.createTextNode(token));
+      if (offset !== undefined) {
+        const leaf = node.lastChild;
+        if (leaf.nodeType === Node.TEXT_NODE) sourcePositions.set(leaf,offset);
+        else if (leaf.tagName === "STRONG") sourcePositions.set(leaf.firstChild,offset+2);
+        offset += token.length;
+      }
     }
   };
   let code = null,
     block = null,
     listKind = "",
     paragraph = [];
+  let paragraphStart;
   function finishParagraph() {
     if (!paragraph.length) return;
     const p = el("p");
@@ -80,11 +90,17 @@ export function markdownPreview(value, tableView, preserveBlock) {
       p.setAttribute("role","heading");
       p.setAttribute("aria-level","2");
     }
-    appendInline(p, paragraph.join("\n"));
+    if (trackSource) {
+      paragraph.forEach((row,i)=>{
+        if (i) p.append(document.createTextNode("\n"));
+        appendInline(p,row,offsets[paragraphStart+i]);
+      });
+    } else appendInline(p, paragraph.join("\n"));
     article.append(p);
     paragraph = [];
   }
   const lines = value.split(/\r?\n/);
+  const offsets = trackSource ? [0,...Array.from(value.matchAll(/\n/g),m=>m.index+1)] : [];
   const tableCells = (text) => text.trim().replace(/^\||\|$/g, "").split("|").map((cell) => cell.trim());
   const rowPattern = /\|/;
   let tableIndex = 0, fenceStart = 0;
@@ -175,7 +191,10 @@ export function markdownPreview(value, tableView, preserveBlock) {
       appendInline(quote, text.replace(/^>\s?/, ""));
       article.append(quote);
     } else if (!text.trim()) finishParagraph();
-    else paragraph.push(text);
+    else {
+      if (!paragraph.length) paragraphStart = line;
+      paragraph.push(text);
+    }
   }
   finishParagraph();
   if (code) preserveBlock?.(code.parentElement, lines.slice(fenceStart).join("\n"));
