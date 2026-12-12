@@ -412,6 +412,70 @@ export function createShell({
     await run("task", entry.sourceTaskId);
     document.body.classList.toggle("inspectopen", innerWidth <= 1100);
   }
+  const browser = window.dailyDesktopKeys?.browse;
+  let browsing = "", webInfo = {}, currentSlot;
+  function fitWeb() {
+    if (!browsing) return;
+    const box = currentSlot?.getBoundingClientRect();
+    const hide = !box?.width || document.querySelector("dialog[open],#messageMenu:not([hidden]),#shell[data-reading]");
+    browser("layout", hide ? null : { x:box.x,y:box.y,width:box.width,height:box.height });
+  }
+  const resizeWeb = new ResizeObserver(fitWeb);
+  function syncWeb() {
+    const slot = document.getElementById("webSlot");
+    if (slot !== currentSlot) {
+      resizeWeb.disconnect();
+      currentSlot = slot;
+      if (slot) resizeWeb.observe(slot);
+    }
+    if (browsing && (!slot || browsing !== S().id)) {
+      browsing = "";
+      webInfo = {};
+      browser("close");
+    }
+    if (!browsing) return;
+    const address = document.getElementById("browserAddress");
+    if (address && document.activeElement !== address && webInfo.url) address.value = webInfo.url;
+    const status = document.getElementById("webStatus");
+    if (status) status.textContent = webInfo.error ? "网页加载失败，请检查地址或网络" : webInfo.loading ? "正在打开…" : "";
+    for (const key of ["back","forward"]) {
+      const btn = document.querySelector('[data-web="'+key+'"]');
+      if (btn) btn.disabled = !webInfo[key];
+    }
+    fitWeb();
+  }
+  if (browser) {
+    window.dailyDesktopKeys.onBrowser(value => { webInfo=value; syncWeb(); });
+    const observer = new MutationObserver(syncWeb);
+    observer.observe(document.getElementById("inspect"),{childList:true});
+    observer.observe(document.getElementById("shell"),{attributes:true,attributeFilter:["data-reading"]});
+    observer.observe(document.getElementById("dialog"),{attributes:true,attributeFilter:["open"]});
+    document.addEventListener("click",event=>{
+      if (event.target.closest("[data-external-web]")) {
+        const form = document.getElementById("deskBrowserForm");
+        const submit = document.createElement("button");
+        submit.type = "submit";
+        submit.hidden = true;
+        submit.value = "system";
+        form.append(submit);
+        form.requestSubmit(submit);
+        submit.remove();
+        return;
+      }
+      const button = event.target.closest("[data-web]");
+      if (button) browser(button.dataset.web);
+      const link = event.target.closest('a[target="deskBrowser"]');
+      if (link && !link.dataset.external) {
+        event.preventDefault();
+        const field = document.getElementById("browserAddress");
+        if (field) { field.value=link.href; field.form.requestSubmit(); }
+      }
+      requestAnimationFrame(fitWeb);
+    });
+    window.addEventListener("resize",fitWeb);
+    window.addEventListener("keydown",()=>requestAnimationFrame(fitWeb));
+    window.addEventListener("scroll",fitWeb,true);
+  }
   function panel(view) {
     const key = picked(view);
     const title = {
@@ -432,11 +496,14 @@ export function createShell({
       const saved = addressBook.get(S().id) || { address: "", history: [] };
       return (
         header +
-        (view === "tasks" ? deliveryPreview(task()) : "") +
+        (browsing === S().id ? "" : view === "tasks" ? deliveryPreview(task()) : "") +
+        (browser ? '<div class="web-navigation"><button type="button" data-web="back" aria-label="后退" disabled>←</button>' +
+         '<button type="button" data-web="forward" aria-label="前进" disabled>→</button>' +
+         '<button type="button" data-web="reload" aria-label="重新加载">↻</button><span role="status" id="webStatus"></span><button type="button" data-external-web="" aria-label="在系统浏览器打开" title="在系统浏览器打开">↗</button></div>' : "") +
         '<form class="dock-browser" id="deskBrowserForm"><label>网址<input id="browserAddress" type="url" placeholder="https://" required value="' +
         esc(saved.address) +
-        '"></label><button class="btn primary">在系统浏览器打开</button></form>' +
-        saved.history
+        '"></label><button class="btn primary">' + (browser ? "打开" : "在系统浏览器打开") + '</button></form>' +
+        (browsing === S().id ? '<div id="webSlot"></div>' : saved.history
           .map(
             (url) =>
               '<a class="desk-side-row" target="deskBrowser" rel="noopener noreferrer" href="' +
@@ -445,7 +512,7 @@ export function createShell({
               esc(url) +
               "</a>",
           )
-          .join("")
+          .join(""))
       );
     }
     if (key === "files") return header + '<div id="reviewDockSlot"></div>';
@@ -650,8 +717,17 @@ export function createShell({
         10,
       ),
     });
+    if (browser && event.submitter?.value !== "system") {
+      browsing = S().id;
+      webInfo = {url:url.href,loading:true};
+      browser("open",url.href).catch(()=>{webInfo={error:true}; syncWeb();});
+      render();
+      syncWeb();
+      return;
+    }
     const link = document.createElement("a");
     link.href = url.href;
+    link.dataset.external = "true";
     link.target = "deskBrowser";
     link.rel = "noopener noreferrer";
     link.click();

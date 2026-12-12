@@ -107,8 +107,8 @@ try {
     await links.first().hover();
     await shot("team-result-" + start);
     await links.first().click();
-    await dialog.locator("#documentPreview").waitFor();
-    await dialog.locator('[data-act="dismiss"]').first().click();
+    await page.locator("#readerDock").locator("#documentPreview").waitFor();
+    await page.locator("#readerDock").locator('[data-act="reader.close"]').first().click();
     if (mode === "现场交付") {
       const cited = main
         .locator("#msg-" + summary.id + ' .team-sources [data-act="chat.citation"]')

@@ -127,7 +127,7 @@ try {
   await page.waitForFunction(() => !document.getAnimations().some(a => a.id.startsWith("daily-")));
   await shot("channel-reviewed");
   await last.locator('[data-act="doc"]').first().click();
-  await dialog.locator("#documentPreview").waitFor();
+  await page.locator("#readerDock").locator("#documentPreview").waitFor();
   assert.equal((await h.snapshot()).items.length, 0);
   assert.deepEqual(errors, []);
   console.log(

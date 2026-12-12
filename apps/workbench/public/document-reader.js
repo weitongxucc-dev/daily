@@ -13,21 +13,20 @@ export function documentTitle(doc) {
   return file ? filename(file) : doc.title;
 }
 
-export function openFileReader(doc, { modal, meta, controls, canEdit }) {
+export function openFileReader(doc, { show, meta, controls, canEdit }) {
   const files = doc.files || [];
   const selected = primaryDocumentFile(doc);
-  modal(documentTitle(doc),
+  const dialog = show(documentTitle(doc),
     '<div id="documentReaderActions">' +
-      '<label for="documentReaderFile">文件</label><select id="documentReaderFile"></select>' +
+      '<select aria-label="切换文件" id="documentReaderFile"></select>' +
       (canEdit ? '<button type="button" class="btn" data-act="reader.edit" hidden>编辑副本</button>' : "") +
-      '<a class="btn primary" download id="documentReaderDownload">下载文件</a>' +
+      '<a class="btn" download id="documentReaderDownload">下载文件</a>' +
     '</div>' +
     '<div id="documentPreview" tabindex="0" role="region" aria-label="正文"></div>' +
     '<details class="reader-source"><summary>查看源文</summary><pre class="docbody"></pre></details>' +
     '<details class="reader-controls"><summary>交付说明与操作</summary>' +
       '<div class="docmeta">' + meta + '</div><div id="readerSummary"></div>' + controls +
     '</details>');
-  const dialog = document.getElementById("dialog");
   const select = dialog.querySelector("#documentReaderFile");
   const preview = dialog.querySelector("#documentPreview");
   const edit = dialog.querySelector('[data-act="reader.edit"]');
@@ -37,7 +36,6 @@ export function openFileReader(doc, { modal, meta, controls, canEdit }) {
   if (files.length) summary.append(markdownPreview(doc.body));
   else {
     select.hidden = true;
-    dialog.querySelector('label[for="documentReaderFile"]').hidden = true;
     dialog.querySelector(".reader-controls summary").textContent = "文档操作";
   }
   for (const [index, file] of files.entries())
@@ -50,11 +48,12 @@ export function openFileReader(doc, { modal, meta, controls, canEdit }) {
     const text = file ? file.text : doc.body;
     const isMarkdown = !file || markdown(file.path);
     const title = file ? filename(file) : doc.title;
-    dialog.querySelector("#dialogTitle").textContent = title;
+    dialog.querySelector("#readerTitle").textContent = title;
     preview.dataset.fileIndex = select.value;
     download.href = "/files/" + encodeURIComponent(doc.id) + (file ? "/" + select.value : "");
     download.download = file || markdown(title) ? title : title + ".md";
-    download.textContent = isMarkdown ? "下载 Markdown" : "下载文件";
+    download.textContent = "下载";
+    download.setAttribute("aria-label", isMarkdown ? "下载 Markdown" : "下载文件");
     if (edit) edit.hidden = (!file && files.length > 0) || !isMarkdown;
     summary.hidden = !file;
     source.hidden = !isMarkdown;
@@ -69,7 +68,7 @@ export function openFileReader(doc, { modal, meta, controls, canEdit }) {
       preview.replaceChildren(raw);
     }
     if (!text) preview.textContent = "这个文件没有正文。";
-    dialog.scrollTop = 0;
+    dialog.querySelector(".reader-scroll").scrollTop = 0;
   }
   select.addEventListener("change", display);
   display();

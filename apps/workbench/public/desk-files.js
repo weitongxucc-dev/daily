@@ -1010,7 +1010,7 @@ export function createFilesPages({
       sid = S().id;
     switch (op) {
       case "files.focus": {
-        const form = document.getElementById("modalForm");
+        const form = document.getElementById("readerDock");
         const focused = form.classList.toggle("df-focus");
         const button = form.querySelector('[data-act="files.focus"]');
         button.textContent = focused ? "退出专注" : "专注模式";

@@ -4,7 +4,7 @@ import { modelUnavailable } from "./public/agent-turn.js";
 
 export const unknownModel = /model_not_found|unknown[ _]model|invalid[ _]model|model.{0,80}(?:not found|does not exist|not available|unavailable)|模型不存在/i;
 
-export function engineEvents(engine, report,measure=()=>{}) {
+export function engineEvents(engine, report,measure=()=>{}, onText=()=>{}) {
   let tail = "",
     skipping = false,
     result,
@@ -46,6 +46,13 @@ export function engineEvents(engine, report,measure=()=>{}) {
       if (event.type === "turn.completed")
         report("Codex 完成本轮" + usage(event.usage));
     } else {
+      // Only public assistant text. Never forward chain-of-thought, tool JSON or raw frames.
+      if (event.type === "stream_event" && !event.parent_tool_use_id) {
+        const frame = event.event;
+        if (frame?.type === "message_start") onText("", true);
+        if (frame?.type === "content_block_delta" && frame.delta?.type === "text_delta" &&
+            typeof frame.delta.text === "string") onText(frame.delta.text);
+      }
       if (event.type === "system" && event.subtype === "init"){
         if(typeof event.model==="string")measure({model:event.model});
         report("Claude 已建立会话");

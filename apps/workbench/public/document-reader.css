@@ -1,17 +1,54 @@
 @media screen {
-  #dialog:has(#documentReaderActions) {
-    width: min(94vw, 65rem);
-    max-width: 94vw;
-    max-height: 90dvh;
-    padding: 0 clamp(1rem, 3.5vw, 3rem) 1.25rem;
+  #shell[data-reading="true"][data-place] {
+    --inspect-track: clamp(396px, 38vw, 800px);
+    --side-track: min(var(--desk-side), 24vw);
   }
-  #modalForm:has(#documentReaderActions) > header {
-    padding-top: 1.25rem;
-    margin-bottom: .625rem;
+  body.collapsed #shell[data-reading="true"][data-place] { --side-track: 0px; }
+  body #shell[data-reading="true"] #inspect, #readerDock[hidden], #readerDock .reader-scroll[hidden] { display:none; }
+  #readerDock {
+    grid-area: inspector;
+    min-height:0; min-width:0;
+    margin:var(--desk-gap) 0 var(--desk-gap) var(--desk-gap);
+    border:1px solid var(--border); border-radius:var(--desk-canvas-radius);
+    background:var(--paper); color:var(--ink);
+    display:flex; flex-direction:column; overflow:hidden;
   }
-  #modalForm:has(#documentReaderActions) #dialogTitle {
-    overflow-wrap: anywhere;
-    font-size: 1.125rem;
+  #readerDock > header {
+    display:flex; align-items:center; gap:10px;
+    flex:none; min-height:51px; padding:8px 12px 8px 19px;
+    border-bottom:1px solid var(--border);
+  }
+  #readerTitle {
+    flex:1; min-width:0; margin:0; overflow:hidden; text-overflow:ellipsis;
+    white-space:nowrap; font-size:15px; line-height:1.45; font-weight:600;
+  }
+  #readerDock :is(.reader-scroll,#readerEditor) {
+    flex:1; min-height:0; overflow:auto; overscroll-behavior:contain;
+    padding:15px clamp(16px,1.65vw,30px) 24px; overflow-wrap:anywhere;
+  }
+  #readerDock .reader-scroll:has(#documentReaderActions) { padding-top:0; }
+  #readerDock .reader-scroll > .op-media { width:100%; max-height:68vh; object-fit:contain; }
+  #readerDock #uploadPreview { max-height:none; }
+  #readerDock :is(.btn, .df-bordered) { font-size:13px; padding:6px 10px; }
+  #readerDock :is(.reader-controls,footer) { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+  #readerDock footer { margin-top:12px; justify-content:flex-end; }
+  #readerDock .reader-controls:not([open]) { display:block; }
+  #readerDock :is(.reader-controls summary,.docmeta,#readerSummary,footer) { width:100%; }
+  #readerDock #documentPreview .markdownPreview { font-size:var(--type-reading,14px); line-height:1.8; }
+  #readerDock .reader-scroll > :is(pre,.docmeta,details) { max-width:100%; }
+  #readerDock #documentPreview pre, #readerDock .docbody { white-space:pre-wrap; overflow-wrap:anywhere; }
+  #readerDock #copyEditor, #readerDock #copySource { width:100%; height:calc(100dvh - 365px); min-height:170px; max-height:none; }
+  #readerDock #copyTools { flex-wrap:wrap; }
+  #readerDock.df-focus { grid-column:side-start / inspector-end; z-index:5; margin-inline-start:0; }
+  #readerDock.df-focus .reader-scroll { width:min(100%,920px); margin-inline:auto; }
+  @media(max-width:1080px) {
+    #shell[data-reading="true"][data-place] { --side-track:0px; --inspect-track:46vw; }
+    #shell[data-reading="true"] #side { display:none; }
+  }
+  @media(max-width:760px) {
+    #shell[data-reading="true"][data-place] { --inspect-track:calc(100vw - var(--desk-rail)); }
+    #shell[data-reading="true"] #main { visibility:hidden; }
+    #readerDock { margin-inline:0 var(--desk-gap); }
   }
   #documentReaderActions {
     position: sticky;
@@ -24,11 +61,33 @@
     background: var(--paper);
     border-bottom: 1px solid var(--border);
   }
-  #documentReaderActions label { margin: 0; color: var(--mute); }
-  #documentReaderActions select { flex: 1 1 13rem; width: auto; min-width: 0; max-width: 100%; }
+
+  #readerDock #documentReaderActions { gap:6px; padding-block:7px; z-index:1; }
+  #readerDock #documentReaderFile {
+    flex:1 1 100px; min-width:0; width:auto; max-width:100%; padding:4px 2px; margin-right:auto;
+    font:inherit; font-size:12px; text-overflow:ellipsis; color:var(--mute);
+    border:none; background-color:transparent;
+  }
+  #readerDock #documentReaderActions .btn {
+    border:none; background:none; font-size:12px; padding:5px 7px; border-radius:5px;
+    color:var(--ink); white-space:nowrap; box-shadow:none;
+  }
+  #readerDock #documentReaderActions .btn:hover { background:var(--soft); }
+  #readerDock #documentReaderActions .btn:first-of-type { margin-left:auto; }
+  #readerDock .reader-scroll { padding-inline:clamp(18px,2.3vw,42px); }
+  #readerDock .reader-scroll #documentPreview { margin-inline:auto; max-width:66ch; padding:24px 0 40px; }
+  #readerDock #documentPreview .markdownPreview p { line-height:1.85; margin:0 0 1em; }
+  #readerDock #documentPreview .markdownPreview h2 { margin:0 0 16px; font-size:20px; font-weight:600; line-height:1.45; }
+  #readerDock .reader-controls > summary, #readerDock .reader-source > summary { list-style:none; font-size:12px; }
+  #readerDock .reader-controls > summary::after, #readerDock .reader-source > summary::after { float:right; content:"＋"; }
+  #readerDock details[open] > summary::after { content:"−"; }
+  #readerDock #uploadPreview small { display:block; margin-block: 0 12px; }
+  #readerDock #uploadPreview select { display:block; min-width:120px; padding:5px 8px; }
+  #readerDock #uploadPreview th { font-size:12px; font-weight:500; color:var(--mute); }
+  #readerDock #uploadPreview td { font-variant-numeric:tabular-nums; padding-block:8px; }
   #documentReaderActions [hidden], .reader-source[hidden] { display: none; }
   #documentReaderActions + #documentPreview {
-    padding: 1.75rem 0;
+    padding: 1.1rem 0;
     max-width: 48rem;
     margin-inline: auto;
     overflow-wrap: anywhere;
@@ -37,7 +96,7 @@
   #documentReaderActions + #documentPreview .markdownPreview {
     overflow: visible;
     max-height: none;
-    font-size: 1rem;
+    font-size: var(--type-reading);
     line-height: 1.85;
   }
   #documentReaderActions + #documentPreview :is(h2, h3) { font-size: 1.25em; }

@@ -47,13 +47,19 @@ export function chatActivity({ esc, assistant, doc, button, writable, drafts }) 
       : Date.parse(turn?.at(-1)?.at) - Date.parse(turn?.[0]?.at);
     const elapsed = delivery && duration >= 0
       ? duration < 1000 ? "不到 1 秒" : Math.round(duration / 1000) + " 秒" : "";
-    const summary = "处理记录 · " + steps.length + " 步" + (elapsed ? " · 本轮用时" + elapsed : "");
     const measure = delivery && measuredRun(t, delivery);
     const key = place + "-" + (delivery?.id || t.id);
-    return '<details class="chat-trace turn-activity" data-log-view="' + esc(key) + '"><summary>' +
-      summary + '</summary><ol>' + steps.map(e =>
+    const active = !delivery && t.status === "running";
+    const summary = active ? steps.at(-1).text : delivery ? (elapsed ? "用时 " + elapsed : "已完成") : steps.at(-1).text;
+    const label = "trace-" + esc(key);
+    return '<div class="chat-trace turn-activity" data-log-view="' + esc(key) + '">' +
+      '<button type="button" class="trace-button" id="' + label + '" data-act="trace.toggle" data-id="' + label +
+      '" aria-expanded="false" aria-controls="' + label + '-log">' +
+      '<span class="trace-state' + (active ? " working" : "") + '"></span>' + '<span class="trace-label">' + esc(summary) + '</span>' +
+      '<span class="trace-count">' + steps.length + ' 步</span></button>' +
+      '<div id="' + label + '-log" class="trace-log"><ol>' + steps.map(e =>
         '<li><time>' + seconds(e.at) + '</time>' + esc(e.text) + '</li>').join("") +
-      '</ol>' + (measure ? '<details class="chat-usage"><summary>模型与用量</summary><small>' + esc(measure) + '</small></details>' : '') + '</details>';
+      '</ol>' + (measure ? '<small>' + esc(measure) + '</small>' : '') + '</div></div>';
   }
   function question(t, place) {
     const q = t.question;
@@ -82,7 +88,9 @@ export function chatActivity({ esc, assistant, doc, button, writable, drafts }) 
       '" data-version="' + t.versions.length + '">' +
       '<div class="run-line">' + (a ? portrait(a) : "") + '<b>' + esc(role + (a?.name || "助手")) +
       '</b><span>' + esc(status || "查看进度") + '</span>' + button("查看会话", "task", t.id, "textbtn") +
-      '</div>' + (done ? "" : trace(t,place)) + question(t,place) + '</section>';
+      '</div>' + (done ? "" : trace(t,place)) +
+      (t.status === "running" ? '<div class="answer-stream" data-answer-stream="' + esc(t.id) + '" data-epoch="' + t.epoch + '"></div>' : "") +
+      question(t,place) + '</section>';
   }
   return { current, trace };
 }

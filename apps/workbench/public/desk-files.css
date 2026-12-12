@@ -513,12 +513,16 @@
   margin-inline: auto;
 }
 @media print {
-  body:has(#documentPreview) > :not(#dialog) { display: none !important; }
+  body:has(#documentPreview) > :not(#shell) { display: none !important; }
   body:has(#documentPreview), #dialog:has(#documentPreview), #dialogContent:has(#documentPreview) {
     position: static; height: auto; max-height: none; width: auto;
     max-width: none; overflow: visible; margin: 0; border: 0; box-shadow: none;
   }
-  #modalForm:has(#documentPreview) :is(button, footer, details, .actions) { display: none; }
+  #shell:has(#documentPreview) > :not(#readerDock),
+  #readerDock :is(header, button, footer, details, .actions) { display: none !important; }
+  #shell:has(#documentPreview), #readerDock, #readerDock .reader-scroll {
+    display: block !important; height: auto; overflow: visible; border: 0; margin: 0;
+  }
 }
 .df-tree .df-navrow {
   font-size: var(--type-secondary);

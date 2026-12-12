@@ -67,10 +67,11 @@ try {
     assert.deepEqual(state.loops, []);
     const msg = main.locator("#msg-" + reply.id);
     await msg.locator('[data-act="doc"][data-id="' + doc.id + '"]').first().click();
-    await dialog.locator(".docmeta").getByText("第 " + version + " 稿", { exact: false }).waitFor();
-    assert.match(await dialog.locator("#documentPreview").innerText(), /周五读书会笔记/);
+    await page.locator("#readerDock").locator(".docmeta").getByText("第 " + version + " 稿", { exact: false }).waitFor();
+    assert.match(await page.locator("#readerDock").locator("#documentPreview").innerText(), /周五读书会笔记/);
     if (version === 2) {
       stage = "从第 2 稿下载 Markdown";
+      await page.locator("#readerDock .reader-controls > summary").click();
       const path = join(h.folder, "accepted-v2.md");
       await app.evaluate(({ session }, target) => {
         globalThis.journeyDownload = new Promise(resolve => {
@@ -82,7 +83,7 @@ try {
           });
         });
       }, path);
-      await dialog.getByRole("link", { name: "下载 Markdown" }).click();
+      await page.locator("#readerDock").getByRole("link", { name: "下载 Markdown" }).click();
       const download = await app.evaluate(() => globalThis.journeyDownload);
       assert.equal(download.status, "completed");
       assert.equal(new URL(download.url).pathname, "/files/" + doc.id);
@@ -93,7 +94,7 @@ try {
     }
     await shot("reply-v" + version);
     checkpoint(stage, { channel: room.id, origin: task.origin, session: task.id, reply: reply.id, doc: doc.id, version, items: 0 });
-    await dialog.locator('[data-act="dismiss"]').first().click();
+    await page.locator("#readerDock").locator('[data-act="reader.close"]').first().click();
     if (version === 1) {
       stage = "在同一会话补充要求";
       await msg.getByRole("button", { name: "查看工作会话" }).click();

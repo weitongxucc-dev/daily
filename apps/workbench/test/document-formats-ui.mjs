@@ -103,7 +103,7 @@ try {
   page.setDefaultTimeout(12000);
   const version = await app.evaluate(({ app }) => app.getVersion());
   const baseline = binary && version === "0.4.8";
-  const dialog = page.locator("#dialog");
+  const dialog = page.locator(baseline ? "#dialog" : "#readerDock");
   const files = await samples(page);
   await page.locator('#rail [data-id="docs"]').click();
   const chooser = page.waitForEvent("filechooser");

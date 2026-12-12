@@ -11,7 +11,7 @@ export function kimiCommand(env = process.env) {
 // Claim the delegated surfaces so Kimi cannot fall back to its local shell.
 export function kimiTurn(
   target,
-  { cwd, prompt, model, signal, report = () => {}, mcpServers = [] },
+  { cwd, prompt, model, signal, report = () => {}, onText = () => {}, mcpServers = [] },
 ) {
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {
@@ -101,6 +101,7 @@ export function kimiTurn(
           update.content?.type === "text" &&
           typeof update.content.text === "string"
         ) {
+          onText(update.content.text);
           output += update.content.text;
           if (output.length > 200000)
             throw new Error("Kimi 交付超过 200,000 字");
