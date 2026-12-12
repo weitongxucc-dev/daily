@@ -21,7 +21,7 @@ export const availability = () =>
       name === "local" || Boolean(resolveLocalAgent(name)),
     ]),
   );
-const originalInstructions = "你负责用已经提供的附件文字核对事实。以下是本轮获准资料和读取状态。未读取的附件不能作为事实或引文。只用提供的文字，不调用工具、终端、文件或联网，不模拟任何工具调用。证据不足时直接向委托人说明缺哪份资料、哪些判断尚不能成立。使用普通 Markdown 写出核对结果，每处所用原话或表值逐字引用对应的【出处序号.条目】标记。";
+const originalInstructions = "你负责用已经提供的附件文字核对事实。以下是本轮获准资料和读取状态。未读取的附件不能作为事实或引文。只用提供的文字，不调用工具、终端、文件或联网，不模拟任何工具调用。证据不足时直接向委托人说明缺哪份资料、哪些判断尚不能成立。使用普通 Markdown 写出核对结果，在每处引用后原样复制材料行首的出处标记。括号内仅保留“出处”和用一个英文句点隔开的两组数字，不加时间、单元格或其他文字。";
 
 export function promptFor(task, previous) {
   if (usesOriginalEvidence(task)) return [
@@ -71,7 +71,7 @@ export function promptFor(task, previous) {
         })
       : "原任务：" + task.prompt,
     task.chatAttachments && task.inputs.some(d => d.original?.entries.length)
-      ? "依据附件作答，每个用于判断的录音段和工作表单元格都要在正文引用其完整【出处序号.条目】标记。标记只能从以下资料逐字复制。缺少证据时说明缺口。"
+      ? "依据附件作答，每个用于判断的录音段和工作表单元格都要在正文引用其行首的完整出处标记。逐字复制，括号内的编号仅含两组数字和一个英文句点。缺少证据时说明缺口。"
       : "",
     ...task.inputs.map(
       (d, index) =>

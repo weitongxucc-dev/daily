@@ -237,3 +237,10 @@ test("模型把时间或单元格写入引文时，双重核对本轮编号和�
   assert.deepEqual(bad.citations, []);
   assert.equal(bad.text, "〔出处未核实〕".repeat(3));
 });
+
+test("旧提示词的占位后缀只接受指定单元格紧邻的完整值，不按相似值猜原件", () => {
+  const inputs = [{id:"sheet",revision:1,original:{kind:"sheet",entries:[{sheet:"表",cell:"B2",quote:"09:00"}]}}];
+  assert.equal(citedDelivery("提交：09:00【出处1.1.条目】",inputs).citations[0].cell,"B2");
+  for (const text of ["提交：109:00【出处1.1.条目】","09:01【出处1.1.条目】","09:00【出处1.2.条目】","09:00【出处1.1.表!C2】"])
+    assert.deepEqual(citedDelivery(text,inputs).citations,[]);
+});
