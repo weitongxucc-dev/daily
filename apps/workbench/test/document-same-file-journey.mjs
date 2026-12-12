@@ -11,12 +11,29 @@ import { fileURLToPath } from "node:url";
 import { _electron } from "playwright-core";
 import { complete, initial, makeTask } from "../model.mjs";
 import { synchronizePrivacy } from "../privacy.mjs";
-import { edits, first, privateLine, second } from "./annotation-provider-fixture.mjs";
+import { edits, first, missingNote, privateLine, second } from "./annotation-provider-fixture.mjs";
+import { annotationDeepSeekRelay } from "./annotation-deepseek-relay.mjs";
 import { workbenchWindow } from "./main-window.mjs";
 import { until } from "./network-fixture.mjs";
 
 const binary = process.env.MIRADESK_TEST_EXE;
 assert.ok(process.platform === "win32" && binary, "请将 MIRADESK_TEST_EXE 指向集成构建的 Windows Daily.exe");
+const mode = process.env.DAILY_DOCUMENT_JOURNEY_MODE || "fixture";
+assert.ok(["fixture", "relay-fixture", "deepseek"].includes(mode), "DAILY_DOCUMENT_JOURNEY_MODE 模式无效");
+const live = mode === "deepseek";
+const throughRelay = mode !== "fixture";
+const apiKey = live ? process.env.DAILY_LIVE_DEEPSEEK_KEY : undefined;
+if (live) assert.ok(apiKey?.trim(), "未注入 DAILY_LIVE_DEEPSEEK_KEY。未进行真实请求。");
+const writeNote = throughRelay
+  ? "改得更具体。分别把「嫩芽长高了。」提议改为「嫩芽从泥土里探出了头。」、把「晴天写下观察。」提议改为「下午记下观察。」。输出两个独立修改，留给用户分别取舍。"
+  : "改得更具体";
+const researchNote = throughRelay
+  ? "核对数据依据。引文没有附逐日测量记录，证据不足时请保持原文并返回 needs_confirmation，说明还缺什么。"
+  : "核对数据依据";
+const inputs = [{ engine: "claude", input: { note: writeNote, quote: first } },
+  { engine: "codex", input: { note: researchNote, quote: second } }];
+const liveModels = { claude: process.env.DAILY_LIVE_DEEPSEEK_WRITER_MODEL || "deepseek-flash",
+  codex: process.env.DAILY_LIVE_DEEPSEEK_RESEARCH_MODEL || "deepseek-flash" };
 const shots = process.env.DAILY_DOCUMENT_JOURNEY_SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
 const cwd = fileURLToPath(new URL("..", import.meta.url));
@@ -28,17 +45,23 @@ for (const folder of [data, engines, profile]) mkdirSync(folder);
 
 // Only these local protocol fixtures produce assistant replies. No account or online model is used.
 const fixture = new URL("./annotation-provider-fixture.mjs", import.meta.url).href;
-for (const [engine, cli] of [["claude", "@anthropic-ai/claude-code/cli.js"], ["codex", "@openai/codex/bin/codex.js"]]) {
-  const file = join(engines, "node_modules", cli);
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, "import(" + JSON.stringify(fixture) + ").then(({run})=>run(" +
-    JSON.stringify(engine) + "," + JSON.stringify(engines) + "));\n");
+function installTestEngines(relayUrl) {
+  for (const [engine, cli] of [["claude", "@anthropic-ai/claude-code/cli.js"], ["codex", "@openai/codex/bin/codex.js"]]) {
+    const file = join(engines, "node_modules", cli);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, "import(" + JSON.stringify(fixture) + ").then(({run})=>run(" +
+      [engine, engines, relayUrl || null].map((value) => JSON.stringify(value)).join(",") + "));\n");
+  }
 }
 
 const state = initial(), space = state.spaces[0], channel = space.channels[0];
 synchronizePrivacy(space);
 const writer = space.assistants.find((bot) => bot.engine === "claude");
 const researcher = space.assistants.find((bot) => bot.engine === "codex");
+if (throughRelay) {
+  writer.model = liveModels.claude;
+  researcher.model = liveModels.codex;
+}
 const delivery = makeTask(space, channel, writer, "交付两份《科学的春天》观察记");
 const basename = "科学的春天.md";
 const secondPath = "乙组/课堂/" + basename;
@@ -63,7 +86,7 @@ const port = socket.address().port;
 await new Promise((resolve) => socket.close(resolve));
 const base = "http://127.0.0.1:" + port;
 const env = Object.fromEntries(Object.entries(process.env).filter(([name]) =>
-  !/^(ANTHROPIC_|CLAUDE_(CODE_|CONFIG_)|CODEX_|OPENAI_|KIMI_|MOONSHOT_|MIRADESK_|DAILY_WORKBENCH_|ELECTRON_RUN_AS_NODE|USERPROFILE$|APPDATA$|LOCALAPPDATA$)/i.test(name)));
+  !/^(ANTHROPIC_|CLAUDE_(CODE_|CONFIG_)|CODEX_|OPENAI_|KIMI_|MOONSHOT_|MIRADESK_|DAILY_WORKBENCH_|DAILY_LIVE_DEEPSEEK_|ELECTRON_RUN_AS_NODE|USERPROFILE$|APPDATA$|LOCALAPPDATA$)/i.test(name)));
 Object.assign(env, { UserProfile: profile, APPDATA: join(profile, "Roaming"), LOCALAPPDATA: join(profile, "Local"),
   DAILY_WORKBENCH_DATA: data, DAILY_WORKBENCH_PORT: String(port), DAILY_WORKBENCH_LAN_IP: "", DAILY_WORKBENCH_SITE_PORT: "" });
 // Windows may provide Path or PATH. Keep only one so the fixtures are always resolved first.
@@ -72,7 +95,7 @@ const pathValue = pathKey ? env[pathKey] : "";
 if (pathKey) delete env[pathKey];
 env.PATH = engines + delimiter + pathValue;
 
-let child, app, page, stage = "启动隔离 Windows 包";
+let child, app, page, relay, stage = "启动隔离 Windows 包";
 const errors = [];
 const byName = (scope, name) => scope.getByRole("button", { name, exact: true });
 const dock = () => page.locator("#readerDock");
@@ -84,6 +107,15 @@ const annotations = () => dock().getByRole("region", { name: "文档批注" });
 const noteCard = (note) => annotations().getByRole("article").filter({ hasText: note });
 const calls = () => readFileSync(join(engines, "prompt.jsonl"), "utf8").trim().split("\n").map(JSON.parse);
 const norm = (text) => text.replaceAll("\r\n", "\n");
+
+async function mockDeepSeek(_url, config) {
+  const { model, messages } = JSON.parse(config.body);
+  const changed = messages[0].content.includes(writeNote);
+  const feedback = changed ? { status: "changed", reason: "合成写作反馈", changes: edits }
+    : { status: "needs_confirmation", reason: "合成回执：缺少逐日测量记录。", changes: [] };
+  return Response.json({ model, usage: { prompt_tokens: 91, completion_tokens: 31 },
+    choices: [{ message: { content: JSON.stringify(feedback) } }] });
+}
 
 async function api(path, params) {
   const response = await fetch(base + path, params && { method: "POST", headers: { "content-type": "application/json" },
@@ -128,10 +160,10 @@ async function shot(name) {
     await page.screenshot({ path: join(shots, name + ".png"), animations: "disabled" });
 }
 
-async function openChat() {
+async function openChat(id = docId) {
   await page.locator('#rail [data-id="chat"]').click();
   await page.locator("#side").getByRole("button", { name: new RegExp(channel.name) }).first().click();
-  await page.locator('#main [data-act="doc"][data-id="' + docId + '"]').first().click();
+  await page.locator('#main [data-act="doc"][data-id="' + id + '"]').first().click();
 }
 
 async function openLibrary(id) {
@@ -200,6 +232,10 @@ async function download(file, expectedName, expectedBody) {
 }
 
 try {
+  if (throughRelay) relay = await annotationDeepSeekRelay({ key: apiKey || "synthetic-relay-fixture",
+    assignments: inputs.map((entry) => ({ ...entry, model: liveModels[entry.engine] })),
+    ...(!live && { request: mockDeepSeek }) });
+  installTestEngines(relay?.url);
   await start();
   await command("doc.finalize", { id: docId, revision: 1, expectedFinal: null });
   await launch();
@@ -224,17 +260,22 @@ try {
 
   stage = "按原引文分工与逐处取舍";
   await comment();
-  await addNote("改得更具体", first);
-  await addNote("核对数据依据", second);
+  await addNote(writeNote, first);
+  await addNote(researchNote, second);
   await addNote("私下备忘，仅自己阅读");
-  await noteCard("改得更具体").getByLabel("收件助手").selectOption(writer.id);
-  await noteCard("核对数据依据").getByLabel("收件助手").selectOption(researcher.id);
+  await noteCard(writeNote).getByLabel("收件助手").selectOption(writer.id);
+  await noteCard(researchNote).getByLabel("收件助手").selectOption(researcher.id);
   await byName(annotations(), "核对收件人与引文").click();
   assert.doesNotMatch(await annotations().innerText(), /私下备忘/);
   await byName(annotations(), "确认分发").click();
-  const writing = noteCard("改得更具体"), research = noteCard("核对数据依据");
-  await research.getByText("需确认", { exact: true }).waitFor();
+  const writing = noteCard(writeNote), research = noteCard(researchNote);
+  const responseTimeout = live ? 85000 : 15000;
+  await research.getByText("需确认", { exact: true }).waitFor({ timeout: responseTimeout });
+  await writing.getByText("已提修改", { exact: true }).waitFor({ timeout: responseTimeout });
   const changes = writing.locator(".annotation-change");
+  assert.equal(await changes.count(), 2);
+  assert.deepEqual(await changes.locator("del").allTextContents(), edits.map((edit) => edit.before));
+  assert.deepEqual(await changes.locator("ins").allTextContents(), edits.map((edit) => edit.after));
   await byName(changes.nth(0), "接受").click();
   await changes.nth(0).getByText("已接受", { exact: true }).waitFor();
   await byName(changes.nth(1), "拒绝").click();
@@ -243,10 +284,20 @@ try {
   await writing.getByText("意见已解决", { exact: true }).waitFor();
   assert.equal(await selector().inputValue(), "1");
   assert.equal(await page.locator("#draft").inputValue(), "聊天草稿保留在工作频道");
-  assert.deepEqual(calls().sort((a, b) => a.engine.localeCompare(b.engine)), [
-    { engine: "claude", input: { note: "改得更具体", quote: first } },
-    { engine: "codex", input: { note: "核对数据依据", quote: second } },
-  ]);
+  assert.deepEqual(calls().sort((a, b) => a.engine.localeCompare(b.engine)), inputs);
+  if (throughRelay) {
+    assert.equal(relay.receipts.length, 2);
+    const actual = await snapshot();
+    for (const receipt of relay.receipts) {
+      assert.equal(receipt.http, 200);
+      assert.equal(receipt.requestModel, liveModels[receipt.engine]);
+      assert.ok(receipt.reportedModel && receipt.inputTokens > 0 && receipt.outputTokens > 0);
+      const usage = actual.tasks.find((task) => task.annotationReview?.doc === docId && task.engine === receipt.engine).usage.at(-1);
+      assert.equal(usage.requestedModel, receipt.requestModel);
+      assert.deepEqual(usage.counts, { input: receipt.inputTokens, output: receipt.outputTokens });
+      if (receipt.engine === "claude") assert.equal(usage.reportedModel, receipt.reportedModel);
+    }
+  }
   await shot("02-review-decisions");
 
   stage = "另存修订稿并继续编辑";
@@ -300,7 +351,7 @@ try {
   await selectSecond();
   await comment();
   await noteCard("私下备忘，仅自己阅读").getByText("未分发", { exact: true }).waitFor();
-  await noteCard("核对数据依据").getByText("需确认", { exact: true }).waitFor();
+  await noteCard(researchNote).getByText("需确认", { exact: true }).waitFor();
   const final = await snapshot(), source = final.docs.find((doc) => doc.id === docId);
   assert.equal(source.body, summary);
   assert.deepEqual(source.files, sourceFiles);
@@ -316,13 +367,41 @@ try {
   assert.equal((final.items || []).length, 0);
   assert.deepEqual(errors, []);
   await shot("05-original-final");
-  console.log(JSON.stringify({ packaged: true, model: "local CLI protocol fixtures", docId, secondPath, privateCopy: copy.id,
-    sourceRevision: 1, savedRevision: 2, downloads: 3, assignments: 2, items: 0, shots }));
+
+  stage = "受控缺失回复仍显示原文与重试";
+  const missingText = "这是专用于无回复回归的合成句子。";
+  const missingDoc = (await command("doc.save", { title: "无回复检查.md", body: missingText })).id;
+  await command("message.post", { channel: channel.id, docs: [missingDoc], text: "用于受控无回复回归" });
+  await openChat(missingDoc);
+  await comment();
+  await addNote(missingNote);
+  const missingCard = noteCard(missingNote);
+  await missingCard.getByLabel("收件助手").selectOption(writer.id);
+  await byName(annotations(), "核对收件人与引文").click();
+  await byName(annotations(), "确认分发").click();
+  await missingCard.getByText("未收到反馈", { exact: true }).waitFor();
+  await byName(missingCard, "重试此条").waitFor();
+  const failed = await snapshot();
+  assert.equal(failed.docs.find((doc) => doc.id === missingDoc).body, missingText);
+  assert.equal(failed.docs.find((doc) => doc.id === missingDoc).annotationReviews[0].feedback, undefined);
+  assert.deepEqual(calls().at(-1).input, { note: missingNote, quote: missingText });
+  assert.deepEqual(errors, []);
+  assert.equal((failed.items || []).length, 0);
+  if (throughRelay) assert.equal(relay.receipts.length, 2);
+  await shot("06-no-feedback");
+  console.log(JSON.stringify({ packaged: true, model: live ? "DeepSeek HTTPS via test CLI bridges" :
+    mode === "relay-fixture" ? "simulated DeepSeek HTTP response via local test relay" : "local CLI protocol fixtures",
+    docId, secondPath, privateCopy: copy.id, sourceRevision: 1, savedRevision: 2, downloads: 3, assignments: 2,
+    controlledMissingReply: true, items: 0, shots }));
 } catch (error) {
   await shot("failed").catch(() => {});
   throw Error(stage, { cause: error });
 } finally {
   if (app) await app.close();
   await stop();
+  if (relay) {
+    await relay.close();
+    console.log(JSON.stringify({ mode, deepSeekReceipts: relay.receipts }));
+  }
   rmSync(root, { recursive: true, force: true, maxRetries: 5 });
 }
