@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Daily · 日常任务观察</title>
+<style>
+body{margin:auto;padding:1.25rem;max-width:820px;color:#152841;background:#f5f7fb;font:1rem/1.65 "Microsoft YaHei UI",sans-serif}
+h1{font-size:1.65rem}h2{font-size:1.2rem}p{margin:.6rem 0}
+section,details{background:white;padding:1rem 1.25rem;border:1px solid #d8dfe9;border-radius:.8rem;margin-top:1rem}
+button,select,input{font:inherit;color:inherit;border:1px solid #a7b7cc;padding:.5rem;border-radius:.4rem;background:#fff;max-width:100%}
+button,summary,select{cursor:pointer}button:disabled{opacity:.58;cursor:default}button.primary{background:#195abc;color:white}
+:focus-visible{outline:3px solid #295fba;outline-offset:3px}
+.flex{display:flex;gap:.7rem;align-items:center;flex-wrap:wrap}
+#fields{display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr));margin-block:1.3rem}
+#fields select{display:block;width:100%;margin-top:.25rem}
+small,#totals{color:#405472}#warn{color:#922816}#elapsed{font-variant-numeric:tabular-nums;font-weight:bold}
+</style>
+<main>
+<small>DAILY　/　WINDOWS　·　真人观察</small>
+<h1>第一次独立使用 Daily</h1>
+<p>仅登记同意参与的真人。技术预验请单独记录。每人一次，只存随机代号、时间和选项。请勿录入原文。</p>
+<p id="warn" role="alert"></p>
+<section>
+<h2>本批进展</h2>
+<p id="totals" role="status"></p>
+<div class="flex"><button type="button" class="primary" id="start">开始一位真人试用</button>
+<label for="pick">查看记录</label><select id="pick"></select></div>
+</section>
+<section id="review" hidden>
+<h2 id="current"></h2>
+<div class="flex"><span id="elapsed"></span><button type="button" id="useful">标记首次可用</button></div>
+<p>确认答复与来源吻合且未声称核对未读材料，再标记可用。首次求助时立即选阶段。退出也要结束记录。</p>
+<div id="fields"></div>
+<div class="flex"><button type="button" id="finish" class="primary">结束并判定</button><button type="button" id="stop">中途退出</button></div>
+<p id="result"></p>
+<label for="again">第 7 至 14 天的使用情况</label>
+<select id="again"></select>
+</section>
+<details><summary>本机备份与恢复</summary>
+<p>记录仅留在本页所在浏览器。换电脑或移动此页前先备份。仅可向空台账恢复真人记录。</p>
+<div class="flex"><button type="button" id="save">导出匿名备份</button>
+<label for="load">恢复备份</label><input type="file" id="load" accept=".json"></div>
+</details>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const day = 86400000, key = "daily70-human-v1";
+const choices = {
+  entry:["首个入口","安装或激活","消息","会话","资料库","成员","设置","其他"],
+  activation:["安装与激活","独立完成","求助后完成","失败"],
+  model:["模型就绪","直接可用","自主恢复","求助后恢复","失败","仅本地归档"],
+  help:["首次求助阶段","未求助","安装或激活","模型设置","选择助手","附件核对","追问找稿","群交办","复核取稿","其他"],
+  dm:["私信核对与追问找稿","全部完成","未核对","未追问","未找回","未完成"],
+  read:["能指出未读材料","指出了未读材料","全部可读且能核对","误判","无法判断"],
+  group:["群交办与取回复核稿","两稿同话题","仅交办","未取回","未完成","私信外泄"],
+  items:["正式事项与企业问题","均为零","发生创建","无法确认"],
+};
+const reuse=["未回访","自主复用","提醒后使用","未复用","失访"];
+const codes=["进行中","独立通过","求助后完成","未通过","中途退出"];
+function passed(row) {
+  const a=row.answers;
+  if(!row.ended)return 0;
+  if(row.stopped)return 4;
+  if(!row.first || a.activation===3 || a.model>=4 || a.dm!==1 || a.read>2 || a.group!==1 || a.items!==1)return 3;
+  return a.help===1 && a.model!==3 && a.activation===1 ? 1 : 2;
+}
+function valid(rows) {
+  if (!Array.isArray(rows) || rows.length>5000 || new Set(rows.map(r=>r.id)).size!==rows.length) return false;
+  const num=(v,max)=>Number.isInteger(v)&&v>=0&&v<=max;
+  return rows.every(r=>r && Object.keys(r).length===9 && r.kind==="human" && typeof r.id==="string" && /^[a-f0-9]{12}$/.test(r.id)
+    && num(r.begin,Date.now()) && r.begin>0 && typeof r.stopped==="boolean" && (!r.stopped || r.ended)
+    && num(r.ended,Date.now()) && (!r.ended || r.ended>=r.begin)
+    && [r.first,r.helpAt].every(t=>num(t,r.ended||Date.now()) && (!t || t>=r.begin))
+    && num(r.reuse,reuse.length-1) && (!r.reuse || (r.ended && Date.now()>=r.begin+7*day))
+    && r.answers && Object.keys(r.answers).length===Object.keys(choices).length
+    && Object.entries(choices).every(([k,values])=>num(r.answers[k],values.length-1) && (!r.ended || r.stopped || r.answers[k]>0))
+    && (r.answers.help>1)===Boolean(r.helpAt));
+}
+let records=[], active;
+function store() {
+  try {
+    if (!valid(records)) throw Error();
+    localStorage.setItem(key, JSON.stringify(records));
+    $("warn").textContent="";
+  } catch {
+    $("warn").textContent="未能保存。请先导出备份，检查浏览器存储权限和系统时间。";
+    $("start").disabled=true;
+  }
+}
+function fill(select,values) {
+  select.replaceChildren(...values.map((text,i)=>new Option(text,String(i))));
+}
+for (const [id,[name,...values]] of Object.entries(choices)) {
+  const label=document.createElement("label"),select=document.createElement("select");
+  select.id=id;label.htmlFor=id;label.textContent=name;
+  fill(select,["未记录",...values]);
+  select.onchange=()=>{
+    const value=Number(select.value);
+    if (id==="help") active.helpAt=value>1 ? active.helpAt || Date.now() : 0;
+    active.answers[id]=value;
+    store(); render();
+  };
+  const slot=document.createElement("div");slot.append(label,select);$("fields").append(slot);
+}
+fill($("again"),reuse);
+const seconds=ms=>Math.floor(ms/1000)+" 秒";
+function clock() {
+  if(!active) return;
+  $("elapsed").textContent="耗时 "+seconds((active.ended||Date.now())-active.begin)+"　首次可用 "+
+    (active.first?seconds(active.first-active.begin):"未获得")+"　首次求助 "+(active.helpAt?seconds(active.helpAt-active.begin):"未记录");
+}
+function render() {
+  const count=n=>records.filter(r=>passed(r)===n).length;
+  const due=records.filter(r=>Date.now()>=r.begin+7*day);
+  $("totals").textContent="共开始 "+records.length+" 人　"+codes.map((label,i)=>label+" "+count(i)).join("　")
+    +"　未获得可用答复 "+records.filter(r=>r.ended&&!r.first).length+"　到期自主复用 "+due.filter(r=>r.reuse===1).length+"/"+due.length
+    +"（未回访 "+due.filter(r=>!r.reuse).length+"，失访 "+due.filter(r=>r.reuse===4).length+"）";
+  $("load").disabled=records.length>0;$("save").disabled=!records.length;
+  $("pick").replaceChildren(...records.map(r=>new Option(r.id+" · "+codes[passed(r)],r.id)));
+  $("review").hidden=!active;
+  if (!active)return;
+  $("pick").value=active.id;
+  $("current").textContent=active.id+"　"+new Date(active.begin).toLocaleString("zh-CN");
+  clock();
+  for (const id of Object.keys(choices)) { $(id).disabled=Boolean(active.ended); $(id).value=active.answers[id]; }
+  $("finish").disabled=$("stop").disabled=Boolean(active.ended);
+  $("useful").disabled=Boolean(active.ended||active.first);
+  $("result").textContent=codes[passed(active)]+"　次周回访从 "+new Date(active.begin+7*day).toLocaleDateString("zh-CN")+" 开始";
+  $("again").disabled=!active.ended||Date.now()<active.begin+7*day;
+  $("again").value=active.reuse;
+}
+$("pick").onchange=()=>{ active=records.find(r=>r.id===$("pick").value);render(); };
+$("start").onclick=()=>{
+  active={kind:"human",id:crypto.randomUUID().slice(-12),begin:Date.now(),first:0,helpAt:0,ended:0,stopped:false,
+    answers:Object.fromEntries(Object.keys(choices).map(k=>[k,0])),reuse:0};
+  records.push(active);store();render();$("review").scrollIntoView();$("review").querySelector("select").focus();
+};
+$("useful").onclick=()=>{active.first=Date.now();store();render();};
+function end(stopped) {
+  if (!stopped) {
+    const missing=Object.keys(choices).find(k=>!active.answers[k]);
+    if(missing){$("warn").textContent="请补全未记录字段，或按中途退出保留当前结果。";$(missing).focus();return;}
+  }
+  active.stopped=stopped;active.ended=Date.now();store();render();
+}
+$("finish").onclick=()=>end(false);
+$("stop").onclick=()=>end(true);
+$("again").onchange=()=>{active.reuse=Number($("again").value);store();render();};
+$("save").onclick=()=>{
+  const link=document.createElement("a");
+  link.href=URL.createObjectURL(new Blob([JSON.stringify(records)],{type:"application/json"}));
+  link.download="Daily-70-真人记录-"+Date.now()+".json";
+  link.click();setTimeout(()=>URL.revokeObjectURL(link.href),3000);
+};
+$("load").onchange=async()=>{
+  try {
+    const file=$("load").files[0];
+    if (!file || file.size>3000000)throw Error();
+    const rows=JSON.parse(await file.text());
+    if (records.length || !valid(rows))throw Error();
+    records=rows;active=rows.at(-1);store();render();
+  } catch {$("warn").textContent="无法恢复。仅接受本页导出的真人记录，且当前台账必须为空。";}
+  $("load").value="";
+};
+try {
+  const saved=JSON.parse(localStorage.getItem(key)||"[]");
+  if(!valid(saved))throw Error();
+  records=saved;active=records.at(-1);store();render();
+} catch {
+  $("warn").textContent="本地存储不可用或数据异常，请检查浏览器和系统时间。原记录未改动。";
+  for(const el of document.querySelectorAll("button,select,input"))el.disabled=true;
+}
+setInterval(clock,1000);
+</script>
+</html>
