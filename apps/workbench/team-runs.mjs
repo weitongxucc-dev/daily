@@ -136,6 +136,8 @@ export function teamCommand(s, op, p, makeTask, pending) {
   ensure(room?.team && entry && writer(s, room, actor), "需要本群的操作权限");
   if (op === "team.confirm") {
     entry.teamRun = prepare(s, room, entry, { ...p, actorId: actor });
+    if (p.providerBindings) entry.teamRun.providerBindings = p.providerBindings;
+    if (p.providerDefault) entry.teamRun.providerDefault = p.providerDefault;
     if (pending) room.messages.push(entry);
     advance(s, room, entry, makeTask);
     return entry.id;
@@ -213,7 +215,7 @@ function advance(s, room, entry, makeTask) {
       step.title,
       inputs,
       entry,
-      {},
+      { providerBindings: run.providerBindings, providerDefault: run.providerDefault },
       { linkOrigin: false },
     );
     Object.assign(t, {

@@ -203,6 +203,15 @@ export function makeTask(
     epoch: 0,
     repository: s.repository || null,
   };
+  const selection = actor.providerBindings?.[a.id] || actor.providerDefault;
+  if (selection) {
+    task.modelSelection = { ...selection, channel: room.id };
+    task.engine = selection.engine;
+    task.model = selection.modelId;
+    task.effort = selection.effort || "";
+    const { generation, actorId, deviceId, ...reference } = selection;
+    (source.modelSelections ??= {})[a.id] = reference;
+  }
   // Older clients show this single link. Each task also records its origin,
   // so newer clients can show every assignee of a shared request.
   if (linkOrigin) source.task ??= task.id;
@@ -411,6 +420,17 @@ export function runCommand(state, op, p, requireExecution) {
     const docs = [...new Set(p.docs || [])].map((key) => find(s.docs, key));
     const text = string(p.text || (docs.length ? "整理所附资料" : ""), "消息");
     const { actions, clarify, missingProgress } = chatPlan(s, room, reply, text, docs.length > 0, actor);
+    for (const action of actions) {
+      const selection = p.providerBindings?.[action.assistant.id] || p.providerDefault;
+      if (selection && !action.lookup && !action.progress && !action.markdown) {
+        action.instant = undefined;
+        action.task = undefined;
+      }
+      const bound = action.task?.modelSelection;
+      if (bound && !action.lookup && !action.progress && !action.markdown && !action.instant)
+        check(bound.actorId === actor && bound.deviceId === (p.providerDevice || null),
+          "请在原设备继续，或在新消息中重新选择模型");
+    }
     if (actions.some(a => !a.instant && !a.lookup && !a.progress && !a.markdown)) {
       check(!actions.some(a => !a.instant && !a.lookup && !a.progress && !a.markdown && a.task?.status === "waiting"),
         "助手在等你的决定，请在问题下方答复后继续。");
@@ -831,6 +851,7 @@ export function runCommand(state, op, p, requireExecution) {
       t.pinned = p.pinned;
       break;
     case "session.model": {
+      check(!t.modelSelection, "请在新消息中重新选择第三方模型");
       check(!t.diagnostic, "本次诊断已固定模型，请重新邀请审查以更改配置");
       check(!["accepted", "archived"].includes(t.status), "任务已经验收");
       Object.assign(t, sessionModel(t.engine, p.model, p.effort));
@@ -1020,6 +1041,7 @@ export function runCommand(state, op, p, requireExecution) {
       log(t, "任务已归档");
       break;
     case "task.fork": {
+      check(!t.modelSelection, "请在新消息中为派生工作重新选择第三方模型");
       check(!t.revokedInputs?.length, "本会话已有附件撤权，请新建会话并选择仍可授权的资料");
       const comparison = p.compareModel === true;
       const runner = comparison ? engine(p.engine) : t.engine;

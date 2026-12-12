@@ -1,4 +1,5 @@
 import { settingsNavigation } from "./settings-search.js";
+import { providerSettings } from "./provider-settings.js";
 const roles = {
   viewer: "访客",
   member: "协作者",
@@ -46,6 +47,7 @@ export function operationsUI({
   }
   const navigation = settingsNavigation({ state, space, modal, run, home: settings, esc, btn, toast });
   const section = navigation.section;
+  const providers = providerSettings({ state, space, section, esc, btn, field, select, load });
   async function settings(query = navigation.currentQuery()) {
     const s = space(),
       role = state().actorRole;
@@ -72,6 +74,7 @@ export function operationsUI({
         (local() ? btn("配对与设备", "ops.devices") : "") +
         btn("邀请码与有效期", "license.open") +
         btn("外观与引擎", "appearance") +
+        (providers.available() ? btn("模型供应商", "ops.providers") : "") +
         btn("键盘快捷键", "key-help") +
         (typeof islandEnabled === "boolean"
           ? btn(islandEnabled ? "隐藏灵动岛" : "显示灵动岛", "ops.island-toggle", islandEnabled ? "off" : "on")
@@ -380,6 +383,7 @@ export function operationsUI({
     change();
   }
   async function act(name, id) {
+    if (name === "ops.providers" || name.startsWith("ops.providers-")) return providers.act(name, id);
     const s = space(),
       job = s.schedules.find((j) => j.id === id);
     switch (name) {

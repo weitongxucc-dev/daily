@@ -6,6 +6,7 @@ const { readFileSync, renameSync, writeFileSync } = require("node:fs");
 const { productName, version: build } = require("./package.json");
 const defaults = require("./local-defaults.cjs");
 const { matchesDesktopSender } = require("./desktop-ipc.cjs");
+const { registerProviderSettings } = require("./provider-desktop.cjs");
 const origin = "http://127.0.0.1:" + defaults.port;
 async function healthy() {
   try {
@@ -394,6 +395,7 @@ async function open() {
     if (matchesDesktopSender(event, win.webContents, origin + "/"))
       return { key: toggleKey, registered: toggleRegistered, captureKey, captureRegistered };
   });
+  registerProviderSettings(ipcMain, win, origin);
   win.once("closed", () => {
     if (toggleRegistered) globalShortcut.unregister(toggleKey);
     if (captureRegistered) globalShortcut.unregister(captureKey);
