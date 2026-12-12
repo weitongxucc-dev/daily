@@ -288,7 +288,7 @@ async function run(sid, tid, pendingItem, reviewId) {
           metering((current) =>
             updateMeasurement(current, epoch, reading, rates),
           ),
-        t.delegatedItem || restricted ? null : graphSnapshot(s),
+        t.delegatedItem || t.channelRole || restricted ? null : graphSnapshot(s),
       );
       if (originalsOnly && t.engine !== "local" && containsModelAction(readDelivery(body).body)) throw Error(originalReplyFailed);
       engineCompleted = true;
@@ -574,6 +574,7 @@ const executionCommands = new Set([
   "task.create",
   "loop.startSession",
   "message.toSession",
+  "message.handoff",
   "task.fork",
   "task.resume",
   "task.revise",

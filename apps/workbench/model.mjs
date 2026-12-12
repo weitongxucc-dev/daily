@@ -15,7 +15,7 @@ import { pollCommand } from "./polls.mjs";
 import { configureRate } from "./usage.mjs";
 import { destinationOwner } from "./privacy.mjs";
 import { configureSchedule, fireSchedule } from "./schedules.mjs";
-import { mailboxCommand, changeMessage, fieldEmotes, readerPrefs, stickerImage } from "./public/messages.js";
+import { channelHandoff, mailboxCommand, changeMessage, fieldEmotes, readerPrefs, stickerImage } from "./public/messages.js";
 import {
   skillCommand,
   skillSelection,
@@ -304,6 +304,45 @@ export function runCommand(state, op, p, requireExecution) {
     }
     check(Object.hasOwn(fieldEmotes, p.kind), "未知协作表情");
     return message(room, fieldEmotes[p.kind], p.actorName || "我", { ...detail, emote: p.kind }).id;
+  }
+  if (op === "message.handoff") {
+    const room = find(s.channels, p.channel), entry = find(room.messages, p.id);
+    const assigned = s.tasks.filter(t => t.channel === room.id && t.origin === entry.id);
+    const plan = channelHandoff(room, entry, p.actorId || "owner", assigned);
+    check(plan && p.draft === plan.draft && p.expectedRevision === (entry.editRevision || 0),
+      "这条消息已交办、已变化或不可用，请重新查看原话题");
+    const assistant = find(s.assistants, p.assistant);
+    check((assistant.profileRevision || 0) === p.profileRevision, "助手配置已更新，请重新确认");
+    const ids = p.docs;
+    check(Array.isArray(ids) && new Set(ids).size === ids.length, "请重新确认附件");
+    let prompt = entry.body;
+    if (plan.draft) {
+      check(assistant.id !== plan.lead.assistant && !ids.length, "请选择其他助手，仅分享主责稿件");
+      const draft = find(s.docs, plan.draft);
+      check(!draft.privateOwner && draft.task === plan.lead.id, "无法分享这份稿件");
+      prompt = "请独立复核第 " + draft.version + " 稿，指出遗漏和需确认之处。";
+    } else {
+      for (const key of ids) {
+        const doc = find(s.docs, key);
+        check(entry.docs?.includes(key) && !doc.privateOwner &&
+          (doc.version || doc.revision || 1) === p.revisions?.[key], "附件不属于原消息或已有更新，请重新确认");
+      }
+    }
+    const created = makeTask(s, room, assistant, prompt, plan.draft ? [plan.draft] : ids, entry, p);
+    created.channelRole = plan.draft ? "reviewer" : "lead";
+    // Channel handoff grants only the selected material, not a bound repository,
+    // additional tool lookups or field actions.
+    created.repository = null;
+    created.tools = [];
+    created.fieldActions = [];
+    if (plan.draft) {
+      created.reviewedDraft = plan.draft;
+      created.title = "复核第 " + plan.lead.versions.length + " 稿 · " + plan.lead.title;
+      created.notes.push("原要求：" + plan.lead.prompt);
+    } else created.chatAttachments = true;
+    message(room, plan.draft ? "已接手复核第 " + plan.lead.versions.length + " 稿。" : "已接单，结果会回到这里。",
+      assistant.name, { reply: entry.id, relatedTask: created.id });
+    return created.id;
   }
   if (op === "message.post") {
     const room = find(s.channels, p.channel);

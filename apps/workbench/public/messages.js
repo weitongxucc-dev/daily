@@ -129,6 +129,21 @@ export function isOwn(message, reader) {
     (!message.authorId && message.author === "我" && reader === "owner")
   );
 }
+// Shared by the renderer and the host. Only the original sender can offer a
+// public message. A second assistant can see a named draft, not the raw inputs.
+export function channelHandoff(room, entry, reader, assigned) {
+  if (room.privateOwner || room.assistantId || !entry || entry.privateOwner ||
+      entry.authorId !== reader || entry.withdrawn || !entry.body ||
+      entry.relatedTask || entry.lookupRequest || entry.forward || entry.bundle ||
+      entry.emote || entry.poll || entry.consult || entry.artifact) return null;
+  if (!entry.task && !assigned.length) return { draft: null };
+  const lead = assigned.find(t => t.id === entry.task && t.channel === room.id &&
+    t.origin === entry.id && t.channelRole === "lead" && !t.privateOwner);
+  const draft = lead?.versions.at(-1);
+  if (!draft || lead.revokedInputs?.length || !["review", "accepted"].includes(lead.status) ||
+      assigned.some(t => t.reviewedDraft === draft)) return null;
+  return { draft, lead };
+}
 export function unreadCount(room, reader) {
   const p = readerPrefs(room, reader);
   let count = 0;
