@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { initial, runCommand, makeTask, complete } from "../model.mjs";
 import { synchronizePrivacy } from "../privacy.mjs";
-import { advanceTeams, summarizeTeam } from "../team-runs.mjs";
+import { advanceTeams, summarizeTeam, checkedResponseTimes } from "../team-runs.mjs";
 import { teamSignature } from "../public/team-plans.js";
 
 function setup() {
@@ -182,4 +182,29 @@ test("本地交稿不把委托说明或追问归为分歧证据", async () => {
     "", "", new AbortController().signal);
   assert.match(result,/分歧：周三或周四/);
   assert.doesNotMatch(result,/用户猜测|未核实|真的吗/);
+});
+
+test("总控只采用已引用且同一行的三个值，出现矛盾回退原稿", () => {
+  const entries = ["工单","提交","首次人工响应","时限（分钟）","N-9","11:52","12:04","30"].map((quote,i) =>
+    ({quote,cell:"ABCD"[i%4]+(i<4?1:2),sheet:"接单"}));
+  const input={id:"a",title:"异地表",original:{kind:"sheet",entries}};
+  const refs=entries.slice(5).map(e=>({...e,doc:"a"}));
+  const checked=()=>checkedResponseTimes([input],refs);
+  assert.equal(checked().length,1);
+  assert.match(checked()[0].text,/耗时 12 分钟，时限 30 分钟，未超过时限/);
+  const {s,cmd,plan,deliver}=setup();
+  cmd("team.confirm",plan);
+  deliver(s.tasks[0],"受访人认为每天都有超时。");
+  deliver(s.tasks[0],"核对响应时间");
+  s.docs[0].responseChecks=checked();
+  const result=summarizeTeam(s,{...s.tasks[0],engine:"claude"},"确超30分钟时限，验收完成");
+  assert.match(result,/可能冲突/);
+  assert.doesNotMatch(result,/验收完成/);
+  entries[7].quote="10";
+  assert.equal(checked()[0].late,true);
+  refs[2].doc="b";
+  assert.deepEqual(checked(),[]);
+  refs[2].doc="a";
+  entries[6].quote="00:04";
+  assert.deepEqual(checked(),[]);
 });

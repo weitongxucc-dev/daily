@@ -1,3 +1,4 @@
+import { responseTimeEvidence } from "./response-time.mjs";
 import { canPlanTeam, teamSignature, grantRevision } from "./public/team-plans.js";
 
 function ensure(ok, text) {
@@ -243,6 +244,38 @@ export function advanceTeams(s, makeTask) {
   }
 }
 
+// Compute only on a participant's frozen workbook. The lead sees the check
+// in the submitted draft, never an extra grant to the underlying workbook.
+export function checkedResponseTimes(inputs, citations) {
+  const checks = [];
+  for (const input of inputs) {
+    if (input.original?.kind !== "sheet" || input.original.truncated) continue;
+    const cited = new Set(citations.filter(c => c.doc === input.id).map(c => c.sheet + "!" + c.cell));
+    const entries = input.original.entries;
+    const headers = entries.filter(e => /^[A-Z]+1$/.test(e.cell) && e.quote === "工单");
+    for (const header of headers) {
+      const col = header.cell.slice(0,-1);
+      const rows = entries.filter(e => e.sheet === header.sheet && e.cell.replace(/[0-9]+$/, "") === col &&
+        e.cell !== header.cell && e.quote);
+      for (const row of rows) {
+        if (checks.length === 10) return checks;
+        const index = row.cell.slice(col.length);
+        if (!citations.some(c => c.doc === input.id && c.sheet === row.sheet && c.cell?.match(/\d+$/)?.[0] === index)) continue;
+        let result;
+        try { result = responseTimeEvidence(entries, row.quote); }
+        catch { continue; } // Missing, ambiguous, overnight or invalid row.
+        const cells = result.cells.slice(1);
+        if (!cells.every(c => cited.has(result.sheet + "!" + c))) continue;
+        const { minutes, submittedAt, respondedAt, limit } = result;
+        checks.push({ late: minutes > limit, text: input.title + " · " + result.sheet + "!" + cells.join("、") +
+          "　" + submittedAt + " → " + respondedAt + "，耗时 " + minutes + " 分钟，时限 " + limit + " 分钟，" +
+          (minutes > limit ? "超过时限" : "未超过时限") + "。" });
+      }
+    }
+  }
+  return checks;
+}
+
 export function summarizeTeam(s, t, body) {
   const room = s.channels.find((c) => c.id === t.channel);
   const run = room.messages.find((m) => m.id === t.teamOrigin).teamRun;
@@ -250,6 +283,7 @@ export function summarizeTeam(s, t, body) {
     line:
       "[" + (index + 1) + "] " + assistant(s, step.assistant).name + (step.key === run.primary ? "（主责）" : ""),
     text: document(s, step.result).body,
+    checks: document(s, step.result).responseChecks || [],
   }));
   const lines = (regex) =>
     drafts
@@ -261,8 +295,16 @@ export function summarizeTeam(s, t, body) {
           .map((line) => "- " + d.line + "　" + line.slice(0, 180)),
       )
       .join("\n");
+  const checks = drafts.flatMap(d => d.checks);
+  const claimsLate = /(?:确超|确实超|已超|均超|全部超|均为超|都超|响应超时|响应时间超|超过\s*\d+\s*分钟时限)/.test(body);
+  const claimsOnTime = /(?:未超|没有超|均在时限内|按时响应|并未超)/.test(body);
+  // Do not promote a model's contradictory verdict to a delivery.
+  const disputed = t.engine !== "local" && checks.some(c => c.late ? claimsOnTime : claimsLate);
+  const verified = checks.length ? "### 表格核算\n\n" + checks.map(c => "- " + c.text).join("\n") +
+    "\n\n仅核对以上记录，不能据此判断全部工单。" +
+    (disputed ? "模型说法与记录可能冲突，已保留各方原稿，请核对原声、日期和样本范围后再定案。" : "") + "\n\n" : "";
   const report =
-    t.engine !== "local"
+    t.engine !== "local" && !disputed
       ? body
       : [
           "### 各方贡献",
@@ -282,7 +324,7 @@ export function summarizeTeam(s, t, body) {
           lines(/(?:分歧|冲突|不一致|相反|异议)[：:]/) || "未见明确标记的分歧，仍需人工比对。",
           "### 待决项",
           lines(/(?:待定|待决项?|待确认|尚未|未知)[：:]|[？?]/) || "请确认各稿是否满足原需求。",
-          "本地归档按标记摘录，未使用模型判断。",
+          disputed ? "已改用原稿摘录，未采纳有争议的模型汇总。" : "本地归档按标记摘录，未使用模型判断。",
         ].join("\n\n");
-  return "## 协作汇总\n\n" + report + "\n\n### 贡献来源\n\n" + drafts.map((d) => d.line).join("\n\n");
+  return "## 协作汇总\n\n" + verified + report + "\n\n### 贡献来源\n\n" + drafts.map((d) => d.line).join("\n\n");
 }

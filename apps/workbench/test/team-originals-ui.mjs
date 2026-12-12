@@ -101,7 +101,10 @@ try {
   const report=group.messages.find(m=>m.teamSummary);
   assert.equal(report.reply,entry.id);
   const sources=main.locator("#msg-"+report.id+" .team-sources");
-  await sources.scrollIntoViewIfNeeded();
+  const reportBody=verified.docs.find(d=>d.id===report.artifact).body;
+  assert.match(reportBody,/耗时 12 分钟，时限 30 分钟，未超过时限/);
+  assert.doesNotMatch(reportBody,/确超30分钟/);
+  await sources.getByRole("button").first().hover();
   await shot("team-verified-sources");
   await button(sources,"I-01.wav · "+segment.stamp+" – "+segment.endStamp).click();
   await dialog.locator("audio").waitFor();

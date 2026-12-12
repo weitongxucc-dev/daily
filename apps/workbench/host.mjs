@@ -94,7 +94,7 @@ import {
   requireTranscriptRevision, saveRecognizedTranscript, saveTranscript,
 } from "./fde-inputs.mjs";
 import { transcribeLocally } from "./local-asr.mjs";
-import { advanceTeams, summarizeTeam } from "./team-runs.mjs";
+import { advanceTeams, summarizeTeam, checkedResponseTimes } from "./team-runs.mjs";
 import { createLicense } from "./license.mjs";
 import { turnIslandState, validQuickAnswer } from "./turn-island-state.mjs";
 
@@ -376,6 +376,9 @@ async function run(sid, tid, pendingItem, reviewId) {
             })) : readDelivery(body);
       const sources = t.chatAttachments ? citedDelivery(delivery.body, issuedInputs) : null;
       if (sources) delivery.body = sources.text;
+      const responseChecks = t.teamOrigin && sources ? checkedResponseTimes(issuedInputs, sources.citations) : [];
+      if (responseChecks.length) delivery.body = "### 表格核算\n\n" +
+        responseChecks.map(c => c.text).join("\n") + "\n\n" + delivery.body;
       if (t.teamStep==="summary") delivery.body = summarizeTeam(s,t,delivery.body);
       if (readings.some(row => row.pending)) {
         delivery.body = "本稿未核对录音。请打开录音，选择本地转写或添加时间戳转录，再回到本轮继续核对。\n\n" + delivery.body;
@@ -389,6 +392,7 @@ async function run(sid, tid, pendingItem, reviewId) {
       );
       complete(s, t, delivery.body, delivery.files, readings);
       Object.assign(find(s.docs, t.versions.at(-1)), { commit, runEpoch: epoch, ...usedModel,
+        ...(responseChecks.length && { responseChecks }),
         ...(sources?.citations.length && { citations: sources.citations }) });
       if (t.diagnostic) Object.assign(find(s.docs, t.versions.at(-1)), {
         diagnostic: { ...t.diagnostic }, measurement: { ...t.diagnosticRuns.find((r) => r.epoch === epoch) }
