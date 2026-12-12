@@ -115,7 +115,7 @@ export function createShell({
           '">' +
           (c.assistantId
             ? face(c.name, c.assistantId)
-            : '<span class="room-hash">' + icon("hash") + "</span>") +
+            : '<span class="room-hash">' + icon(c.team ? "members" : "hash") + "</span>") +
           "<span><b>" +
           esc(c.name) +
           "</b><small>" +
@@ -563,6 +563,7 @@ export function createShell({
       case "desk.newChat":
         return modal(
           "发起聊天",
+          (state().actorRole !== "viewer" ? button("新建协作群", "crew-create", "", "btn primary") : "") +
           rooms(S().channels, "") + button("新建频道", "channel"),
         );
       case "desk.more":

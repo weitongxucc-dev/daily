@@ -125,6 +125,10 @@ export function chatPlan(space, room, reply, text, hasDocs, actor) {
     : space.assistants;
   const spans = mentions(text, candidates);
   const named = [...new Set(spans.map((span) => span.assistant))];
+  if (room.team && named.some(a => !room.team.assistants.includes(a.id)))
+    throw Error("只能点名群内助手，请群主先邀请对方");
+  if (room.team && named.length > 1)
+    throw Error("请先发送不带点名的需求，再点「分工协作」确认分工");
   let unaddressed = text;
   for (const span of [...spans].reverse()) unaddressed = unaddressed.slice(0, span.start) + unaddressed.slice(span.end);
   const question = unaddressed.replace(/^[\s,，、:：]+/u, "").trim();
