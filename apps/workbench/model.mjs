@@ -409,8 +409,8 @@ export function runCommand(state, op, p, requireExecution) {
     const docs = [...new Set(p.docs || [])].map((key) => find(s.docs, key));
     const text = string(p.text || (docs.length ? "整理所附资料" : ""), "消息");
     const { actions, clarify, missingProgress } = chatPlan(s, room, reply, text, docs.length > 0, actor);
-    if (actions.some(a => !a.instant && !a.lookup && !a.progress)) {
-      check(!actions.some(a => !a.instant && !a.lookup && !a.progress && a.task?.status === "waiting"),
+    if (actions.some(a => !a.instant && !a.lookup && !a.progress && !a.markdown)) {
+      check(!actions.some(a => !a.instant && !a.lookup && !a.progress && !a.markdown && a.task?.status === "waiting"),
         "助手在等你的决定，请在问题下方答复后继续。");
       requireExecution?.();
     }
@@ -421,8 +421,15 @@ export function runCommand(state, op, p, requireExecution) {
       message(room, "这条话题有多位助手在处理。请 @ 要补充要求的助手。", "工作台", { reply: entry.id });
     }
     if (missingProgress) message(room, progressBody(null), "工作台", { reply: entry.id, progressReply: true });
-    for (const { assistant, instant, prompt, task, lookup, progress } of actions) {
-      if (progress) {
+    for (const { assistant, instant, prompt, task, lookup, progress, markdown } of actions) {
+      if (markdown) {
+        const {filename,source} = markdown;
+        const key = runCommand(state, "doc.save", {space:s.id,doc:source.id,actorId:actor,
+          actorName:p.actorName,title:filename,body:source.body});
+        find(s.docs,key).markdownSource = source.id;
+        message(room, "已按原文保存，内容未改动。", assistant.name,
+          {reply:entry.id,assistantId:assistant.id,artifact:key});
+      } else if (progress) {
         message(room, progressBody(task), assistant.name, {
           reply: entry.id, assistantId: assistant.id, progressReply: true, ...(task && { relatedTask: task.id }),
         });

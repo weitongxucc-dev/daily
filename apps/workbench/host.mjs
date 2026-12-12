@@ -252,10 +252,10 @@ async function run(sid, tid, pendingItem, reviewId) {
     const freshDirectory = restricted ? mkdtempSync(join(tmpdir(), "daily-reauthorized-")) : null;
     if (restricted) t.repository = null;
     // Ephemeral preview for local readers only. Durable state contains final deliveries only.
-    let previewTimer, partial = "";
+    let previewTimer, firstTextAt, partial = "";
     function onText(chunk, reset) {
       if (controller.signal.aborted || originalsOnly || t.diagnostic || t.fde || t.delegatedItem || t.revokedInputs?.length) return;
-      if (reset) partial = "";
+      if (reset) { partial = ""; firstTextAt = undefined; }
       if (partial.length < 200000) partial += chunk;
       if (!previewTimer) previewTimer = setTimeout(() => {
         previewTimer = null;
@@ -263,6 +263,7 @@ async function run(sid, tid, pendingItem, reviewId) {
         // Questions, handoffs and multi-file envelopes must not flash as raw JSON.
         const plain = partial.trimStart();
         controller.answer = !plain || /^(?:[{\x60<]|\[\s*(?:$|[{"\[]))/.test(plain) ? "" : partial.slice(0,200000);
+        if (controller.answer) firstTextAt ??= new Date().toISOString();
         for (const res of clients) if (res.localPreview && !res.writableNeedDrain)
           res.write("event: answer\ndata: update\n\n");
       }, 90);
@@ -412,6 +413,7 @@ async function run(sid, tid, pendingItem, reviewId) {
       );
       complete(s, t, delivery.body, delivery.files, readings);
       Object.assign(find(s.docs, t.versions.at(-1)), { commit, runEpoch: epoch, ...usedModel,
+        ...(firstTextAt && { firstTextAt }),
         ...(responseChecks.length && { responseChecks }),
         ...(sources?.citations.length && { citations: sources.citations }) });
       if (t.diagnostic) Object.assign(find(s.docs, t.versions.at(-1)), {
