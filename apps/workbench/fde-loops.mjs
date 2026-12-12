@@ -332,8 +332,17 @@ export function loopCommand(space, op, input) {
       const attachmentDocIds = [...new Set(fdeList(input.attachmentDocIds ?? [], "附件", 30))]
         .map((docId) => sharedDoc(space, docId).id);
       requireFde(status !== "fulfilled" || responseText || attachmentDocIds.length, "请填写答复或关联资料");
+      const recordings = [];
+      for (const docId of attachmentDocIds) {
+        const doc = sharedDoc(space, docId);
+        if (!doc.blob?.mime?.startsWith("audio/")) continue;
+        requireFde(doc.original?.kind === "audio" && doc.original.entries.length &&
+          doc.original.sha === doc.blob.sha, "先为录音添加时间戳转录或在本机转写");
+        requireFde(input.revisions?.[docId] === doc.revision, "录音转录版本已变化，请重新选择");
+        recordings.push({ doc: doc.id, revision: doc.revision, title: doc.title, ...structuredClone(doc.original) });
+      }
       Object.assign(card, {
-        status, responseText, attachmentDocIds,
+        status, responseText, attachmentDocIds, recordings,
         fulfilledAt: status === "fulfilled" ? now() : null,
       });
       touch(loop);
@@ -420,11 +429,14 @@ export function fdeContext(space, loop, snapshot) {
   const evidence = snapshot?.evidence || loop.evidence;
   const cards = snapshot ? [] : loop.collectionCards;
   const intake = snapshot ? [] : loop.intakeMessages.filter((entry) => !entry.privateOwner);
+  // Recording answers already include the authorized transcript version.
+  // Do not additionally send a later, possibly corrected library transcript.
+  const frozen = new Set(cards.flatMap(card => (card.recordings || []).map(row => row.doc)));
   const docIds = [...new Set([
     ...evidence.map((entry) => entry.sourceDocId),
     ...cards.flatMap((card) => card.attachmentDocIds),
     ...intake.flatMap((entry) => entry.docIds),
-  ])].filter((id) => space.docs.some((doc) => doc.id === id && !doc.privateOwner));
+  ])].filter((id) => !frozen.has(id) && space.docs.some((doc) => doc.id === id && !doc.privateOwner));
   return {
     docIds,
     context: {

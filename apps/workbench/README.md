@@ -74,7 +74,9 @@ Windows Electron 使用临时空间和离线资料归档员完成了 W-17 合成
 
 ### 录音本地转写
 
-在宿主安装 Python 3 和 `faster-whisper`，准备含 `model.bin`、`config.json` 和 `tokenizer.json` 的本地 CTranslate2 模型目录。启动宿主前设置 `DAILY_WORKBENCH_ASR_MODEL` 为该目录的绝对路径。可用 `DAILY_WORKBENCH_ASR_PYTHON` 指定 Python 环境，`DAILY_WORKBENCH_ASR_LANGUAGE=zh` 固定普通话识别，默认自动识别语言。
+在宿主安装 Python 3 和 `faster-whisper`，准备含 `model.bin`、`config.json` 和 `tokenizer.json` 的本地 CTranslate2 模型目录。在 Windows 桌面「工作空间设置 → 本地转写设置」选择本机模型文件夹、可信 Python 解释器和录音语言，点「自检并保存」。自检会加载模型，失败时保留上次设置。也可以从录音的「本地转写」进入设置。已保存的设置仅在本机各空间共用，优先于旧版 `DAILY_WORKBENCH_ASR_MODEL`、`DAILY_WORKBENCH_ASR_PYTHON`、`DAILY_WORKBENCH_ASR_LANGUAGE` 环境变量。
+
+从私信或频道的「补充转录」启动本机识别，取消会停止本次识别。完成后关闭原件，点原话题中的「用转录继续核对」，确认本轮转录和接收助手。使用外部模型的助手可能将授权文本发给其提供方。FDE 采集卡仅可绑定共享录音的已转录版本；后续修订转录不会改写已绑定的片段。
 
 在资料库上传并打开 WAV 或 MP3，选择「本地转写 → 开始转写」。宿主在 CPU 上识别，将带起止时间的分段存回同一资料。邀请审查时选择该录音的新版本，负责人可以从定案引文跳到原件的分段起点。录音上传上限为 24 MiB，单次转写最多一小时，宿主一次处理一段录音。保留手动转录入口供校对。[#23 实测与复跑](../../docs/acceptance/issue23-local-interview-transcription.md)
 

@@ -31,6 +31,7 @@ import { planningUI } from "./planning.js";
 import { pollsUI } from "./polls.js";
 import { createLicenseUI } from "./license-ui.js";
 import { loopPages } from "./fde-loops.js";
+import { setupTranscription, transcribeAudio } from "./local-transcription.js";
 import { sessionStudy } from "./session-study.js";
 import { locationLabel, openOriginal } from "./original-evidence.js";
 import { turnActivity, measuredRun, publicEventText, failureNotice } from "./agent-turn.js";
@@ -1134,7 +1135,7 @@ function attachmentStatus(d) {
       const revoked = run?.revokedInputs?.includes(row.id);
       let actions = "";
       if (mayContinue && row.pending && !revoked && file) {
-        actions = button(file.original ? "查看转录" : "补充转录", "doc", row.id);
+        actions = button(file.original ? "查看转录" : "补充转录", "chat.recording", row.id + ":" + run.id);
         if (file.original) actions += button("用转录继续核对", "chat.useTranscript", d.id + ":" + row.id);
       }
       return '<div><span>' + esc(row.title) + " · " + esc(row.detail) +
@@ -1521,7 +1522,7 @@ function jump(id) {
     (document.getElementById("thread-msg-" + id) || document.getElementById("msg-" + id))?.scrollIntoView({ block: "center" }),
   );
 }
-function openDoc(id) {
+function openDoc(id, recordingTask = "") {
   const d = doc(id);
   if (!d) return toast("资料不存在");
   if (d.blob) {
@@ -1554,10 +1555,11 @@ function openDoc(id) {
         (d.blob.size / 1024).toFixed(1) +
         " KiB</small>" +
         preview +
-        (tag === "audio" ? (d.original ? '<details><summary>时间戳转录</summary><p class="prose">' +
+        (tag === "audio" ? (d.original ? '<details><summary>时间戳转录 · ' +
+          (d.original.source === "faster-whisper" ? "本地转写" : "手动转录") + ' v' + d.revision + '</summary><p class="prose">' +
           esc(d.original.entries.map((entry) => entry.stamp + (entry.endStamp ? " – " + entry.endStamp : "") +
             " " + entry.quote).join("\n")) + "</p></details>" : "") +
-          (state.localClient ? button(d.original ? "重新本地转写" : "本地转写", "transcribeAudio", d.id) : "") +
+          (state.localClient ? button(d.original ? "重新本地转写" : "本地转写", "transcribeAudio", d.id + ":" + recordingTask) : "") +
           (state.actorRole !== "viewer" ?
           button(d.original ? "修改时间戳转录" : "添加时间戳转录", "editTranscript", d.id) : "") : "") +
         '<footer><a class="btn" href="' +
@@ -2380,27 +2382,16 @@ async function act(name, id) {
     case "doc":
       openDoc(id);
       return;
+    case "chat.recording": {
+      const [file, session] = id.split(":");
+      if (session && findTask(session)?.revokedInputs?.includes(file)) throw Error("本会话已撤回录音授权");
+      return openDoc(file, session);
+    }
+    case "asr.setup":
+      return setupTranscription({ modal, esc, button, select }, id);
     case "transcribeAudio": {
-      const recording = doc(id);
-      modal("本地转写", "<p>宿主将使用本地模型识别录音，并按起止时间保存分段。" +
-        (recording.original ? "转写成功后将替换该资料当前转录。已引用的原文仍保留在对应审查记录中。" : "") +
-        '</p><p role="status" data-asr-progress></p><p role="alert" data-form-error></p>',
-        async () => {
-          const progress = document.querySelector("[data-asr-progress]");
-          progress.textContent = "正在识别录音…";
-          try {
-            await cmd("doc.transcribe", { id, expectedRevision: recording.revision || 1 });
-            if (progress.isConnected) {
-              openDoc(id);
-              document.querySelector("#modalForm details")?.setAttribute("open", "");
-            }
-          } catch (error) {
-            throw Error("未生成转录。可返回录音，手动补充时间戳转录。" + error.message);
-          } finally {
-            progress.textContent = "";
-          }
-        }, "开始转写");
-      return;
+      const [file, session = ""] = id.split(":");
+      return transcribeAudio({ modal, cmd, button, openDoc, space: sid }, doc(file), session);
     }
     case "editTranscript": {
       const recording = doc(id);
