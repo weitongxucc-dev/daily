@@ -1,3 +1,4 @@
+import { shapes, tones } from "./public/bot-portrait.js";
 import { randomUUID } from "node:crypto";
 import { taskFileWorkspace } from "./library.mjs";
 import { chatPlan, lookupSources, progressBody } from "./chat-dispatch.mjs";
@@ -545,7 +546,11 @@ export function runCommand(state, op, p, requireExecution) {
     check(Array.isArray(permissions) && permissions.every((key) => Object.hasOwn(fieldPermissions, key)), "现场权限无效");
     const memory = p.memory ?? a.memory ?? "", lessons = p.lessons ?? a.lessons ?? "";
     check(typeof memory === "string" && memory.length <= 8000 && typeof lessons === "string" && lessons.length <= 8000, "背景和工作经验各限 8000 字");
+    check(p.shape === undefined || shapes.includes(p.shape), "头像形状无效");
+    check(p.tone === undefined || tones.includes(p.tone), "头像颜色无效");
     const settings = {
+      ...(p.shape !== undefined && { shape: p.shape }),
+      ...(p.tone !== undefined && { tone: p.tone }),
       name,
       role,
       engine: runner,

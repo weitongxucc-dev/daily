@@ -539,6 +539,8 @@ const assets = new Map([
     "desk-market.css",
     "desk-plans.css",
     "desk-shell.js",
+    "bot-portrait.js",
+    "bot-motion.js",
     "delivery-pages.js",
     "desk-files.js",
     "office-export.js",

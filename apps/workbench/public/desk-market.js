@@ -1,3 +1,4 @@
+import { portrait } from "./bot-portrait.js";
 import { roles, teams, catalogRoles, installedRole } from "./market-catalog.js";
 import { directoryRows } from "./market-connectors.js";
 import { allowedFieldActions, fieldPermissions } from "./assistant-profile.js";
@@ -87,7 +88,6 @@ const directory = directoryRows.map(
   }),
 );
 const findRole = (id) => roles.find((r) => r.id === id);
-// The catalog index determines existing avatars. Only reorder the market shelf.
 const roleShelf = [...new Set([...teams.flatMap(t => t.roleIds), ...roles.map(r => r.id)])].map(findRole);
 const isMatch = (query, ...fields) =>
   fields
@@ -208,18 +208,8 @@ export function createMarketPages(ctx) {
     next.click();
     document.getElementById(next.id)?.focus();
   });
-  function avatar(role, size = "") {
-    const index = Math.max(
-      0,
-      roles.findIndex((r) => r.id === role?.id),
-    );
-    return (
-      '<span aria-hidden="true" class="mk-face mk-face-' +
-      index +
-      " " +
-      size +
-      '"><i></i><i></i></span>'
-    );
+  function avatar(profile, size = "") {
+    return portrait(profile, size ? "mk-face big" : "mk-face");
   }
   function search(id, value, label, hint = label) {
     return (
@@ -275,10 +265,7 @@ export function createMarketPages(ctx) {
         ? agents
             .map((a) =>
               b(
-                avatar(
-                  roles.find((r) => r.id === a.marketRole || r.name === a.name),
-                  "big",
-                ) +
+                avatar(a, "big") +
                   '<span class="mk-copy"><strong>' +
                   esc(a.name) +
                   "</strong><small>" +
@@ -473,10 +460,7 @@ export function createMarketPages(ctx) {
       const chosen = v.profileTab;
       return (
         '<section class="mk-page scrollarea mk-bot"><header class="mk-profile">' +
-        avatar(
-          roles.find((r) => r.id === a.marketRole || a.name === r.name),
-          "big",
-        ) +
+        avatar(a, "big") +
         "<h1>" +
         esc(a.name) +
         "</h1>" +

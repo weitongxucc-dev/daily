@@ -1,3 +1,4 @@
+import { appearance, portrait } from "../public/bot-portrait.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { initial, makeTask, runCommand } from "../model.mjs";
@@ -62,4 +63,20 @@ test("助手动态的数据源按查看者过滤私信会话", () => {
   const tasks = publicSpace(space, { id: "guest", role: "viewer" }).tasks;
   assert.ok(tasks.some((t) => t.id === shared.id));
   assert.ok(!tasks.some((t) => t.id === privateTask.id));
+});
+
+test("市场预览与安装后头像一致，旧客户端改名保留头像，非预设值被拒绝", () => {
+  for (const id of ["fde-lead", "fde-evidence", "fde-delivery", "fde-review"]) {
+    assert.equal(portrait({ id, name: "预览" }), portrait({ marketRole: id, id: "new", name: "已安装" }));
+  }
+  const state = initial(), space = state.spaces[0];
+  const save = change => runCommand(state, "assistant.save", {
+    space: space.id, name: "周末策划", role: "整理活动安排", engine: "codex", ...change,
+  });
+  const look = { shape: "双峰", tone: "墨黑" };
+  const id = save(look);
+  save({ id, name: "假日策划" });
+  assert.throws(() => save({ id, shape: "<div>" }), /头像形状无效/);
+  assert.throws(() => save({ id, tone: "url()" }), /头像颜色无效/);
+  assert.deepEqual(appearance(space.assistants.find(a => a.id === id)), look);
 });

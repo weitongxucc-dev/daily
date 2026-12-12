@@ -1,3 +1,5 @@
+import { createBotMotion } from "./bot-motion.js";
+import { appearance, portrait, portraitEditor } from "./bot-portrait.js";
 import { places, glyphs, createShell } from "./desk-shell.js";
 import { searchWorkspace } from "./workspace-search.js";
 import { createFilesPages } from "./desk-files.js";
@@ -402,10 +404,10 @@ function head(title, sub, action = "") {
     "</div></header>"
   );
 }
-function empty(glyph, title, body, actions = "") {
+function empty(glyph, title, body, actions = "", picture = "") {
   return (
     '<div class="empty"><span class="emptyicon">' +
-    icon(glyph) +
+    (picture || icon(glyph)) +
     "</span><h2>" +
     esc(title) +
     "</h2><p>" +
@@ -415,12 +417,13 @@ function empty(glyph, title, body, actions = "") {
     "</div></div>"
   );
 }
+const botMotion = createBotMotion();
 function taskCard(t) {
   return (
     '<button class="taskcard" data-act="task" data-id="' +
-    t.id +
-    '"><span class="cardtop">' +
-    icon(t.pinned ? "pin" : "tasks") +
+    esc(t.id) +
+    '" data-motion="' + esc(t.status) + '" data-version="' + t.versions.length + '"><span class="cardtop">' +
+    (t.pinned ? icon("pin") : "") + portrait(assistant(t.assistant)) +
     (t.pinned ? "已置顶 " : "") +
     (t.channelRole === "lead" ? "主责 " : t.channelRole === "reviewer" ? "复核 " : "任务 ") +
     status(t) +
@@ -528,7 +531,7 @@ function message(m) {
     '">' +
     (isOwn(m, messageReader())
       ? avatar(m.author, "self")
-      : desk.face(m.author)) +
+      : desk.face(m.author, r.assistantId || (m.relatedTask && S().tasks.find(t => t.id === m.relatedTask)?.assistant))) +
     '<div class="msgbody"><div class="byline"><b>' +
     esc(m.author) +
     "</b><time>" +
@@ -614,7 +617,7 @@ function pickAssistant() {
       const haystack = (profile.name + " " + profile.role).toLocaleLowerCase();
       return terms.every((term) => haystack.includes(term));
     }).map(({ profile, channel }) => button(
-      '<span><strong>' + esc(profile.name) + '</strong><small>' + esc(profile.role) + '</small></span>' +
+      portrait(profile) + '<span><strong>' + esc(profile.name) + '</strong><small>' + esc(profile.role) + '</small></span>' +
       '<span class="assistant-picker-dm">发私信</span>',
       "assistant-choice", channel.id, "btn assistant-picker-row",
     )).join("") || '<p role="status">没有匹配的助手。试试其他名字或职责。</p>';
@@ -695,6 +698,7 @@ function chatView() {
               ? button(icon("agents") + " 按职责找助手", "assistant-open", "", "btn primary")
               : button("查看助手", "tab", "agents", "btn primary"))
             : "",
+          a ? portrait(a) : showAssistantEntry ? portrait({ shape: "星环", tone: "墨黑" }) : "",
         )) +
     "</section>" +
     '<form class="composer" id="composer">' +
@@ -799,7 +803,7 @@ function mailboxPage() {
           .map(
             (i) =>
               '<article class="record mailrecord">' +
-              avatar(i.room.name, "iris") +
+              (i.room.assistantId ? desk.face(i.room.name, i.room.assistantId) : avatar(i.room.name, "iris")) +
               '<div><button class="recordlink" data-act="' +
               (topics ? "mail.topic" : "mail.found") +
               '" data-id="' +
@@ -1022,7 +1026,7 @@ function listView() {
         .map(
           (a) =>
             '<article class="record">' +
-            avatar(a.name, "iris") +
+            portrait(a) +
             "<div><b>" +
             esc(a.name) +
             "</b><p>" +
@@ -1166,7 +1170,7 @@ function sessionTurns(t, activity) {
       ' 轮">' +
       supplements(additions) +
       "<header>" +
-      desk.face(assistant(t.assistant)?.name || "助手") +
+      desk.face(assistant(t.assistant)?.name || "助手", t.assistant) +
       "<b>" +
       esc(assistant(t.assistant)?.name) +
       "</b><span>第 " +
@@ -1390,6 +1394,7 @@ function render() {
     if (notice)
       $("#main .scrollarea")?.insertAdjacentHTML("beforebegin", notice);
   }
+  botMotion.sync(tab === "chat" && !task() && !threadVisible && messageView().page === "room" ? key : "");
   $("#inspect").innerHTML = desk.panel(tab);
   if (!task()) pages[tab]?.bind?.();
   if (task() && panel === "files")
@@ -2201,9 +2206,10 @@ async function act(name, id) {
       return;
     case "agent": {
       const a = assistant(id);
-      settingsModal(
+      const look = appearance(a || { id: crypto.randomUUID() });
+      (a ? settingsModal : modal)(
         a ? "编辑助手" : "新建助手",
-        field("名字", "name", a?.name) +
+        portraitEditor(look) + field("名字", "name", a?.name) +
           field("职责", "role", a?.role, true) +
           select(
             "执行引擎",
@@ -2240,6 +2246,12 @@ async function act(name, id) {
         },
       );
       $("#modalForm").addEventListener("input", () => { $("#modalForm [data-dirty]").textContent = "改动还没保存"; }, { once: true });
+      $("#modalForm").addEventListener("change", (event) => {
+        if (!["shape", "tone"].includes(event.target.name)) return;
+        const form = event.currentTarget.elements;
+        $("#portraitPreview").innerHTML = portrait({shape: form.shape.value, tone: form.tone.value});
+        botMotion.preview();
+      });
       $("#agentDefaults").onclick = () => {
         const form = $("#modalForm");
         for (const input of form.querySelectorAll('[name="fieldAction"]')) input.checked = true;

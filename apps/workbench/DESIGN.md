@@ -1,30 +1,30 @@
 ---
 name: Daily
-description: 面向个人与团队的本地多 Bot 工作台，使用浅灰窗体、悬浮白色画布和柔和蓝色选中态。
+description: 面向个人与团队的本地多 Bot 工作台，使用浅灰窗体、悬浮白色画布和随主题反转的黑白主操作。
 colors:
-  bg: "#f3f3f5"
+  bg: "#f5f5f4"
   paper: "#fff"
-  panel: "#f7f7f9"
-  border: "#e6e6eb"
-  ink: "#202126"
-  mute: "#62646b"
-  soft: "#efeff2"
-  accent: "#2e5ce5"
-  accent2: "#e6effe"
+  panel: "#f8f8f7"
+  border: "#e5e5e4"
+  ink: "#191a1c"
+  mute: "#64656a"
+  soft: "#eeeeed"
+  accent: "#2454bd"
+  accent2: "#e6eaf1"
   line: "#cbd6f2"
   green: "#327763"
   greenbg: "#e3f1e9"
-  rail: "#f3f3f5"
+  rail: "#f5f5f4"
   railtext: "#5a5c63"
-  dark-bg: "#222328"
-  dark-paper: "#28292e"
-  dark-panel: "#222328"
-  dark-border: "#404149"
+  dark-bg: "#161719"
+  dark-paper: "#1d1e20"
+  dark-panel: "#161719"
+  dark-border: "#353639"
   dark-ink: "#f1f1f3"
   dark-mute: "#b6b7be"
   dark-soft: "#34353c"
   dark-accent: "#a6bfff"
-  dark-accent2: "#314263"
+  dark-accent2: "#2c3747"
   dark-line: "#5e4a70"
   dark-green: "#a4dcc9"
   dark-greenbg: "#29433b"
@@ -35,6 +35,16 @@ colors:
   failed: "#8c3a32"
   failed-bg: "#ffe4df"
 typography:
+  welcome:
+    fontFamily: "var(--font-ui)"
+    fontSize: "1.625rem"
+    fontWeight: 600
+    lineHeight: 1.3
+  name:
+    fontFamily: "var(--font-ui)"
+    fontSize: ".9375rem"
+    fontWeight: 500
+    lineHeight: 1.5
   title:
     fontFamily: "var(--font-ui)"
     fontSize: "1.25rem"
@@ -54,7 +64,7 @@ typography:
     fontFamily: "var(--font-ui)"
     fontSize: "1rem"
     fontWeight: 400
-    lineHeight: 1.75
+    lineHeight: 1.72
   input:
     fontFamily: "var(--font-ui)"
     fontSize: ".9375rem"
@@ -67,7 +77,7 @@ typography:
     lineHeight: 1.5
   action:
     fontFamily: "var(--font-ui)"
-    fontSize: ".75rem"
+    fontSize: ".8125rem"
     fontWeight: 500
     lineHeight: 1.5
   status:
@@ -90,7 +100,7 @@ spacing:
   section: "24px"
 components:
   button-primary:
-    backgroundColor: "{colors.accent}"
+    backgroundColor: "{colors.ink}"
     textColor: "{colors.paper}"
     typography: "{typography.action}"
     rounded: "{rounded.button}"
@@ -152,7 +162,7 @@ components:
 | 用途 | 浅色角色 | 界面中的用法 |
 | --- | --- | --- |
 | 导航定位 | `rail`、`railtext` | 浅色模式下左侧导航融入暖灰窗体，深色模式使用深灰导航底。 |
-| 蓝色强调 | `accent`、`accent2`、`line` | 实色按钮负责发送和通过验收。浅蓝用于已选频道、引用和筛选项，边线用于输入框和任务卡。 |
+| 操作层级 | `accent`、`accent2`、`line` | 主操作使用 ink 和 paper。蓝色用于链接、焦点和筛选，灰底标记当前对话。 |
 | 内容层次 | `paper`、`bg`、`panel` | 中央工作区、频道列表和资料栏用纸白，任务卡用浅暖灰。 |
 | 文字与分隔 | `ink`、`mute`、`border`、`soft` | 正文用深色，时间和辅助说明用灰色。细边线分隔栏目，浅灰底提示可交互行的悬停。 |
 | 任务状态 | `green` / `greenbg`、`review` / `review-bg`、`failed` / `failed-bg` | 「执行中」和「已验收」共用绿底深色字，「待验收」用琥珀色，「执行失败」用红色，其余为中性底。 |
@@ -163,9 +173,9 @@ components:
 
 窗口界面用本机字体。Windows 的西文优先用 Segoe UI Variable Text 或 Segoe UI，中文优先选已安装的 Noto Sans SC，其可变字重适合区分列表名称、选中项与正文。没有该字体时回退到 Microsoft YaHei UI 或 Microsoft YaHei。macOS 使用系统界面字体和苹方。代码字体优先使用本机 Cascadia Mono、Consolas、SFMono-Regular 或 Menlo。字体无需联网加载。
 
-字号随用户的默认字号缩放。默认字号为 16px 时，页面标题为 20px、字重 600，分区标题为 18px，常规界面文字为 14px，列表副标题为 13px。消息时间、状态和小按钮用 12px，按钮字重 500。时间使用等宽数字，避免分钟变化时文字移位。
+字号随用户的默认字号缩放。默认字号为 16px 时，欢迎标题为 26px，页面标题为 20px、字重 600，分区标题为 18px，常规界面文字为 14px，列表副标题为 13px。助手名称和输入框为 15px，按钮为 13px、字重 500。消息时间与状态用 12px。时间使用等宽数字，避免分钟变化时文字移位。
 
-消息和 Markdown 预览正文为 16px，行高 1.75，段后 0.625em；聊天正文保持用户换行，行宽上限为 38em。消息间距 24px，列表行内上下留 8px，名称与摘要之间留 2px。列表名称字重 500，选中项 600，摘要和时间 400。输入框为 15px、行高 1.6。长频道名在列表中可省略，进入正文后允许长串字符折行。
+消息和 Markdown 预览正文为 16px，行高 1.72，段后 0.625em；聊天正文保持用户换行，行宽上限为 38em。消息间距 24px，列表行内上下留 8px，名称与摘要之间留 2px。列表名称字重 500，选中项 600，摘要和时间 400。输入框为 15px、行高 1.6。长频道名在列表中可省略，进入正文后允许长串字符折行。
 
 ## Layout
 
@@ -181,13 +191,32 @@ macOS 在图标轨上方保留 40px 的原生窗口控制区。窗口顶部和�
 
 常驻区域靠一条细边线和相邻底色建立层次。覆盖中央内容的侧栏才使用横向阴影，左抽屉向右投影，右资料栏向左投影。对话框使用半透明紫黑遮罩，弹窗内容在 85dvh 高度内滚动。
 
+## 助手形象
+
+研究助手用墨黑星环，写作助手用朱橙花瓣，资料归档员用海蓝方舱。图形提供第一层区分，颜色提供第二层区分，名称始终是识别依据。保持头像与身份绑定，状态用独立的文字表达。自建角色可在六种轮廓和八种颜色中选择，用方向键切换并实时预览。墨黑随主题反转，确保深色背景下也能辨识。
+
+[Grok Bot 设置](https://docs.grok.com/grok-bot/bots)提供角色形状和颜色的交互参考。[xAI 品牌指南](https://x.ai/brand)提供黑白对比参考。Daily 的六个轮廓由项目自行绘制。市场预览、成员、消息和会话共用一份绘制逻辑。见[Windows 实机走查](../../docs/acceptance/windows-general-workbench.md)。
+
+### 动效按任务状态触发
+
+参考 [GrokBot Animation Anatomy](https://github.com/ArvinYin1/grokbot-animation-anatomy) 的身体和眼睛分轨、视线投影与事件驱动思路。Daily 用自己绘制的 SVG 和自行生成的关键帧。轮廓稳定，身体可轻微压缩回弹，眼睛沿弧线移动，眨眼嵌入一次反应。没有引入参考仓库的播放器、配方或素材。
+
+| 触发 | 反馈 | 时长 |
+| --- | --- | --- |
+| 指针进入空白页头像或单条会话 | 朝来向转头 | 870 ms |
+| 当前话题开始执行 | 俯视扫读 | 1700 ms |
+| 任务等用户补充 | 侧头抬眼 | 1000 ms |
+| 交稿待验收或编辑器选新样式 | 压低后回弹 | 950 ms |
+
+详情状态以文字为准。已交稿仍需人验收。任务卡在同一对话刷新时续播剩余时间，重新进入时不播旧稿。离开页面或系统要求减少动态效果时立即停下。见[动作对照](../../docs/screenshots/daily-motion.gif)，演示为便于比较并排循环，实际交互只播放一次。
+
 ## Shapes
 
 常驻画布采用 14px 圆角。筛选项和表单字段用小圆角（6px），操作按钮略圆（7px）。频道行和任务卡共用圆角（8px），输入区（12px）和对话框（14px）随面积增大放宽圆角。通用线性图标使用 18px 画布、1.65 的描边宽度和圆端点。
 
 ## Components
 
-- **频道与导航。** 主导航采用图标加短标签，悬停和当前栏目使用主题强调底。频道行保留头像、名称和副标题。浅色主题的当前频道使用浅蓝底，同时标记为当前页面。
+- **频道与导航。** 主导航采用图标加短标签，悬停和当前栏目使用主题强调底。频道行保留头像、名称和副标题。浅色主题的当前频道使用浅灰底，同时标记为当前页面。
 - **消息输入框。** 外框内放多行输入和底部工具，右端保留发送按钮。焦点进入后外框使用强调色。Enter 发送，Shift+Enter 换行，输入法组字期间的 Enter 交由输入法处理。
 - **任务卡。** 整张卡片可打开详情。顶行左侧标「任务」，右侧放状态。中间为标题，末行列出助手和交付版本数。左边线宽 3px，其他三边为 1px。
 - **任务验收。** 待验收详情将实心「通过验收」和描边「退回修改」放在同一操作行。退回时填写修改意见。执行记录、版本与「回原消息」分别保留入口。

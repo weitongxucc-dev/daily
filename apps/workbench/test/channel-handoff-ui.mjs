@@ -74,6 +74,16 @@ try {
   await dialog.getByLabel("主责助手").selectOption(primary.id);
   await dialog.getByLabel(/议程/).check();
   await shot("channel-handoff");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.evaluate(() => {
+    window.receivedClips = [];
+    new MutationObserver(() => {
+      for (const a of document.getAnimations()) {
+        if (a.id.startsWith("daily-") && a.effect.target.closest(".taskcard"))
+          window.receivedClips.push(a.id);
+      }
+    }).observe(document.querySelector("#main"), {childList:true});
+  });
   const submitted = page.waitForRequest(
     (request) => request.url() === h.base + "/api/command" && request.postDataJSON()?.op === "message.handoff",
   );
@@ -113,6 +123,8 @@ try {
   assert.equal(replies.length, 2);
   const last = main.locator("#msg-" + replies.at(-1).id);
   await last.waitFor();
+  await page.waitForFunction(() => window.receivedClips.includes("daily-review"));
+  await page.waitForFunction(() => !document.getAnimations().some(a => a.id.startsWith("daily-")));
   await shot("channel-reviewed");
   await last.locator('[data-act="doc"]').first().click();
   await dialog.locator("#documentPreview").waitFor();
