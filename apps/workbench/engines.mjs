@@ -21,7 +21,7 @@ export const availability = () =>
       name === "local" || Boolean(resolveLocalAgent(name)),
     ]),
   );
-const originalInstructions = "你负责用已经提供的附件文字核对事实。以下就是本轮全部获准资料，已经由宿主读取。只用提供的文字，不调用工具、终端、文件或联网，不模拟任何工具调用。证据不足时直接向委托人说明缺哪份资料、哪些判断尚不能成立。使用普通 Markdown 写出核对结果，每处所用原话或表值逐字引用对应的【出处序号.条目】标记。";
+const originalInstructions = "你负责用已经提供的附件文字核对事实。以下是本轮获准资料和读取状态。未读取的附件不能作为事实或引文。只用提供的文字，不调用工具、终端、文件或联网，不模拟任何工具调用。证据不足时直接向委托人说明缺哪份资料、哪些判断尚不能成立。使用普通 Markdown 写出核对结果，每处所用原话或表值逐字引用对应的【出处序号.条目】标记。";
 
 export function promptFor(task, previous) {
   if (usesOriginalEvidence(task)) return [
@@ -151,13 +151,15 @@ async function executeEngine(task, previous, cwd, signal, report, registerSteer,
     signal.throwIfAborted();
     if (task.responseTimeEvidence) return responseTimeReview(task.responseTimeEvidence);
     const sources = task.inputs.flatMap((source, index) => {
+      if (source.pendingAudio) return [];
       const body = (task.chatAttachments ? originalPrompt(source, index) : source.body) || "";
       const heading = /^#{1,6}[ \t]+([^\r\n]+)/.exec(body.trimStart());
       return heading && heading[1].trim() === source.title ? [body] : ["## " + source.title, body];
     });
     return [
       "# " + task.title,
-      task.inputs.length ? "已归集 " + task.inputs.length + " 份资料，以下保留各份原文供核对。" : "派活要求已归档，尚未附现场资料。",
+      sources.length ? "以下是本轮归档的资料，供核对。" :
+        task.inputs.length ? "暂无可归档的正文。" : "派活要求已归档，尚未附资料。",
       ...(task.prompt !== task.title ? ["## 委托说明", task.prompt] : []),
       ...sources,
       ...(task.notes.length

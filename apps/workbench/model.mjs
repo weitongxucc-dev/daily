@@ -206,13 +206,14 @@ export function makeTask(
   s.tasks.unshift(task);
   return task;
 }
-export function complete(s, t, body, files = []) {
+export function complete(s, t, body, files = [], readings = []) {
   const a = find(s.assistants, t.assistant);
   const workspace = taskFileWorkspace(t, new Map(s.docs.map((d) => [d.id, d.fileWorkspace])));
   const doc = {
     id: id(),
     title: t.title,
     body: string(body, "交付内容", 200000),
+    ...(readings.length && { attachmentReadings: readings }),
     files,
     created: now(),
     task: t.id,
@@ -228,7 +229,7 @@ export function complete(s, t, body, files = []) {
   message(
     find(s.channels, t.channel),
     t.reviewId ? "审查意见 · 第 " + doc.version + " 稿\n\n" + doc.body.slice(0, 1200) + (doc.body.length > 1200 ? "…" : "") :
-      "第 " + doc.version + " 稿已提交，请过目。",
+      "第 " + doc.version + (readings.some(row => row.pending) ? " 稿待补录音转录。" : " 稿已提交，请过目。"),
     a.name,
     { reply: t.origin, artifact: doc.id, relatedTask: t.id },
   );
@@ -663,6 +664,26 @@ export function runCommand(state, op, p, requireExecution) {
       "交付物已有新版，请查看后再操作",
     );
   switch (op) {
+    case "session.useTranscript": {
+      const actor = p.actorId || "owner";
+      const source = find(find(s.channels, t.channel).messages, t.origin);
+      check(t.chatAttachments && !source.withdrawn && (actor === "owner" || source.authorId === actor),
+        "仅派活人或空间所有者可授权转录");
+      check(t.status === "review" && p.expectedVersion && p.expectedVersion === t.versions.at(-1),
+        "请在最新待验收稿继续核对");
+      check(!t.revokedInputs?.includes(p.doc), "本会话已撤回这份附件授权");
+      const draft = find(s.docs, p.expectedVersion);
+      check(draft.attachmentReadings?.some(row => row.id === p.doc && row.pending), "本稿没有待补转录的录音");
+      const input = find(t.inputs, p.doc);
+      const doc = find(s.docs, p.doc);
+      check(!doc.privateOwner || doc.privateOwner === t.privateOwner, "私信资料不能交给共享会话");
+      check(doc.original?.kind === "audio" && doc.original.entries.length && input.sha &&
+        doc.blob?.sha === input.sha && doc.original.sha === input.sha && p.expectedRevision === doc.revision,
+        "录音或转录已变更，请重新核对");
+      t.inputs[t.inputs.indexOf(input)] = snapshotInput(doc);
+      return runCommand(state, "task.note", { space: s.id, id: t.id,
+        text: "已授权使用补充的时间戳转录，请结合本轮可用资料重新核对并标明出处。" });
+    }
     case "session.revokeAttachment": {
       const source = find(s.channels, t.channel).messages.find(m => m.id === t.origin);
       const actor = p.actorId || "owner";
