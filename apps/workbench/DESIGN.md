@@ -1,6 +1,6 @@
 ---
 name: Daily
-description: Mac 优先的本地协作工作台，使用浅灰窗体、悬浮白色画布和柔和蓝色选中态。
+description: 面向个人与团队的本地多 Bot 工作台，使用浅灰窗体、悬浮白色画布和柔和蓝色选中态。
 colors:
   bg: "#f3f3f5"
   paper: "#fff"

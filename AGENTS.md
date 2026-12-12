@@ -9,7 +9,7 @@
 
 ## 产品与架构边界
 
-- Daily 是独立的 FDE Agent 工作台。产品与数据权威以当前 PRD 和 `docs/product-boundary.md` 为准，不以本地原型推定产品边界。
+- Daily 是面向个人和团队的通用多 Bot Agent 工作台，FDE 是可选专业场景。产品与数据权威以当前 PRD 和 `docs/product-boundary.md` 为准，不以本地原型推定产品边界。
 - Plane 和 Multica 仅作为参考产品。Plane 提供 Work Item、状态流和协作交互参考，Multica 提供 Issue、Agent、Run 和 Squad 参考。它们不属于 Daily 的运行依赖。
 - Daily 核心流程不要求 Plane 服务、地址、账号或 API Key。没有 Plane 配置时，Daily 必须能完成 Issue、Agent Run、Evidence、Context 审核和 Deliverable。
 - Renderer 只负责界面和用户输入。桌面文件、网络及凭据请求经 Main Process 授权；本地和云端执行分别受其 Runtime 的权限与审批约束。
@@ -25,7 +25,7 @@
 
 ## 按需读取文档
 
-- 产品需求与验收以 [`consulting-problem-delivery-prd.md`](consulting-problem-delivery-prd.md) 为准。
+- 通用产品需求与验收以[主 PRD](docs/product-requirements.md)为准。专业场景另见[FDE 专项 PRD](consulting-problem-delivery-prd.md)。
 - 当前实现任务以 [`docs/issue-roadmap.md`](docs/issue-roadmap.md) 为准，状态和优先级只在该文件维护。
 - 桌面入口与阶段安排参考 [`desktop-client-implementation-plan.md`](desktop-client-implementation-plan.md)。
 - 进程边界参考 [`docs/architecture/desktop-client.md`](docs/architecture/desktop-client.md)。

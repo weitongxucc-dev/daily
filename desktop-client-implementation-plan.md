@@ -1,24 +1,10 @@
 # 桌面客户端实施边界
 
-客户端支撑同一 Engagement 的诊断、Agent 委派和业务验收。完整流程与验收见 [PRD](consulting-problem-delivery-prd.md)，实现任务和状态只在[路线图](docs/issue-roadmap.md)维护。
+[主 PRD](docs/product-requirements.md)规定通用行为，[专项 PRD](consulting-problem-delivery-prd.md)规定选装 FDE 的企业交付。排期见[路线图](docs/issue-roadmap.md)。
 
-## 客户端 V0
+## 窗口与用户入口
 
-### 窗口结构
-
-- 顶部：项目切换、全局搜索、命令入口、同步状态。
-- 左侧：Home、Engagements、Inbox、Agents、Sources、Deliverables。
-- 中央：Issue、Problem Canvas、Evidence、Diff 或 Deliverable。
-- 右侧：Context Package、Agent、权限、审批和 Run 摘要。
-- 底部：Run Console、Terminal、REA、Git 和测试日志。
-
-### 用户入口
-
-- Engagement 首页、Problem 详情与 Solution Space
-- Issue Workspace
-- Evidence Viewer
-- Agent Run Drawer
-- Deliverable Preview
+正式入口为 apps/workbench。左侧选择模块和会话，中间处理消息或当前材料，右侧按需打开话题、原件或运行摘要。用户可从私信选一个助手，也可在群聊确认分工。查看交付不要求建事项。原型的项目列表和执行控制台不得作为默认入口。
 
 ## 技术边界
 
@@ -40,7 +26,7 @@ Plane Adapter 和其他外部适配器不属于 Daily 核心运行路径。Plane
 
 ### Domain Service
 
-Supabase 保存权威领域数据，独立托管 Runtime 执行已授权的云端任务。桌面端管理会话与本地节点，不为云端节点提供设备凭据。
+本机宿主保存权威领域数据与执行记录。用户按空间启用同步。跨设备执行单独授权，设备凭据始终留在源节点。
 
 ## 核心对象
 

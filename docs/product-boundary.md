@@ -3,14 +3,14 @@
 ## 状态
 
 - 决策状态：已确认
-- 最近更新：2026-12-09
+- 最近更新：2026-12-12
 - 适用范围：产品、架构、代码、测试、Issue 拆分和开发任务
 
 ## 产品关系
 
 Daily、Plane 和 Multica 是三个独立产品。
 
-- Daily 是独立的本地优先 Electron 多 Bot 协作工作台，深度优化 FDE 诊断到交付闭环。目标用户、FDE 与自由工作两种模式、商业规则和实施分期由[产品蓝图 v1](product-blueprint-v1.md)定义。
+- Daily 是独立的本地优先 Electron 多 Bot 协作工作台，深度优化 FDE 诊断到交付闭环。目标用户、日常交办、群组协作与可选 FDE 专业能力、商业规则和实施分期由[产品蓝图 v2](product-blueprint-v1.md)定义。
 - Plane 只提供项目管理、Work Item、状态流和协作交互方面的参考。
 - Multica 只提供 Issue、Agent、Run、Squad 和工作流方面的参考。
 - Daily 的运行、数据存储、Agent、Connector、Evidence、Context Package 和 Deliverable 都由 Daily 自己负责。
@@ -53,8 +53,8 @@ Wave 1–2 已将统一桌面壳、回环宿主、FDE 问题闭环、企业流�
 
 1. 用户最新确认的产品决策。
 2. 本文件的产品边界。
-3. [产品蓝图 v1](product-blueprint-v1.md)定义的产品定位、产品规则和实施分期。
-4. [FDE 需求文档](../consulting-problem-delivery-prd.md)的场景需求和验收。
+3. [产品蓝图 v2](product-blueprint-v1.md)定义的产品定位、产品规则和实施分期。
+4. [主 PRD](product-requirements.md)的通用行为与 [FDE 需求文档](../consulting-problem-delivery-prd.md)的场景需求和验收。
 5. `docs/architecture/` 下的架构说明。
 6. 调研材料、历史方案和参考产品观察。
 
