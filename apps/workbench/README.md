@@ -38,7 +38,7 @@ Windows 联验通过两套隔离宿主完成。配对管理员从搜索进入邀
 
 ```powershell
 npm.cmd --prefix apps/workbench run build:win
-$env:MIRADESK_TEST_EXE = (Resolve-Path 'apps/workbench/release/Daily-0.4.5-win-x64/Daily.exe').Path
+$env:MIRADESK_TEST_EXE = (Resolve-Path 'apps/workbench/release/Daily-0.4.6-win-x64/Daily.exe').Path
 node apps/workbench/test/settings-pages.mjs
 ```
 
@@ -72,6 +72,15 @@ Windows Electron 使用临时空间和离线资料归档员完成了 W-17 合成
 4. 观察期结束后，在闭环录入观察结果、样本数和客户反馈，再由交付人员决定观察、迭代或消项。全部事项完成后，业务决定仍等待交付人员记录。
 5. 在「企业图谱」核对待确认提案、编辑企业事实和查看上下游。已确认的图谱可以导出 JSON 或 Markdown。Agent 用 `daily_graph_query`、`daily_graph_process_trace` 和 `daily_graph_glossary` 读取本空间的确认快照。
 
+### 多助手协作群
+
+1. 打开「成员 → 新建协作群」，勾选至少两位助手，指定总控。也能从已添加的助手团建群。受邀同事可以查看这个群的历史、附件和交稿，个人私信不会自动分享。
+2. 在群里直接写需求，附上要用的资料。发送后点「分工协作」。单独 @ 一位助手会交给该助手。按公开职责生成的本机建议可修改，确认前不会调用助手。
+3. 指定主责，按人勾选获准使用的附件。需要复核时，在第二人下面指定「先等谁交稿」。总控会拿到所有交稿，稿中可能含原文。预算按调用次数计，两位助手加汇总至少三次，重试也占一次。
+4. 在原话题看进度和总控回复。点头像旁的「查看原稿」或引文回查。失败可只重试该步骤。取消或撤回授权会阻止后续步骤，已发出的请求无法收回。选用本地归档时只整理材料和摘录标记，分析或写作请使用已配好模型的助手。
+
+[Windows 分工和汇总验收](../../docs/acceptance/windows-team-coordination.md)
+
 ### 录音本地转写
 
 在宿主安装 Python 3 和 `faster-whisper`，准备含 `model.bin`、`config.json` 和 `tokenizer.json` 的本地 CTranslate2 模型目录。在 Windows 桌面「工作空间设置 → 本地转写设置」选择本机模型文件夹、可信 Python 解释器和录音语言，点「自检并保存」。自检会加载模型，失败时保留上次设置。也可以从录音的「本地转写」进入设置。已保存的设置仅在本机各空间共用，优先于旧版 `DAILY_WORKBENCH_ASR_MODEL`、`DAILY_WORKBENCH_ASR_PYTHON`、`DAILY_WORKBENCH_ASR_LANGUAGE` 环境变量。
@@ -96,7 +105,7 @@ llama-server -m "C:\models\review.gguf" -a daily-review --host 127.0.0.1 --port 
 
 ```powershell
 npm.cmd --prefix apps/workbench run build:win
-$env:MIRADESK_TEST_EXE = (Resolve-Path 'apps/workbench/release/Daily-0.4.5-win-x64/Daily.exe').Path
+$env:MIRADESK_TEST_EXE = (Resolve-Path 'apps/workbench/release/Daily-0.4.6-win-x64/Daily.exe').Path
 $env:DAILY_TEST_DIAGNOSIS_MODEL = 'daily-review'
 node apps/workbench/test/desktop-pages.mjs
 ```
@@ -122,7 +131,7 @@ Windows 桌面验收使用隔离宿主和合成台账。脚本依次验证待审
 
 ```powershell
 npm.cmd --prefix apps/workbench run build:win
-$env:MIRADESK_TEST_EXE = (Resolve-Path 'apps/workbench/release/Daily-0.4.5-win-x64/Daily.exe').Path
+$env:MIRADESK_TEST_EXE = (Resolve-Path 'apps/workbench/release/Daily-0.4.6-win-x64/Daily.exe').Path
 node apps/workbench/test/review-write-ui.mjs
 ```
 
