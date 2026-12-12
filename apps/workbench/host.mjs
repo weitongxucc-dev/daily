@@ -94,6 +94,7 @@ import {
   requireTranscriptRevision, saveRecognizedTranscript, saveTranscript,
 } from "./fde-inputs.mjs";
 import { transcribeLocally } from "./local-asr.mjs";
+import { advanceTeams, summarizeTeam } from "./team-runs.mjs";
 import { createLicense } from "./license.mjs";
 import { turnIslandState, validQuickAnswer } from "./turn-island-state.mjs";
 
@@ -124,7 +125,10 @@ function persist(next) {
 function change(fn) {
   const next = structuredClone(state);
   const result = fn(next);
-  for (const s of next.spaces) synchronizePrivacy(s);
+  for (const s of next.spaces) {
+    advanceTeams(s, makeTask);
+    synchronizePrivacy(s);
+  }
   persist(next);
   return result;
 }
@@ -216,7 +220,7 @@ async function run(sid, tid, pendingItem, reviewId) {
     const cwd = checkout(folder, sid, t);
     // Revisions and the old Git checkout can contain quotes from a revoked input.
     // Keep the archived delivery for its readers; never feed it to a new run.
-    const restricted = originalsOnly || Boolean(t.revokedInputs?.length);
+    const restricted = originalsOnly || Boolean(t.teamOrigin) || Boolean(t.revokedInputs?.length);
     const prior = !t.revokedInputs?.length && t.versions.length ? find(s.docs, t.versions.at(-1)) : null;
     const previous = prior
       ? prior.body +
@@ -332,6 +336,10 @@ async function run(sid, tid, pendingItem, reviewId) {
     }
     const issuedInputs = t.inputs;
     finishRun(sid, tid, epoch, (s, t) => {
+      if (t.teamOrigin && (decision?.ask || decision?.handoff)) {
+        body = "待决项：" + String(decision.ask || decision.handoff).slice(0,900);
+        decision = undefined;
+      }
       let actionText = "";
       if (decision && (Object.hasOwn(decision, "collect") || Object.hasOwn(decision, "graphProposals"))) {
         const notices = applyFdeResponse(s, t, decision);
@@ -368,6 +376,7 @@ async function run(sid, tid, pendingItem, reviewId) {
             })) : readDelivery(body);
       const sources = t.chatAttachments ? citedDelivery(delivery.body, issuedInputs) : null;
       if (sources) delivery.body = sources.text;
+      if (t.teamStep==="summary") delivery.body = summarizeTeam(s,t,delivery.body);
       if (readings.some(row => row.pending)) {
         delivery.body = "本稿未核对录音。请打开录音，选择本地转写或添加时间戳转录，再回到本轮继续核对。\n\n" + delivery.body;
       }
@@ -538,6 +547,7 @@ const assets = new Map([
     "desk-files.css",
     "desk-market.css",
     "desk-plans.css",
+    "team-plans.js",
     "desk-shell.js",
     "bot-portrait.js",
     "bot-motion.js",
@@ -577,6 +587,8 @@ const executionCommands = new Set([
   "loop.startSession",
   "message.toSession",
   "message.handoff",
+  "team.confirm",
+  "team.retry",
   "task.fork",
   "task.resume",
   "task.revise",
@@ -775,6 +787,7 @@ function applyHostCommand(currentActor, op, params, requestId, guard) {
           : null;
       key = s.id;
     } else if (op === "task.restore") {
+      check(!find(find(next.spaces,params.space).tasks,params.id).teamOrigin, "请从原话题管理协作步骤");
       const s = find(next.spaces, params.space),
         t = find(s.tasks, params.id);
       check(
