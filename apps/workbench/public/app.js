@@ -1,6 +1,7 @@
 import { teamMembers } from "./team-members.js";
 import { createBotMotion } from "./bot-motion.js";
 import { appearance, portrait, portraitEditor } from "./bot-portrait.js";
+import { teamPlans } from "./team-plans.js";
 import { places, glyphs, createShell } from "./desk-shell.js";
 import { searchWorkspace } from "./workspace-search.js";
 import { createFilesPages } from "./desk-files.js";
@@ -521,6 +522,8 @@ function emotePicker() {
         button("移出收藏", "emoji-remove", image.id) + "</div>";
     }).join("") || "<p>在聊天图片的消息操作里可以收藏表情。</p>"));
 }
+const teamActions = teamPlans({getSpace:S,reader:messageReader,writable:()=>state.actorRole!=="viewer",
+  esc,button,modal,cmd,toast,locationLabel});
 function message(m) {
   const r = room(),
     assigned = m.task ? S().tasks.filter((t) => t.origin === m.id || t.id === m.task) : [],
@@ -583,6 +586,7 @@ function message(m) {
     (assigned[0]?.channelRole ? assigned.reverse() : assigned).map(taskCard).join("") +
     (handoff ? button(icon("agents") + (handoff.draft ? " 邀请另一位助手复核" : " 交给助手"),
       "channel-handoff", m.id, "contextchip") : "") +
+    teamActions.card(r,m) +
     planning.messageLink(r, m, true) +
     Object.entries(m.reactions || {})
       .map(([emoji, users]) =>
@@ -1127,7 +1131,7 @@ function attachmentStatus(d) {
   if (!d.attachmentReadings?.length) return "";
   const run = findTask(d.task);
   const source = S().channels.find(c => c.id === run?.channel)?.messages.find(m => m.id === run?.origin);
-  const mayContinue = run?.status === "review" && run.versions.at(-1) === d.id && source && !source.withdrawn &&
+  const mayContinue = !run?.teamOrigin && run?.status === "review" && run.versions.at(-1) === d.id && source && !source.withdrawn &&
     state.actorRole !== "viewer" && (messageReader() === "owner" || source.authorId === messageReader());
   return '<div class="attachment-status" role="group" aria-label="本轮附件读取情况">' +
     d.attachmentReadings.map(row => {
@@ -1218,6 +1222,11 @@ function taskView() {
   const t = task(),
     s = S();
   const activity = turnActivity(t, t.versions.map(doc));
+  if(t.teamOrigin) return head(t.title,"协作步骤 · 由原话题统一管理",button("回原消息","origin",t.id)) +
+    '<div class="scrollarea detailview">'+status(t)+'<p class="prose">'+esc(t.prompt)+'</p>'+
+    t.inputs.map(d=>button(esc(d.title),"doc",d.id)).join("") + '<p>'+
+    t.versions.map(id=>deliveryCard(doc(id))).join("")+'</p>'+
+    activityDetails(t.id+"-team","会话动态",activity.history,true)+'</div>';
   const origin = s.channels.find((r) => r.id === t.channel);
   const author = origin?.messages.find((m) => m.id === t.origin)?.author;
   let controls = "";
@@ -1770,7 +1779,7 @@ async function act(name, id) {
     return;
   }
   if (name === "license.open") return licenseUI.open();
-  if (licenseUI.blocked() && ["plan.dispatch", "ops.run", "channel-handoff"].includes(name)) {
+  if (licenseUI.blocked() && ["plan.dispatch", "ops.run", "channel-handoff", "team.open", "team.retry"].includes(name)) {
     if (state.localClient) return licenseUI.open();
     toast(licenseUI.notice());
     return;
@@ -1801,6 +1810,11 @@ async function act(name, id) {
   if (name.startsWith("mail.")) return mailAction(name, id);
   if (name.startsWith("rules.")) return rulesAction(name, id);
   switch (name) {
+    case "team.open":
+    case "team.retry":
+    case "team.cancel":
+    case "team.revoke":
+      return teamActions.act(name,id,r);
     case "channel-handoff":
       return handoffMessage(r, id);
     case "assistant-open":

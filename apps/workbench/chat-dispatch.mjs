@@ -147,7 +147,7 @@ export function chatPlan(space, room, reply, text, hasDocs, actor) {
       return (selected.length ? selected : [null]).map((task) => ({ assistant, progress: true, task }));
     }) };
   }
-  const active = linked.filter((t) => !["accepted", "archived"].includes(t.status));
+  const active = linked.filter((t) => !t.teamOrigin && !["accepted", "archived"].includes(t.status));
   let recipients = named;
   if (!recipients.length) {
     if (room.assistantId) recipients = candidates;

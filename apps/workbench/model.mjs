@@ -1,6 +1,7 @@
 import { shapes, tones } from "./public/bot-portrait.js";
 import { randomUUID } from "node:crypto";
 import { taskFileWorkspace } from "./library.mjs";
+import { teamCommand } from "./team-runs.mjs";
 import { chatPlan, lookupSources, progressBody } from "./chat-dispatch.mjs";
 import { taskTools } from "./toolbox.mjs";
 import { allowedFieldActions, effectiveFieldActions, fieldPermissions, profileFields, recordProfileChange } from "./public/assistant-profile.js";
@@ -233,7 +234,7 @@ export function complete(s, t, body, files = [], readings = []) {
     t.reviewId ? "审查意见 · 第 " + doc.version + " 稿\n\n" + doc.body.slice(0, 1200) + (doc.body.length > 1200 ? "…" : "") :
       "第 " + doc.version + (readings.some(row => row.pending) ? " 稿待补录音转录。" : " 稿已提交，请过目。"),
     a.name,
-    { reply: t.origin, artifact: doc.id, relatedTask: t.id },
+    { reply: t.origin, artifact: doc.id, relatedTask: t.id, ...(t.teamStep==="summary" && {teamSummary:true}) },
   );
 }
 // Reserve one next turn in the same transaction as the preceding delivery.
@@ -313,6 +314,8 @@ export function runCommand(state, op, p, requireExecution) {
     return value.id;
   }
   const s = find(state.spaces, p.space);
+  if (["team.confirm","team.retry","team.cancel","team.revoke"].includes(op))
+    return teamCommand(s,op,p,makeTask);
   if (op === "team.create" || op === "team.update") return editTeam(s, p, op === "team.create");
   if (op === "message.emote") {
     const actor = p.actorId || "owner", room = find(s.channels, p.channel);
@@ -711,7 +714,7 @@ export function runCommand(state, op, p, requireExecution) {
     }
     const origin = p.origin ? find(room.messages, p.origin) : null;
     check(!origin?.withdrawn, "消息已经撤回");
-    check(!origin?.task, "消息已经关联任务");
+    check(!origin?.task && !origin?.teamRun, "消息已经关联任务");
     const created = makeTask(
       s,
       room,
@@ -725,6 +728,7 @@ export function runCommand(state, op, p, requireExecution) {
     return created.id;
   }
   const t = find(s.tasks, p.id);
+  check(!t.teamOrigin || ["session.pin","session.rename"].includes(op), "请从原话题管理协作步骤");
   if (p.expectedVersion !== undefined)
     check(
       t.versions.at(-1) === p.expectedVersion,
