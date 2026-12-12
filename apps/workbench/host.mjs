@@ -1,3 +1,4 @@
+import { readChanges } from "./writing.mjs";
 import { fileDeskCommand, workspaceSnapshot } from "./file-desk.mjs";
 import http from "node:http";
 import net from "node:net";
@@ -211,7 +212,7 @@ async function run(sid, tid, pendingItem, reviewId) {
     const permitted = effectiveFieldActions(s, t);
     t.collectionAllowed = !t.privateOwner && !t.comparisonOf && permitted.includes("collect");
     t.graphProposalsAllowed = !t.privateOwner && !t.comparisonOf && permitted.includes("propose");
-    if (!t.diagnostic && !originalsOnly) await augmentTask(t, controller.signal);
+    if (!t.diagnostic && !originalsOnly && !t.writing) await augmentTask(t, controller.signal);
     const evidenceBot = s.assistants.some((a) => a.id === t.assistant && a.marketRole === "fde-evidence");
     if ((originalsOnly || loop || evidenceBot || t.delegatedItem) && t.engine !== "local")
       await hydrateEvidenceInputs(folder, s, t, controller.signal);
@@ -221,7 +222,7 @@ async function run(sid, tid, pendingItem, reviewId) {
     const cwd = checkout(folder, sid, t);
     // Revisions and the old Git checkout can contain quotes from a revoked input.
     // Keep the archived delivery for its readers; never feed it to a new run.
-    const restricted = originalsOnly || Boolean(t.teamOrigin) || Boolean(t.revokedInputs?.length);
+    const restricted = Boolean(t.writing) || originalsOnly || Boolean(t.teamOrigin) || Boolean(t.revokedInputs?.length);
     const prior = !t.revokedInputs?.length && t.versions.length ? find(s.docs, t.versions.at(-1)) : null;
     const previous = prior
       ? prior.body +
@@ -254,7 +255,7 @@ async function run(sid, tid, pendingItem, reviewId) {
     // Ephemeral preview for local readers only. Durable state contains final deliveries only.
     let previewTimer, firstTextAt, partial = "";
     function onText(chunk, reset) {
-      if (controller.signal.aborted || originalsOnly || t.diagnostic || t.fde || t.delegatedItem || t.revokedInputs?.length) return;
+      if (controller.signal.aborted || t.writing || originalsOnly || t.diagnostic || t.fde || t.delegatedItem || t.revokedInputs?.length) return;
       if (reset) { partial = ""; firstTextAt = undefined; }
       if (partial.length < 200000) partial += chunk;
       if (!previewTimer) previewTimer = setTimeout(() => {
@@ -345,6 +346,8 @@ async function run(sid, tid, pendingItem, reviewId) {
     }
     if (!executionAvailable()) return;
     const usedModel = { model: t.model || "", effort: t.effort || "" };
+    const changes = t.writing && readChanges(t.writing,body);
+    if (changes) body = changes.length ? "有 "+changes.length+" 条修改建议，原文未变。" : "这一段没有需要改动的句子。";
     let decision;
     if (!t.diagnostic && !originalsOnly && t.engine !== "local") {
       try {
@@ -414,6 +417,7 @@ async function run(sid, tid, pendingItem, reviewId) {
       complete(s, t, delivery.body, delivery.files, readings);
       Object.assign(find(s.docs, t.versions.at(-1)), { commit, runEpoch: epoch, ...usedModel,
         ...(firstTextAt && { firstTextAt }),
+        ...(changes && {changes}),
         ...(responseChecks.length && { responseChecks }),
         ...(sources?.citations.length && { citations: sources.citations }) });
       if (t.diagnostic) Object.assign(find(s.docs, t.versions.at(-1)), {
@@ -568,6 +572,7 @@ const assets = new Map([
     "conversation.css",
     "document-reader.css",
     "document-reader.js",
+    "writing-review.js",
     "upload-reader.js",
     "draft-editor.js",
     "assistant-profile.js",
@@ -620,6 +625,7 @@ const assets = new Map([
 ]);
 const executionCommands = new Set([
   "task.create",
+  "writing.request",
   "loop.startSession",
   "message.toSession",
   "message.handoff",

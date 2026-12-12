@@ -1,4 +1,5 @@
 import { shapes, tones } from "./public/bot-portrait.js";
+import { writingCommand } from "./writing.mjs";
 import { randomUUID } from "node:crypto";
 import { taskFileWorkspace } from "./library.mjs";
 import { teamCommand } from "./team-runs.mjs";
@@ -325,6 +326,7 @@ export function runCommand(state, op, p, requireExecution) {
     return value.id;
   }
   const s = find(state.spaces, p.space);
+  if (op.startsWith("writing.")) return writingCommand(state,s,op,p);
   // Creating the original and starting the approved plan share one transaction.
   // Do not route @mentions through chatPlan as a second, independent instruction.
   if (op === "team.confirm" && p.draft !== undefined) {

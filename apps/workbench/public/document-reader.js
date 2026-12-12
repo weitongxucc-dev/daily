@@ -20,7 +20,7 @@ export function documentTitle(doc) {
   return doc.title;
 }
 
-export function openFileReader(doc, { show, meta, controls, canEdit, canQuote }) {
+export function openFileReader(doc, { show, meta, controls, canEdit, canQuote, attachWriting }) {
   const files = doc.files || [];
   const selected = primaryDocumentFile(doc);
   const dialog = show(documentTitle(doc),
@@ -56,7 +56,9 @@ export function openFileReader(doc, { show, meta, controls, canEdit, canQuote })
   select.add(new Option("交付说明", ""));
   select.value = selected ? String(files.indexOf(selected)) : "";
   if (edit) edit.dataset.id = doc.id;
+  let writing;
   function display() {
+    writing?.reset();
     const file = select.value === "" ? null : files[Number(select.value)];
     const text = file ? file.text : doc.body;
     const isMarkdown = !file || markdown(file.path);
@@ -76,7 +78,7 @@ export function openFileReader(doc, { show, meta, controls, canEdit, canQuote })
     source.open = false;
     source.querySelector("pre").textContent = isMarkdown ? text : "";
     if (isMarkdown) {
-      preview.replaceChildren(markdownPreview(text.replace(/^\uFEFF/, ""), (_, visibleRows) => ({ visibleRows })));
+      preview.replaceChildren(markdownPreview(text.replace(/^\uFEFF/, ""), (_, visibleRows) => ({ visibleRows }), undefined, true));
     } else {
       // Never load generated HTML, image URLs, scripts or SVG as active content.
       const raw = document.createElement("pre");
@@ -85,6 +87,8 @@ export function openFileReader(doc, { show, meta, controls, canEdit, canQuote })
     }
     if (!text) preview.textContent = "这个文件没有正文。";
     dialog.querySelector(".reader-scroll").scrollTop = 0;
+    if (canEdit && isMarkdown && !edit.hidden && text && text.length <= 200000)
+      writing = attachWriting?.(dialog, file ? Number(select.value) : null, text.charCodeAt(0) === 0xFEFF ? 1 : 0);
   }
   select.addEventListener("change", display);
   display();

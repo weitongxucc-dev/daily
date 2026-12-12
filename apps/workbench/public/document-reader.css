@@ -131,3 +131,49 @@
   #documentReaderActions { display: none; }
   #documentPreview .markdownPreview { max-height: none; overflow: visible; }
 }
+
+@media screen {
+  #readerDock :is(#documentReaderActions,#documentPreview,.wr-panel,.wr-pop,details)[hidden] {display:none}
+  ::highlight(daily-writing) {background:color-mix(in srgb,var(--accent) 16%,transparent)}
+  #readerDock .wr-pop, #readerDock .wr-primary {
+    background:var(--ink); color:var(--paper); font-size:13px; font-weight:500;
+    border:0; border-radius:7px; padding:7px 13px; cursor:pointer; white-space:nowrap;
+  }
+  #readerDock .wr-pop {position:fixed; z-index:20; box-shadow:0 3px 12px #0002}
+  #readerDock .wr-primary:disabled {opacity:.45; cursor:default}
+  #readerDock .wr-panel {color:var(--ink); font-size:14px; line-height:1.7; text-align:left}
+  #readerDock .wr-compose {
+    border:1px solid var(--border); border-radius:10px; margin:10px 0 18px; padding:10px 12px;
+    background:var(--paper); box-shadow:0 3px 14px #0000000b;
+  }
+  #readerDock .wr-panel :is(.wr-actions,.wr-head) {display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  #readerDock .wr-panel :is(.wr-actions small,.wr-head b) {margin-right:auto}
+  #readerDock .wr-head b {font-size:15px;font-weight:600}
+  #readerDock .wr-panel small {color:var(--mute);font-size:12px;line-height:1.6}
+  #readerDock .wr-actions small {flex:1 1 100px}
+  #readerDock .wr-panel button:not(.wr-primary), #readerDock .wr-head select {
+    padding:4px 9px; min-height:28px; width:auto; max-width:52%; border:none; border-radius:5px;
+    background:transparent; color:var(--ink); cursor:pointer; font:inherit; font-size:13px;
+  }
+  #readerDock .wr-head select, #readerDock .wr-panel button:not(.wr-primary):hover {background:var(--soft)}
+  #readerDock .wr-panel textarea {
+    display:block; width:100%; min-height:60px; resize:vertical; border:none; font:inherit;
+    margin:8px 0; padding:5px 0; color:inherit; background:none; outline-offset:3px;
+  }
+  #readerDock .wr-intro, #readerDock .wr-bottom {
+    position:sticky; top:0; padding:12px 0; background:var(--paper); z-index:1; border-bottom:1px solid var(--border);
+  }
+  #readerDock .wr-excerpt {color:var(--mute);margin-top:18px}
+  #readerDock .wr-change {padding:16px 0; border-bottom:1px solid var(--border)}
+  #readerDock .wr-change .wr-actions {margin-top:10px}
+  #readerDock .wr-line {display:grid;grid-template-columns:32px minmax(0,1fr);gap:7px;margin:0 0 8px;white-space:pre-wrap}
+  #readerDock .wr-line small {padding-top:3px}
+  #readerDock .wr-line del, #readerDock .wr-line ins {color:inherit; border-radius:2px;box-decoration-break:clone}
+  #readerDock .wr-line del {background:#d94c4c21;text-decoration-color:#cf6262}
+  #readerDock .wr-line ins {background:#21af7933; text-decoration:none}
+  #readerDock .wr-change button {box-shadow:0 0 0 1px var(--border)}
+  #readerDock .wr-change button:last-child {color:var(--accent)}
+  #readerDock .wr-panel[aria-busy=true] .wr-change button {pointer-events:none}
+  #readerDock .wr-change button[aria-pressed=true], #readerDock .wr-panel .wr-change button[aria-pressed=true]:hover {background:var(--ink);color:var(--paper)}
+  #readerDock .wr-bottom {top:auto; bottom:0; border-bottom:none; border-top:1px solid var(--border);margin-top:-1px}
+}

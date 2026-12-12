@@ -1,3 +1,4 @@
+import { writingReview } from "./writing-review.js";
 import { editDraft } from "./draft-editor.js";
 import { mountUpload } from "./upload-reader.js";
 import { documentTitle, openFileReader } from "./document-reader.js";
@@ -556,6 +557,11 @@ function renderChatResult(m, delivery, place = "main") {
     }
   }
   const text = (run ? activityUI.trace(run, place, delivery) : "") + bubble({ id, body });
+  if (run?.writing && delivery.changes) {
+    const target = run.writing.saved || run.writing.source;
+    return text + (doc(target) && !doc(target).deletedAt && delivery.changes.length
+      ? button(run.writing.saved ? "打开已确认的正文" : "对照修改", "writing.review",run.id,"btn") : "");
+  }
   if (!run?.teamOrigin) return text + deliveryCard(delivery) + conversationLinks(m);
   if (m.teamSummary) {
     return '<div class="team-report">' + text + '<div class="team-controls">' +
@@ -1541,6 +1547,7 @@ function render() {
     for (const pane of document.querySelectorAll("[data-fde-scroll]"))
       pane.scrollTop = fdeScroll.get(pane.dataset.fdeScroll) || 0;
   }
+  reading?.writing?.refresh();
   if (next?.classList.contains("timeline"))
     next.addEventListener("scroll", queueVisibleRead, { passive: true });
   queueVisibleRead();
@@ -1633,6 +1640,7 @@ function preserveTimeline(change) {
 function closeReader(restore = true) {
   if (!reading) return;
   const { trigger, threadTop } = reading;
+  reading.writing?.reset();
   reading = null;
   preserveTimeline(() => {
     readerPane.hidden = true;
@@ -1677,6 +1685,7 @@ function openDoc(id, recordingTask = "") {
   if ($("#dialog").open) $("#dialog").close();
   const show = (title, html) => {
     const trigger = document.activeElement;
+    reading?.writing?.reset();
     reading = { id, context: readerContext(), threadTop: reading?.threadTop ?? $(".threadpane")?.scrollTop,
       trigger: readerPane.contains(trigger) ? reading?.trigger : trigger };
     preserveTimeline(() => {
@@ -1773,6 +1782,15 @@ function openDoc(id, recordingTask = "") {
       "</footer>";
   if (d.files?.length || (d.task && !d.blob) || /\.(?:md|markdown)$/i.test(d.title))
     return openFileReader(d, { show, meta, controls, canEdit: state.actorRole !== "viewer",
+      attachWriting:(pane,file,bom)=>{
+        const actor = messageReader();
+        if (d.privateOwner && d.privateOwner !== actor) return;
+        const bots = S().assistants.filter(a=>a.engine !== "local" &&
+          S().channels.some(r=>r.assistantId===a.id && r.privateOwner===actor));
+        if (!bots.length) return;
+        return reading.writing = writingReview({pane,file,bom,bots,source:id,cmd,openDoc,toast,
+          preferred:room()?.assistantId,task:findTask,doc});
+      },
       canQuote: tab === "chat" && !task() && room()?.assistantId && room().privateOwner === d.privateOwner &&
         !messageView().thread && state.actorRole !== "viewer" });
   show(d.title,
@@ -1921,6 +1939,20 @@ async function act(name, id) {
     const target = control.closest(".chat-trace");
     target.open = !target.open;
     control.setAttribute("aria-expanded",String(target.open));
+    return;
+  }
+  if (name === "writing.review") {
+    const run = findTask(id), w = run?.writing;
+    if (!w) return;
+    openDoc(w.saved || w.source);
+    if (!w.saved) {
+      const select = $("#documentReaderFile");
+      if (select && w.file !== null && select.value !== String(w.file)) {
+        select.value = String(w.file);
+        select.dispatchEvent(new Event("change"));
+      }
+      reading?.writing?.resume(id);
+    }
     return;
   }
   if (name === "reader.close") return closeReader();
@@ -2370,6 +2402,7 @@ async function act(name, id) {
       return;
     }
     case "reader.edit": {
+      reading?.writing?.cancel();
       const source = doc(id);
       if (!source || state.actorRole === "viewer") return;
       const index = $("#documentPreview")?.dataset.fileIndex;
