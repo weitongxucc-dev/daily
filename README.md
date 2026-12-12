@@ -1,6 +1,6 @@
 # Daily
 
-Daily 是面向个人、一人公司（OPC 创业者）和小团队的本地优先多 Bot 协作工作台，Mac 优先并兼顾 Windows。产品深度优化 FDE 从现场采集、证据溯源、方案共创、审批执行到业务验收的全流程（是否消项取决于现场效果，而非开发任务是否关闭），也支持用自由会话和自定义 Bot 处理日常工作。
+Daily 是面向个人和小团队的本地优先多 Bot Agent 工作台。从私信找助手、在群里分工、回到原话题读稿。需要现场交付时可选装 FDE 专业助手团。当前优先验收 Windows。目标能力与已验证范围见[路线图](docs/issue-roadmap.md)。
 
 ## 启动正式 Daily 工作台
 
@@ -29,11 +29,11 @@ npm --prefix apps/desktop start
 
 ## 当前文档
 
-- [产品蓝图 v1](docs/product-blueprint-v1.md)
+- [产品蓝图 v2](docs/product-blueprint-v1.md)
 - [产品边界与权威决策](docs/product-boundary.md)
 - [工作台启动与使用](apps/workbench/README.md)
 - [实现 Issue 清单](docs/issue-roadmap.md)
-- [产品需求文档](consulting-problem-delivery-prd.md)
+- [主 PRD](docs/product-requirements.md) · [FDE 专项 PRD](consulting-problem-delivery-prd.md)
 - [桌面客户端实施计划](desktop-client-implementation-plan.md)
 - [Plane 源码基础与复用边界](docs/architecture/plane-base.md)
 

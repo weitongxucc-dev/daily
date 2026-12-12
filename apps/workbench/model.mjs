@@ -1,3 +1,4 @@
+import { shapes, tones } from "./public/bot-portrait.js";
 import { randomUUID } from "node:crypto";
 import { taskFileWorkspace } from "./library.mjs";
 import { chatPlan, lookupSources, progressBody } from "./chat-dispatch.mjs";
@@ -15,7 +16,7 @@ import { pollCommand } from "./polls.mjs";
 import { configureRate } from "./usage.mjs";
 import { destinationOwner } from "./privacy.mjs";
 import { configureSchedule, fireSchedule } from "./schedules.mjs";
-import { mailboxCommand, changeMessage, fieldEmotes, readerPrefs, stickerImage } from "./public/messages.js";
+import { channelHandoff, mailboxCommand, changeMessage, fieldEmotes, readerPrefs, stickerImage } from "./public/messages.js";
 import {
   skillCommand,
   skillSelection,
@@ -103,7 +104,6 @@ export function space(name) {
   };
   initializeLoops(result);
   initializeGraph(result);
-  installTemplates(result, "team", "fde", "codex");
   return result;
 }
 export function initial() {
@@ -206,13 +206,14 @@ export function makeTask(
   s.tasks.unshift(task);
   return task;
 }
-export function complete(s, t, body, files = []) {
+export function complete(s, t, body, files = [], readings = []) {
   const a = find(s.assistants, t.assistant);
   const workspace = taskFileWorkspace(t, new Map(s.docs.map((d) => [d.id, d.fileWorkspace])));
   const doc = {
     id: id(),
     title: t.title,
     body: string(body, "交付内容", 200000),
+    ...(readings.length && { attachmentReadings: readings }),
     files,
     created: now(),
     task: t.id,
@@ -228,7 +229,7 @@ export function complete(s, t, body, files = []) {
   message(
     find(s.channels, t.channel),
     t.reviewId ? "审查意见 · 第 " + doc.version + " 稿\n\n" + doc.body.slice(0, 1200) + (doc.body.length > 1200 ? "…" : "") :
-      "第 " + doc.version + " 稿已提交，请过目。",
+      "第 " + doc.version + (readings.some(row => row.pending) ? " 稿待补录音转录。" : " 稿已提交，请过目。"),
     a.name,
     { reply: t.origin, artifact: doc.id, relatedTask: t.id },
   );
@@ -263,7 +264,7 @@ function installTemplates(space, kind, templateId, runner, actor) {
     if (installedRole(space, template)) continue;
     const a = assistant(template.name, template.role, runner);
     a.marketRole = template.id;
-    if (actor) recordProfileChange(a, ["从助手市场添加"], actor);
+    recordProfileChange(a, ["从助手市场添加"], actor);
     space.assistants.push(a);
     space.channels.push(channel(a.name, a.id));
   }
@@ -304,6 +305,45 @@ export function runCommand(state, op, p, requireExecution) {
     }
     check(Object.hasOwn(fieldEmotes, p.kind), "未知协作表情");
     return message(room, fieldEmotes[p.kind], p.actorName || "我", { ...detail, emote: p.kind }).id;
+  }
+  if (op === "message.handoff") {
+    const room = find(s.channels, p.channel), entry = find(room.messages, p.id);
+    const assigned = s.tasks.filter(t => t.channel === room.id && t.origin === entry.id);
+    const plan = channelHandoff(room, entry, p.actorId || "owner", assigned);
+    check(plan && p.draft === plan.draft && p.expectedRevision === (entry.editRevision || 0),
+      "这条消息已交办、已变化或不可用，请重新查看原话题");
+    const assistant = find(s.assistants, p.assistant);
+    check((assistant.profileRevision || 0) === p.profileRevision, "助手配置已更新，请重新确认");
+    const ids = p.docs;
+    check(Array.isArray(ids) && new Set(ids).size === ids.length, "请重新确认附件");
+    let prompt = entry.body;
+    if (plan.draft) {
+      check(assistant.id !== plan.lead.assistant && !ids.length, "请选择其他助手，仅分享主责稿件");
+      const draft = find(s.docs, plan.draft);
+      check(!draft.privateOwner && draft.task === plan.lead.id, "无法分享这份稿件");
+      prompt = "请独立复核第 " + draft.version + " 稿，指出遗漏和需确认之处。";
+    } else {
+      for (const key of ids) {
+        const doc = find(s.docs, key);
+        check(entry.docs?.includes(key) && !doc.privateOwner &&
+          (doc.version || doc.revision || 1) === p.revisions?.[key], "附件不属于原消息或已有更新，请重新确认");
+      }
+    }
+    const created = makeTask(s, room, assistant, prompt, plan.draft ? [plan.draft] : ids, entry, p);
+    created.channelRole = plan.draft ? "reviewer" : "lead";
+    // Channel handoff grants only the selected material, not a bound repository,
+    // additional tool lookups or field actions.
+    created.repository = null;
+    created.tools = [];
+    created.fieldActions = [];
+    if (plan.draft) {
+      created.reviewedDraft = plan.draft;
+      created.title = "复核第 " + plan.lead.versions.length + " 稿 · " + plan.lead.title;
+      created.notes.push("原要求：" + plan.lead.prompt);
+    } else created.chatAttachments = true;
+    message(room, plan.draft ? "已接手复核第 " + plan.lead.versions.length + " 稿。" : "已接单，结果会回到这里。",
+      assistant.name, { reply: entry.id, relatedTask: created.id });
+    return created.id;
   }
   if (op === "message.post") {
     const room = find(s.channels, p.channel);
@@ -506,7 +546,11 @@ export function runCommand(state, op, p, requireExecution) {
     check(Array.isArray(permissions) && permissions.every((key) => Object.hasOwn(fieldPermissions, key)), "现场权限无效");
     const memory = p.memory ?? a.memory ?? "", lessons = p.lessons ?? a.lessons ?? "";
     check(typeof memory === "string" && memory.length <= 8000 && typeof lessons === "string" && lessons.length <= 8000, "背景和工作经验各限 8000 字");
+    check(p.shape === undefined || shapes.includes(p.shape), "头像形状无效");
+    check(p.tone === undefined || tones.includes(p.tone), "头像颜色无效");
     const settings = {
+      ...(p.shape !== undefined && { shape: p.shape }),
+      ...(p.tone !== undefined && { tone: p.tone }),
       name,
       role,
       engine: runner,
@@ -663,6 +707,26 @@ export function runCommand(state, op, p, requireExecution) {
       "交付物已有新版，请查看后再操作",
     );
   switch (op) {
+    case "session.useTranscript": {
+      const actor = p.actorId || "owner";
+      const source = find(find(s.channels, t.channel).messages, t.origin);
+      check(t.chatAttachments && !source.withdrawn && (actor === "owner" || source.authorId === actor),
+        "仅派活人或空间所有者可授权转录");
+      check(t.status === "review" && p.expectedVersion && p.expectedVersion === t.versions.at(-1),
+        "请在最新待验收稿继续核对");
+      check(!t.revokedInputs?.includes(p.doc), "本会话已撤回这份附件授权");
+      const draft = find(s.docs, p.expectedVersion);
+      check(draft.attachmentReadings?.some(row => row.id === p.doc && row.pending), "本稿没有待补转录的录音");
+      const input = find(t.inputs, p.doc);
+      const doc = find(s.docs, p.doc);
+      check(!doc.privateOwner || doc.privateOwner === t.privateOwner, "私信资料不能交给共享会话");
+      check(doc.original?.kind === "audio" && doc.original.entries.length && input.sha &&
+        doc.blob?.sha === input.sha && doc.original.sha === input.sha && p.expectedRevision === doc.revision,
+        "录音或转录已变更，请重新核对");
+      t.inputs[t.inputs.indexOf(input)] = snapshotInput(doc);
+      return runCommand(state, "task.note", { space: s.id, id: t.id,
+        text: "已授权使用补充的时间戳转录，请结合本轮可用资料重新核对并标明出处。" });
+    }
     case "session.revokeAttachment": {
       const source = find(s.channels, t.channel).messages.find(m => m.id === t.origin);
       const actor = p.actorId || "owner";

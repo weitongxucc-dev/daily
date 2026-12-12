@@ -1,3 +1,5 @@
+import { createBotMotion } from "./bot-motion.js";
+import { appearance, portrait, portraitEditor } from "./bot-portrait.js";
 import { places, glyphs, createShell } from "./desk-shell.js";
 import { searchWorkspace } from "./workspace-search.js";
 import { createFilesPages } from "./desk-files.js";
@@ -17,6 +19,7 @@ import {
   inboxEntries,
   reactionChoices,
   isOwn,
+  channelHandoff,
   roomThreads,
   sharedContent,
 } from "./messages.js";
@@ -401,10 +404,10 @@ function head(title, sub, action = "") {
     "</div></header>"
   );
 }
-function empty(glyph, title, body, actions = "") {
+function empty(glyph, title, body, actions = "", picture = "") {
   return (
     '<div class="empty"><span class="emptyicon">' +
-    icon(glyph) +
+    (picture || icon(glyph)) +
     "</span><h2>" +
     esc(title) +
     "</h2><p>" +
@@ -414,13 +417,15 @@ function empty(glyph, title, body, actions = "") {
     "</div></div>"
   );
 }
+const botMotion = createBotMotion();
 function taskCard(t) {
   return (
     '<button class="taskcard" data-act="task" data-id="' +
-    t.id +
-    '"><span class="cardtop">' +
-    icon(t.pinned ? "pin" : "tasks") +
-    (t.pinned ? "已置顶 " : "任务 ") +
+    esc(t.id) +
+    '" data-motion="' + esc(t.status) + '" data-version="' + t.versions.length + '"><span class="cardtop">' +
+    (t.pinned ? icon("pin") : "") + portrait(assistant(t.assistant)) +
+    (t.pinned ? "已置顶 " : "") +
+    (t.channelRole === "lead" ? "主责 " : t.channelRole === "reviewer" ? "复核 " : "任务 ") +
     status(t) +
     "</span><b>" +
     esc(t.title) +
@@ -517,6 +522,7 @@ function emotePicker() {
 function message(m) {
   const r = room(),
     assigned = m.task ? S().tasks.filter((t) => t.origin === m.id || t.id === m.task) : [],
+    handoff = state.actorRole !== "viewer" && channelHandoff(r, m, messageReader(), assigned),
     parent = r.messages.find((x) => x.id === m.reply),
     delivery = messageDelivery(m);
   return (
@@ -525,7 +531,7 @@ function message(m) {
     '">' +
     (isOwn(m, messageReader())
       ? avatar(m.author, "self")
-      : desk.face(m.author)) +
+      : desk.face(m.author, r.assistantId || (m.relatedTask && S().tasks.find(t => t.id === m.relatedTask)?.assistant))) +
     '<div class="msgbody"><div class="byline"><b>' +
     esc(m.author) +
     "</b><time>" +
@@ -572,7 +578,9 @@ function message(m) {
         button(icon("clip") + " " + esc(doc(key)?.title || "资料"), "doc", key),
       )
       .join("") +
-    assigned.map(taskCard).join("") +
+    (assigned[0]?.channelRole ? assigned.reverse() : assigned).map(taskCard).join("") +
+    (handoff ? button(icon("agents") + (handoff.draft ? " 邀请另一位助手复核" : " 交给助手"),
+      "channel-handoff", m.id, "contextchip") : "") +
     planning.messageLink(r, m, true) +
     Object.entries(m.reactions || {})
       .map(([emoji, users]) =>
@@ -609,7 +617,7 @@ function pickAssistant() {
       const haystack = (profile.name + " " + profile.role).toLocaleLowerCase();
       return terms.every((term) => haystack.includes(term));
     }).map(({ profile, channel }) => button(
-      '<span><strong>' + esc(profile.name) + '</strong><small>' + esc(profile.role) + '</small></span>' +
+      portrait(profile) + '<span><strong>' + esc(profile.name) + '</strong><small>' + esc(profile.role) + '</small></span>' +
       '<span class="assistant-picker-dm">发私信</span>',
       "assistant-choice", channel.id, "btn assistant-picker-row",
     )).join("") || '<p role="status">没有匹配的助手。试试其他名字或职责。</p>';
@@ -690,6 +698,7 @@ function chatView() {
               ? button(icon("agents") + " 按职责找助手", "assistant-open", "", "btn primary")
               : button("查看助手", "tab", "agents", "btn primary"))
             : "",
+          a ? portrait(a) : showAssistantEntry ? portrait({ shape: "星环", tone: "墨黑" }) : "",
         )) +
     "</section>" +
     '<form class="composer" id="composer">' +
@@ -794,7 +803,7 @@ function mailboxPage() {
           .map(
             (i) =>
               '<article class="record mailrecord">' +
-              avatar(i.room.name, "iris") +
+              (i.room.assistantId ? desk.face(i.room.name, i.room.assistantId) : avatar(i.room.name, "iris")) +
               '<div><button class="recordlink" data-act="' +
               (topics ? "mail.topic" : "mail.found") +
               '" data-id="' +
@@ -1017,7 +1026,7 @@ function listView() {
         .map(
           (a) =>
             '<article class="record">' +
-            avatar(a.name, "iris") +
+            portrait(a) +
             "<div><b>" +
             esc(a.name) +
             "</b><p>" +
@@ -1109,8 +1118,27 @@ function modelFields(engine, value = {}) {
       : select("推理强度", "effort", options, value?.effort || ""))
   );
 }
+function attachmentStatus(d) {
+  if (!d.attachmentReadings?.length) return "";
+  const run = findTask(d.task);
+  const source = S().channels.find(c => c.id === run?.channel)?.messages.find(m => m.id === run?.origin);
+  const mayContinue = run?.status === "review" && run.versions.at(-1) === d.id && source && !source.withdrawn &&
+    state.actorRole !== "viewer" && (messageReader() === "owner" || source.authorId === messageReader());
+  return '<div class="attachment-status" role="group" aria-label="本轮附件读取情况">' +
+    d.attachmentReadings.map(row => {
+      const file = doc(row.id);
+      const revoked = run?.revokedInputs?.includes(row.id);
+      let actions = "";
+      if (mayContinue && row.pending && !revoked && file) {
+        actions = button(file.original ? "查看转录" : "补充转录", "doc", row.id);
+        if (file.original) actions += button("用转录继续核对", "chat.useTranscript", d.id + ":" + row.id);
+      }
+      return '<div><span>' + esc(row.title) + " · " + esc(row.detail) +
+        (revoked ? " · 已撤权" : "") + "</span>" + actions + "</div>";
+    }).join("") + "</div>";
+}
 function deliveryCard(d) {
-  return button(icon("docs") + '<span><small>本轮交付 · 第 ' + Number(d.version) +
+  return attachmentStatus(d) + button(icon("docs") + '<span><small>本轮交付 · 第 ' + Number(d.version) +
     ' 稿</small><strong>' + esc(d.title) + '</strong></span>' +
     (d.files?.length ? '<small>' + d.files.length + ' 个文件</small>' : "") +
     icon("arrow"), "doc", d.id, "version delivery-link");
@@ -1142,7 +1170,7 @@ function sessionTurns(t, activity) {
       ' 轮">' +
       supplements(additions) +
       "<header>" +
-      desk.face(assistant(t.assistant)?.name || "助手") +
+      desk.face(assistant(t.assistant)?.name || "助手", t.assistant) +
       "<b>" +
       esc(assistant(t.assistant)?.name) +
       "</b><span>第 " +
@@ -1366,6 +1394,7 @@ function render() {
     if (notice)
       $("#main .scrollarea")?.insertAdjacentHTML("beforebegin", notice);
   }
+  botMotion.sync(tab === "chat" && !task() && !threadVisible && messageView().page === "room" ? key : "");
   $("#inspect").innerHTML = desk.panel(tab);
   if (!task()) pages[tab]?.bind?.();
   if (task() && panel === "files")
@@ -1586,6 +1615,46 @@ function openDoc(id) {
   );
   $("#documentPreview").append(markdownPreview(d.body));
 }
+function handoffMessage(r, id) {
+  const space = S(), entry = r.messages.find(m => m.id === id);
+  const plan = channelHandoff(r, entry, messageReader(), space.tasks.filter(t => t.origin === id));
+  if (!plan || state.actorRole === "viewer") return toast("请重新查看原话题");
+  const candidates = space.assistants.filter(a => a.id !== plan.lead?.assistant);
+  if (!candidates.length) return toast("请先在成员页添加一位助手");
+  const attachments = plan.draft ? [] : (entry.docs || []).map(doc).filter(d => d && !d.privateOwner);
+  const revisions = Object.fromEntries(attachments.map(d => [d.id, d.version || d.revision || 1]));
+  modal(plan.draft ? "邀请另一位助手复核" : "交给助手",
+    '<p class="handoff-preview">' + esc(plan.lead?.prompt || entry.body) + "</p>" +
+    select(plan.draft ? "复核助手" : "主责助手", "assistant",
+      [["", "请选择助手"], ...candidates.map(a => [a.id, a.name + " · " + engineNames[a.engine]])], "") +
+    '<p id="handoff-role" aria-live="polite"></p>' +
+    (plan.draft ? '<p>分享原要求和' + esc(assistant(plan.lead.assistant)?.name) + "的第 " + plan.lead.versions.length +
+      " 稿。稿件可能包含引文，不另发原件，不变更主责。</p>" :
+      attachments.length ? '<div class="checks"><b>只分享这条消息和勾选的附件</b>' +
+        attachments.map(d => '<label><input type="checkbox" name="docs" value="' + esc(d.id) + '">' +
+          esc(d.title) + " · v" + revisions[d.id] + "</label>").join("") + "</div>" :
+        "<p>仅转交这条消息正文。</p>") +
+    "<p>结果回到「" + esc(r.name) + "」原话题，频道成员可见。不会创建事项。</p>" +
+    '<p data-form-error role="alert"></p>',
+    async form => {
+      const selected = candidates.find(a => a.id === form.get("assistant"));
+      if (!selected) throw Error("请选择助手");
+      if (space.id !== S().id) throw Error("空间已切换，请重新确认");
+      await cmd("message.handoff", {
+        channel: r.id, id, assistant: selected.id, profileRevision: selected.profileRevision || 0,
+        expectedRevision: entry.editRevision || 0, docs: form.getAll("docs"), revisions, draft: plan.draft,
+      });
+    }, plan.draft ? "确认复核" : "确认交办");
+  const picker = $('#modalForm select[name="assistant"]');
+  picker.required = true;
+  picker.onchange = () => {
+    const selected = candidates.find(a => a.id === picker.value);
+    $("#handoff-role").textContent = selected?.engine === "local"
+      ? "本地归档只整理材料，无法作出判断。如需分析，请选择已配置模型的助手。"
+      : selected?.role || "";
+  };
+  picker.focus();
+}
 function assign(origin) {
   if (licenseUI.blocked()) {
     if (state.localClient) return licenseUI.open();
@@ -1694,7 +1763,7 @@ async function act(name, id) {
     return;
   }
   if (name === "license.open") return licenseUI.open();
-  if (licenseUI.blocked() && ["plan.dispatch", "ops.run"].includes(name)) {
+  if (licenseUI.blocked() && ["plan.dispatch", "ops.run", "channel-handoff"].includes(name)) {
     if (state.localClient) return licenseUI.open();
     toast(licenseUI.notice());
     return;
@@ -1725,6 +1794,8 @@ async function act(name, id) {
   if (name.startsWith("mail.")) return mailAction(name, id);
   if (name.startsWith("rules.")) return rulesAction(name, id);
   switch (name) {
+    case "channel-handoff":
+      return handoffMessage(r, id);
     case "assistant-open":
       return pickAssistant();
     case "assistant-choice": {
@@ -2135,9 +2206,10 @@ async function act(name, id) {
       return;
     case "agent": {
       const a = assistant(id);
-      settingsModal(
+      const look = appearance(a || { id: crypto.randomUUID() });
+      (a ? settingsModal : modal)(
         a ? "编辑助手" : "新建助手",
-        field("名字", "name", a?.name) +
+        portraitEditor(look) + field("名字", "name", a?.name) +
           field("职责", "role", a?.role, true) +
           select(
             "执行引擎",
@@ -2174,6 +2246,12 @@ async function act(name, id) {
         },
       );
       $("#modalForm").addEventListener("input", () => { $("#modalForm [data-dirty]").textContent = "改动还没保存"; }, { once: true });
+      $("#modalForm").addEventListener("change", (event) => {
+        if (!["shape", "tone"].includes(event.target.name)) return;
+        const form = event.currentTarget.elements;
+        $("#portraitPreview").innerHTML = portrait({shape: form.shape.value, tone: form.tone.value});
+        botMotion.preview();
+      });
       $("#agentDefaults").onclick = () => {
         const form = $("#modalForm");
         for (const input of form.querySelectorAll('[name="fieldAction"]')) input.checked = true;
@@ -2268,6 +2346,22 @@ async function act(name, id) {
       await openOriginal(cite, S(), { modal, esc, back: "" });
       return;
     }
+    case "chat.useTranscript": {
+      const [draft, file] = id.split(":");
+      const delivery = doc(draft), recording = doc(file);
+      const run = findTask(delivery?.task);
+      if (!run || !recording?.original || run.revokedInputs?.includes(file)) return toast("本会话无法使用该转录");
+      const receiver = assistant(run.assistant)?.name || "原助手";
+      modal("授权转录并继续核对", "<p>将《" + esc(recording.title) + "》的第 " + recording.revision +
+        " 版转录交给" + esc(receiver) + "，结合会话中仍获授权的资料核对，结果回到原话题。</p><p>" +
+        (run.engine === "local" ? "本轮只在本机整理。" : "转录文字将交给当前配置的 " + esc(run.engine) + " 引擎处理。") +
+        '</p><details><summary>核对转录原文</summary><p class="prose">' + esc(recording.body) +
+        '</p></details><p role="alert" data-form-error></p>', async () => {
+          await cmd("session.useTranscript", { id: run.id, doc: file, expectedRevision: recording.revision, expectedVersion: draft });
+          toast("已交给" + receiver + "，结果将回到原话题");
+        }, "授权并继续");
+      return;
+    }
     case "chat.revokeAttachment": {
       const [session, source] = id.split(":");
       await cmd("session.revokeAttachment", { id: session, doc: source });
@@ -2291,6 +2385,8 @@ async function act(name, id) {
               openDoc(id);
               document.querySelector("#modalForm details")?.setAttribute("open", "");
             }
+          } catch (error) {
+            throw Error("未生成转录。可返回录音，手动补充时间戳转录。" + error.message);
           } finally {
             progress.textContent = "";
           }

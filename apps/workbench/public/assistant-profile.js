@@ -17,6 +17,7 @@ export function effectiveFieldActions(space, task) {
 }
 
 export const profileFields = {
+  shape: "头像形状", tone: "头像颜色",
   name: "名字", role: "职责", engine: "引擎", model: "模型", effort: "推理强度",
   memory: "空间背景", lessons: "工作经验", skillIds: "技能", fieldActions: "现场权限",
 };

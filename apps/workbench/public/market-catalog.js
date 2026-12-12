@@ -26,12 +26,6 @@ export const roles = [
 
 export const teams = [
   [
-    "fde",
-    "FDE 企业交付小队",
-    "从客户线索到业务验收。四位助手接力完成诊断、取证、研发与审查。",
-    ["fde-lead", "fde-evidence", "fde-delivery", "fde-review"],
-  ],
-  [
     "solo",
     "一人公司",
     "一个人做产品：做产品、回用户、发内容、记账，各有一个帮手",
@@ -42,6 +36,12 @@ export const teams = [
     "市场增长团",
     "做市场的团队：内容和社媒、广告投放、老用户留存，各管一条线",
     ["content", "ads", "userops"],
+  ],
+  [
+    "fde",
+    "FDE 企业交付小队",
+    "用于现场交付。按需邀请助手诊断问题、核对资料、研发和审查。",
+    ["fde-lead", "fde-evidence", "fde-delivery", "fde-review"],
   ],
   [
     "ecom",

@@ -1,3 +1,4 @@
+import { portrait } from "./bot-portrait.js";
 import { deliveryPage } from "./delivery-pages.js";
 
 export const places = [
@@ -94,14 +95,9 @@ export function createShell({
     '" placeholder="' +
     esc(label) +
     '"></label>';
-  function face(name) {
-    let hue = 0;
-    for (const c of name) hue = (hue * 31 + c.codePointAt(0)) % 6;
-    return (
-      '<span class="botface face-' +
-      hue +
-      '" aria-hidden="true"><i></i><i></i></span>'
-    );
+  function face(name, id) {
+    const profile = S().assistants.find(a => id ? a.id === id : a.name === name);
+    return portrait(profile || { name });
   }
   function rooms(roomsList, selected) {
     return roomsList
@@ -118,7 +114,7 @@ export function createShell({
           esc(c.id) +
           '">' +
           (c.assistantId
-            ? face(c.name)
+            ? face(c.name, c.assistantId)
             : '<span class="room-hash">' + icon("hash") + "</span>") +
           "<span><b>" +
           esc(c.name) +
@@ -455,7 +451,7 @@ export function createShell({
           .assistants.map(
             (a) =>
               '<section class="desk-ig"><b>' +
-              face(a.name) +
+              face(a.name, a.id) +
               esc(a.name) +
               "</b>" +
               S()

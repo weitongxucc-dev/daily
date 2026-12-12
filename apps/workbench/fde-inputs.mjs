@@ -59,11 +59,35 @@ export async function indexReviewWorkbooks(folder, space, task, signal) {
   return indexed;
 }
 
+// Only the run's frozen snapshot may become evidence. A transcript saved
+// later in the library needs a separate, explicit grant for this conversation.
+export function attachmentReadings(space, task) {
+  if (!task.chatAttachments) return [];
+  const readings = [];
+  for (const input of task.inputs) {
+    const source = space.docs.find(doc => doc.id === input.id);
+    const original = input.original;
+    const count = original?.entries?.length || 0;
+    if (source?.blob?.mime?.startsWith("audio/")) {
+      const pending = original?.kind !== "audio" || !count;
+      if (pending) input.pendingAudio = true;
+      readings.push({ id: input.id, title: input.title, pending,
+        detail: pending ? "未读取录音，缺少时间戳转录" :
+          (original.source === "faster-whisper" ? "本地转写" : "手动转录") + " · " + count + " 段" });
+    } else if (original?.kind === "sheet") {
+      readings.push({ id: input.id, title: input.title,
+        detail: original.error || (!count ? "没有可读单元格" :
+          "读取 " + count + " 个单元格" + (original.truncated ? "（部分）" : "")) });
+    }
+  }
+  return readings;
+}
+
 // Labels identify only entries in this run's frozen inputs. The model cannot
 // supply a file path, a quote or an original-file URL.
 export function usesOriginalEvidence(task) {
   return Boolean(task.chatAttachments && (task.revokedInputs?.length ||
-    (!task.fde && task.inputs.some(input => ["audio", "sheet"].includes(input.original?.kind)))));
+    (!task.fde && task.inputs.some(input => input.pendingAudio || ["audio", "sheet"].includes(input.original?.kind)))));
 }
 
 // Detect a provider action envelope in prose without interpreting Markdown
@@ -85,6 +109,7 @@ export function containsModelAction(body) {
 }
 
 export function originalPrompt(input, index) {
+  if (input.pendingAudio) return "未读取录音。缺少时间戳转录，不得推断录音内容或引用录音。";
   if (!input.original?.entries.length) return input.body;
   return input.original.entries.map((entry, offset) => {
     const location = entry.sheet ? entry.sheet + "!" + entry.cell : entry.stamp;

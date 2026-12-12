@@ -17,7 +17,7 @@ macOS 和 Windows 均可使用 `npm run desktop`。用 `node host.mjs` 启动宿
 
 从左侧进入消息、会话、问题闭环、企业图谱、资料库、成员、事项、插件、工作区和自动化。问题闭环和企业图谱分别支持直接打开 `/#loops` 和 `/#graph`。拖动列表右侧边缘可以调宽，Ctrl+B 收起或展开，Ctrl+K 跨模块搜索。在窄屏重复点当前模块可展开列表。「更多」里可以进入发布控制台。
 
-- 成员页提供 9 个助手团和 23 个角色模板。新空间带有 FDE 企业交付小队，已有空间可在助手市场首位安装。空间成员可以继续创建助手、会话和自动化。插件的连接器页展示外部工具目录和两个内置能力说明。详情标明当前接入条件。
+- 成员页提供 9 个助手团和 23 个角色模板。新空间仅有研究助手、写作助手和资料归档员。需要企业交付时，在「成员 → 助手市场 → 助手团」搜索 FDE，查看四位助手的职责，选择引擎并添加到空间。重复添加只补缺少的角色，已有空间的成员与记录原样保留。空间成员可以继续创建助手、会话和自动化。插件的连接器页展示外部工具目录和两个内置能力说明。详情标明当前接入条件。
 - 工作区的默认目录由 Daily 管理。可以创建文件、文件夹，导入文本目录，编辑记忆，或在本机查看已绑定的 Git 快照。资料库支持个人收藏、分组、回收与恢复，基础表格可录入、分组和筛选。
 - 在「资料库 → 筛选」可组合工作区、来源会话、资料类型和「只看定稿」。同一项目目录的资料派给助手后，交付稿归入该工作区。所有者和管理员打开稿件可标为内部定稿，列表按具体稿次定位，详情可返回来源会话。继续编辑或生成下一稿后，原定稿仍可查看。
 - 自动化支持四种示例，以及由表单确认触发时间。事项支持周目标、个人视角、分配规则和工单快照导入。
@@ -38,7 +38,7 @@ Windows 联验通过两套隔离宿主完成。配对管理员从搜索进入邀
 
 ```powershell
 npm.cmd --prefix apps/workbench run build:win
-$env:MIRADESK_TEST_EXE = (Resolve-Path 'apps/workbench/release/Daily-0.4.4-win-x64/Daily.exe').Path
+$env:MIRADESK_TEST_EXE = (Resolve-Path 'apps/workbench/release/Daily-0.4.5-win-x64/Daily.exe').Path
 node apps/workbench/test/settings-pages.mjs
 ```
 
@@ -94,7 +94,7 @@ llama-server -m "C:\models\review.gguf" -a daily-review --host 127.0.0.1 --port 
 
 ```powershell
 npm.cmd --prefix apps/workbench run build:win
-$env:MIRADESK_TEST_EXE = (Resolve-Path 'apps/workbench/release/Daily-0.4.4-win-x64/Daily.exe').Path
+$env:MIRADESK_TEST_EXE = (Resolve-Path 'apps/workbench/release/Daily-0.4.5-win-x64/Daily.exe').Path
 $env:DAILY_TEST_DIAGNOSIS_MODEL = 'daily-review'
 node apps/workbench/test/desktop-pages.mjs
 ```
@@ -120,7 +120,7 @@ Windows 桌面验收使用隔离宿主和合成台账。脚本依次验证待审
 
 ```powershell
 npm.cmd --prefix apps/workbench run build:win
-$env:MIRADESK_TEST_EXE = (Resolve-Path 'apps/workbench/release/Daily-0.4.4-win-x64/Daily.exe').Path
+$env:MIRADESK_TEST_EXE = (Resolve-Path 'apps/workbench/release/Daily-0.4.5-win-x64/Daily.exe').Path
 node apps/workbench/test/review-write-ui.mjs
 ```
 
