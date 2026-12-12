@@ -80,6 +80,10 @@ function prepare(s, room, entry, p) {
       seen.add(next.key);
     }
   }
+  for (const step of steps) {
+    ensure(assistant(s, step.assistant)?.engine !== "local" || step.docs.length || step.after,
+      "本地归档需要勾选附件或等待其他助手交稿");
+  }
   steps.push({
     key: "summary",
     assistant: team.lead,
@@ -125,13 +129,14 @@ function terminate(s, run, status, reason) {
   }
 }
 
-export function teamCommand(s, op, p, makeTask) {
+export function teamCommand(s, op, p, makeTask, pending) {
   const room = s.channels.find((c) => c.id === p.channel);
-  const entry = room?.messages.find((m) => m.id === p.id);
+  const entry = pending || room?.messages.find((m) => m.id === p.id);
   const actor = p.actorId || "owner";
   ensure(room?.team && entry && writer(s, room, actor), "需要本群的操作权限");
   if (op === "team.confirm") {
     entry.teamRun = prepare(s, room, entry, { ...p, actorId: actor });
+    if (pending) room.messages.push(entry);
     advance(s, room, entry, makeTask);
     return entry.id;
   }

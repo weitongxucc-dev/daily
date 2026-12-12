@@ -622,7 +622,7 @@ function assistantsWithPrivateChat() {
   });
 }
 function pickAssistant() {
-  if (state.actorRole === "viewer" || room().assistantId) return;
+  if (state.actorRole === "viewer") return;
   modal("按职责找助手",
     '<label>搜索助手或职责<input id="assistantPickerSearch" type="search" placeholder="例如写作、取证、归档" autofocus></label>' +
     '<div class="assistant-picker-results" role="group" aria-label="可私信的助手"></div>' +
@@ -662,6 +662,16 @@ function chatView() {
   const showAssistantEntry = !visibleMessages.length && !a && !r.team && state.actorRole !== "viewer";
   if (messageView().page !== "room") return mailboxPage();
   const v = messageView();
+  // A filtered-out conversation must never keep an active send box.
+  if ((v.filter === "group" && !r.team) || (v.filter === "dm" && !a)) {
+    const group = v.filter === "group";
+    const title = group ? "群聊" : "私信";
+    return head(title, "选择左侧对话继续") + '<section class="timeline scrollarea">' +
+      empty(group ? "members" : "agents", group ? "和几位助手一起工作" : "单独和助手聊",
+        group ? "选择一个群，或邀请助手加入新群。" : "选择一位助手，在私信里直接提问。",
+        state.actorRole === "viewer" ? "" : button(group ? "新建协作群" : "找助手",
+          group ? "crew-create" : "assistant-open", "", "btn primary")) + "</section>";
+  }
   if (v.visit !== r.id) {
     v.visit = r.id;
     const pref = readerPrefs(r, messageReader());
@@ -678,7 +688,7 @@ function chatView() {
     head(
       r.name,
       r.team ? "总控 · " + (assistant(r.team.lead)?.name || "待选择") + "　" + r.team.assistants.length + " 位助手" :
-        a ? "你的助手私信 · " + a.role : "空间中的讨论、任务和交付",
+        a ? "私信 · " + a.role : "频道 · 直接发送给成员，@ 助手请它回答",
       (r.team ? ib("members", "群成员", "crew-edit") : "") +
       (returnChannel ? button("返回原频道", "assistant-return", returnChannel.id, "textbtn") : "") +
         (v.unreadStart ? button("跳到未读", "jump", v.unreadStart, "textbtn") : "") +
@@ -711,11 +721,12 @@ function chatView() {
           .join("")
       : empty(
           a ? "agents" : "hash",
-          r.team ? "大家到齐了，发一条需求吧" : a ? "给" + a.name + "发条消息" : showAssistantEntry ? "要请哪位助手帮忙？" : r.name,
-          r.team ? "发送后点「分工协作」，核对每位助手的任务和资料。" : a ? a.role : showAssistantEntry ? "选好助手后，在私信里说说你要做什么。" : "这个频道还没有消息。",
+          r.team ? "想让大家一起做什么？" : a ? "给" + a.name + "发条消息" : showAssistantEntry ? "要请哪位助手帮忙？" : r.name,
+          r.team ? "写下需求，点「安排分工」。确认后助手会分别交稿，由总控在这里汇总。" : a ? a.role : showAssistantEntry ? "想单独聊，选一位助手。需要几位一起完成，就建一个群。" : "这个频道还没有消息。",
           showAssistantEntry
             ? (assistantsWithPrivateChat().length
-              ? button(icon("agents") + " 按职责找助手", "assistant-open", "", "btn primary")
+              ? button(icon("agents") + " 按职责找助手", "assistant-open", "", "btn primary") +
+                button("新建协作群", "crew-create", "", "btn")
               : button("查看助手", "tab", "agents", "btn primary"))
             : "",
           r.team ? r.team.assistants.slice(0,4).map(id => portrait(assistant(id))).join("") :
@@ -741,7 +752,7 @@ function chatView() {
       ? (returnChannel || !visibleMessages.length
         ? "用一句话告诉" + esc(a.name) + "你想做什么…"
         : "问问职责、说「找回上周那份方案」，或交给" + esc(a.name) + "一件事…")
-      : r.team ? "发送需求后可分工协作，或 @ 一位群内助手…" : "写消息，或 @助手名 派活…") +
+      : r.team ? "写下需求，点「安排分工」。只发群消息按 Enter…" : "给频道发消息，或 @ 一位助手提问…") +
     '">' +
     esc(drafts.get(r.id) || "") +
     '</textarea><div id="draftMentions" class="checks" aria-label="提及助手" hidden></div><div class="composefoot">' +
@@ -749,10 +760,13 @@ function chatView() {
     ib("image", "图片或视频", "mailUpload") +
     ib("plus", "引用资料", "attach") +
     (!a && state.actorRole !== "viewer"
-      ? button("投票", "poll.create", "", "textbtn")
+      ? button("@ 助手", "mention.start", "", "textbtn") + button("投票", "poll.create", "", "textbtn")
       : "") +
-    button(icon("tasks") + " 派任务", "assign", "", "textbtn") +
-    '<small>Enter 发送 · Shift Enter 换行</small><button class="send" aria-label="发送">' +
+    (r.team && !parent && state.actorRole !== "viewer"
+      ? '<small>Enter 发群消息</small>' + button("安排分工", "team.preview", "", "btn primary")
+      : button(icon("tasks") + " 派任务", "assign", "", "textbtn") +
+        '<small>Enter 发送 · Shift Enter 换行</small>') +
+    '<button class="send" aria-label="发送">' +
     icon("send") +
     "</button></div></form>"
   );
@@ -1519,7 +1533,10 @@ function goRoom(id) {
   holdUnread = "";
   messageView().visit = null;
   if (id !== roomId) messageView().thread = null;
-  if (S().channels.find(c => c.id === id)?.team) messageView().filter = "all";
+  const target = S().channels.find(c => c.id === id);
+  const filter = messageView().filter;
+  if ((filter === "dm" && !target?.assistantId) || (filter === "group" && !target?.team) ||
+      (filter === "channel" && target?.assistantId)) messageView().filter = "all";
   messageView().page = "room";
   if (
     readerPrefs(S().channels.find((c) => c.id === id) || {}, messageReader())
@@ -1777,6 +1794,25 @@ function suggestMentions(box) {
 }
 async function act(name, id) {
   if (name === "retry-load") return connectWorkspace();
+  if (name === "font.choose" && fontSizes.some(([size]) => size === id)) {
+    localStorage.fontSize = id;
+    applyFontSize();
+    for (const b of document.querySelectorAll('#dialog [data-act="font.choose"]')) {
+      b.classList.toggle("primary", b.dataset.id === id);
+      b.setAttribute("aria-pressed", String(b.dataset.id === id));
+    }
+    return;
+  }
+  if (name === "mention.start") {
+    const box = $("#draft");
+    box.focus();
+    if (!mentionToken(box)) {
+      const space = box.selectionStart && !/\s$/.test(box.value.slice(0, box.selectionStart));
+      box.setRangeText(space ? " @" : "@", box.selectionStart, box.selectionEnd, "end");
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    return suggestMentions(box);
+  }
   if (name === "mention.pick") {
     const [inputId, key] = id.split(":");
     const box = document.getElementById(inputId);
@@ -1791,7 +1827,7 @@ async function act(name, id) {
     return;
   }
   if (name === "license.open") return licenseUI.open();
-  if (licenseUI.blocked() && ["plan.dispatch", "ops.run", "channel-handoff", "team.open", "team.retry"].includes(name)) {
+  if (licenseUI.blocked() && ["plan.dispatch", "ops.run", "channel-handoff", "team.open", "team.preview", "team.retry"].includes(name)) {
     if (state.localClient) return licenseUI.open();
     toast(licenseUI.notice());
     return;
@@ -1822,6 +1858,20 @@ async function act(name, id) {
   if (name.startsWith("mail.")) return mailAction(name, id);
   if (name.startsWith("rules.")) return rulesAction(name, id);
   switch (name) {
+    case "team.preview": {
+      if (!r.team || replyId || state.actorRole === "viewer") return;
+      const raw = $("#draft").value;
+      const key = attachmentKey();
+      const docs = selectedDocs(key);
+      if (!raw.trim()) {
+        $("#draft").focus();
+        return toast("先写一句想让大家一起做的事");
+      }
+      return teamActions.preview(r, { body: raw.trim(), docs }, () => {
+        if (drafts.get(r.id) === raw) drafts.delete(r.id);
+        attachmentDrafts.set(key, selectedDocs(key).filter(id => !docs.includes(id)));
+      });
+    }
     case "team.open":
     case "team.retry":
     case "team.cancel":
@@ -1832,9 +1882,9 @@ async function act(name, id) {
     case "assistant-open":
       return pickAssistant();
     case "assistant-choice": {
-      if (state.actorRole === "viewer" || r.assistantId || !d.open || !$("#assistantPickerSearch") ||
+      if (state.actorRole === "viewer" || !d.open || !$("#assistantPickerSearch") ||
           !assistantsWithPrivateChat().some(({ channel }) => channel.id === id)) return;
-      assistantEntry = { space: s.id, source: r.id, target: id };
+      assistantEntry = r.assistantId || r.team ? undefined : { space: s.id, source: r.id, target: id };
       goRoom(id);
       $("#draft")?.focus();
       return;
@@ -3534,7 +3584,7 @@ document.addEventListener("keydown", (e) => {
     e.target.form.requestSubmit();
   }
 });
-const fontSizes = [["100%", "默认 · 100%"], ["112.5%", "较大 · 112.5%"], ["125%", "大 · 125%"]];
+const fontSizes = [["87.5%", "更小 · 87.5%"], ["93.75%", "小 · 93.75%"], ["100%", "默认 · 100%"], ["112.5%", "较大 · 112.5%"], ["125%", "大 · 125%"]];
 function selectedFontSize() {
   return fontSizes.some(([size]) => size === localStorage.fontSize) ? localStorage.fontSize : "100%";
 }
@@ -3619,6 +3669,9 @@ const discovery = createDiscovery({
   state: () => state, space: S, esc, date, modal, load, goTask, toast,
 });
 const desk = createShell({
+  sizeChoices: () => '<p>界面字号</p><div class="size-choices">' +
+    fontSizes.map(([size, name]) => button(name, "font.choose", size,
+      size === selectedFontSize() ? "btn primary" : "btn")).join("") + '</div>',
   settingsModal,
   S,
   state: () => state,

@@ -17,7 +17,7 @@ const specialties = [
     instruction: "比较各项说法，标明资料出处、尚缺的证据和下一步要问的问题。" },
 ];
 
-export function suggestDivision(text, people, lead) {
+export function suggestDivision(text, people, lead, hasFiles = true) {
   const matches = specialties.filter(rule => rule.work.test(text));
   const scored = people.map(person => {
     const focus = matches.filter(rule => rule.role.test(person.name + " " + person.role));
@@ -26,7 +26,7 @@ export function suggestDivision(text, people, lead) {
   });
   // Prefer a complementary specialty, with the coordinator as a tie breaker.
   function pick(except, covered) {
-    const score = row => row.rank + (row.person.id === lead ? .5 : 0) +
+    const score = row => (!hasFiles && row.person.engine === "local" ? -100 : 0) + row.rank + (row.person.id === lead ? .5 : 0) +
       (row.focus.some(rule => !covered.includes(rule)) ? 4 : 0);
     return scored.filter(row => row !== except).sort((a,b) => score(b) - score(a))[0];
   }
@@ -37,6 +37,6 @@ export function suggestDivision(text, people, lead) {
     const rule = (primary ? null : row.focus.find(r => !first.focus.includes(r))) || row.focus[0];
     const fallback = primary ? "给出可执行的初稿，列出待确认事项。" : "独立核对原需求，标明不同意见、风险与待决项。";
     return { id: row.person.id, primary, selected: primary || row === second,
-      instruction: (rule?.instruction || fallback) + " 岗位重点：" + row.person.role.slice(0,80) };
+      instruction: rule?.instruction || fallback };
   });
 }

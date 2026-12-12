@@ -170,7 +170,7 @@ body.collapsed #shell,
   gap: 8px;
 }
 .desk-sidehead {
-  padding: 21px 16px 10px 23px;
+  padding: 14px 12px 8px 18px;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -189,14 +189,14 @@ body.collapsed #shell,
   gap: 4px;
 }
 .desk-query {
-  margin: 2px 13px 12px;
+  margin: 2px 13px 8px;
   padding: 0 12px;
   display: flex;
   align-items: center;
   gap: 9px;
   border-radius: 12px;
   background: var(--soft);
-  min-height: 40px;
+  min-height: 34px;
   color: var(--mute);
 }
 .desk-query svg {
@@ -224,7 +224,7 @@ body.collapsed #shell,
   margin-inline-start: auto;
 }
 .desk-tab {
-  padding: 5px 11px;
+  padding: 4px 8px;
   border-radius: 20px;
   font-weight: var(--weight-medium);
 }
@@ -241,7 +241,7 @@ body.collapsed #shell,
   width: 100%;
   padding: var(--space-row) var(--space-inset);
   gap: .6875rem;
-  min-height: 3.625rem;
+  min-height: 3.125rem;
   border-radius: 9px;
   position: relative;
 }
@@ -401,22 +401,22 @@ body.collapsed #shell,
   color: var(--mute);
 }
 #main .panehead {
-  min-height: 68px;
-  padding: 13px 22px;
+  min-height: 56px;
+  padding: 9px 18px;
   border-bottom: 1px solid var(--border);
 }
 #main .panehead small {
   font-size: var(--type-secondary);
 }
 #main .composer {
-  margin: 10px 18px 18px;
+  margin: 8px 14px 14px;
   border: 1px solid var(--border);
   border-radius: 16px;
-  padding: 12px 15px;
+  padding: 9px 12px;
   border-color: color-mix(in srgb, var(--ink) 17%, var(--paper));
 }
 #main .composer textarea {
-  min-height: 46px;
+  min-height: 40px;
 }
 .composer .send {
   border-radius: 50%;
@@ -429,7 +429,7 @@ body.collapsed #shell,
   border-radius: 4px 12px 12px 12px;
   padding: 10px 14px;
   display: table;
-  line-height: 1.72;
+  line-height: var(--leading-reading);
   overflow-wrap: anywhere;
 }
 .desk-resizer {
@@ -794,7 +794,7 @@ body.collapsed #side {
 }
 .timeline .emptyicon:has([data-bot-portrait]) {
   background: transparent;
-  width: 5rem;
+  width: 3.75rem;
   height: auto;
   margin-block-end: 1rem;
 }
@@ -849,3 +849,43 @@ body.collapsed #side {
 
 .timeline .emptyicon:has(.botface + .botface) { display: flex; width:auto; gap:.125rem; }
 .timeline .emptyicon:has(.botface + .botface) .botface { width:3rem; }
+
+.chat-start, .size-choices {
+  display:flex;
+  flex-wrap:wrap;
+  gap:6px;
+}
+.chat-start { margin: 0 13px 9px; }
+.chat-start .btn { flex:1 0 auto; padding:5px 7px; font-size:var(--type-ui); }
+.chat-start svg { width:15px; height:15px; }
+.chat-no-match { padding: 8px; font-size:var(--type-secondary); color:var(--mute); }
+.desk-tabs, #composer .composefoot { flex-wrap:wrap; }
+#composer .composefoot { gap:4px; }
+#composer .send { margin-inline-start:auto; }
+#composer .composefoot small { flex:1; text-align:right; padding-right:.5rem; }
+#composer [data-act="team.preview"] { font-size:var(--type-ui); padding:5px 12px; }
+.team-plan summary { cursor:pointer; color:var(--mute); font-size:var(--type-secondary); padding-block:.5rem; }
+.team-plan details:has(option:checked:not([value=""])) summary { color:var(--ink); }
+
+.timeline .message > .botface { align-self:flex-start; }
+#rail .railitem small { display:none; }
+@media (min-width:761px) {
+  #rail .railitem {
+    width: calc(var(--desk-rail) - 8px);
+    min-height: 42px;
+    align-content:center;
+    gap:2px;
+    padding:2px 0;
+  }
+  #rail .railitem svg { width:18px; height:18px; }
+  #rail .railitem small {
+    display:block;
+    font-size:var(--type-caption);
+    line-height:1.2;
+    font-weight:400;
+    white-space:nowrap;
+  }
+  :root { --desk-rail: max(3.75rem, 58px); }
+}
+
+.team-plan .team-missing { border-inline-start: 3px solid var(--accent); padding: 6px 10px; background:var(--accent2); }

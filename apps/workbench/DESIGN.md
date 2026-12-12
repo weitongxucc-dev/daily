@@ -37,48 +37,48 @@ colors:
 typography:
   welcome:
     fontFamily: "var(--font-ui)"
-    fontSize: "1.625rem"
+    fontSize: "1.125rem"
     fontWeight: 600
     lineHeight: 1.3
   name:
     fontFamily: "var(--font-ui)"
-    fontSize: ".9375rem"
-    fontWeight: 500
+    fontSize: ".8125rem"
+    fontWeight: 400
     lineHeight: 1.5
   title:
-    fontFamily: "var(--font-ui)"
-    fontSize: "1.25rem"
-    fontWeight: 600
-    lineHeight: 1.3
-  heading:
     fontFamily: "var(--font-ui)"
     fontSize: "1.125rem"
     fontWeight: 600
     lineHeight: 1.3
+  heading:
+    fontFamily: "var(--font-ui)"
+    fontSize: ".9375rem"
+    fontWeight: 600
+    lineHeight: 1.3
   body:
     fontFamily: "var(--font-ui)"
-    fontSize: ".875rem"
+    fontSize: ".8125rem"
     fontWeight: 400
     lineHeight: 1.5
   message:
     fontFamily: "var(--font-ui)"
-    fontSize: "1rem"
+    fontSize: ".875rem"
     fontWeight: 400
-    lineHeight: 1.72
+    lineHeight: 1.62
   input:
     fontFamily: "var(--font-ui)"
-    fontSize: ".9375rem"
+    fontSize: ".875rem"
     fontWeight: 400
     lineHeight: 1.6
   secondary:
     fontFamily: "var(--font-ui)"
-    fontSize: ".8125rem"
+    fontSize: ".75rem"
     fontWeight: 400
     lineHeight: 1.5
   action:
     fontFamily: "var(--font-ui)"
     fontSize: ".8125rem"
-    fontWeight: 500
+    fontWeight: 400
     lineHeight: 1.5
   status:
     fontFamily: "var(--font-ui)"
@@ -97,7 +97,7 @@ spacing:
   group: "8px"
   canvas-gap: "8px"
   row: "12px"
-  section: "24px"
+  section: "18px"
 components:
   button-primary:
     backgroundColor: "{colors.ink}"
@@ -173,9 +173,9 @@ components:
 
 窗口界面用本机字体。Windows 的西文优先用 Segoe UI Variable Text 或 Segoe UI，中文优先选已安装的 Noto Sans SC，其可变字重适合区分列表名称、选中项与正文。没有该字体时回退到 Microsoft YaHei UI 或 Microsoft YaHei。macOS 使用系统界面字体和苹方。代码字体优先使用本机 Cascadia Mono、Consolas、SFMono-Regular 或 Menlo。字体无需联网加载。
 
-字号随用户的默认字号缩放。默认字号为 16px 时，欢迎标题为 26px，页面标题为 20px、字重 600，分区标题为 18px，常规界面文字为 14px，列表副标题为 13px。助手名称和输入框为 15px，按钮为 13px、字重 500。消息时间与状态用 12px。时间使用等宽数字，避免分钟变化时文字移位。
+外观提供 87.5%、93.75%、100%、112.5%、125% 五档字号。默认 100% 下，欢迎标题和页面标题为 18px，分区标题为 15px。常规界面和列表名称为 13px。摘要、时间和状态为 12px。用户可以在外观里直接切换，重启后保留选择。
 
-消息和 Markdown 预览正文为 16px，行高 1.72，段后 0.625em；聊天正文保持用户换行，行宽上限为 38em。消息间距 24px，列表行内上下留 8px，名称与摘要之间留 2px。列表名称字重 500，选中项 600，摘要和时间 400。输入框为 15px、行高 1.6。长频道名在列表中可省略，进入正文后允许长串字符折行。
+消息和 Markdown 预览正文为 14px，行高 1.62。聊天正文保持用户换行，行宽上限为 38em。消息间距 18px，列表行内上下留 6px。列表名称字重 400，选中项 600，摘要和时间 400。输入框为 14px、行高 1.6。
 
 ## Layout
 

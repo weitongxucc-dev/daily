@@ -75,8 +75,10 @@ try {
     await button(main, "分工协作").click();
     const rows = dialog.locator("[data-participant]");
     await rows.nth(0).locator("[name=grant]").check();
+    await rows.nth(1).locator("summary").click();
     await rows.nth(1).locator("[name=after]").selectOption(assistants[0]);
     await rows.nth(1).locator("textarea").fill("复核前序交稿并列出待决项。");
+    await dialog.locator(".team-advanced summary").click();
     await dialog.locator("[name=budget]").fill("3");
     await shot("team-plan-" + start);
     await button(dialog, "确认分工").click();
