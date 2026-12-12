@@ -104,21 +104,21 @@
   #readerDock #uploadPreview th { font-size:12px; font-weight:500; color:var(--mute); }
   #readerDock #uploadPreview td { font-variant-numeric:tabular-nums; padding-block:8px; }
   #documentReaderActions [hidden], .reader-source[hidden] { display: none; }
-  #documentReaderActions + #documentPreview {
+  #documentReaderActions ~ #documentPreview {
     padding: 1.1rem 0;
     max-width: 48rem;
     margin-inline: auto;
     overflow-wrap: anywhere;
     scroll-margin-top: 5rem;
   }
-  #documentReaderActions + #documentPreview .markdownPreview {
+  #documentReaderActions ~ #documentPreview .markdownPreview {
     overflow: visible;
     max-height: none;
     font-size: var(--type-reading);
     line-height: 1.85;
   }
-  #documentReaderActions + #documentPreview :is(h2, h3) { font-size: 1.25em; }
-  #documentReaderActions + #documentPreview h2 { font-size: 1.5em; }
+  #documentReaderActions ~ #documentPreview :is(h2, h3) { font-size: 1.25em; }
+  #documentReaderActions ~ #documentPreview h2 { font-size: 1.5em; }
   #documentPreview :is(.bubble-table, pre) { max-width: 100%; overflow: auto; }
   #documentPreview table { border-collapse: collapse; }
   #documentPreview :is(th, td) { text-align: left; padding: .375rem .75rem; border: 1px solid var(--border); }
@@ -213,6 +213,7 @@
     padding-inline: clamp(10px, 1.4vw, 24px);
   }
   #readerDock .reader-scroll #documentReaderActions { grid-column: 1 / -1; }
+  #readerDock .reader-scroll > .document-annotations { grid-column: 1 / -1; }
   #readerDock .reader-scroll:has(#documentPreview[hidden]) #readerSource { display: none; }
   #readerDock #readerSource {
     align-self: start;
