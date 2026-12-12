@@ -1,0 +1,59 @@
+.document-annotations {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  margin-block: 8px 18px;
+  max-block-size: min(66vh, 42rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.document-annotations[hidden] { display: none; }
+.document-annotations :is(h3, h4, p, blockquote) { margin: 0; }
+.document-annotations :is(small, summary, .annotation-status) { color: var(--mute); }
+.annotation-card,
+.annotation-confirmation {
+  display: grid;
+  gap: 9px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  min-width: 0;
+}
+.annotation-card-head,
+.annotation-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.annotation-card-head { justify-content: space-between; }
+.annotation-card > button { justify-self: start; }
+.annotation-recipient,
+.annotation-input { display: grid; gap: 4px; }
+.annotation-recipient select { width: min(100%, 20rem); }
+.annotation-input textarea { width: 100%; }
+.annotation-note, .annotation-reason, .annotation-quote, .annotation-change { overflow-wrap: anywhere; }
+.annotation-quote blockquote {
+  white-space: pre-wrap;
+  max-height: 14rem;
+  overflow: auto;
+  padding: 8px;
+  border-inline-start: 2px solid var(--border);
+}
+.annotation-quote summary { cursor: pointer; }
+.annotation-change {
+  display: grid;
+  gap: 5px;
+  padding: 8px;
+  border-block-start: 1px solid var(--border);
+}
+.annotation-change del { background: #d94c4c21; text-decoration-color: #cf6262; }
+.annotation-change ins { background: #21af7933; text-decoration: none; }
+.annotation-change button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.document-annotations[aria-busy="true"] { opacity: .7; pointer-events: none; }
+.annotation-error { color: var(--red, #a32929); }

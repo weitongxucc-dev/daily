@@ -53,7 +53,7 @@ export function openFileReader(doc, {
     '<section class="reader-source" id="readerSource" aria-label="源码" hidden>' +
       '<h3>源码</h3><pre class="docbody" tabindex="0"></pre></section>',
     '<span class="docmeta reader-version"></span>' +
-    '<button type="button" class="reader-tool" id="readerComments">评论</button>' +
+    '<button type="button" class="reader-tool" id="readerComments" data-document-comment>文档批注</button>' +
     '<button type="button" class="reader-tool" data-act="reader.focus" aria-pressed="false">专注</button>' +
     '<details class="reader-controls"><summary>更多</summary><div class="reader-more">' +
       '<div class="reader-more-actions"><button type="button" class="btn" id="readerCopy">复制全文</button>' +
@@ -193,8 +193,6 @@ export function openFileReader(doc, {
     download.setAttribute("aria-label", isMarkdown ? "下载 Markdown" : "下载文件");
     if (edit) edit.hidden = !isMarkdown;
     if (quote) quote.hidden = index !== -1;
-    comments.disabled = !canComment?.(target);
-    comments.title = comments.disabled ? "此文件暂不支持评论" : "";
     // These legacy actions operate on doc.body. Keep them available for direct documents.
     for (const action of more.querySelectorAll('[data-act="files.assign"],[data-act="files.distribute"],[data-act="files.export-docx"]'))
       action.hidden = index !== -1;
@@ -223,8 +221,11 @@ export function openFileReader(doc, {
     updateMetadata(doc);
     restorePosition();
     onTarget?.(target);
+    writing = undefined;
     if (canEdit && isMarkdown && target.text && target.text.length <= 200000)
       writing = attachWriting?.(pane, index === -1 ? null : index, target.text.charCodeAt(0) === 0xFEFF ? 1 : 0, target);
+    comments.disabled = !canComment?.(target, writing);
+    comments.title = comments.disabled ? "此文件暂不支持评论" : "";
   }
   select.addEventListener("change", () => {
     const next = select.value === "" ? NaN : Number(select.value);

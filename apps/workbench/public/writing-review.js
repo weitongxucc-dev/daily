@@ -1,4 +1,5 @@
 import { sourcePositions } from "./review.js";
+import { attachDocumentAnnotations, documentAnnotationTarget, openDocumentAnnotations } from "./document-annotations.js";
 
 function node(tag, cls, text) {
   const el = document.createElement(tag);
@@ -51,7 +52,7 @@ function diff(row,before,after) {
   }
 }
 
-export function writingReview({pane,file,bom,bots,source,cmd,openDoc,toast,preferred,task,doc}) {
+export function writingReview({pane,file,bom,bots,source,cmd,openDoc,toast,preferred,task,doc,externalComment = false}) {
   const preview = pane.querySelector("#documentPreview");
   const toolbar = pane.querySelector("#documentReaderActions");
   const scroll = preview.parentElement;
@@ -61,6 +62,31 @@ export function writingReview({pane,file,bom,bots,source,cmd,openDoc,toast,prefe
   panel.setAttribute("aria-label","选段改写");
   panel.hidden = true;
   const hint = action("选段改写",compose,"btn wr-start");
+  const noteOptions = {
+    pane, externalTrigger: externalComment, liveDoc: () => doc(source), task, bots, cmd, openDoc,
+    selected() {
+      const picked = selection(preview, bom);
+      if (picked?.ranges.length) return { start: picked.ranges[0].start, end: picked.ranges.at(-1).stop };
+    },
+    locate(row) {
+      const walker = document.createTreeWalker(preview, NodeFilter.SHOW_TEXT);
+      let first, last;
+      for (let item = walker.nextNode(); item; item = walker.nextNode()) {
+        if (!sourcePositions.has(item)) continue;
+        const start = sourcePositions.get(item) + bom, end = start + item.length;
+        if (!first && row.start >= start && row.start < end) first = [item, row.start - start];
+        if (row.end > start && row.end <= end) last = [item, row.end - start];
+      }
+      if (!first || !last) return toast("请在批注中查看该处原始引文。");
+      const range = new Range();
+      range.setStart(...first);
+      range.setEnd(...last);
+      window.getSelection().removeAllRanges();
+      window.getSelection().addRange(range);
+      first[0].parentElement.scrollIntoView({ block: "center" });
+    },
+  };
+  let notes = attachDocumentAnnotations(documentAnnotationTarget(doc(source), file ?? -1), noteOptions);
   hint.title = "选中正文后让助手改写";
   toolbar.querySelector('[data-act="reader.edit"]').before(hint);
   const pop = action("让助手改写",compose,"wr-pop");
@@ -105,11 +131,13 @@ export function writingReview({pane,file,bom,bots,source,cmd,openDoc,toast,prefe
     cancel();
     hint.remove();
     pop.remove();
+    notes.reset();
   }
   function compose() {
     chosen = selection(preview,bom) || chosen;
     if (!chosen?.range || !chosen.range.toString().trim())
       return toast(chosen?.error || "先在右栏选中想修改的正文。");
+    notes.close();
     hidePop();
     const count = chosen.ranges.reduce((n,r)=>n+r.value.length,0);
     if (count>4000) return toast("一次最多选 4000 个字符");
@@ -160,6 +188,7 @@ export function writingReview({pane,file,bom,bots,source,cmd,openDoc,toast,prefe
   function resume(id) {
     const w=task(id)?.writing;
     if (!w || w.source!==source || w.file!==file || session.signal.aborted) return;
+    notes.close();
     runId=id;
     last=undefined;
     savedTop ??= scroll.scrollTop;
@@ -189,6 +218,7 @@ export function writingReview({pane,file,bom,bots,source,cmd,openDoc,toast,prefe
     finally {busy=false;panel.removeAttribute("aria-busy");}
   }
   function refresh() {
+    notes.refresh();
     if (!runId) return;
     const run=task(runId);
     if (!run) return cancel();
@@ -249,5 +279,7 @@ export function writingReview({pane,file,bom,bots,source,cmd,openDoc,toast,prefe
     scroll.scrollTop=top;
     if(focus) panel.querySelector('[data-key="'+focus+'"]')?.focus({preventScroll:true});
   }
-  return {resume,refresh,reset,cancel};
+  return {resume,refresh,reset,cancel,onComment: (target) => {
+    notes = openDocumentAnnotations(target, noteOptions);
+  }};
 }

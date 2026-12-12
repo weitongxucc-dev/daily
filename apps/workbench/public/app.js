@@ -1870,10 +1870,11 @@ function openDoc(id, options = "") {
       show, meta, controls, fileIndex, canEdit, space: S().id, actor: messageReader(), toast,
       finalRevision: readerFinalVersion(d),
       currentTarget: currentReaderTarget,
-      canComment: target => target.fileIndex === -1,
-      onComment: target => filePages.act("files.review", target.docId),
+      canComment: (_target, writing) => Boolean(writing?.onComment),
+      onComment: target => reading.writing?.onComment(target),
       onTarget: target => {
         const source = t && { task: t.id, channel: t.channel, message: t.origin };
+        reading.writing = undefined;
         reading.target = target;
         reading.document = { space: S().id, source, role: state.actorRole, canEdit };
         sessionStorage.setItem(activeReaderKey, JSON.stringify({
@@ -1891,7 +1892,7 @@ function openDoc(id, options = "") {
         const bots = S().assistants.filter(a=>a.engine !== "local" &&
           S().channels.some(r=>r.assistantId===a.id && r.privateOwner===actor));
         if (!bots.length) return;
-        return reading.writing = writingReview({pane,file,bom,target,bots,source:target.docId,cmd,openDoc,toast,
+        return reading.writing = writingReview({pane,file,bom,target,bots,source:target.docId,cmd,openDoc,toast,externalComment:true,
           preferred:room()?.assistantId,task:findTask,doc});
       },
       canQuote: editableReader && tab === "chat" && !task() && room()?.assistantId && room().privateOwner === d.privateOwner &&
