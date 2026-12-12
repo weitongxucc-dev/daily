@@ -17,6 +17,7 @@ import {
   inboxEntries,
   reactionChoices,
   isOwn,
+  channelHandoff,
   roomThreads,
   sharedContent,
 } from "./messages.js";
@@ -420,7 +421,8 @@ function taskCard(t) {
     t.id +
     '"><span class="cardtop">' +
     icon(t.pinned ? "pin" : "tasks") +
-    (t.pinned ? "已置顶 " : "任务 ") +
+    (t.pinned ? "已置顶 " : "") +
+    (t.channelRole === "lead" ? "主责 " : t.channelRole === "reviewer" ? "复核 " : "任务 ") +
     status(t) +
     "</span><b>" +
     esc(t.title) +
@@ -517,6 +519,7 @@ function emotePicker() {
 function message(m) {
   const r = room(),
     assigned = m.task ? S().tasks.filter((t) => t.origin === m.id || t.id === m.task) : [],
+    handoff = state.actorRole !== "viewer" && channelHandoff(r, m, messageReader(), assigned),
     parent = r.messages.find((x) => x.id === m.reply),
     delivery = messageDelivery(m);
   return (
@@ -572,7 +575,9 @@ function message(m) {
         button(icon("clip") + " " + esc(doc(key)?.title || "资料"), "doc", key),
       )
       .join("") +
-    assigned.map(taskCard).join("") +
+    (assigned[0]?.channelRole ? assigned.reverse() : assigned).map(taskCard).join("") +
+    (handoff ? button(icon("agents") + (handoff.draft ? " 邀请另一位助手复核" : " 交给助手"),
+      "channel-handoff", m.id, "contextchip") : "") +
     planning.messageLink(r, m, true) +
     Object.entries(m.reactions || {})
       .map(([emoji, users]) =>
@@ -1586,6 +1591,46 @@ function openDoc(id) {
   );
   $("#documentPreview").append(markdownPreview(d.body));
 }
+function handoffMessage(r, id) {
+  const space = S(), entry = r.messages.find(m => m.id === id);
+  const plan = channelHandoff(r, entry, messageReader(), space.tasks.filter(t => t.origin === id));
+  if (!plan || state.actorRole === "viewer") return toast("请重新查看原话题");
+  const candidates = space.assistants.filter(a => a.id !== plan.lead?.assistant);
+  if (!candidates.length) return toast("请先在成员页添加一位助手");
+  const attachments = plan.draft ? [] : (entry.docs || []).map(doc).filter(d => d && !d.privateOwner);
+  const revisions = Object.fromEntries(attachments.map(d => [d.id, d.version || d.revision || 1]));
+  modal(plan.draft ? "邀请另一位助手复核" : "交给助手",
+    '<p class="handoff-preview">' + esc(plan.lead?.prompt || entry.body) + "</p>" +
+    select(plan.draft ? "复核助手" : "主责助手", "assistant",
+      [["", "请选择助手"], ...candidates.map(a => [a.id, a.name + " · " + engineNames[a.engine]])], "") +
+    '<p id="handoff-role" aria-live="polite"></p>' +
+    (plan.draft ? '<p>分享原要求和' + esc(assistant(plan.lead.assistant)?.name) + "的第 " + plan.lead.versions.length +
+      " 稿。稿件可能包含引文，不另发原件，不变更主责。</p>" :
+      attachments.length ? '<div class="checks"><b>只分享这条消息和勾选的附件</b>' +
+        attachments.map(d => '<label><input type="checkbox" name="docs" value="' + esc(d.id) + '">' +
+          esc(d.title) + " · v" + revisions[d.id] + "</label>").join("") + "</div>" :
+        "<p>仅转交这条消息正文。</p>") +
+    "<p>结果回到「" + esc(r.name) + "」原话题，频道成员可见。不会创建事项。</p>" +
+    '<p data-form-error role="alert"></p>',
+    async form => {
+      const selected = candidates.find(a => a.id === form.get("assistant"));
+      if (!selected) throw Error("请选择助手");
+      if (space.id !== S().id) throw Error("空间已切换，请重新确认");
+      await cmd("message.handoff", {
+        channel: r.id, id, assistant: selected.id, profileRevision: selected.profileRevision || 0,
+        expectedRevision: entry.editRevision || 0, docs: form.getAll("docs"), revisions, draft: plan.draft,
+      });
+    }, plan.draft ? "确认复核" : "确认交办");
+  const picker = $('#modalForm select[name="assistant"]');
+  picker.required = true;
+  picker.onchange = () => {
+    const selected = candidates.find(a => a.id === picker.value);
+    $("#handoff-role").textContent = selected?.engine === "local"
+      ? "本地归档只整理材料，无法作出判断。如需分析，请选择已配置模型的助手。"
+      : selected?.role || "";
+  };
+  picker.focus();
+}
 function assign(origin) {
   if (licenseUI.blocked()) {
     if (state.localClient) return licenseUI.open();
@@ -1694,7 +1739,7 @@ async function act(name, id) {
     return;
   }
   if (name === "license.open") return licenseUI.open();
-  if (licenseUI.blocked() && ["plan.dispatch", "ops.run"].includes(name)) {
+  if (licenseUI.blocked() && ["plan.dispatch", "ops.run", "channel-handoff"].includes(name)) {
     if (state.localClient) return licenseUI.open();
     toast(licenseUI.notice());
     return;
@@ -1725,6 +1770,8 @@ async function act(name, id) {
   if (name.startsWith("mail.")) return mailAction(name, id);
   if (name.startsWith("rules.")) return rulesAction(name, id);
   switch (name) {
+    case "channel-handoff":
+      return handoffMessage(r, id);
     case "assistant-open":
       return pickAssistant();
     case "assistant-choice": {

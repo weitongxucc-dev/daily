@@ -901,6 +901,15 @@ dialog select[multiple] {
   justify-content: space-between;
   padding: 7px 0;
 }
+.handoff-preview {
+  max-height: 9em;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  padding: 12px;
+  background: var(--bg);
+  border-left: 3px solid var(--accent);
+}
 .checks {
   display: grid;
   gap: 5px;
