@@ -3,7 +3,7 @@ import { spawn, execFileSync } from "node:child_process";
 import { once } from "node:events";
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { _electron } from "playwright-core";
 import { initial, makeTask, complete } from "../model.mjs";
@@ -55,7 +55,9 @@ const env = {
   MIRADESK_SITE_PORT: "",
   MIRADESK_SITE_ORIGIN: "",
 };
-const host = spawn(process.execPath, ["test/host-fixture.mjs", "--regression-license"], {
+const binary = process.env.MIRADESK_TEST_EXE;
+const host = spawn(process.execPath, ["test/host-fixture.mjs", "--regression-license",
+  ...(binary ? [join(dirname(binary),"resources/app/host.mjs")] : [])], {
   cwd,
   env,
   windowsHide: true,
@@ -80,7 +82,8 @@ try {
   app = await _electron.launch({
     cwd,
     env: { ...env, DAILY_WORKBENCH_PORT: new URL(base).port, MIRADESK_PORT: new URL(base).port },
-    args: [".", "--disable-gpu", "--user-data-dir=" + join(dir, "profile")],
+    executablePath: binary,
+    args: [...(binary ? [] : ["."]), "--disable-gpu", "--user-data-dir=" + join(dir, "profile")],
   });
   await app.firstWindow();
   for (let n = 0; n < 100 && !page; n++) {
@@ -148,6 +151,12 @@ try {
   await filterLibrary(project, diagnosis.id, false);
   await results.getByText("匹配 2 项资料").waitFor();
   await results.locator('[data-act="files.open"][data-id="' + diagnosis.versions[1] + '"]').click();
+  const openDocumentTools = async () => {
+    await dialog.locator("#documentPreview").waitFor();
+    const summary = dialog.locator(".reader-controls:not([open]) > summary");
+    if (await summary.count()) await summary.click();
+  };
+  await openDocumentTools();
   await submit("标为定稿");
   await submit("确认定稿");
   await dialog.getByText(/定稿 v2 · 我/).waitFor();
@@ -210,8 +219,10 @@ try {
   await page.reload();
   await page.locator('#rail [data-id="docs"]').click();
   await results.getByRole("button", { name: "W-17.md", exact: true }).click();
+  await openDocumentTools();
   await submit("标为定稿");
   await submit("确认定稿");
+  await openDocumentTools();
   await submit("编辑 Markdown");
   await dialog.getByLabel("标题", { exact: true }).fill("W-17 内部补记");
   await dialog.getByLabel("Markdown 正文").fill("草稿另行核对");
@@ -295,9 +306,11 @@ try {
     .getByText("从文件树预览这段文字", { exact: true })
     .waitFor();
   await btn("打开文件详情").click();
+  await openDocumentTools();
   await download("导出 Word 文档", ".docx");
   await submit("专注模式");
   await submit("退出专注");
+  await openDocumentTools();
   await submit("审阅原文");
   await page.locator("#dfSource").evaluate((el) => el.setSelectionRange(1, 4));
   await dialog.getByLabel("审阅意见").fill("请核对这段证据");
@@ -306,6 +319,7 @@ try {
   assert.equal(await dialog.locator("mark").textContent(), "文件树");
   await submit("关闭");
   await btn("打开文件详情").click();
+  await openDocumentTools();
   await submit("审阅原文");
   await submit("用选段佐证问题");
   await submit("加入证据");
@@ -328,6 +342,7 @@ try {
   await submit("关闭");
   await page.locator('#rail [data-id="workspace"]').click();
   await btn("打开文件详情").click();
+  await openDocumentTools();
   await submit("交给助手");
   await dialog.getByLabel("任务去向").selectOption({ label: "新任务 · 与资料归档员的私信" });
   await dialog.getByLabel("工作要求").fill("归档这份现场报告");
