@@ -45,6 +45,7 @@ const files = [
   "toolbox.mjs",
   "host.mjs",
   "writing.mjs",
+  "annotations.mjs",
   "license.mjs",
   "license-public-key.pem",
   "cli.mjs",

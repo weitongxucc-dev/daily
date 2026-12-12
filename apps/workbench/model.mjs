@@ -776,6 +776,7 @@ export function runCommand(state, op, p, requireExecution) {
     return created.id;
   }
   const t = find(s.tasks, p.id);
+  check(!t.annotationReview || ["session.pin", "session.rename"].includes(op), "请回到原文管理批注");
   check(!t.teamOrigin || ["session.pin","session.rename"].includes(op), "请从原话题管理协作步骤");
   if (p.expectedVersion !== undefined)
     check(
