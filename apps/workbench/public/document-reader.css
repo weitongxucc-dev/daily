@@ -218,15 +218,24 @@
     align-self: start;
     position: sticky;
     top: 44px;
+    display: flex;
+    flex-direction: column;
     min-width: 0;
     max-height: calc(100dvh - 155px);
-    overflow: auto;
+    overflow: hidden;
     padding: 14px 0 10px 10px;
     border: 0;
     border-inline-start: 1px solid var(--border);
   }
   #readerDock #readerSource h3 { margin: 0 0 8px; font-size: 12px; color: var(--mute); }
-  #readerDock #readerSource pre { margin: 0; }
+  #readerDock #readerSource pre {
+    min-height: 0;
+    max-height: none;
+    margin: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  #readerDock #readerSource[hidden] { display: none; }
   #readerDock [hidden] { display: none; }
 }
 @media print {

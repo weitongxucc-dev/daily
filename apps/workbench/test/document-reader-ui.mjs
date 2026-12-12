@@ -120,28 +120,76 @@ try {
   await more.click();
   await dialog.getByRole("button", { name: "复制全文" }).click();
   assert.equal(await page.evaluate(() => globalThis.readerCopiedText), files[2].text);
+  const section = "回到原来的记录";
+  const otherSection = "交流研究方法";
+  const directory = dialog.getByLabel("文档目录");
+  const restoredHeading = preview.getByRole("heading", { name: section });
+  const headingOffset = () => restoredHeading.evaluate(el =>
+    el.getBoundingClientRect().top - document.querySelector("#documentReaderActions").getBoundingClientRect().bottom);
+  const source = dialog.locator("#readerSource");
+  const sourcePane = source.locator("pre");
+  const sourceHeadingInView = (name, expected = true) => page.waitForFunction(({ name, expected }) => {
+    const pane = document.querySelector("#readerSource pre");
+    const value = pane?.firstChild;
+    if (!value?.textContent || !pane.clientHeight) return false;
+    const heading = "## " + name;
+    const offset = value.textContent.indexOf(heading);
+    if (offset < 0) return false;
+    const range = document.createRange();
+    range.setStart(value, offset);
+    range.setEnd(value, offset + heading.length);
+    const bounds = pane.getBoundingClientRect();
+    const clip = pane.closest("#readerSource").getBoundingClientRect();
+    const lines = [...range.getClientRects()];
+    const visible = lines.length > 0 && lines.every(row =>
+      row.top >= Math.max(bounds.top, clip.top, 0) &&
+      row.bottom <= Math.min(bounds.bottom, clip.bottom, innerHeight) &&
+      row.left >= Math.max(bounds.left, clip.left, 0) &&
+      row.right <= Math.min(bounds.right, clip.right, innerWidth));
+    return visible === expected;
+  }, { name, expected });
+
+  await directory.selectOption({ label: section });
+  assert.ok(Math.abs(await headingOffset()) < 25);
   await more.click();
   await dialog.getByRole("button", { name: "源码并排" }).click();
-  const source = dialog.locator("#readerSource");
-  assert.equal(await source.locator("pre").textContent(), files[2].text);
+  assert.equal(await sourcePane.textContent(), files[2].text);
+  await sourceHeadingInView(section);
   const [rendered, raw] = await Promise.all([preview.boundingBox(), source.boundingBox()]);
   assert.ok(rendered.x + rendered.width <= raw.x);
   await dialog.getByRole("button", { name: "专注", exact: true }).click();
   assert.equal(await dialog.getByRole("button", { name: "专注", exact: true }).getAttribute("aria-pressed"), "true");
+  await directory.selectOption({ label: otherSection });
+  await sourceHeadingInView(otherSection);
+  await directory.selectOption({ label: section });
+  await sourceHeadingInView(section);
+  const beforeManual = await headingOffset();
+  await sourcePane.hover();
+  await page.mouse.wheel(0, 420);
+  await sourceHeadingInView(section, false);
+  assert.equal(await headingOffset(), beforeManual, "单独滚动源码时正文不应移动");
   const normalSize = await preview.locator(".markdownPreview").evaluate(el => parseFloat(getComputedStyle(el).fontSize));
   await dialog.getByLabel("本文档缩放").selectOption("125");
   assert.ok(await preview.locator(".markdownPreview").evaluate(el => parseFloat(getComputedStyle(el).fontSize)) > normalSize);
-  await dialog.getByLabel("文档目录").selectOption({ label: "回到原来的记录" });
-  const restoredHeading = preview.getByRole("heading", { name: "回到原来的记录" });
-  const headingOffset = () => restoredHeading.evaluate(el =>
-    el.getBoundingClientRect().top - document.querySelector("#documentReaderActions").getBoundingClientRect().bottom);
+  await sourceHeadingInView(section);
   assert.ok(Math.abs(await headingOffset()) < 25);
-  if (shots) await page.screenshot({ path: join(shots, "reader-source-directory.png"), animations: "disabled" });
+  if (shots) {
+    await page.locator("#toast.visible").waitFor({ state: "hidden" });
+    await page.screenshot({ path: join(shots, "reader-source-directory.png"), animations: "disabled" });
+  }
   await page.reload();
   await restoredHeading.waitFor({ state: "attached" });
   assert.equal(await select.inputValue(), "2");
   assert.equal(await dialog.getByLabel("本文档缩放").inputValue(), "125");
   assert.ok(Math.abs(await headingOffset()) < 25);
+  await sourceHeadingInView(section);
+  if (shots) await page.screenshot({ path: join(shots, "reader-source-restored.png"), animations: "disabled" });
+  await sourceHeadingInView(otherSection, false);
+  const wheelDistance = await preview.getByRole("heading", { name: otherSection }).evaluate(el =>
+    el.getBoundingClientRect().top - document.querySelector("#documentReaderActions").getBoundingClientRect().bottom - 12);
+  await restoredHeading.hover();
+  await page.mouse.wheel(0, wheelDistance);
+  await sourceHeadingInView(otherSection);
   await dialog.getByLabel("本文档缩放").selectOption("100");
   await download(2);
   for (const index of [0,3]) {
@@ -259,7 +307,7 @@ try {
   assert.ok(!revoked.text.includes("另一份正文"));
   assert.deepEqual(errors, []);
   const version = await app.evaluate(({ app }) => app.getVersion());
-  console.log("同名文件、目录、缩放、源码并排、刷新定位、定稿、跨入口阅读、原件下载和撤权通过",
+  console.log("同名文件、目录、缩放、源码可视同步与独立滚动、刷新定位、定稿、跨入口阅读、原件下载和撤权通过",
     { version, packaged: Boolean(binary), downloads: 2 });
 } finally {
   try {

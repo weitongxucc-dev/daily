@@ -89,36 +89,72 @@ export function openFileReader(doc, {
 
   const storageKey = (type, ...ids) => ["daily.reader", type, space, actor, doc.id, ...ids].join(":");
   const zoomKey = storageKey("zoom");
+  const sideBySideKey = storageKey("side-by-side");
+  let sideBySide = sessionStorage.getItem(sideBySideKey) === "true";
   for (const step of zoomSteps) zoom.add(new Option(step + "%", String(step)));
   const savedZoom = Number(localStorage.getItem(zoomKey));
   zoom.value = zoomSteps.includes(savedZoom) ? String(savedZoom) : "100";
   const applyZoom = () => pane.style.setProperty("--reader-zoom", Number(zoom.value) / 100);
   applyZoom();
 
-  let target, positionKey, blocks, headings, writing;
+  const sourceLines = new WeakMap();
+  let target, positionKey, blocks, headings, writing, lineStarts;
+  let syncedLine, trackedScrollTop, readingBlock;
   const readingTop = () => toolbar.getBoundingClientRect().bottom + 12;
   const align = (block, delta = 0) => {
     scroll.scrollTop += block.getBoundingClientRect().top - readingTop() + delta;
   };
-  function savePosition() {
+  function firstVisible(elements, top) {
+    return elements.find(block => block.getBoundingClientRect().bottom > top) || elements.at(-1);
+  }
+  function synchronizeSource(block, force = false) {
+    if (!block || source.hidden || !sourceText.firstChild) return;
+    const top = readingTop();
+    const visible = block.matches("ul,ol") ? firstVisible(Array.from(block.children), top) || block : block;
+    const line = sourceLines.get(visible);
+    if (line === undefined || (!force && line === syncedLine)) return;
+    const range = document.createRange();
+    const text = sourceText.firstChild;
+    range.setStart(text, lineStarts[line]);
+    range.setEnd(text, lineStarts[line + 1] ?? text.length);
+    const row = range.getClientRects()[0];
+    if (!row) return;
+    const padding = parseFloat(getComputedStyle(sourceText).paddingTop);
+    // Scroll only the source viewport. Moving an ancestor would disturb the rendered position.
+    sourceText.scrollTop += row.top - sourceText.getBoundingClientRect().top - sourceText.clientTop - padding;
+    syncedLine = line;
+  }
+  function savePosition(preferred, force = false) {
     if (preview.hidden || scroll.hidden || !blocks?.length) return;
     const top = readingTop();
-    let index = blocks.findIndex(block => block.getBoundingClientRect().bottom > top);
-    if (index < 0) index = blocks.length - 1;
-    localStorage.setItem(positionKey, JSON.stringify([index, Math.round(top - blocks[index].getBoundingClientRect().top)]));
+    const block = preferred || firstVisible(blocks, top);
+    const offset = Math.round(top - block.getBoundingClientRect().top);
+    localStorage.setItem(positionKey, JSON.stringify([blocks.indexOf(block), offset]));
+    trackedScrollTop = scroll.scrollTop;
+    readingBlock = block;
+    synchronizeSource(block, force);
+  }
+  function rememberPosition() {
+    savePosition(scroll.scrollTop === trackedScrollTop ? readingBlock : undefined);
   }
   function restorePosition() {
     scroll.scrollTop = 0;
     const value = localStorage.getItem(positionKey);
-    if (!value) return;
+    let block;
     try {
-      const [index, offset] = JSON.parse(value);
-      if (blocks[index] && Number.isFinite(offset)) align(blocks[index], offset);
+      const [index, offset] = value ? JSON.parse(value) : [];
+      if (Number.isInteger(index) && blocks[index] && Number.isFinite(offset)) {
+        block = blocks[index];
+        align(block, offset);
+      }
     } catch { /* Ignore a position stored by an older reader. */ }
+    savePosition(block, true);
   }
-  scroll.addEventListener("scroll", savePosition, { passive: true });
+  scroll.addEventListener("scroll", () => {
+    if (scroll.scrollTop !== trackedScrollTop) savePosition();
+  }, { passive: true });
   zoom.addEventListener("change", () => {
-    savePosition();
+    rememberPosition();
     localStorage.setItem(zoomKey, zoom.value);
     applyZoom();
     restorePosition();
@@ -129,12 +165,17 @@ export function openFileReader(doc, {
     if (!heading) return;
     align(heading);
     heading.focus({ preventScroll: true });
-    savePosition();
+    savePosition(heading, true);
   });
+  function showSource(visible) {
+    source.hidden = !visible;
+    sourceToggle.setAttribute("aria-pressed", String(visible));
+  }
   sourceToggle.onclick = () => {
-    savePosition();
-    source.hidden = !source.hidden;
-    sourceToggle.setAttribute("aria-pressed", String(!source.hidden));
+    rememberPosition();
+    sideBySide = source.hidden;
+    sessionStorage.setItem(sideBySideKey, String(sideBySide));
+    showSource(sideBySide);
     more.open = false;
     restorePosition();
     preview.focus({ preventScroll: true });
@@ -199,14 +240,15 @@ export function openFileReader(doc, {
     for (const action of more.querySelectorAll('[data-act="files.assign"],[data-act="files.distribute"],[data-act="files.export-docx"]'))
       action.hidden = index !== -1;
     sourceToggle.hidden = !isMarkdown;
-    if (!isMarkdown) {
-      source.hidden = true;
-      sourceToggle.setAttribute("aria-pressed", "false");
-    }
+    showSource(isMarkdown && sideBySide);
     sourceText.textContent = isMarkdown ? target.text : "";
+    lineStarts = isMarkdown ? [0, ...Array.from(target.text.matchAll(/\n/g), match => match.index + 1)] : [];
     if (!target.text) preview.textContent = "这个文件没有正文。";
-    else if (isMarkdown) preview.replaceChildren(markdownPreview(target.text.replace(/^\uFEFF/, ""), table, undefined, true));
-    else {
+    else if (isMarkdown) {
+      const article = markdownPreview(target.text.replace(/^\uFEFF/, ""), table, undefined, true,
+        (element, line) => sourceLines.set(element, line));
+      preview.replaceChildren(article);
+    } else {
       // Keep generated HTML, scripts and SVG inert in the reading pane.
       const raw = document.createElement("pre");
       raw.textContent = target.text;
@@ -232,7 +274,7 @@ export function openFileReader(doc, {
       select.value = String(target.fileIndex);
       return;
     }
-    savePosition();
+    rememberPosition();
     display(next);
   });
   display(start);
