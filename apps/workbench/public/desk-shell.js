@@ -106,7 +106,7 @@ export function createShell({
           desc =
             m?.body ||
             S().assistants.find((a) => a.id === c.assistantId)?.role ||
-            "频道";
+            (c.team ? "协作群 · " + c.team.assistants.length + " 位助手" : "频道");
         return (
           '<button class="desk-room room ' +
           (c.id === selected ? "selected" : "") +

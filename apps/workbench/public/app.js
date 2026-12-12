@@ -724,7 +724,7 @@ function chatView() {
       ? (returnChannel || !visibleMessages.length
         ? "用一句话告诉" + esc(a.name) + "你想做什么…"
         : "问问职责、说「找回上周那份方案」，或交给" + esc(a.name) + "一件事…")
-      : "写消息，或 @助手名 派活…") +
+      : r.team ? "发送需求后可分工协作，或 @ 一位群内助手…" : "写消息，或 @助手名 派活…") +
     '">' +
     esc(drafts.get(r.id) || "") +
     '</textarea><div id="draftMentions" class="checks" aria-label="提及助手" hidden></div><div class="composefoot">' +
@@ -1497,6 +1497,7 @@ function goRoom(id) {
   holdUnread = "";
   messageView().visit = null;
   if (id !== roomId) messageView().thread = null;
+  if (S().channels.find(c => c.id === id)?.team) messageView().filter = "all";
   messageView().page = "room";
   if (
     readerPrefs(S().channels.find((c) => c.id === id) || {}, messageReader())
