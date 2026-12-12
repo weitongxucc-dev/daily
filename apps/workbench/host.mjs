@@ -48,6 +48,7 @@ import { pumpReviewWrites, reviewWriteCommand, reviewWriteItem, reviewWriteOpera
 import { budgetUsed, DiagnosticBudgetStop, reserveDiagnostic, runDiagnostic } from "./diagnostic-provider.mjs";
 import { failureNotice, originalReplyFailed } from "./public/agent-turn.js";
 import { effectiveFieldActions } from "./public/assistant-profile.js";
+import { documentTarget } from "./public/document-target.js";
 import {
   importExternalSessions,
   scanExternalSessions,
@@ -572,6 +573,7 @@ const assets = new Map([
     "conversation.css",
     "document-reader.css",
     "document-reader.js",
+    "document-target.js",
     "writing-review.js",
     "upload-reader.js",
     "draft-editor.js",
@@ -1410,18 +1412,22 @@ async function handle(req, res, paired = false) {
     }
     if (req.method === "GET" && path.startsWith("/files/")) {
       const [, , key, index] = path.split("/");
-      const d = visibleSpaces.flatMap((s) => s.docs).find((d) => d.id === key);
-      if (!d) return json(res, 404, { error: "资料不存在" });
+      const params = new URL(req.url, "http://localhost").searchParams;
+      const d = visibleSpaces.filter((s) => !params.has("space") || s.id === params.get("space"))
+        .flatMap((s) => s.docs).find((d) => d.id === key);
+      if (!d || d.deletedAt) return json(res, 404, { error: "资料不存在" });
+      const target = documentTarget(d, index === undefined ? -1 : /^\d+$/.test(index) ? Number(index) : NaN);
+      if (!target) return json(res, 404, { error: "没有此文件" });
+      if (params.has("revision") && params.get("revision") !== String(target.revision))
+        return json(res, 409, { error: "稿次已变化，请重新打开后下载" });
       if (index !== undefined) {
-        const f = /^\d+$/.test(index) && d.files?.[Number(index)];
-        if (!f) return json(res, 404, { error: "没有此文件" });
         res.writeHead(200, {
           "content-type": "application/octet-stream",
           "Content-Disposition":
             "attachment; filename*=UTF-8''" +
-            encodeURIComponent(f.path.split("/").at(-1)),
+            encodeURIComponent(target.path.split(/[\\/]/).at(-1)),
         });
-        return res.end(f.text);
+        return res.end(target.text);
       }
       res.writeHead(200, {
         "Content-Type": "text/markdown; charset=utf-8",
@@ -1429,7 +1435,7 @@ async function handle(req, res, paired = false) {
           "attachment; filename*=UTF-8''" +
           encodeURIComponent(d.title.replace(/\.(md|markdown)$/i, "").slice(0, 70) + ".md"),
       });
-      return res.end(d.body);
+      return res.end(target.text);
     }
     if (
       req.method === "GET" &&
