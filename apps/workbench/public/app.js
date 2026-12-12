@@ -125,6 +125,7 @@ const engineNames = {
   codex: "Codex",
   claude: "Claude Code",
   kimi: "Kimi Code",
+  openai: "第三方模型",
   local: "本地归档",
 };
 function initialPlace() {

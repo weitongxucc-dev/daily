@@ -30,7 +30,7 @@ function addNetworkFields(add, state, space) {
 }
 
 // Only register destinations backed by a control or a readable value in the workbench.
-export function settingFields(state, space, hasIsland) {
+export function settingFields(state, space, hasIsland, hasProviders) {
   const fields = [];
   function add(section, scope, label, aliases, action, target, id = "") {
     fields.push({ section, scope, label, aliases, action, target, id });
@@ -62,6 +62,9 @@ export function settingFields(state, space, hasIsland) {
   add("键盘快捷键", "全局", "键盘快捷键", "热键 快捷方式 shortcut", "key-help", "dl");
   addNetworkFields(add, state, space);
   if (state.localClient) {
+    if (hasProviders && state.actorRole === "owner")
+      add("模型供应商", "空间", "管理模型供应商", "DeepSeek API 密钥 模型目录 第三方 接入",
+        "ops.providers", '[data-act="ops.providers-new"]');
     add(appearance, "本机", "本机引擎状态", "安装 检测 CLI", "appearance", "[data-engine-status]");
     add("邀请码与有效期", "全局", "兑换邀请码", "激活码", "license.open", '[name="code"]');
     add(usage, "空间", "模型费率", "价格 单价 定价", "usage.rates", '[data-act="usage.editRate"]');
@@ -95,7 +98,7 @@ export function matchSettings(fields, query) {
 
 export function settingsNavigation({ state, space, modal, run, home, esc, btn, toast }) {
   const dialog = document.getElementById("dialog");
-  const fields = () => settingFields(state(), space(), Boolean(window.dailyIslandSettings));
+  const fields = () => settingFields(state(), space(), Boolean(window.dailyIslandSettings), Boolean(window.dailyDesktopKeys?.providerSettings));
   const currentQuery = () => dialog.open ? dialog.querySelector("#settingsQuery")?.value || "" : "";
   async function openField(row) {
     const allowed = fields().some(field =>

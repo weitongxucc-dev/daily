@@ -44,7 +44,9 @@ import {
   id,
   now,
 } from "./model.mjs";
-import { execute, availability } from "./engines.mjs";
+import { execute, availability, promptFor } from "./engines.mjs";
+import { modelProviders, ProviderError } from "./model-providers.mjs";
+import providerVault from "./provider-vault.cjs";
 import { pumpReviewWrites, reviewWriteCommand, reviewWriteItem, reviewWriteOperations } from "./review-write.mjs";
 import { budgetUsed, DiagnosticBudgetStop, reserveDiagnostic, runDiagnostic } from "./diagnostic-provider.mjs";
 import { failureNotice, originalReplyFailed } from "./public/agent-turn.js";
@@ -112,6 +114,17 @@ const file = join(folder, "workspace.json");
 let state, license, site, pairing, islandDropKey, network;
 const clients = new Set();
 const running = new Map();
+const providers = modelProviders({
+  folder, state: () => state, change, devices: space => pairing?.list(space) || [],
+  canExecute: () => license.requireExecution(),
+});
+function recheckProviderRuns() {
+  for (const runner of running.values()) {
+    if (!runner.provider || runner.signal.aborted) continue;
+    try { providers.resolve(...runner.provider); }
+    catch (error) { runner.abort(error); }
+  }
+}
 let transcription;
 function persist(next) {
   next.revision++;
@@ -123,6 +136,7 @@ function persist(next) {
   });
   renameSync(temp, file);
   state = next;
+  recheckProviderRuns();
   network?.recheck();
   for (const res of clients) res.write("data: " + next.revision + "\n\n");
 }
@@ -191,6 +205,10 @@ async function run(sid, tid, pendingItem, reviewId) {
     });
     running.set(tid, controller);
     const t = structuredClone(find(find(state.spaces, sid).tasks, tid));
+    if (t.modelSelection) {
+      controller.provider = [sid, t.modelSelection];
+      providers.resolve(...controller.provider);
+    }
     const annotation = t.annotationReview && annotationInput(s, t);
     if (annotation) t.annotationInput = { note: annotation.row.note, quote: annotation.quote };
     if (t.reviewId || t.chatAttachments) {
@@ -216,7 +234,7 @@ async function run(sid, tid, pendingItem, reviewId) {
     const permitted = effectiveFieldActions(s, t);
     t.collectionAllowed = !t.privateOwner && !t.comparisonOf && permitted.includes("collect");
     t.graphProposalsAllowed = !t.privateOwner && !t.comparisonOf && permitted.includes("propose");
-    if (!t.diagnostic && !originalsOnly && !t.writing && !annotation) await augmentTask(t, controller.signal);
+    if (!t.modelSelection && !t.diagnostic && !originalsOnly && !t.writing && !annotation) await augmentTask(t, controller.signal);
     const evidenceBot = s.assistants.some((a) => a.id === t.assistant && a.marketRole === "fde-evidence");
     if ((originalsOnly || loop || evidenceBot || t.delegatedItem) && t.engine !== "local")
       await hydrateEvidenceInputs(folder, s, t, controller.signal);
@@ -273,7 +291,7 @@ async function run(sid, tid, pendingItem, reviewId) {
           res.write("event: answer\ndata: update\n\n");
       }, 90);
     }
-    let body, budgetStopped = false,
+    let body, actualModel, budgetStopped = false,
       measured = false,
       engineCompleted = false;
     const rates = find(state.spaces, sid).usageRates || [];
@@ -297,7 +315,15 @@ async function run(sid, tid, pendingItem, reviewId) {
         });
         t.inputs.push({ title: receipt.name + " · MCP 回执", body: receipt.text });
       }
-      body = t.diagnostic ? await runDiagnostic(t, previous, controller.signal,
+      if (t.modelSelection) {
+        const receipt = await providers.run(sid, t.modelSelection, promptFor(t, previous), controller.signal);
+        actualModel = receipt.actualModel;
+        metering(current => updateMeasurement(current, epoch, {
+          model: actualModel || "", input: receipt.input, output: receipt.output, fromResponse: Boolean(actualModel),
+        }, rates));
+        body = receipt.answer;
+        onText(body);
+      } else body = t.diagnostic ? await runDiagnostic(t, previous, controller.signal,
         (input) => metering((current) => reserveDiagnostic(current, epoch, input)),
         (reading) => metering((current) => {
           Object.assign(current.diagnosticRuns.find((r) => r.epoch === epoch), reading);
@@ -354,7 +380,8 @@ async function run(sid, tid, pendingItem, reviewId) {
       finishRun(sid, tid, epoch, (space, task) => finishAnnotation(space, task, body));
       return;
     }
-    const usedModel = { model: t.model || "", effort: t.effort || "" };
+    const usedModel = { model: t.modelSelection ? actualModel || "" : t.model || "", effort: t.effort || "",
+      ...(t.modelSelection && { configuredModel: t.model, providerId: t.modelSelection.providerId }) };
     const changes = t.writing && readChanges(t.writing,body);
     if (changes) body = changes.length ? "有 "+changes.length+" 条修改建议，原文未变。" : "这一段没有需要改动的句子。";
     let decision;
@@ -447,7 +474,7 @@ async function run(sid, tid, pendingItem, reviewId) {
     }
     finishRun(sid, tid, epoch, (s, t) => {
       const stopped = e instanceof DiagnosticBudgetStop;
-      let notice = stopped || (t.diagnostic && /^诊断/.test(e.message)) ? e.message : failureNotice(e.message);
+      let notice = stopped || e instanceof ProviderError || (t.diagnostic && /^诊断/.test(e.message)) ? e.message : failureNotice(e.message);
       if (t.annotationReview) {
         try { annotationInput(s, t); }
         catch { t.annotationStale = true; }
@@ -586,6 +613,7 @@ const assets = new Map([
     "conversation.css",
     "document-reader.css",
     "document-reader.js",
+    "provider-settings.js",
     "document-target.js",
     "writing-review.js",
     "document-annotations.js",
@@ -781,6 +809,9 @@ function applyHostCommand(currentActor, op, params, requestId, guard) {
   delete params.actorId;
   delete params.actorName;
   delete params.sourceMessage;
+  delete params.providerBindings;
+  delete params.providerDefault;
+  delete params.providerDevice;
   check(
     typeof requestId === "string" && /^[a-zA-Z0-9-]{8,80}$/.test(requestId),
     "缺少有效请求编号",
@@ -802,6 +833,38 @@ function applyHostCommand(currentActor, op, params, requestId, guard) {
     return { id: cached.result, revision: state.revision };
   }
   guard?.();
+  if (params.modelSelection !== undefined || params.modelSelections !== undefined) {
+    const space = find(state.spaces, params.space);
+    check(["message.post", "task.create", "message.handoff", "team.confirm"].includes(op), "请在新消息或派单中选择模型");
+    const room = find(space.channels, params.channel);
+    if (params.modelSelection !== undefined)
+      params.providerDefault = providers.bind(space, currentActor, params.modelSelection);
+    if (params.modelSelections !== undefined) {
+      check(params.modelSelections && typeof params.modelSelections === "object" &&
+        !Array.isArray(params.modelSelections) && params.modelSelection === undefined, "请按助手指定模型");
+      params.providerBindings = Object.fromEntries(Object.entries(params.modelSelections).map(([assistant, selection]) => {
+        find(space.assistants, assistant);
+        check((!room.assistantId || room.assistantId === assistant) && (!room.team || room.team.assistants.includes(assistant)),
+          "此助手未参与对话");
+        return [assistant, providers.bind(space, currentActor, selection)];
+      }));
+    }
+  }
+  if (["task.resume", "task.revise", "session.enqueue", "session.jump", "session.useTranscript",
+    "session.holdQueue", "task.note", "task.answer", "task.handoff", "team.retry"].includes(op)) {
+    const space = find(state.spaces, params.space);
+    const run = op === "team.retry" && space.channels.find(room => room.id === params.channel)
+      ?.messages.find(row => row.id === params.id)?.teamRun;
+    const taskId = run ? run.steps.find(step => step.key === params.step)?.task : params.id;
+    const task = space.tasks.find(t => t.id === taskId);
+    if (task?.modelSelection) {
+      if (task.modelSelection.actorId !== currentActor.id ||
+          task.modelSelection.deviceId !== (currentActor.providerDevice || null))
+        throw new ProviderError("provider_configuration", "请在原设备继续，或在新消息中重新选择模型", 403);
+      providers.bind(space, currentActor, task.modelSelection);
+      providers.resolve(params.space, task.modelSelection);
+    }
+  }
   if (op === "doc.cancelTranscription") {
     check(transcription && params.job && transcription.job === params.job && transcription.space === params.space &&
       transcription.id === params.id, "本次转写已经结束");
@@ -811,6 +874,7 @@ function applyHostCommand(currentActor, op, params, requestId, guard) {
   if (op === "doc.transcribe") return transcribeDocument(currentActor, params, requestId, signature);
   params.actorId = currentActor.id;
   params.actorName = currentActor.name;
+  params.providerDevice = currentActor.providerDevice || null;
   const result = change((next) => {
     let key;
     if (op.startsWith("annotation.")) {
@@ -1042,6 +1106,14 @@ async function handle(req, res, paired = false) {
     const url = new URL(req.url, "http://localhost");
     const path = url.pathname;
     const actor = identity(state, paired);
+    if (path === "/api/provider-settings" && req.method === "POST") {
+      const key = req.headers["x-daily-provider"];
+      const expected = providerVault.providerBridgeKey(islandDropKey);
+      if (!actor.local || typeof key !== "string" || !/^[a-f0-9]{64}$/.test(key) ||
+          !timingSafeEqual(Buffer.from(key), Buffer.from(expected)))
+        return json(res, 403, { error: "请在宿主电脑的桌面设置管理模型供应商" });
+      return json(res, 200, { value: await providers.settings(actor, await readJson(req, 16384)) });
+    }
     if (path === "/client-copy.css" && req.method === "GET") {
       res.writeHead(200, { "Content-Type": "text/css" });
       return res.end(readFileSync(join(root, "public/client-copy.css")));
@@ -1267,6 +1339,7 @@ async function handle(req, res, paired = false) {
       );
       const options = await readJson(req, 4096);
       check(pairing?.revoke(options.space, options.id), "设备已断开或不存在");
+      recheckProviderRuns();
       return json(res, 200, { revoked: true });
     }
     if (req.method === "GET" && assets.has(path)) {
@@ -1361,6 +1434,7 @@ async function handle(req, res, paired = false) {
           const canReviewPublications = ["owner", "admin"].includes(actor.role);
           return {
             ...shared,
+            modelCatalog: providers.catalog(s, actor),
             network: network.overview(s, actor),
             ...(paired ? { tasks: shared.tasks.map(sessionReferenceForPeer) } : {}),
             connectors: actor.local ? s.connectors || [] : [],
@@ -1473,7 +1547,7 @@ async function handle(req, res, paired = false) {
     );
     const { op, params = {}, requestId } = await readJson(req, 1800000);
     if (op === "mesh.release") await network.checkRelease(identity(state, paired), params);
-    return json(res, 200, await applyHostCommand(identity(state, paired), op, params, requestId));
+    return json(res, 200, await applyHostCommand({ ...identity(state, paired), providerDevice: paired?.id }, op, params, requestId));
   } catch (e) {
     if (paired?.clientLink && !res.headersSent) {
       res.writeHead(e.httpStatus || 400, { "Content-Type": "text/plain; charset=utf-8" });

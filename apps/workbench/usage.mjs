@@ -1,4 +1,5 @@
 const engines = new Set(["codex", "claude", "kimi", "llamacpp"]);
+const metered = engine => engines.has(engine) || engine === "openai";
 const currencies = new Set(["CNY", "USD"]);
 const token = (n) => Number.isSafeInteger(n) && n >= 0;
 function price(value) {
@@ -43,7 +44,7 @@ function pickRate(rates, engine, model) {
   );
 }
 export function startMeasurement(task, rates, at = new Date().toISOString()) {
-  if (!engines.has(task.engine)) return;
+  if (!metered(task.engine)) return;
   (task.usage ??= []).push({
     epoch: task.epoch,
     started: at,
@@ -83,7 +84,7 @@ export function endMeasurement(task, epoch, status) {
   }
 }
 export function recoverMeasurements(task) {
-  if (!engines.has(task.engine)) return;
+  if (!metered(task.engine)) return;
   if (!task.usage) {
     task.usage = [];
     for (const event of task.events || []) {
