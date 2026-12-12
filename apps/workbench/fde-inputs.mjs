@@ -118,11 +118,15 @@ export function originalPrompt(input, index) {
 }
 export function citedDelivery(body, inputs) {
   const citations = [];
-  const text = body.replace(/【出处([1-9]\d{0,3})\.([1-9]\d{0,5})】/g, (token, i, j) => {
+  // Some providers echo the location inside the bracket. Accept it only
+  // when both indices and the extra locator match the frozen original.
+  const text = body.replace(/【出处([1-9]\d{0,3})\.([1-9]\d{0,5})(?:\.([^】\r\n]{1,128}))?】/g, (token, i, j, locator) => {
     const input = inputs[Number(i) - 1];
     const original = input?.original;
     const entry = original?.entries[Number(j) - 1];
     if (!entry) return "〔出处未核实〕";
+    const location = entry.sheet ? entry.sheet + "!" + entry.cell : entry.stamp;
+    if (locator !== undefined && locator !== location) return "〔出处未核实〕";
     if (!citations.some(c => c.doc === input.id && c.entry === Number(j) - 1)) {
       citations.push({ ...entry, doc: input.id, entry: Number(j) - 1, title: input.title,
         kind: original.kind, sha: original.sha, revision: input.revision });

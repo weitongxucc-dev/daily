@@ -225,3 +225,15 @@ test("原件引文只接受当次审查的时间点和工作表坐标，后改�
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("模型把时间或单元格写入引文时，双重核对本轮编号和位置", () => {
+  const inputs = [
+    {id:"a", title:"访谈", revision:2, original:{kind:"audio",entries:[{stamp:"00:09.000",seconds:9}]}},
+    {id:"b", title:"表格", revision:1, original:{kind:"sheet",entries:[{sheet:"记录",cell:"B2"}]}}
+  ];
+  const ok = citedDelivery("【出处1.1.00:09.000】【出处1.1】【出处2.1.记录!B2】", inputs);
+  assert.deepEqual(ok.citations.map(c=>c.doc), ["a","b"]);
+  const bad = citedDelivery("【出处1.1.00:08.000】【出处2.1.记录!C2】【出处3.1.记录!B2】", inputs);
+  assert.deepEqual(bad.citations, []);
+  assert.equal(bad.text, "〔出处未核实〕".repeat(3));
+});
