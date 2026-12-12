@@ -1,0 +1,56 @@
+@media screen {
+  #dialog:has(#documentReaderActions) {
+    width: min(94vw, 65rem);
+    max-width: 94vw;
+    max-height: 90dvh;
+    padding: 0 clamp(1rem, 3.5vw, 3rem) 1.25rem;
+  }
+  #modalForm:has(#documentReaderActions) > header {
+    padding-top: 1.25rem;
+    margin-bottom: .625rem;
+  }
+  #modalForm:has(#documentReaderActions) #dialogTitle {
+    overflow-wrap: anywhere;
+    font-size: 1.125rem;
+  }
+  #documentReaderActions {
+    position: sticky;
+    top: 0;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .625rem;
+    padding-block: .75rem;
+    background: var(--paper);
+    border-bottom: 1px solid var(--border);
+  }
+  #documentReaderActions label { margin: 0; color: var(--mute); }
+  #documentReaderActions select { flex: 1 1 13rem; width: auto; min-width: 0; max-width: 100%; }
+  #documentReaderActions [hidden], .reader-source[hidden] { display: none; }
+  #documentReaderActions + #documentPreview {
+    padding: 1.75rem 0;
+    max-width: 48rem;
+    margin-inline: auto;
+    overflow-wrap: anywhere;
+    scroll-margin-top: 5rem;
+  }
+  #documentReaderActions + #documentPreview .markdownPreview {
+    overflow: visible;
+    max-height: none;
+    font-size: 1rem;
+    line-height: 1.85;
+  }
+  #documentReaderActions + #documentPreview :is(h2, h3) { font-size: 1.25em; }
+  #documentReaderActions + #documentPreview h2 { font-size: 1.5em; }
+  #documentPreview :is(.bubble-table, pre) { max-width: 100%; overflow: auto; }
+  #documentPreview table { border-collapse: collapse; }
+  #documentPreview :is(th, td) { text-align: left; padding: .375rem .75rem; border: 1px solid var(--border); }
+  :is(.reader-source, .reader-controls) { padding-block: .75rem; border-top: 1px solid var(--border); }
+  :is(.reader-source, .reader-controls) summary { cursor: pointer; color: var(--mute); }
+  .reader-controls[open] summary { margin-bottom: .75rem; }
+  .reader-controls footer { flex-wrap: wrap; }
+}
+@media print {
+  #documentReaderActions { display: none; }
+  #documentPreview .markdownPreview { max-height: none; overflow: visible; }
+}

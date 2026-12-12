@@ -94,6 +94,7 @@ import {
   requireTranscriptRevision, saveRecognizedTranscript, saveTranscript,
 } from "./fde-inputs.mjs";
 import { transcribeLocally } from "./local-asr.mjs";
+import { readUploadPreview } from "./upload-preview.mjs";
 import { advanceTeams, summarizeTeam, checkedResponseTimes } from "./team-runs.mjs";
 import { createLicense } from "./license.mjs";
 import { turnIslandState, validQuickAnswer } from "./turn-island-state.mjs";
@@ -542,7 +543,12 @@ const assets = new Map([
     "session-study.js",
     "agent-turn.js",
     "chat-activity.js",
+    "message-tools.js",
     "conversation.css",
+    "document-reader.css",
+    "document-reader.js",
+    "upload-reader.js",
+    "draft-editor.js",
     "assistant-profile.js",
     "agent-turn.css",
     "session-capture.js",
@@ -1142,6 +1148,19 @@ async function handle(req, res, paired = false) {
       change((next) => find(next.spaces, s.id).docs.unshift(d));
       return json(res, 201, { id: d.id });
     }
+    if (req.method === "GET" && path === "/api/upload-preview") {
+      const space = find(visibleSpaces, url.searchParams.get("space"));
+      const doc = find(space.docs, url.searchParams.get("doc"));
+      const sha = url.searchParams.get("sha");
+      check(!doc.deletedAt && doc.blob?.sha === sha, "附件已变更，请重新打开");
+      const preview = await readUploadPreview(folder, doc);
+      // A member may lose access to this group while a local parser is running.
+      const current = identity(state, paired);
+      const latest = scopedSpace(find(state.spaces, space.id), current.id);
+      const visible = find(latest.docs, doc.id);
+      check(!visible.deletedAt && visible.blob?.sha === sha, "附件已变更，请重新打开");
+      return json(res, 200, preview);
+    }
     if (req.method === "GET" && path === "/api/workbook") {
       const s = find(visibleSpaces, url.searchParams.get("space"));
       const doc = find(s.docs, url.searchParams.get("doc"));
@@ -1374,7 +1393,7 @@ async function handle(req, res, paired = false) {
         "Content-Type": "text/markdown; charset=utf-8",
         "Content-Disposition":
           "attachment; filename*=UTF-8''" +
-          encodeURIComponent(d.title.slice(0, 70) + ".md"),
+          encodeURIComponent(d.title.replace(/\.(md|markdown)$/i, "").slice(0, 70) + ".md"),
       });
       return res.end(d.body);
     }

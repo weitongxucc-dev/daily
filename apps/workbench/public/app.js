@@ -1,3 +1,7 @@
+import { editDraft } from "./draft-editor.js";
+import { mountUpload } from "./upload-reader.js";
+import { documentTitle, openFileReader } from "./document-reader.js";
+import { messageTools } from "./message-tools.js";
 import { plainReceipt } from "./messages.js";
 import { chatActivity } from "./chat-activity.js";
 import { teamMembers } from "./team-members.js";
@@ -21,7 +25,6 @@ import {
   stickerImage,
   unreadCount,
   inboxEntries,
-  reactionChoices,
   isOwn,
   channelHandoff,
   roomThreads,
@@ -75,6 +78,14 @@ const art = {
   folder: "M3 6h7l2 2h9v12H3z",
   globe: "M12 3a9 9 0 1 0 .01 0 M3 12h18 M12 3q-8 9 0 18 8-9 0-18",
   book: "M3 4h7l2 2 2-2h7v15h-7l-2 2-2-2H3z",
+  thumb: "M7 10H3v11h4V10l5-8c2 0 3 1 2 5l-.5 2H19a2 2 0 0 1 2 2l-2 8a2 2 0 0 1-2 2H7",
+  forward: "M14 4l7 7-7 7v-4c-5 0-8 1-11 5 0-7 3-11 11-11z",
+  copy: "M8 8h12v13H8z M15 5V3H3v13h2",
+  star: "M12 3l3 6 6 1-4.5 4.5 1 6-5.5-3-5.5 3 1-6L3 10l6-1z",
+  unread: "M11 5H3v14h18V12 M3 6l9 7 3-2 M18 3a3 3 0 1 0 .01 0",
+  multi: "M9 4h12M9 12h12M9 20h12M2 4l1 1 3-3M2 12l1 1 3-3M2 20l1 1 3-3",
+  trash: "M3 6h18M9 3h6M5 6l1 15h12l1-15M10 10v7M14 10v7",
+  edit: "M4 15L16 3l5 5L9 20l-6 1zM13 6l5 5",
   bolt: "M14 2 4 14h7l-1 8L21 9h-8z",
   reply: "m9 6-6 6 6 6 M4 12h10q5 0 6 5",
   out: "M13 4h7v7 M20 4l-9 9 M10 5H4v15h15v-6",
@@ -559,6 +570,8 @@ function assignedTo(m) {
   if (!m.task || m.withdrawn) return [];
   return S().tasks.filter(t => t.channel === room().id && !t.teamOrigin && (t.origin === m.id || t.id === m.task));
 }
+const toolsUI = messageTools({esc,icon,ib,button,reader:messageReader,getSpace:S,getRoom:room,
+  canWrite:()=>state.actorRole !== "viewer"});
 function message(m, previous, topics) {
   if (plainReceipt(m))
     return '<article id="msg-' + esc(m.id) + '" class="message chat-receipt" aria-hidden="true"></article>';
@@ -582,14 +595,7 @@ function message(m, previous, topics) {
     "</time>" +
     (m.editedAt ? "<small>已编辑</small>" : "") +
     (m.resolved ? '<small class="msgresolved">已解决</small>' : "") +
-    (!m.withdrawn ? '<div class="msgtools" role="group" aria-label="消息快捷操作">' +
-      (state.actorRole !== "viewer"
-        ? button("👍 赞", "mail.react", m.id + ":👍", "textbtn") +
-          ib("reply", "引用回复", "reply", m.id)
-        : "") +
-      ib("chat", "在话题中回复", "thread", m.id) +
-      ib("more", "更多", "mail.message", m.id) +
-      "</div>" : "") +
+    toolsUI.actions(m) +
     "</div>" +
     (parent && !(m.teamSummary || runFromSameGroup(parent, m)) && !((parent === previous && (m.quickReply || parent.answered || (r.assistantId && !delivery && !m.authorId))) || m.answered)
       ? button(
@@ -628,16 +634,7 @@ function message(m, previous, topics) {
       "channel-handoff", m.id, "contextchip") : "") +
     teamActions.card(r,m) +
     planning.messageLink(r, m, true) +
-    Object.entries(m.reactions || {})
-      .map(([emoji, users]) =>
-        button(
-          esc(emoji) + " " + users.length,
-          "mail.react",
-          m.id + ":" + emoji,
-          "reaction " + (users.includes(messageReader()) ? "mine" : ""),
-        ),
-      )
-      .join("") +
+    toolsUI.chips(m) +
     "</div></article>"
   );
 }
@@ -1209,7 +1206,7 @@ function attachmentStatus(d) {
 }
 function deliveryCard(d) {
   return attachmentStatus(d) + button(icon("docs") + '<span><small>本轮交付 · 第 ' + Number(d.version) +
-    ' 稿</small><strong>' + esc(d.title) + '</strong></span>' +
+    ' 稿</small><strong>' + esc(documentTitle(d)) + '</strong></span>' +
     (d.files?.length ? '<small>' + d.files.length + ' 个文件</small>' : "") +
     icon("arrow"), "doc", d.id, "version delivery-link");
 }
@@ -1421,6 +1418,7 @@ const library = createLibrary({
 const reviewDock = createReview({ modal, toast, openDoc, getSpace: S });
 function render() {
   if (!state) return;
+
   const active = document.activeElement,
     focus = active?.id,
     sel = active?.selectionStart,
@@ -1496,6 +1494,7 @@ function render() {
     $("#inspect").append(section);
   }
   renderThreadDock();
+  toolsUI.refresh();
   bubbleObserver.disconnect();
   for (const body of document.querySelectorAll(".bubble-frame > .markdownPreview"))
     bubbleObserver.observe(body);
@@ -1627,14 +1626,15 @@ function openDoc(id, recordingTask = "") {
             tag +
             ">"
           : "";
-    return modal(
+    modal(
       d.title,
       "<small>" +
-        esc(mime) +
+        esc(({docx:"Word 文档",xlsx:"Excel 工作簿",pdf:"PDF 文档",md:"Markdown",txt:"文本文件",
+          markdown:"Markdown",tsv:"表格文本",csv:"表格文本"})[d.title.split(".").pop().toLowerCase()] || mime) +
         " · " +
         (d.blob.size / 1024).toFixed(1) +
         " KiB</small>" +
-        preview +
+        (tag ? preview : '<div id="uploadPreview"></div>') +
         (tag === "audio" ? (d.original ? '<details><summary>时间戳转录 · ' +
           (d.original.source === "faster-whisper" ? "本地转写" : "手动转录") + ' v' + d.revision + '</summary><p class="prose">' +
           esc(d.original.entries.map((entry) => entry.stamp + (entry.endStamp ? " – " + entry.endStamp : "") +
@@ -1646,33 +1646,17 @@ function openDoc(id, recordingTask = "") {
         src +
         '?download" download>下载原文件</a></footer>',
     );
+    if (!tag) void mountUpload(d, S().id, $("#uploadPreview"));
+    return;
   }
 
   const t = d.task && findTask(d.task),
     previous = t && d.version > 1 ? doc(t.versions[d.version - 2]) : null;
-  modal(
-    d.title,
-    '<div class="docmeta">' +
+  const meta =
       (d.task ? "第 " + d.version + " 稿 · " : "") +
       date(d.created) +
-      (d.commit ? " · " + esc(d.commit.slice(0, 8)) : "") +
-      '</div><div id="documentPreview"></div><details><summary>Markdown 源文</summary><pre class="docbody">' +
-      esc(d.body) +
-      "</pre></details>" +
-      (d.files || [])
-        .map(
-          (f, i) =>
-            "<details><summary>" +
-            esc(f.path) +
-            '</summary><pre class="docbody">' +
-            esc(f.text) +
-            '</pre><a href="/files/' +
-            d.id +
-            "/" +
-            i +
-            '" download>下载文件</a></details>',
-        )
-        .join("") +
+      (d.commit ? " · " + esc(d.commit.slice(0, 8)) : "");
+  const controls =
       (t
         ? button(
             previous ? "对照上一稿" : "查看首次交付差异",
@@ -1686,7 +1670,7 @@ function openDoc(id, recordingTask = "") {
       filePages.reviewControls(d) +
       '<footer><a class="btn" href="/files/' +
       d.id +
-      '" download>下载 Markdown</a>' +
+      '" download>' + (d.files?.length ? "下载交付说明" : "下载 Markdown") + "</a>" +
       (d.commit
         ? '<a class="btn" href="/bundles/' + d.id + '" download>下载 ZIP</a>'
         : "") +
@@ -1698,9 +1682,15 @@ function openDoc(id, recordingTask = "") {
       (d.privateOwner
         ? "<small>私信资料</small>"
         : button("本机发布", "publish", d.id)) +
-      "</footer>",
-  );
-  $("#documentPreview").append(markdownPreview(d.body));
+      "</footer>";
+  if (d.files?.length || /\.(?:md|markdown)$/i.test(d.title))
+    return openFileReader(d, { modal, meta, controls, canEdit: state.actorRole !== "viewer" });
+  modal(d.title,
+    '<div class="docmeta">' + meta +
+    '</div><div id="documentPreview"></div><details><summary>Markdown 源文</summary><pre class="docbody">' +
+    esc(d.body) + "</pre></details>" +
+    controls);
+  $("#documentPreview").append(markdownPreview(d.body, (_,visibleRows) => ({visibleRows})));
 }
 function handoffMessage(r, id) {
   const space = S(), entry = r.messages.find(m => m.id === id);
@@ -2244,6 +2234,7 @@ async function act(name, id) {
       return;
     case "found": {
       const [rid, mid] = id.split(":");
+      if (!forwardOriginAvailable(rid, mid)) return;
       goRoom(rid);
       jump(mid);
       return;
@@ -2267,6 +2258,31 @@ async function act(name, id) {
       const control = document.querySelector('#main .chat-question form[data-task="' + CSS.escape(id) + '"] :is(textarea,select)');
       control?.scrollIntoView({ block: "center" });
       control?.focus();
+      return;
+    }
+    case "reader.edit": {
+      const source = doc(id);
+      if (!source || state.actorRole === "viewer") return;
+      const index = $("#documentPreview")?.dataset.fileIndex;
+      const file = index ? source.files?.[Number(index)] : null;
+      const text = file ? file.text : source.body;
+      if (!text || text.length > 200000) return toast("只支持编辑 20 万字以内的正文。");
+      const space = S().id;
+      return editDraft({modal,esc,text,name:file?.path.split(/[\\/]/).at(-1) || source.title,
+        audience:source.privateOwner ? "副本保留原文的可见范围" : "副本在当前空间可见",
+        save:async (title, body) => {
+          if (S().id !== space || !doc(id)) throw Error("请重新打开原文再保存");
+          const copy = await cmd("doc.save",{space,doc:id,title,body});
+          openDoc(copy);
+        }});
+    }
+    case "thread.quote":
+    case "thread.unquote": {
+      const key = "thread-target:" + messageView().thread;
+      if (name === "thread.quote") drafts.set(key,id);
+      else drafts.delete(key);
+      renderThreadDock();
+      $("#threadReply")?.focus();
       return;
     }
     case "thread.locate":
@@ -2677,6 +2693,115 @@ async function act(name, id) {
       return;
   }
 }
+function forwardOriginAvailable(rid, mid) {
+  const original = S().channels.find(c => c.id === rid)?.messages.find(m => m.id === mid);
+  if (original && !original.withdrawn && !original.deleted) return true;
+  toast("原消息已撤回、删除或不再可见，已留在当前页面。");
+  return false;
+}
+
+function forwardDialog(space, source, id, batch) {
+  const reader = messageReader();
+  const messages = source.messages.filter(m => !m.deleted && !m.withdrawn && !plainReceipt(m));
+  const first = messages.find(m => m.id === id);
+  if (!first) return toast("消息已不再可用");
+  const scope = first.privateOwner || source.privateOwner;
+  const destinations = space.channels.filter(c => c.id !== source.id && (!scope || c.privateOwner === scope));
+  if (!destinations.length) {
+    return toast(source.team ? "群消息只在原群可见，不能转发到群外。" : "没有其他相同可见范围的对话。");
+  }
+  function destinationLabel(c) {
+    if (c.team) return "群聊 · " + c.name + "（" + c.team.members.length + " 人，" + c.team.assistants.length + " 位助手）";
+    return (c.privateOwner ? "我的私信 · " : "共享频道 · ") + c.name;
+  }
+  const filesOf = rows => [...new Set(rows.flatMap(m => [...(m.docs || []), ...(m.artifact ? [m.artifact] : [])]))];
+  const fileLabel = d => d.title + (d.version ? " · 第 " + d.version + " 稿" : " · v" + (d.revision || 1));
+  const choices = batch ? '<fieldset class="checks"><legend>按原顺序转发 2 至 20 条消息</legend>' +
+    messages.map(m => '<label><input type="checkbox" name="ids" value="' + esc(m.id) + '"' +
+      (m.id === id ? " checked" : "") + '> ' + esc(m.author) + " · " + esc(m.body.slice(0, 120)) + "</label>").join("") +
+    "</fieldset>" : "";
+  function selected(f) {
+    if (!batch) return [first];
+    const ids = new Set(f.getAll("ids"));
+    return messages.filter(m => ids.has(m.id));
+  }
+  modal(batch ? "合并转发消息" : "转发消息",
+    select("接收对话", "to", [["", "请选择接收对话"], ...destinations.map(c => [c.id, destinationLabel(c)])], "") +
+    '<p data-forward-audience aria-live="polite"></p>' + choices +
+    '<section data-forward-preview aria-label="转发预览"></section>' +
+    '<small>转发不会启动助手。撤回原消息不会删除转发的正文。附件仍引用原件。</small><p role="alert" data-form-error></p>',
+    async f => {
+      const rows = selected(f);
+      if (batch && (rows.length < 2 || rows.length > 20)) throw Error("请选择 2 至 20 条消息");
+      const target = destinations.find(c => c.id === f.get("to"));
+      if (!target || S().id !== space.id || reader !== messageReader()) throw Error("请重新确认接收对话");
+      const latest = S().channels.find(c => c.id === target.id);
+      if (!latest || destinationLabel(target) !== destinationLabel(latest) ||
+          (target.team?.revision || 0) !== (latest.team?.revision || 0))
+        throw Error("接收范围已变更，请重新选择");
+      if (filesOf(rows).some(key => {
+        const file = doc(key);
+        const original = space.docs.find(d => d.id === key);
+        return !file || !original || file.deletedAt || fileLabel(original) !== fileLabel(file) ||
+          (file.privateOwner && file.privateOwner !== target.privateOwner);
+      }))
+        throw Error("附件已变更、不可见或不能分享至所选对话，请重新核对");
+      await cmd(batch ? "message.forwardBatch" : "message.forward", {
+        channel: source.id, to: target.id, ...(batch ? { ids: rows.map(m => m.id) } : { id }),
+        forwardCheck: { teamRevision: target.team?.revision || 0, edits: rows.map(m => m.editRevision || 0) },
+      });
+      toast("已转发到" + destinationLabel(target));
+    }, "确认转发");
+  const form = $("#modalForm");
+  form.elements.to.required = true;
+  function update() {
+    const rows = selected(new FormData(form));
+    const target = destinations.find(c => c.id === form.elements.to.value);
+    form.querySelector("[data-forward-audience]").textContent = !target ? "请先核对接收范围" :
+      target.team ? "群成员可见，后续加入的成员也可查看历史。当前成员有" +
+        target.team.members.map(key => key === reader ? "我" : key === "owner" ? "空间所有者" :
+          space.members?.find(m => m.id === key)?.name || "群成员").join("、") + "。" :
+      target.privateOwner ? "这条私信仅你可见。" : "此频道对空间成员可见。";
+    const keys = filesOf(rows);
+    const files = keys.map(key => {
+      const d = space.docs.find(file => file.id === key);
+      return d && !d.deletedAt ? esc(fileLabel(d)) : "附件不可用";
+    });
+    const body = rows.map(m => (batch ? m.author + " · " + date(m.at) + "\n" : "") + m.body).join("\n\n");
+    form.querySelector("[data-forward-preview]").innerHTML =
+      "<strong>将发送 " + rows.length + " 条消息 · " + keys.length + " 份附件</strong>" +
+      (files.length ? "<ul>" + files.map(name => "<li>" + name + "</li>").join("") + "</ul>" : "") +
+      '<div class="handoff-preview">' + esc(body) + "</div>";
+    form.querySelector("footer .primary").disabled = !target || (batch && (rows.length < 2 || rows.length > 20));
+  }
+  form.addEventListener("change", update);
+  update();
+}
+
+function showMessageMenu(anchor, id) {
+  const r = room(), s = S(), reader = messageReader();
+  const m = r.messages.find(row => row.id === id);
+  if (!m || m.withdrawn || m.deleted) return;
+  const prefs = readerPrefs(r, reader);
+  const writable = state.actorRole !== "viewer";
+  const extra = (m.docs || []).map(doc).filter(stickerImage).map(image => {
+    const saved = readerPrefs(s, reader).stickers?.includes(image.id);
+    return button((saved ? "移出个人表情" : "收藏为表情") + " · " + esc(image.title),
+      saved ? "mail.stickerRemove" : "mail.stickerSave", image.id);
+  }).join("") + (writable ?
+    planning.messageLink(r, m) + button("发给会话", "mail.toSession", id) +
+    (!m.task && !m.relatedTask ? button("转为任务", "convert", id) : "") +
+    (["owner","admin"].includes(state.actorRole) && m.body && !m.privateOwner && !r.privateOwner
+      ? button("设为自动化", "mail.schedule", id) : "") +
+    (!r.privateOwner && !m.privateOwner && !r.assistantId &&
+      (reader !== "owner" || s.members?.some(person => person.role !== "viewer")) ?
+        button("请同事补充", "mail.consult", id) : "") +
+    mesh.dispatch(m) + bridges.shareButton(m) +
+    "<hr>" + button("以此创建问题", "mail.newLoop", id) + button("发给问题闭环", "mail.toLoop", id) +
+    button(m.resolved ? "重新打开" : "标为已解决", "mail.resolve", id) : "");
+  toolsUI.show(anchor,m,{saved:prefs.saved?.includes(id),owned:writable && isOwn(m,reader),extra});
+}
+
 async function mailAction(name, id) {
   const s = S(),
     r = room(),
@@ -2884,65 +3009,6 @@ async function mailAction(name, id) {
       render();
       return;
     }
-    case "mail.message": {
-      const m = msg(r.id, id),
-        saved = readerPrefs(r, reader).saved?.includes(id);
-      if (!m || m.withdrawn) return;
-      const writable = state.actorRole !== "viewer",
-        owned = writable && isOwn(m, reader);
-      modal(
-        "消息操作",
-        (writable
-          ? '<div class="reactionbar">' +
-            reactionChoices
-              .map((emoji) =>
-                button(
-                  esc(emoji),
-                  "mail.react",
-                  id + ":" + emoji,
-                  "reaction " +
-                    (m.reactions?.[emoji]?.includes(reader) ? "mine" : ""),
-                ),
-              )
-              .join("") +
-            "</div>"
-          : "") +
-          '<div class="checks">' +
-          button("复制正文", "mail.copy", id) +
-          (["owner", "admin"].includes(state.actorRole) && m.body && !m.privateOwner && !r.privateOwner
-            ? button("设为自动化", "mail.schedule", id) : "") +
-          button(saved ? "取消收藏" : "收藏消息", "mail.save", id) +
-          (m.docs || []).map(doc).filter(stickerImage).map((image) => {
-            const saved = readerPrefs(s, reader).stickers?.includes(image.id);
-            return button((saved ? "移出个人表情" : "收藏为表情") + " · " + esc(image.title),
-              saved ? "mail.stickerRemove" : "mail.stickerSave", image.id);
-          }).join("") +
-          mesh.dispatch(m) + bridges.shareButton(m) +
-          (writable
-            ? button("转发到其他对话", "mail.forward", id) +
-              (!r.privateOwner && !m.privateOwner && !r.assistantId &&
-                (reader !== "owner" || s.members?.some((person) => person.role !== "viewer")) ?
-                  button("请同事补充", "mail.consult", id) : "") +
-              (r.messages.filter((row) => !row.withdrawn).length > 1 ?
-                button("选择多条合并转发", "mail.forwardBatch", id) : "") +
-              button("发给会话", "mail.toSession", id) +
-              button("以此创建问题", "mail.newLoop", id) +
-              button("发给问题闭环", "mail.toLoop", id) +
-              button(m.pinned ? "取消置顶" : "置顶", "pin", id) +
-              planning.messageLink(r, m) +
-              (!m.task && !m.relatedTask ? button("转为任务", "convert", id) : "") +
-              button(m.resolved ? "重新打开" : "标为已解决", "mail.resolve", id)
-            : "") +
-          button("从这里标为未读", "mail.unread", r.id + ":" + id) +
-          (owned
-            ? (m.poll ? "" : button("编辑正文", "mail.edit", id)) +
-              button("撤回消息", "mail.withdraw", id) +
-              button("删除消息", "mail.delete", id)
-            : "") +
-          "</div>",
-      );
-      return;
-    }
     case "mail.schedule": {
       const message = msg(r.id, id);
       if (!message?.body || message.withdrawn || message.privateOwner || r.privateOwner ||
@@ -3041,46 +3107,9 @@ async function mailAction(name, id) {
         '<p>此答复会留在共享频道「' + esc(r.name) + '」的原话题，频道成员可见。</p>',
         (f) => cmd("message.consultAnswer", { channel: r.id, id, text: f.get("text") }), "确认回传");
       return;
-    case "mail.forwardBatch": {
-      const others = s.channels.filter((c) => c.id !== r.id && (!r.privateOwner || c.privateOwner === r.privateOwner));
-      if (!others.length) throw Error("没有相同可见范围的目标对话");
-      const choices = r.messages.filter((m) => !m.withdrawn);
-      modal("合并转发消息",
-        select("接收对话", "to", others.map((c) => [c.id, (c.privateOwner ? "我的私信 · " : "共享频道 · ") + c.name])) +
-        '<fieldset><legend>按原顺序转发 2 至 20 条消息及其附件</legend>' +
-        choices.map((m) => '<label><input type="checkbox" name="ids" value="' + esc(m.id) + '"' +
-          (m.id === id ? " checked" : "") + '> ' + esc(m.author) + ' · ' + esc(m.body.slice(0, 120)) + '</label>').join("") +
-        '</fieldset>', async (f) => {
-          await cmd("message.forwardBatch", { channel: r.id, to: f.get("to"), ids: f.getAll("ids") });
-          toast("已合并转发到所选对话");
-        }, "确认转发");
-      return;
-    }
-    case "mail.forward": {
-      const owner =
-        r.messages.find((m) => m.id === id)?.privateOwner || r.privateOwner;
-      const others = s.channels.filter(
-        (c) => c.id !== r.id && (!owner || c.privateOwner === owner),
-      );
-      if (!others.length) throw new Error("请先创建另一个频道");
-      modal(
-        "转发消息",
-        select(
-          "目标对话",
-          "to",
-          others.map((c) => [c.id, c.name]),
-        ) +
-          '<p class="prose">' +
-          esc(msg(r.id, id).body.slice(0, 180)) +
-          "</p>",
-        async (f) => {
-          await cmd("message.forward", { channel: r.id, id, to: f.get("to") });
-          toast("已转发到所选对话");
-        },
-        "转发",
-      );
-      return;
-    }
+    case "mail.forwardBatch":
+    case "mail.forward":
+      return forwardDialog(s, r, id, name === "mail.forwardBatch");
     case "mail.closeThread":
       view.thread = null;
       document.body.classList.remove("inspectopen");
@@ -3149,6 +3178,7 @@ async function mailAction(name, id) {
     case "mail.topic":
     case "mail.found": {
       const [rid, mid] = id.split(":");
+      if (!forwardOriginAvailable(rid, mid)) return;
       if (view.page === "inbox")
         await cmd("mailbox.seen", { channel: rid, id: mid, only: true });
       hide();
@@ -3168,6 +3198,9 @@ function renderThreadDock() {
     rows = roomThreads(r).threads.get(key);
   if (!rows?.length) return;
   const draftKey = "thread:" + key;
+  const targetKey = "thread-target:" + key;
+  const target = drafts.get(targetKey);
+  const quote = rows.find(m => m.id === target && !m.withdrawn && !m.deleted);
   const dock = $("#inspect");
   dock.innerHTML =
     '<div class="inspecthead"><b>消息话题</b>' +
@@ -3182,13 +3215,19 @@ function renderThreadDock() {
       return '<article class="threadmsg" id="thread-msg-' + esc(m.id) + '">' +
         '<div class="thread-by">' + face + '<b>' + esc(m.author) + '</b><time>' + time(m.at) +
         '</time>' + (!index ? button("回到原消息","thread.locate",m.id,"textbtn") : "") + '</div>' +
-        renderChatResult(m,delivery,"thread") +
+        toolsUI.actions(m,true) +
+        (m.reply && m.reply !== key && rows.some(x => x.id === m.reply && !x.withdrawn && !x.deleted)
+          ? button(icon("reply") + esc(visibleMessageBody(rows.find(x => x.id === m.reply)).slice(0,68)), "jump", m.reply, "quote") : "") +
+        renderChatResult(m,delivery,"thread") + toolsUI.chips(m) +
         (m.docs || []).map(id => button(esc(doc(id)?.title || "资料"), "doc", id)).join("") +
         assignedTo(m).map(t => activityUI.current(t,"thread")).join("") +
         (m.teamRun || m.teamSummary ? teamActions.card(r,m,"thread") : "") +
         '</article>';
     }).join("") +
-    '</div><form id="threadForm"><label>回复话题<textarea id="threadReply" rows="2" required>' +
+    '</div><form id="threadForm">' +
+    (target ? '<div class="contextchip">' + (quote ? '回复 ' + esc(quote.author + " · " + visibleMessageBody(quote).slice(0,45)) :
+      "引用的消息已不可用，请取消引用") + ib("close", "取消引用", "thread.unquote") + "</div>" : "") +
+    '<label>回复话题<textarea id="threadReply" rows="2" required>' +
     esc(drafts.get(draftKey) || "") +
     '</textarea></label><div id="threadReplyMentions" class="checks" aria-label="提及助手" hidden></div><button class="btn primary">回复</button></form>';
   const el = $("#threadReply");
@@ -3199,7 +3238,9 @@ function renderThreadDock() {
     if (!value || el.disabled) return;
     el.disabled = true;
     try {
-      await cmd("message.post", { channel: r.id, reply: key, text: value });
+      if (target && !quote) throw Error("引用的消息已不可用，请取消引用");
+      await cmd("message.post", { channel: r.id, reply: target || key, text: value });
+      drafts.delete(targetKey);
       drafts.delete(draftKey);
       render();
       $("#threadReply")?.focus();
@@ -3432,6 +3473,10 @@ document.addEventListener("click", async (e) => {
   if (!b) return;
   e.preventDefault();
   try {
+    if (b.dataset.act === "mail.message") return showMessageMenu(b, b.dataset.id);
+    if (b.dataset.act === "tools.work" || b.dataset.act === "tools.back")
+      return toolsUI.expand(b.dataset.act === "tools.work");
+    toolsUI.close();
     await act(b.dataset.act, b.dataset.id || "");
   } catch (err) {
     toast(err.message);

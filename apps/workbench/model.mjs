@@ -307,6 +307,17 @@ function editTeam(space, p, create) {
   return room.id;
 }
 
+// Older clients do not send a preview. For a reviewed forward, never silently
+// substitute a new audience or an edited message at submission time.
+function checkForwardPreview(p, target, rows) {
+  const preview = p.forwardCheck;
+  if (preview === undefined) return;
+  check(preview?.teamRevision === (target.team?.revision || 0)
+    && Array.isArray(preview.edits) && preview.edits.length === rows.length
+    && rows.every((row, i) => (row.editRevision || 0) === preview.edits[i]),
+    "接收成员或消息已变更，请重新预览后转发");
+}
+
 export function runCommand(state, op, p, requireExecution) {
   if (op === "space.create") {
     const value = space(string(p.name, "空间名", 64));
@@ -552,6 +563,7 @@ export function runCommand(state, op, p, requireExecution) {
     const picked = new Set(p.ids);
     const rows = from.messages.filter((m) => picked.has(m.id));
     check(rows.length === p.ids.length && rows.every((m) => !m.withdrawn), "选中消息有变动，请重新选择");
+    checkForwardPreview(p, to, rows);
     const docIds = [...new Set(rows.flatMap((m) => [...(m.docs || []), ...(m.artifact ? [m.artifact] : [])]))];
     for (const owner of [from.privateOwner, ...rows.map((m) => m.privateOwner), ...docIds.map((key) => find(s.docs, key).privateOwner)])
       check(!owner || (owner === actor && owner === audience), "私信内容不能分享到此位置");
@@ -568,6 +580,7 @@ export function runCommand(state, op, p, requireExecution) {
       to = find(s.channels, p.to);
     check(!source.withdrawn, "消息已经撤回");
     check(from.id !== to.id, "请选择另一个对话");
+    checkForwardPreview(p, to, [source]);
     return message(to, source.body, p.actorName || "我", {
       authorId: p.actorId || "owner",
       forward: { channel: from.id, id: source.id, author: source.author },
@@ -651,7 +664,13 @@ export function runCommand(state, op, p, requireExecution) {
       editorId: p.actorId || "owner",
     };
     const owner = destinationOwner(s, p.channel, p.actorId || "owner");
-    if (owner) d.privateOwner = owner;
+    if (p.doc) {
+      // p.doc is checked by authorizeContent; copies inherit the original audience,
+      // including DM and closed team documents, regardless of the active room.
+      const source = find(s.docs, p.doc);
+      check(!source.deletedAt && !p.channel, "请重新打开原文再保存副本");
+      if (source.privateOwner) d.privateOwner = source.privateOwner;
+    } else if (owner) d.privateOwner = owner;
     s.docs.unshift(d);
     return d.id;
   }

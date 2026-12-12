@@ -1,5 +1,5 @@
 // Sequence numbers are one based, matching the order in the append-only room history.
-export const reactionChoices = ["👍", "❤️", "🎉", "👀"];
+export const reactionChoices = ["👍", "❤️", "🎉", "👀", "👏", "🙏", "✅", "🤔"];
 export function changeMessage(space, op, params) {
   const room = space.channels.find((c) => c.id === params.channel);
   const entry = room?.messages.find((m) => m.id === params.id);
