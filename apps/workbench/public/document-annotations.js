@@ -239,13 +239,19 @@ export function mountDocumentAnnotations({ panel, target, liveDoc, task, bots, c
     if (outdated) panel.append(element("p", "annotation-error", "旧版批注已保留，请在最新稿继续审阅。"));
     else {
       const controls = element("div", "annotation-actions");
-      const choose = (range) => { selection = range; render(); panel.querySelector("textarea").focus(); };
-      const add = button("添加选段批注", () => {
-        const range = selected?.();
+      const choose = (range) => { error = ""; selection = range; render(); panel.querySelector("textarea").focus(); };
+      let pressedRange;
+      const add = button("添加选段批注", (event) => {
+        const range = event.detail > 0 && pressedRange ? pressedRange : selected?.();
+        pressedRange = undefined;
         if (range) choose({ ...range, scope: "selection" });
         else { error = "请先在正文中选中文字。"; render(); }
       });
-      add.onpointerdown = (event) => event.preventDefault();
+      add.onpointerdown = (event) => {
+        pressedRange = selected?.();
+        event.preventDefault();
+      };
+      add.onpointercancel = () => { pressedRange = undefined; };
       controls.append(add, button("添加全文批注", () => choose({ start: 0, end: text.length, scope: "whole" })));
       panel.append(controls);
       if (selection) {

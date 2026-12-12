@@ -67,15 +67,22 @@ try {
     assert.equal(await active.locator("dialog[open]").count(), 0);
   }
   async function add(quote, note) {
-    await preview.getByText(quote, { exact: true }).evaluate((paragraph) => {
+    const paragraph = preview.getByText(quote, { exact: true });
+    await paragraph.scrollIntoViewIfNeeded();
+    const selection = await paragraph.evaluate((paragraph) => {
       const range = new Range();
       range.selectNodeContents(paragraph);
       window.getSelection().removeAllRanges();
       window.getSelection().addRange(range);
-      paragraph.scrollIntoView({ block: "center" });
+      return String(window.getSelection());
     });
+    assert.equal(selection, quote);
     await panel.getByRole("button", { name: "添加选段批注" }).click();
-    await panel.getByRole("textbox", { name: "批注意见" }).fill(note);
+    const input = panel.getByRole("textbox", { name: "批注意见" });
+    const alert = panel.getByRole("alert");
+    await input.or(alert).first().waitFor();
+    assert.ok(await input.isVisible(), (await alert.allTextContents()).join(" "));
+    await input.fill(note);
     await panel.getByRole("button", { name: "保存意见" }).click();
     await panel.getByRole("article").filter({ hasText: note }).waitFor();
   }
