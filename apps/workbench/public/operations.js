@@ -68,6 +68,7 @@ export function operationsUI({
         btn("用量与费用估算","usage.open") +
         btn("空间与组网", "mesh.settings") + btn("跨空间连接", "cross.settings") +
         btn("MCP 工具目录","tool.catalog") +
+        (local() && window.dailyDesktopKeys?.transcription ? btn("本地转写设置", "asr.setup") : "") +
         (local() ? btn("配对与设备", "ops.devices") : "") +
         btn("邀请码与有效期", "license.open") +
         btn("外观与引擎", "appearance") +

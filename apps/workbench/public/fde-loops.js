@@ -1,4 +1,5 @@
 import { deliveryPage } from "./delivery-pages.js";
+import { openOriginal, locationLabel } from "./original-evidence.js";
 
 const stages = [
   ["intake", "线索触发"], ["collect", "采上下文"], ["cocreate", "诊断与方案"],
@@ -165,7 +166,12 @@ export function loopPages({
       '<li id="fde-card-' + esc(card.id) + '"><div class="fde-meta"><strong>' + esc(card.title || label(kinds, card.kind)) +
       "</strong><small>" + esc(label(kinds, card.kind) + " · " + label(statuses, card.status)) + "</small></div>" +
       note(card.prompt) + '<p class="fde-muted">' + esc(card.why) + "</p>" +
-      note(card.responseText) + card.attachmentDocIds.map((id) => docButton(id)).join(" ") +
+      note(card.responseText) + card.attachmentDocIds.filter(id => !card.recordings?.some(r => r.doc === id)).map((id) => docButton(id)).join(" ") +
+      (card.recordings || []).map(recording => '<details><summary>' + esc(recording.title) + " · 转录 v" + recording.revision +
+        " · " + (recording.source === "faster-whisper" ? "本地转写" : "手动转录") + "</summary>" +
+        recording.entries.map((entry, index) => "<p>" + btn(esc(locationLabel({ kind: "audio", ...entry })),
+          "fde.playRecording", card.id + ":" + recording.doc + ":" + index) + " " + esc(entry.quote) + "</p>").join("") +
+        "</details>").join("") +
       (canEdit ? '<div class="fde-row-actions">' +
         btn(card.status === "pending" ? "回填采集卡" : "更新答复", "fde.cardRespond", card.id) + "</div>" : "") + "</li>").join("");
     const evidence = loop.evidence.map((entry) =>
@@ -375,6 +381,12 @@ export function loopPages({
         modal("删除问题闭环？", note(loop.title) +
           note("关联会话、事项与已有诊断快照仍可在各自的工作台入口查看。") + error, () => command("delete"), "删除闭环");
         break;
+      case "fde.playRecording": {
+        const [cardId, doc, index] = id.split(":");
+        const recording = loop.collectionCards.find(c => c.id === cardId)?.recordings?.find(r => r.doc === doc);
+        if (!recording?.entries[index]) throw Error("录音片段不可用");
+        return openOriginal({ ...recording, ...recording.entries[index] }, S(), { modal, esc, back: "" });
+      }
       case "fde.cardAdd":
         modal("派发现场采集卡", select("采集类别", "kind", kinds) +
           text("卡片标题", "title") + text("采集要求", "prompt", "", { required: true, lines: 3, max: 4000 }) +
@@ -389,10 +401,13 @@ export function loopPages({
           text("现场答复", "responseText", card.responseText, { lines: 4, max: 12000 }) +
           (docs.length ? '<fieldset class="checks fde-doc-options"><legend>关联资料</legend>' +
             docs.map((doc) => '<label><input type="checkbox" name="doc" value="' + esc(doc.id) + '"' +
-              (card.attachmentDocIds.includes(doc.id) ? " checked" : "") + "> " + esc(doc.title) + "</label>").join("") +
+              (card.attachmentDocIds.includes(doc.id) ? " checked" : "") + "> " + esc(doc.title) +
+              (doc.blob?.mime?.startsWith("audio/") ? (doc.original ? " · 转录 v" + doc.revision : " · 缺转录") : "") +
+              "</label>").join("") +
             "</fieldset>" : '<p class="fde-muted">可先在资料库导入现场资料。</p>') + error,
         (f) => command("cardRespond", { cardId: id, status: f.get("status"),
-          responseText: f.get("responseText"), attachmentDocIds: f.getAll("doc") }));
+          responseText: f.get("responseText"), attachmentDocIds: f.getAll("doc"),
+          revisions: Object.fromEntries(docs.filter(doc => doc.original?.kind === "audio").map(doc => [doc.id, doc.revision])) }));
         break;
       }
       case "fde.evidenceAdd":

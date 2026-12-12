@@ -6,7 +6,7 @@ try:
     import av
     import numpy as np
     from faster_whisper import WhisperModel
-except ImportError:
+except (ImportError, OSError):
     sys.exit(2)
 
 def decode_audio(path):
@@ -33,6 +33,9 @@ def decode_audio(path):
 model_path, audio_path, language = sys.argv[1:]
 model = WhisperModel(model_path, device="cpu", compute_type="int8",
                      cpu_threads=4, local_files_only=True)
+if audio_path == "--check":
+    print(json.dumps({"ready": True}))
+    sys.exit(0)
 audio = decode_audio(audio_path)
 if audio.size == 0:
     sys.exit(4)

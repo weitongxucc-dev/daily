@@ -1,0 +1,290 @@
+import { suggestDivision } from "./team-suggestion.js";
+import { portrait } from "./bot-portrait.js";
+// The proposal is deterministic and local. No provider receives a prompt until confirmation.
+export function canPlanTeam(room, entry, actor) {
+  return Boolean(
+    room.team?.members.includes(actor) &&
+    entry.authorId === actor &&
+    (!entry.privateOwner || entry.privateOwner === room.privateOwner) &&
+    entry.body &&
+    !entry.withdrawn &&
+    !entry.teamRun &&
+    !entry.relatedTask &&
+    !entry.task &&
+    !entry.lookupRequest &&
+    !entry.forward &&
+    !entry.bundle &&
+    !entry.emote &&
+    !entry.poll &&
+    !entry.consult &&
+    !entry.artifact,
+  );
+}
+export function teamSignature(room) {
+  const { lead, assistants, members, revision } = room.team;
+  return JSON.stringify([lead, assistants, members, revision ?? 0]);
+}
+export const grantRevision = (d) => d.version || d.revision || 1;
+
+const labels = {
+  active: "协作中",
+  completed: "已汇总",
+  failed: "需要重试",
+  revoked: "已撤权",
+  canceled: "已取消",
+  budget: "预算用完",
+  ready: "等待重试前序",
+  queued: "排队中",
+  running: "执行中",
+  done: "已交稿",
+  blocked: "等待前序",
+  stopped: "已停止",
+};
+export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd, toast, locationLabel }) {
+  const bot = (id) => getSpace().assistants.find((a) => a.id === id);
+  const file = (id) => getSpace().docs.find((d) => d.id === id);
+  function sourceLinks(room, m) {
+    const run = room.messages.find((row) => row.id === m.reply)?.teamRun;
+    if (!run || run.status !== "completed") return "";
+    return (
+      '<div class="team-sources" role="group" aria-label="各方交稿与原件">' +
+      run.steps
+        .slice(0, -1)
+        .map((step, i) => {
+          const draft = file(step.result);
+          if (!draft) return "";
+          const sources = (draft.citations || [])
+            .map((cite, index) =>
+              file(cite.doc)
+                ? button(
+                    esc(cite.title + " · " + locationLabel(cite)),
+                    "chat.citation",
+                    draft.id + ":" + index,
+                    "textbtn",
+                  )
+                : "",
+            )
+            .join("");
+          return (
+            '<div><div class="team-source-author">' +
+            (bot(step.assistant) ? portrait(bot(step.assistant)) : "") +
+            button("[" + (i + 1) + "] " + esc(bot(step.assistant)?.name) + " · 查看原稿", "doc", draft.id, "textbtn") +
+            "</div>" +
+            (sources ? '<div class="team-anchor-list">' + sources + "</div>" : "") +
+            "</div>"
+          );
+        })
+        .join("") +
+      "</div>"
+    );
+  }
+  function card(room, entry) {
+    if (!room.team || entry.withdrawn) return "";
+    if (entry.teamSummary) return sourceLinks(room, entry);
+    const run = entry.teamRun;
+    if (!run)
+      return writable() && canPlanTeam(room, entry, reader())
+        ? button("分工协作", "team.open", entry.id, "contextchip")
+        : "";
+    const active = ["active", "failed", "budget"].includes(run.status);
+    const manage = active && writable() && [run.actor, room.team.creator, "owner"].includes(reader());
+    const rows = run.steps
+      .map((step) => {
+        const subject = step.key === "summary" ? "汇总" : run.primary === step.key ? "主责" : "参与";
+        const name = bot(step.assistant)?.name;
+        const retry =
+          writable() && run.actor === reader() && active && step.status === "failed" && run.used < run.budget;
+        return (
+          '<div class="team-row"><b>' +
+          (bot(step.assistant) ? portrait(bot(step.assistant)) : "") +
+          subject +
+          " · " +
+          esc(name) +
+          "</b><span>" +
+          (step.result
+            ? button("查看交稿", "doc", step.result, "textbtn")
+            : esc(labels[step.status] || step.status)) +
+          (retry ? button("重试" + esc(name), "team.retry", entry.id + ":" + step.key) : "") +
+          "</span></div>"
+        );
+      })
+      .join("");
+    return (
+      '<section class="team-status" aria-label="协作进度"><div class="team-row"><strong>' +
+      esc(labels[run.status]) +
+      "</strong><small>调用预算已分配 " +
+      run.used +
+      " / " +
+      run.budget +
+      "</small></div>" +
+      rows +
+      (run.reason
+        ? "<p>" + esc(run.reason) + "</p>"
+        : run.status === "budget"
+          ? "<p>已停止新增调用。可按已完成稿件核对结果。</p>"
+          : "") +
+      (manage
+        ? button("取消协作", "team.cancel", entry.id, "textbtn") +
+          button("撤回授权", "team.revoke", entry.id, "textbtn")
+        : "") +
+      "</section>"
+    );
+  }
+  function open(room, entry) {
+    const s = getSpace(),
+      team = room.team;
+    const lead = bot(team.lead);
+    const people = team.assistants.map(bot).filter(Boolean);
+    if (people.length < 2 || !lead) return toast("请先在群里添加两位助手并指定总控");
+    const files = (entry.docs || [])
+      .map(file)
+      .filter((d) => d && (!d.privateOwner || d.privateOwner === room.privateOwner));
+    const proposal = suggestDivision(entry.body, people, lead.id);
+    const preferred = proposal.find(r=>r.primary).id;
+    const options = people
+      .map(
+        (a) =>
+          '<option value="' +
+          esc(a.id) +
+          '"' +
+          (a.id === preferred ? " selected" : "") +
+          ">" +
+          esc(a.name) +
+          "</option>",
+      )
+      .join("");
+    const members = people
+      .map((a, i) => {
+        const { selected, instruction } = proposal[i];
+        return (
+          '<fieldset data-participant="' + esc(a.id) +
+          '"><legend><input id="team-join-'+i+'" type="checkbox" name="join" ' +
+          (selected ? "checked" : "") +
+          '><label for="team-join-'+i+'">'+portrait(a)+esc(a.name)+'<small>'+esc(a.engine==="local"?"本地归档":a.engine)+'</small></label></legend>'+
+          "<div" +
+          (selected ? "" : " hidden") +
+          '><label>分工要求<textarea name="instruction" maxlength="1000" rows="2">' +
+          esc(instruction) +
+          "</textarea></label>" +
+          '<label>先等谁交稿<select name="after"><option value="">并行开工</option>' +
+          people
+            .filter((b) => b.id !== a.id)
+            .map((b) => '<option value="' + esc(b.id) + '">' + esc(b.name) + "</option>")
+            .join("") +
+          "</select></label>" +
+          (files.length
+            ? '<div class="checks"><small>授权给' +
+              esc(a.name) +
+              "</small>" +
+              files
+                .map(
+                  (d) =>
+                    '<label><input type="checkbox" name="grant" value="' +
+                    esc(d.id) +
+                    '">' +
+                    esc(d.title) +
+                    " · v" +
+                    grantRevision(d) +
+                    "</label>",
+                )
+                .join("") +
+              "</div>"
+            : "") +
+          "</div></fieldset>"
+        );
+      })
+      .join("");
+    modal(
+      "分工协作",
+      '<div class="team-plan"><p class="handoff-preview">' +
+        esc(entry.body) +
+        "</p>" +
+        '<div class="team-chief">'+portrait(lead)+'<div><b>总控 · '+esc(lead.name)+'</b><small>按需求和职责在本机建议分工，确认后才调用助手。</small></div></div>'+
+        '<label>主责<select name="primary">'+options+'</select></label><div class="team-people">'+members+'</div>'+
+        '<p class="team-estimate" role="status"></p>'+
+        '<p>每人只收到原需求、勾选的附件和指定的前序稿。总控汇总全部交稿，稿中可能包含原文。群内成员可见。</p>'+
+        '<div class="team-settings"><label>调用预算（含重试和汇总）<input type="number" name="budget" min="3" max="100" required value="5"></label>' +
+        '<label>停止条件<select name="stop"><option value="pause">首次失败暂停后续</option><option value="continue">独立步骤继续</option></select></label></div>' +
+        "<small>每个步骤占一次，预算用完即停。已启动的步骤可完成。本地归档只整理材料，不做模型判断。</small>" +
+        '<p role="alert" data-form-error></p></div>',
+      async (f) => {
+        if (s.id !== getSpace().id) throw Error("空间已切换，请重新确认");
+        const steps = rows
+          .filter((row) => row.querySelector("[name=join]").checked)
+          .map((row) => {
+            const user = people.find((a) => a.id === row.dataset.participant);
+            const docs = Array.from(row.querySelectorAll("[name=grant]:checked"), (x) => ({
+              id: x.value,
+              revision: grantRevision(files.find((d) => d.id === x.value)),
+            }));
+            return {
+              assistant: user.id,
+              profileRevision: user.profileRevision || 0,
+              instruction: row.querySelector("textarea").value,
+              after: row.querySelector("select").value,
+              docs,
+            };
+          });
+        await cmd("team.confirm", {
+          channel: room.id,
+          id: entry.id,
+          expectedRevision: entry.editRevision || 0,
+          signature: teamSignature(room),
+          leadRevision: lead.profileRevision || 0,
+          primary: f.get("primary"),
+          steps,
+          budget: Number(f.get("budget")),
+          stop: f.get("stop"),
+        });
+      },
+      "确认分工",
+    );
+    const rows = [...document.querySelectorAll("#modalForm [data-participant]")];
+    const form=document.getElementById("modalForm");
+    const primary=form.elements.primary;
+    function refresh(){
+      const selected=rows.filter(row=>row.querySelector("[name=join]").checked);
+      const chosen=new Set(selected.map(row=>row.dataset.participant));
+      const limited=[primary,...rows.map(row=>row.querySelector("[name=after]"))];
+      for(const select of limited){
+        for(const option of select.options) option.disabled=!!option.value && !chosen.has(option.value);
+        if(!chosen.has(select.value)) select.value=select===primary ? selected[0]?.dataset.participant || "" : "";
+      }
+      let grants=0, edges=0;
+      for(const row of rows){
+        const active=chosen.has(row.dataset.participant);
+        row.querySelector(":scope > div").hidden=!active;
+        row.querySelector("textarea").required=active;
+        if(!active) continue;
+        if(row.querySelector("select").value) edges++;
+        grants+=row.querySelectorAll("[name=grant]:checked").length;
+      }
+      form.elements.budget.min=String(Math.max(3,chosen.size+1));
+      form.querySelector(".team-estimate").textContent=chosen.size<2 ? "请至少选择两位参与者。" :
+        chosen.size+" 位助手 · "+(edges?edges+" 项前后依赖":"并行开工")+" · 含汇总至少 "+(chosen.size+1)+" 次调用"+
+        (files.length && !grants ? " · 尚未授权任何附件" : "");
+      form.querySelector("footer .primary").disabled=chosen.size<2;
+    }
+    form.addEventListener("change",refresh);
+    refresh();
+  }
+  async function act(op, key, room) {
+    const [id, step] = key.split(":");
+    const entry = room.messages.find((m) => m.id === id);
+    if (!entry || !writable()) return;
+    if (op === "team.open") return open(room, entry);
+    if (op === "team.retry") {
+      const row = entry.teamRun.steps.find((r) => r.key === step);
+      await cmd(op, { channel: room.id, id, step, expectedAttempts: row.attempts });
+      return;
+    }
+    const title = op === "team.revoke" ? "撤回授权" : "取消协作";
+    modal(
+      title,
+      "<p>停止本轮未完成的步骤和后续汇总。已发出的请求无法收回，已交稿件保留在本话题。</p>",
+      () => cmd(op, { channel: room.id, id }),
+      "确认" + title,
+    );
+  }
+  return { card, act };
+}

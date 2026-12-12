@@ -48,6 +48,7 @@ const files = [
   "cli.mjs",
   "model.mjs",
   "chat-dispatch.mjs",
+  "team-runs.mjs",
   "engines.mjs",
   "scanner.mjs",
   "engine-events.mjs",

@@ -94,6 +94,7 @@ import {
   requireTranscriptRevision, saveRecognizedTranscript, saveTranscript,
 } from "./fde-inputs.mjs";
 import { transcribeLocally } from "./local-asr.mjs";
+import { advanceTeams, summarizeTeam, checkedResponseTimes } from "./team-runs.mjs";
 import { createLicense } from "./license.mjs";
 import { turnIslandState, validQuickAnswer } from "./turn-island-state.mjs";
 
@@ -124,7 +125,10 @@ function persist(next) {
 function change(fn) {
   const next = structuredClone(state);
   const result = fn(next);
-  for (const s of next.spaces) synchronizePrivacy(s);
+  for (const s of next.spaces) {
+    advanceTeams(s, makeTask);
+    synchronizePrivacy(s);
+  }
   persist(next);
   return result;
 }
@@ -216,7 +220,7 @@ async function run(sid, tid, pendingItem, reviewId) {
     const cwd = checkout(folder, sid, t);
     // Revisions and the old Git checkout can contain quotes from a revoked input.
     // Keep the archived delivery for its readers; never feed it to a new run.
-    const restricted = originalsOnly || Boolean(t.revokedInputs?.length);
+    const restricted = originalsOnly || Boolean(t.teamOrigin) || Boolean(t.revokedInputs?.length);
     const prior = !t.revokedInputs?.length && t.versions.length ? find(s.docs, t.versions.at(-1)) : null;
     const previous = prior
       ? prior.body +
@@ -332,6 +336,10 @@ async function run(sid, tid, pendingItem, reviewId) {
     }
     const issuedInputs = t.inputs;
     finishRun(sid, tid, epoch, (s, t) => {
+      if (t.teamOrigin && (decision?.ask || decision?.handoff)) {
+        body = "待决项：" + String(decision.ask || decision.handoff).slice(0,900);
+        decision = undefined;
+      }
       let actionText = "";
       if (decision && (Object.hasOwn(decision, "collect") || Object.hasOwn(decision, "graphProposals"))) {
         const notices = applyFdeResponse(s, t, decision);
@@ -368,6 +376,10 @@ async function run(sid, tid, pendingItem, reviewId) {
             })) : readDelivery(body);
       const sources = t.chatAttachments ? citedDelivery(delivery.body, issuedInputs) : null;
       if (sources) delivery.body = sources.text;
+      const responseChecks = t.teamOrigin && sources ? checkedResponseTimes(issuedInputs, sources.citations) : [];
+      if (responseChecks.length) delivery.body = "### 表格核算\n\n" +
+        responseChecks.map(c => c.text).join("\n") + "\n\n" + delivery.body;
+      if (t.teamStep==="summary") delivery.body = summarizeTeam(s,t,delivery.body);
       if (readings.some(row => row.pending)) {
         delivery.body = "本稿未核对录音。请打开录音，选择本地转写或添加时间戳转录，再回到本轮继续核对。\n\n" + delivery.body;
       }
@@ -380,6 +392,7 @@ async function run(sid, tid, pendingItem, reviewId) {
       );
       complete(s, t, delivery.body, delivery.files, readings);
       Object.assign(find(s.docs, t.versions.at(-1)), { commit, runEpoch: epoch, ...usedModel,
+        ...(responseChecks.length && { responseChecks }),
         ...(sources?.citations.length && { citations: sources.citations }) });
       if (t.diagnostic) Object.assign(find(s.docs, t.versions.at(-1)), {
         diagnostic: { ...t.diagnostic }, measurement: { ...t.diagnosticRuns.find((r) => r.epoch === epoch) }
@@ -538,6 +551,7 @@ const assets = new Map([
     "desk-files.css",
     "desk-market.css",
     "desk-plans.css",
+    "team-plans.js",
     "desk-shell.js",
     "bot-portrait.js",
     "bot-motion.js",
@@ -545,10 +559,13 @@ const assets = new Map([
     "desk-files.js",
     "office-export.js",
     "desk-market.js",
+    "team-members.js",
+    "team-suggestion.js",
     "market-catalog.js",
     "market-connectors.js",
     "desk-plans.js",
     "fde-loops.js",
+    "local-transcription.js",
     "enterprise-graph.js",
     "fde.css",
   ].map((file) => [
@@ -577,6 +594,8 @@ const executionCommands = new Set([
   "loop.startSession",
   "message.toSession",
   "message.handoff",
+  "team.confirm",
+  "team.retry",
   "task.fork",
   "task.resume",
   "task.revise",
@@ -648,13 +667,24 @@ function transcribeDocument(actor, params, requestId, signature) {
     if (transcription.requestId === requestId && transcription.signature === signature) return transcription.result;
     throw Object.assign(Error("宿主正在转写另一段录音，请稍后再试"), { httpStatus: 409 });
   }
-  const { space, id, expectedRevision } = params;
-  const doc = find(find(state.spaces, space).docs, id);
+  const { space, id, expectedRevision, task, job } = params;
+  const controller = new AbortController();
+  const currentSpace = () => find(state.spaces, space);
+  function checkGrant() {
+    if (!task) return;
+    const session = find(currentSpace().tasks, task);
+    check(session.chatAttachments && !session.revokedInputs?.includes(id) &&
+      session.inputs.some(input => input.id === id), "录音已撤权或未授权给本会话");
+  }
+  checkGrant();
+  const doc = find(currentSpace().docs, id);
   requireTranscriptRevision(doc, expectedRevision);
   const sha = doc.blob.sha;
   const result = (async () => {
     try {
-      const segments = await transcribeLocally(folder, sha);
+      const segments = await transcribeLocally(folder, sha, controller.signal);
+      check(!controller.signal.aborted, "已取消转写");
+      checkGrant();
       authorizeContent(find(state.spaces, space), actor.id, "doc.transcribe", params);
       check(!Object.hasOwn(state.requests, requestId), "请求编号已用于其他操作");
       const saved = change((next) => {
@@ -668,7 +698,7 @@ function transcribeDocument(actor, params, requestId, signature) {
       transcription = undefined;
     }
   })();
-  transcription = { requestId, signature, result };
+  transcription = { requestId, signature, result, controller, task, space, id, job };
   return result;
 }
 
@@ -681,7 +711,7 @@ function applyHostCommand(currentActor, op, params, requestId, guard) {
     "命令格式无效",
   );
   authorize(currentActor, op, params);
-  if (op === "doc.transcribe" && !currentActor.local)
+  if (["doc.transcribe", "doc.cancelTranscription"].includes(op) && !currentActor.local)
     throw Object.assign(Error("请在宿主电脑上启动本地转写"), { httpStatus: 403 });
   if (op === "item.inviteReviewer" && params.mcpBinding && !currentActor.local)
     throw Error("请在宿主电脑上授权本次审查调用 MCP");
@@ -717,6 +747,12 @@ function applyHostCommand(currentActor, op, params, requestId, guard) {
     return { id: cached.result, revision: state.revision };
   }
   guard?.();
+  if (op === "doc.cancelTranscription") {
+    check(transcription && params.job && transcription.job === params.job && transcription.space === params.space &&
+      transcription.id === params.id, "本次转写已经结束");
+    transcription.controller.abort();
+    return { id: params.id, revision: state.revision };
+  }
   if (op === "doc.transcribe") return transcribeDocument(currentActor, params, requestId, signature);
   params.actorId = currentActor.id;
   params.actorName = currentActor.name;
@@ -775,6 +811,7 @@ function applyHostCommand(currentActor, op, params, requestId, guard) {
           : null;
       key = s.id;
     } else if (op === "task.restore") {
+      check(!find(find(next.spaces,params.space).tasks,params.id).teamOrigin, "请从原话题管理协作步骤");
       const s = find(next.spaces, params.space),
         t = find(s.tasks, params.id);
       check(
@@ -810,6 +847,8 @@ function applyHostCommand(currentActor, op, params, requestId, guard) {
     rememberRequest(next, requestId, signature, key);
     return key;
   });
+  if (op === "session.revokeAttachment" && transcription?.task === params.id &&
+      transcription?.space === params.space && transcription?.id === params.doc) transcription.controller.abort();
   if (op === "member.remove") pairing?.removeMember(params.space, params.id);
   setImmediate(pump);
   return { id: result, revision: state.revision };

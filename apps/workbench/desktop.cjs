@@ -374,6 +374,21 @@ async function open() {
       win.focus();
     }
   });
+  const { desktopTranscription } = await import("./local-asr.mjs");
+  const configure = desktopTranscription(defaults.data, async kind => {
+    const result = await dialog.showOpenDialog(win, kind === "model" ? {
+      title: "选择本机 Faster Whisper 模型文件夹", properties: ["openDirectory"],
+    } : {
+      title: "仅选择你信任的 Python 解释器，自检时会在本机运行", properties: ["openFile"],
+      ...(process.platform === "win32" && { filters: [{ name: "Python 解释器", extensions: ["exe"] }] }),
+    });
+    return result.canceled ? null : result.filePaths[0];
+  });
+  ipcMain.handle("daily:transcription", async (event, action, value) => {
+    if (!matchesDesktopSender(event, win.webContents, origin + "/")) throw Error("请在本机桌面选择模型");
+    try { return await configure(action, value); }
+    catch (error) { return { error: error.code ? "转写设置无法保存，请检查本地目录权限" : error.message }; }
+  });
   ipcMain.handle("daily:window-shortcut", (event) => {
     if (matchesDesktopSender(event, win.webContents, origin + "/"))
       return { key: toggleKey, registered: toggleRegistered, captureKey, captureRegistered };
@@ -382,6 +397,7 @@ async function open() {
     if (toggleRegistered) globalShortcut.unregister(toggleKey);
     if (captureRegistered) globalShortcut.unregister(captureKey);
     ipcMain.removeHandler("daily:window-shortcut");
+    ipcMain.removeHandler("daily:transcription");
   });
   const island = ["darwin", "win32"].includes(process.platform) ? createTurnIsland(win) : null;
   await win.loadURL(origin);

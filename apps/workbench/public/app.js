@@ -1,5 +1,7 @@
+import { teamMembers } from "./team-members.js";
 import { createBotMotion } from "./bot-motion.js";
 import { appearance, portrait, portraitEditor } from "./bot-portrait.js";
+import { teamPlans } from "./team-plans.js";
 import { places, glyphs, createShell } from "./desk-shell.js";
 import { searchWorkspace } from "./workspace-search.js";
 import { createFilesPages } from "./desk-files.js";
@@ -30,6 +32,7 @@ import { planningUI } from "./planning.js";
 import { pollsUI } from "./polls.js";
 import { createLicenseUI } from "./license-ui.js";
 import { loopPages } from "./fde-loops.js";
+import { setupTranscription, transcribeAudio } from "./local-transcription.js";
 import { sessionStudy } from "./session-study.js";
 import { locationLabel, openOriginal } from "./original-evidence.js";
 import { turnActivity, measuredRun, publicEventText, failureNotice } from "./agent-turn.js";
@@ -519,6 +522,21 @@ function emotePicker() {
         button("移出收藏", "emoji-remove", image.id) + "</div>";
     }).join("") || "<p>在聊天图片的消息操作里可以收藏表情。</p>"));
 }
+const teamActions = teamPlans({getSpace:S,reader:messageReader,writable:()=>state.actorRole!=="viewer",
+  esc,button,modal,cmd,toast,locationLabel});
+function renderChatResult(m, delivery) {
+  if (!delivery) return bubble(m) + conversationLinks(m);
+  const run = findTask(delivery.task);
+  const text = bubble({ id: m.id, body: delivery.body });
+  if (!run?.teamOrigin) return text + deliveryCard(delivery) + conversationLinks(m);
+  if (m.teamSummary) {
+    return '<div class="team-report">' + text + '<div class="team-controls">' +
+      button("打开完整汇总", "doc", delivery.id) + conversationLinks(m) + "</div></div>";
+  }
+  const label = run.inputs.length ? "已交稿 · " + run.inputs.length + " 份输入" : "已交稿";
+  return '<details class="team-draft"><summary>' + esc(label) +
+    ' · 展开查看</summary>' + text + deliveryCard(delivery) + conversationLinks(m) + "</details>";
+}
 function message(m) {
   const r = room(),
     assigned = m.task ? S().tasks.filter((t) => t.origin === m.id || t.id === m.task) : [],
@@ -569,8 +587,7 @@ function message(m) {
       ' 条消息</summary>' + m.bundle.ids.map((key, index) =>
         button("定位原消息 " + (index + 1), "mail.found", m.bundle.channel + ":" + key)
       ).join("") + '</details>' : "") +
-    (delivery ? bubble({ id: m.id, body: delivery.body }) + deliveryCard(delivery) : bubble(m)) +
-    conversationLinks(m) +
+    renderChatResult(m, delivery) +
     polls.card(m) +
     bridges.card(m) +
     (m.docs || [])
@@ -581,6 +598,7 @@ function message(m) {
     (assigned[0]?.channelRole ? assigned.reverse() : assigned).map(taskCard).join("") +
     (handoff ? button(icon("agents") + (handoff.draft ? " 邀请另一位助手复核" : " 交给助手"),
       "channel-handoff", m.id, "contextchip") : "") +
+    teamActions.card(r,m) +
     planning.messageLink(r, m, true) +
     Object.entries(m.reactions || {})
       .map(([emoji, users]) =>
@@ -641,7 +659,7 @@ function chatView() {
     parent = r.messages.find((m) => m.id === replyId);
   const returnChannel = assistantEntry?.space === S().id && assistantEntry.target === r.id &&
     S().channels.find((channel) => channel.id === assistantEntry.source);
-  const showAssistantEntry = !visibleMessages.length && !a && state.actorRole !== "viewer";
+  const showAssistantEntry = !visibleMessages.length && !a && !r.team && state.actorRole !== "viewer";
   if (messageView().page !== "room") return mailboxPage();
   const v = messageView();
   if (v.visit !== r.id) {
@@ -659,7 +677,9 @@ function chatView() {
   return (
     head(
       r.name,
-      a ? "你的助手私信 · " + a.role : "空间中的讨论、任务和交付",
+      r.team ? "总控 · " + (assistant(r.team.lead)?.name || "待选择") + "　" + r.team.assistants.length + " 位助手" :
+        a ? "你的助手私信 · " + a.role : "空间中的讨论、任务和交付",
+      (r.team ? ib("members", "群成员", "crew-edit") : "") +
       (returnChannel ? button("返回原频道", "assistant-return", returnChannel.id, "textbtn") : "") +
         (v.unreadStart ? button("跳到未读", "jump", v.unreadStart, "textbtn") : "") +
         ib("inbox", "收件箱", "mail.page", "inbox") +
@@ -691,13 +711,14 @@ function chatView() {
           .join("")
       : empty(
           a ? "agents" : "hash",
-          a ? "给" + a.name + "发条消息" : showAssistantEntry ? "要请哪位助手帮忙？" : r.name,
-          a ? a.role : showAssistantEntry ? "选好助手后，在私信里说说你要做什么。" : "这个频道还没有消息。",
+          r.team ? "大家到齐了，发一条需求吧" : a ? "给" + a.name + "发条消息" : showAssistantEntry ? "要请哪位助手帮忙？" : r.name,
+          r.team ? "发送后点「分工协作」，核对每位助手的任务和资料。" : a ? a.role : showAssistantEntry ? "选好助手后，在私信里说说你要做什么。" : "这个频道还没有消息。",
           showAssistantEntry
             ? (assistantsWithPrivateChat().length
               ? button(icon("agents") + " 按职责找助手", "assistant-open", "", "btn primary")
               : button("查看助手", "tab", "agents", "btn primary"))
             : "",
+          r.team ? r.team.assistants.slice(0,4).map(id => portrait(assistant(id))).join("") :
           a ? portrait(a) : showAssistantEntry ? portrait({ shape: "星环", tone: "墨黑" }) : "",
         )) +
     "</section>" +
@@ -720,7 +741,7 @@ function chatView() {
       ? (returnChannel || !visibleMessages.length
         ? "用一句话告诉" + esc(a.name) + "你想做什么…"
         : "问问职责、说「找回上周那份方案」，或交给" + esc(a.name) + "一件事…")
-      : "写消息，或 @助手名 派活…") +
+      : r.team ? "发送需求后可分工协作，或 @ 一位群内助手…" : "写消息，或 @助手名 派活…") +
     '">' +
     esc(drafts.get(r.id) || "") +
     '</textarea><div id="draftMentions" class="checks" aria-label="提及助手" hidden></div><div class="composefoot">' +
@@ -1122,7 +1143,7 @@ function attachmentStatus(d) {
   if (!d.attachmentReadings?.length) return "";
   const run = findTask(d.task);
   const source = S().channels.find(c => c.id === run?.channel)?.messages.find(m => m.id === run?.origin);
-  const mayContinue = run?.status === "review" && run.versions.at(-1) === d.id && source && !source.withdrawn &&
+  const mayContinue = !run?.teamOrigin && run?.status === "review" && run.versions.at(-1) === d.id && source && !source.withdrawn &&
     state.actorRole !== "viewer" && (messageReader() === "owner" || source.authorId === messageReader());
   return '<div class="attachment-status" role="group" aria-label="本轮附件读取情况">' +
     d.attachmentReadings.map(row => {
@@ -1130,7 +1151,7 @@ function attachmentStatus(d) {
       const revoked = run?.revokedInputs?.includes(row.id);
       let actions = "";
       if (mayContinue && row.pending && !revoked && file) {
-        actions = button(file.original ? "查看转录" : "补充转录", "doc", row.id);
+        actions = button(file.original ? "查看转录" : "补充转录", "chat.recording", row.id + ":" + run.id);
         if (file.original) actions += button("用转录继续核对", "chat.useTranscript", d.id + ":" + row.id);
       }
       return '<div><span>' + esc(row.title) + " · " + esc(row.detail) +
@@ -1213,6 +1234,11 @@ function taskView() {
   const t = task(),
     s = S();
   const activity = turnActivity(t, t.versions.map(doc));
+  if(t.teamOrigin) return head(t.title,"协作步骤 · 由原话题统一管理",button("回原消息","origin",t.id)) +
+    '<div class="scrollarea detailview">'+status(t)+'<p class="prose">'+esc(t.prompt)+'</p>'+
+    t.inputs.map(d=>button(esc(d.title),"doc",d.id)).join("") + '<p>'+
+    t.versions.map(id=>deliveryCard(doc(id))).join("")+'</p>'+
+    activityDetails(t.id+"-team","会话动态",activity.history,true)+'</div>';
   const origin = s.channels.find((r) => r.id === t.channel);
   const author = origin?.messages.find((m) => m.id === t.origin)?.author;
   let controls = "";
@@ -1493,6 +1519,7 @@ function goRoom(id) {
   holdUnread = "";
   messageView().visit = null;
   if (id !== roomId) messageView().thread = null;
+  if (S().channels.find(c => c.id === id)?.team) messageView().filter = "all";
   messageView().page = "room";
   if (
     readerPrefs(S().channels.find((c) => c.id === id) || {}, messageReader())
@@ -1516,7 +1543,7 @@ function jump(id) {
     (document.getElementById("thread-msg-" + id) || document.getElementById("msg-" + id))?.scrollIntoView({ block: "center" }),
   );
 }
-function openDoc(id) {
+function openDoc(id, recordingTask = "") {
   const d = doc(id);
   if (!d) return toast("资料不存在");
   if (d.blob) {
@@ -1549,10 +1576,11 @@ function openDoc(id) {
         (d.blob.size / 1024).toFixed(1) +
         " KiB</small>" +
         preview +
-        (tag === "audio" ? (d.original ? '<details><summary>时间戳转录</summary><p class="prose">' +
+        (tag === "audio" ? (d.original ? '<details><summary>时间戳转录 · ' +
+          (d.original.source === "faster-whisper" ? "本地转写" : "手动转录") + ' v' + d.revision + '</summary><p class="prose">' +
           esc(d.original.entries.map((entry) => entry.stamp + (entry.endStamp ? " – " + entry.endStamp : "") +
             " " + entry.quote).join("\n")) + "</p></details>" : "") +
-          (state.localClient ? button(d.original ? "重新本地转写" : "本地转写", "transcribeAudio", d.id) : "") +
+          (state.localClient ? button(d.original ? "重新本地转写" : "本地转写", "transcribeAudio", d.id + ":" + recordingTask) : "") +
           (state.actorRole !== "viewer" ?
           button(d.original ? "修改时间戳转录" : "添加时间戳转录", "editTranscript", d.id) : "") : "") +
         '<footer><a class="btn" href="' +
@@ -1669,8 +1697,8 @@ function assign(origin) {
     select(
       "交给谁",
       "assistant",
-      choices(),
-      r.assistantId || S().assistants[0].id,
+      choices().filter(([id]) => !r.team || r.team.assistants.includes(id)),
+      r.team?.lead || r.assistantId || S().assistants[0].id,
     ) +
     field("工作要求", "text", m?.body || drafts.get(r.id) || "", true) +
     (S().docs.length
@@ -1743,7 +1771,7 @@ function suggestMentions(box) {
   if (!choices) return;
   const token = mentionToken(box);
   const matches = token && !room().assistantId ?
-    S().assistants.filter((a) => a.name.toLocaleLowerCase().includes(token[1].toLocaleLowerCase())).slice(0, 8) : [];
+    S().assistants.filter((a) => (!room().team || room().team.assistants.includes(a.id)) && a.name.toLocaleLowerCase().includes(token[1].toLocaleLowerCase())).slice(0, 8) : [];
   choices.innerHTML = matches.map((a) => button("@" + esc(a.name), "mention.pick", box.id + ":" + a.id)).join("");
   choices.hidden = !matches.length;
 }
@@ -1763,7 +1791,7 @@ async function act(name, id) {
     return;
   }
   if (name === "license.open") return licenseUI.open();
-  if (licenseUI.blocked() && ["plan.dispatch", "ops.run", "channel-handoff"].includes(name)) {
+  if (licenseUI.blocked() && ["plan.dispatch", "ops.run", "channel-handoff", "team.open", "team.retry"].includes(name)) {
     if (state.localClient) return licenseUI.open();
     toast(licenseUI.notice());
     return;
@@ -1794,6 +1822,11 @@ async function act(name, id) {
   if (name.startsWith("mail.")) return mailAction(name, id);
   if (name.startsWith("rules.")) return rulesAction(name, id);
   switch (name) {
+    case "team.open":
+    case "team.retry":
+    case "team.cancel":
+    case "team.revoke":
+      return teamActions.act(name,id,r);
     case "channel-handoff":
       return handoffMessage(r, id);
     case "assistant-open":
@@ -2199,6 +2232,10 @@ async function act(name, id) {
       localStorage.space = id;
       changeTab("chat");
       return;
+    case "crew-create":
+    case "crew-edit":
+      return teamMembers({ space:s, actor:{id:state.actorId,role:state.actorRole}, modal, cmd, goRoom, esc },
+        name === "crew-edit" ? r : null, id);
     case "channel":
       modal("新建频道", field("频道名称", "name"), async (f) =>
         goRoom(await cmd("channel.create", { name: f.get("name") })),
@@ -2371,27 +2408,16 @@ async function act(name, id) {
     case "doc":
       openDoc(id);
       return;
+    case "chat.recording": {
+      const [file, session] = id.split(":");
+      if (session && findTask(session)?.revokedInputs?.includes(file)) throw Error("本会话已撤回录音授权");
+      return openDoc(file, session);
+    }
+    case "asr.setup":
+      return setupTranscription({ modal, esc, button, select }, id);
     case "transcribeAudio": {
-      const recording = doc(id);
-      modal("本地转写", "<p>宿主将使用本地模型识别录音，并按起止时间保存分段。" +
-        (recording.original ? "转写成功后将替换该资料当前转录。已引用的原文仍保留在对应审查记录中。" : "") +
-        '</p><p role="status" data-asr-progress></p><p role="alert" data-form-error></p>',
-        async () => {
-          const progress = document.querySelector("[data-asr-progress]");
-          progress.textContent = "正在识别录音…";
-          try {
-            await cmd("doc.transcribe", { id, expectedRevision: recording.revision || 1 });
-            if (progress.isConnected) {
-              openDoc(id);
-              document.querySelector("#modalForm details")?.setAttribute("open", "");
-            }
-          } catch (error) {
-            throw Error("未生成转录。可返回录音，手动补充时间戳转录。" + error.message);
-          } finally {
-            progress.textContent = "";
-          }
-        }, "开始转写");
-      return;
+      const [file, session = ""] = id.split(":");
+      return transcribeAudio({ modal, cmd, button, openDoc, space: sid }, doc(file), session);
     }
     case "editTranscript": {
       const recording = doc(id);

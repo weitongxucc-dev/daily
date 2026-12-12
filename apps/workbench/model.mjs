@@ -1,6 +1,7 @@
 import { shapes, tones } from "./public/bot-portrait.js";
 import { randomUUID } from "node:crypto";
 import { taskFileWorkspace } from "./library.mjs";
+import { teamCommand } from "./team-runs.mjs";
 import { chatPlan, lookupSources, progressBody } from "./chat-dispatch.mjs";
 import { taskTools } from "./toolbox.mjs";
 import { allowedFieldActions, effectiveFieldActions, fieldPermissions, profileFields, recordProfileChange } from "./public/assistant-profile.js";
@@ -162,7 +163,9 @@ export function makeTask(
   actor = {},
   { linkOrigin = true } = {},
 ) {
+  if (room.team) check(room.team.assistants.includes(a.id), "请先将该助手加入群聊");
   const docs = [...new Set(docIds)].map((key) => find(s.docs, key));
+  if (room.team) check(docs.every(d => !d.privateOwner || d.privateOwner === room.privateOwner), "资料未分享到本群");
   const prompt = string(input, "任务");
   const source =
     origin ||
@@ -231,7 +234,7 @@ export function complete(s, t, body, files = [], readings = []) {
     t.reviewId ? "审查意见 · 第 " + doc.version + " 稿\n\n" + doc.body.slice(0, 1200) + (doc.body.length > 1200 ? "…" : "") :
       "第 " + doc.version + (readings.some(row => row.pending) ? " 稿待补录音转录。" : " 稿已提交，请过目。"),
     a.name,
-    { reply: t.origin, artifact: doc.id, relatedTask: t.id },
+    { reply: t.origin, artifact: doc.id, relatedTask: t.id, ...(t.teamStep==="summary" && {teamSummary:true}) },
   );
 }
 // Reserve one next turn in the same transaction as the preceding delivery.
@@ -283,6 +286,27 @@ export function messageSource(space, input) {
   };
 }
 
+function editTeam(space, p, create) {
+  const actor = p.actorId || "owner";
+  const room = create ? channel("") : find(space.channels, p.id);
+  const access = actor === "owner" || space.members?.some(m => m.id === actor && m.role !== "viewer");
+  check(access && (create || room.team?.creator === actor), "仅群主可修改本群成员");
+  if (!create) check(p.expectedRevision === room.team.revision, "群成员已变化，请重新打开");
+  const name = string(p.name, "群名称", 48);
+  check(Array.isArray(p.assistants) && Array.isArray(p.members), "请选择群成员");
+  const assistants = [...new Set(p.assistants)];
+  check(assistants.length >= 2 && assistants.every(id => space.assistants.some(a => a.id === id)),
+    "请至少选择两位已加入空间的助手");
+  check(assistants.includes(p.lead), "请选择群内的一位助手担任总控");
+  const members = [...new Set([actor, ...p.members])];
+  check(members.every(id => id === "owner" || space.members?.some(m => m.id === id)), "所选成员已不在空间");
+  room.name = name;
+  room.privateOwner = "team:" + room.id;
+  room.team = { lead: p.lead, assistants, members, creator: actor, revision: (room.team?.revision || 0) + 1 };
+  if (create) space.channels.push(room);
+  return room.id;
+}
+
 export function runCommand(state, op, p, requireExecution) {
   if (op === "space.create") {
     const value = space(string(p.name, "空间名", 64));
@@ -290,6 +314,9 @@ export function runCommand(state, op, p, requireExecution) {
     return value.id;
   }
   const s = find(state.spaces, p.space);
+  if (["team.confirm","team.retry","team.cancel","team.revoke"].includes(op))
+    return teamCommand(s,op,p,makeTask);
+  if (op === "team.create" || op === "team.update") return editTeam(s, p, op === "team.create");
   if (op === "message.emote") {
     const actor = p.actorId || "owner", room = find(s.channels, p.channel);
     const audience = destinationOwner(s, room.id, actor);
@@ -687,7 +714,7 @@ export function runCommand(state, op, p, requireExecution) {
     }
     const origin = p.origin ? find(room.messages, p.origin) : null;
     check(!origin?.withdrawn, "消息已经撤回");
-    check(!origin?.task, "消息已经关联任务");
+    check(!origin?.task && !origin?.teamRun, "消息已经关联任务");
     const created = makeTask(
       s,
       room,
@@ -701,6 +728,7 @@ export function runCommand(state, op, p, requireExecution) {
     return created.id;
   }
   const t = find(s.tasks, p.id);
+  check(!t.teamOrigin || ["session.pin","session.rename"].includes(op), "请从原话题管理协作步骤");
   if (p.expectedVersion !== undefined)
     check(
       t.versions.at(-1) === p.expectedVersion,

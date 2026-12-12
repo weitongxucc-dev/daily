@@ -1,5 +1,33 @@
 # #23 访谈原件本地转写验收
 
+## 2026-12-12 · Windows 桌面设置与真实识别
+
+本轮使用 0.4.5 x64 分支便携包和包内 `host.mjs`，隔离数据及回归许可。在「工作空间设置」选本机模型目录、Python 和中文，执行「自检并保存」。Playwright 仅替代 Windows 原生文件选择框返回值，桌面 IPC、模型加载、推理和播放定位均实际执行。测试移除了旧的转写环境变量。模型与依赖沿用下方已有环境，安装包未内置 Python 或模型。自检加载模型且仅保存成功配置，重启宿主和桌面后继续生效。
+
+| 场景 | 实测结果 |
+| --- | --- |
+| 缺失与异常 | 未选模型时明确提示所需文件。无效 WAV 解码失败未写入转录，后续正常录音可重试。在周会录音识别中取消，宿主返回已取消且原件无转录。 |
+| 私信周会 | 上传未预写转录的 [周会录音](../../apps/workbench/test/fixtures/meeting-local-asr.wav)，识别后授权在原话题继续，点引文定位 00:00–00:13。 |
+| 频道访谈 | 点名本地资料归档员，使用下方同一份 I-01 音频。真实识别 3 段，授权后在原会话二稿点击主管原话，定位 00:09–00:17。 |
+| 权限与版本 | 两条会话撤权后再次从该会话转写均被拒绝。经用户另行选择，共享访谈 v2 可绑定到 FDE 采集卡并回听原片段。配对只读成员提交采集卡和启动转写均被拒。单测另验私信、旧版本和重新校订。 |
+
+周会样本为 Microsoft Huihui Desktop 合成普通话，PCM 16 kHz 单声道，SHA-256 为 `84751636f4a2447f1d9e13ddf601df55873beab13f20213877d794a40fea6108`。识别原文为「今天的会议讨论下周的工作安排,小王负责准备会议材料。小李负责通知大家,我们星期五下午三点在会议时见面。」末句的「会议室」误识成「会议时」。访谈结果保留下方同音误差。两条样本都没有预置转录。助手使用离线资料归档，不测试外部模型的推理质量或真人会议识别率。
+
+[转写设置](../screenshots/asr23-settings.png) · [会议片段](../screenshots/asr23-meeting-anchor.png) · [访谈引文](../screenshots/asr23-i01-anchor.png) · [采集卡回听](../screenshots/asr23-card.png)
+
+从仓库根目录运行以下命令。测试依赖目录内应已有 `issue23-model` 和 `issue23-asr/Scripts/python.exe`，仅供自动化测试代答文件选择框。
+
+```powershell
+npm.cmd --prefix apps/workbench run build:win
+$version = (Get-Content apps/workbench/package.json -Raw | ConvertFrom-Json).version
+$env:MIRADESK_TEST_EXE = (Resolve-Path "apps/workbench/release/Daily-$version-win-x64/Daily.exe").Path
+$env:DAILY_TEST_ASR_HOME = (Resolve-Path node_modules).Path
+node apps/workbench/test/local-asr-setup-ui.mjs
+node --test apps/workbench/test/local-transcription.test.mjs apps/workbench/test/fde-loops.test.mjs apps/workbench/test/original-evidence.test.mjs
+```
+
+## 2026-12-11 · 源码环境独立识别
+
 2026-12-11 在 Windows x64 源码工作台用 Electron 45.3.2 验收。宿主用 Python 3.12、Faster Whisper 1.2.1、CTranslate2 4.9.0、PyAV 19.0.2 和 Systran Faster Whisper small，CPU INT8，语言设为 `zh`。模型文件 SHA-256 为 `3e305921506d8872816023e4c273e75d2419fb89b24da97b4fe7bce14170d671`。推理读取本地模型和按 SHA 保存的音频字节。
 
 ## 样本与预期语义

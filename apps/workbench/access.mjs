@@ -86,6 +86,16 @@ export function manageSpace(s, op, p) {
   if (op === "member.remove") {
     const idx = s.members.findIndex((m) => m.id === p.id);
     if (idx < 0) throw new Error("成员不存在");
+    for (const room of s.channels) {
+      const team = room.team;
+      if (!team?.members.includes(p.id)) continue;
+      team.members = team.members.filter(id => id !== p.id);
+      if (team.creator === p.id) {
+        // Do not silently grant anyone new access to group history.
+        team.creator = team.members.find(id => id === "owner" || s.members.some(m => m.id === id && m.role !== "viewer")) || null;
+      }
+      team.revision++;
+    }
     s.members.splice(idx, 1);
     return p.id;
   }

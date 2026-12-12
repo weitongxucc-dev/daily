@@ -225,3 +225,22 @@ test("原件引文只接受当次审查的时间点和工作表坐标，后改�
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("模型把时间或单元格写入引文时，双重核对本轮编号和位置", () => {
+  const inputs = [
+    {id:"a", title:"访谈", revision:2, original:{kind:"audio",entries:[{stamp:"00:09.000",seconds:9}]}},
+    {id:"b", title:"表格", revision:1, original:{kind:"sheet",entries:[{sheet:"记录",cell:"B2"}]}}
+  ];
+  const ok = citedDelivery("【出处1.1.00:09.000】【出处1.1】【出处2.1.记录!B2】", inputs);
+  assert.deepEqual(ok.citations.map(c=>c.doc), ["a","b"]);
+  const bad = citedDelivery("【出处1.1.00:08.000】【出处2.1.记录!C2】【出处3.1.记录!B2】", inputs);
+  assert.deepEqual(bad.citations, []);
+  assert.equal(bad.text, "〔出处未核实〕".repeat(3));
+});
+
+test("旧提示词的占位后缀只接受指定单元格紧邻的完整值，不按相似值猜原件", () => {
+  const inputs = [{id:"sheet",revision:1,original:{kind:"sheet",entries:[{sheet:"表",cell:"B2",quote:"09:00"}]}}];
+  assert.equal(citedDelivery("提交：09:00【出处1.1.条目】",inputs).citations[0].cell,"B2");
+  for (const text of ["提交：109:00【出处1.1.条目】","09:01【出处1.1.条目】","09:00【出处1.2.条目】","09:00【出处1.1.表!C2】"])
+    assert.deepEqual(citedDelivery(text,inputs).citations,[]);
+});

@@ -692,3 +692,26 @@
 .mk-bot-settings dl > div { display: flex; justify-content: space-between; gap: 1rem; padding: .75rem 1rem; }
 .mk-bot-settings dl > div + div { border-block-start: 1px solid var(--border); }
 .mk-bot-settings dd { margin: 0; text-align: end; overflow-wrap: anywhere; }
+
+/* The same picker is used by the market, members and message lists. */
+dialog:has(.crew) { width: min(44rem, 94vw); }
+.crew-top, .crew-list { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .375rem .75rem; }
+.crew-top label { margin: 0 0 .375rem; }
+.crew-note { font-size: var(--type-secondary); color: var(--mute); line-height: 1.65; margin: .875rem 0; }
+.crew fieldset { margin: 1rem 0 0; border: 0; padding: 0; min-inline-size: 0; }
+.crew legend { padding: 0; font-weight: 600; margin-bottom: .5rem; }
+#crew-count { margin-left: .5rem; font-weight: 400; font-size: var(--type-secondary); color: var(--mute); }
+.crew-list { max-height: 32dvh; overflow: auto; padding: 2px; }
+.crew-row { display: flex; align-items: center; border-radius: 10px; padding: 0 .75rem; border: 1px solid var(--border); }
+.crew-row:has(:checked) { background: var(--panel); border-color: var(--mute); }
+.crew-row:focus-within { outline: 2px solid var(--accent); }
+.crew-row input[type=checkbox] { inline-size: 1rem; block-size: 1rem; margin: 0; accent-color: var(--ink); flex: none; }
+.crew-row label { display:flex; min-width:0; align-items:center; padding: .5rem 0 .5rem .625rem; flex:1; cursor:pointer; margin:0; min-height: 48px; gap: .5rem; }
+.crew-row label > span:last-child { min-width:0; }
+.crew-row :is(b,small) { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.crew-row small { font-size:var(--type-caption); color:var(--mute); font-weight:400; }
+.crew [role=alert]:empty { display:none; }
+.crew [role=alert] { color:var(--ink); font-weight:600; }
+@media (max-width: 590px) {
+  .crew-top,.crew-list { grid-template-columns: minmax(0,1fr); }
+}
