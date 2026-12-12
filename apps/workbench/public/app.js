@@ -1459,7 +1459,7 @@ function render() {
   if (reading) {
     const visible = doc(reading.id);
     if (reading.context !== readerContext() || !visible || visible.deletedAt ||
-        (reading.target && !currentReaderTarget(reading.target))) closeReader(false);
+        (reading.target && !currentReaderTarget(reading.target) && !readerPane.querySelector(".reader-draft-edit"))) closeReader(false);
     else reading.view?.updateMetadata(visible, readerFinalVersion(visible));
   }
   const shell = $("#shell");
@@ -1691,33 +1691,64 @@ function closeReader(restore = true) {
   if (restore) (trigger?.isConnected ? trigger : $("#draft"))?.focus({preventScroll:true});
 }
 function editInReader(title, html, submit, label) {
+  $("#readerEditor")?.returnToReader(false);
   const original = readerPane.querySelector(".reader-scroll");
   const heading = $("#readerTitle");
   const priorTitle = heading.textContent;
+  const comments = $("#readerComments");
+  const commentDisabled = comments?.disabled;
+  if (comments) comments.disabled = true;
   const form = document.createElement("form");
   form.id = "readerEditor";
   form.innerHTML = html + '<footer><button type="button" class="btn">返回阅读</button>' +
-    '<button type="submit" class="btn primary">' + esc(label) + '</button></footer>';
+    (submit ? '<button type="submit" class="btn primary">' + esc(label) + '</button>' : "") + '</footer>';
   original.hidden = true;
   heading.textContent = title;
   readerPane.append(form);
-  form.querySelector("footer button").onclick = () => {
+  form.returnToReader = (focus = true) => {
     form.remove();
     original.hidden = false;
     heading.textContent = priorTitle;
-    original.querySelector('[data-act="reader.edit"]')?.focus({preventScroll:true});
+    if (comments) comments.disabled = commentDisabled;
+    if (focus && form.classList.contains("reader-draft-edit") && !currentReaderTarget(reading?.target)) {
+      if (reading?.target) openDoc(reading.id, { fileIndex: reading.target.fileIndex });
+      return;
+    }
+    if (focus) (form.classList.contains("reader-legacy-review")
+      ? comments : original.querySelector('[data-act="reader.edit"]'))?.focus({preventScroll:true});
   };
-  form.onsubmit = async e => {
+  form.querySelector("footer button").onclick = () => form.returnToReader();
+  if (submit) form.onsubmit = async e => {
     e.preventDefault();
     const send = form.querySelector("footer .primary");
+    const error = form.querySelector("[data-form-error]");
     if (send.disabled) return;
     send.disabled = true;
-    form.querySelector("[data-form-error]").textContent = "";
+    error.textContent = "";
     try { await submit(new FormData(form)); }
-    catch (err) { form.querySelector("[data-form-error]").textContent = err.message; }
+    catch (err) { error.textContent = err.message; }
     finally { send.disabled = form.querySelector(".draft-conflict")?.hidden === false; }
   };
   return form;
+}
+function openLegacyReaderReview(target) {
+  const opened = reading;
+  const present = (title, html, submit, label) => {
+    if (reading !== opened) return;
+    const returnOrReview = editInReader(title, html + (html.includes("data-form-error") ? "" :
+      '<p role="alert" data-form-error></p>'), submit, label);
+    returnOrReview.classList.add("reader-legacy-review");
+    returnOrReview.addEventListener("click", async event => {
+      const action = event.target.closest("[data-act]");
+      if (!action) return;
+      event.preventDefault();
+      event.stopPropagation();
+      try { await filePages.act(action.dataset.act, action.dataset.id, present); }
+      catch (error) { returnOrReview.querySelector("[data-form-error]").textContent = error.message; }
+    });
+    return returnOrReview;
+  };
+  return filePages.act("files.review", target.docId, present);
 }
 function openReaderDraft(target) {
   const source = doc(target.docId);
@@ -1886,13 +1917,18 @@ function openDoc(id, options = "") {
           detail: { ...reading.document, target },
         }));
       },
-      attachWriting:(pane,file,bom,target)=>{
+      attachWriting:(pane,file,bom,target,isMarkdown)=>{
         const actor = messageReader();
-        if (d.privateOwner && d.privateOwner !== actor) return;
-        const bots = S().assistants.filter(a=>a.engine !== "local" &&
-          S().channels.some(r=>r.assistantId===a.id && r.privateOwner===actor));
-        if (!bots.length) return;
+        const readOnly = state.actorRole === "viewer";
+        const personal = !d.privateOwner || d.privateOwner === actor;
+        const team = S().channels.find(r => d.privateOwner === "team:" + r.id && r.team?.members.includes(actor));
+        const legacyReview = file === null && ((!readOnly && personal) || d.comments?.length)
+          ? () => openLegacyReaderReview(target) : undefined;
+        if ((!personal && !team) || (readOnly && !legacyReview)) return;
+        const bots = readOnly ? [] : S().assistants.filter(a=>a.engine !== "local" &&
+          (team ? team.team.assistants.includes(a.id) : S().channels.some(r=>r.assistantId===a.id && r.privateOwner===actor)));
         return reading.writing = writingReview({pane,file,bom,target,bots,source:target.docId,cmd,openDoc,toast,externalComment:true,
+          readOnly,legacyReview,canRewrite:canEdit && personal && isMarkdown && !!target.text && bots.length > 0,
           preferred:room()?.assistantId,task:findTask,doc});
       },
       canQuote: editableReader && tab === "chat" && !task() && room()?.assistantId && room().privateOwner === d.privateOwner &&
@@ -2505,7 +2541,7 @@ async function act(name, id) {
       if (reading?.id !== id || state.actorRole === "viewer") return;
       const target = currentReaderTarget(reading.target);
       if (!target) return toast("请重新打开选中的正文。");
-      if (target.text.length > 200000) return toast("只支持编辑 20 万字以内的正文。");
+      if (typeof target.text !== "string" || target.text.length > 200000) return toast("只支持编辑 20 万字以内的正文。");
       return openReaderDraft(target);
     }
     case "thread.quote":

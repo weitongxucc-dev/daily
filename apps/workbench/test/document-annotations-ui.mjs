@@ -80,7 +80,12 @@ try {
     await panel.getByRole("article").filter({ hasText: note }).waitFor();
   }
   await page.locator('#main [data-act="doc"][data-id="' + id + '"]').first().click();
+  assert.equal(await dock.getByRole("button", { name: "文档批注", exact: true }).count(), 1);
+  await dock.getByRole("button", { name: "文档批注", exact: true }).click();
+  await panel.waitFor();
   await dock.getByLabel("切换文件").selectOption("1");
+  await panel.waitFor({ state: "hidden" });
+  assert.equal(await dock.getByRole("button", { name: "文档批注", exact: true }).count(), 1);
   await dock.getByRole("button", { name: "文档批注", exact: true }).click();
   await page.locator("#draft").fill("尚未发送的聊天输入");
   await add(first, "改得更具体");

@@ -142,6 +142,7 @@ export function editDraft({ modal, esc, target, name, space, actorId, save, onSa
       } catch {}
       await onSaved(id);
     }, "保存版本");
+  form.classList.add("reader-draft-edit");
   const editor = form.querySelector("#copyEditor");
   const area = form.querySelector("#copySource");
   const bar = form.querySelector("#copyTools");

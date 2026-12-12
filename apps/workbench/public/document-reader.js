@@ -1,5 +1,5 @@
 import { documentTarget } from "./document-target.js";
-import { markdownPreview, standaloneTitle } from "./review.js";
+import { markdownPreview, sourcePositions, standaloneTitle } from "./review.js";
 
 const markdown = path => /\.(?:md|markdown|mdown)$/i.test(path);
 const filename = path => path.split(/[\\/]/).at(-1);
@@ -53,7 +53,7 @@ export function openFileReader(doc, {
     '<section class="reader-source" id="readerSource" aria-label="源码" hidden>' +
       '<h3>源码</h3><pre class="docbody" tabindex="0"></pre></section>',
     '<span class="docmeta reader-version"></span>' +
-    '<button type="button" class="reader-tool" id="readerComments" data-document-comment>文档批注</button>' +
+    '<button type="button" class="reader-tool" id="readerComments" data-document-comment aria-expanded="false">文档批注</button>' +
     '<button type="button" class="reader-tool" data-act="reader.focus" aria-pressed="false">专注</button>' +
     '<details class="reader-controls"><summary>更多</summary><div class="reader-more">' +
       '<div class="reader-more-actions"><button type="button" class="btn" id="readerCopy">复制全文</button>' +
@@ -156,8 +156,9 @@ export function openFileReader(doc, {
   });
   comments.onclick = () => {
     const selected = currentTarget(target);
-    if (selected && canComment?.(selected)) onComment?.(selected);
+    if (selected && canComment?.(selected, writing)) onComment?.(selected);
   };
+  comments.onpointerdown = event => event.preventDefault();
   const lifetime = readerLifetime(pane);
   document.addEventListener("pointerdown", event => {
     if (more.open && !more.contains(event.target)) more.open = false;
@@ -182,6 +183,8 @@ export function openFileReader(doc, {
     positionKey = storageKey("position", target.revision, target.fileIndex);
     const name = index === -1 ? documentTitle(doc) : filename(target.path);
     const isMarkdown = index === -1 || markdown(target.path);
+    const supportedText = isMarkdown || /\.txt$/i.test(target.path);
+    const bom = target.text?.charCodeAt(0) === 0xFEFF ? 1 : 0;
     const downloadableName = index !== -1 || markdown(name) ? name : name + ".md";
     const href = "/files/" + encodeURIComponent(target.docId) + (index === -1 ? "" : "/" + index);
     title.textContent = name;
@@ -208,6 +211,7 @@ export function openFileReader(doc, {
       // Keep generated HTML, scripts and SVG inert in the reading pane.
       const raw = document.createElement("pre");
       raw.textContent = target.text;
+      if (supportedText) sourcePositions.set(raw.firstChild, 0);
       preview.replaceChildren(raw);
     }
     blocks = [...(preview.querySelector(".markdownPreview") || preview).children];
@@ -222,8 +226,8 @@ export function openFileReader(doc, {
     restorePosition();
     onTarget?.(target);
     writing = undefined;
-    if (canEdit && isMarkdown && target.text && target.text.length <= 200000)
-      writing = attachWriting?.(pane, index === -1 ? null : index, target.text.charCodeAt(0) === 0xFEFF ? 1 : 0, target);
+    if (supportedText && typeof target.text === "string" && target.text.length <= 200000)
+      writing = attachWriting?.(pane, index === -1 ? null : index, isMarkdown ? bom : 0, target, isMarkdown);
     comments.disabled = !canComment?.(target, writing);
     comments.title = comments.disabled ? "此文件暂不支持评论" : "";
   }

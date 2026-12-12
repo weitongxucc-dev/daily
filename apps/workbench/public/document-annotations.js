@@ -32,6 +32,11 @@ export function attachDocumentAnnotations(target, { pane, externalTrigger = fals
   }
   prior?.reset();
   const panel = element("section");
+  const external = externalTrigger && pane.querySelector("[data-document-comment]");
+  if (external) {
+    panel.id = "readerAnnotations";
+    external.setAttribute("aria-controls", panel.id);
+  }
   panel.hidden = true;
   preview.before(panel);
   const review = mountDocumentAnnotations({ ...options, panel, target });
@@ -43,14 +48,18 @@ export function attachDocumentAnnotations(target, { pane, externalTrigger = fals
   function open() {
     panel.hidden = false;
     toggle.setAttribute("aria-expanded", "true");
+    if (external) external.setAttribute("aria-expanded", "true");
     review.render();
   }
   toggle.onclick = () => panel.hidden ? open() : close();
   function close() {
     panel.hidden = true;
     toggle.setAttribute("aria-expanded", "false");
+    if (external) external.setAttribute("aria-expanded", "false");
   }
   const controller = { target, panel, open, close, refresh: review.refresh, useExternalTrigger: () => toggle.remove(), reset() {
+    close();
+    if (external) external.removeAttribute("aria-controls");
     panel.remove();
     toggle.remove();
     if (mounted.get(pane) === controller) mounted.delete(pane);
@@ -74,7 +83,8 @@ const feedbackLabel = {
   changed: "已提修改", unchanged: "未改", needs_confirmation: "需确认",
 };
 
-export function mountDocumentAnnotations({ panel, target, liveDoc, task, bots, cmd, selected, locate, openDoc }) {
+export function mountDocumentAnnotations({ panel, target, liveDoc, task, bots, cmd, selected, locate, openDoc,
+  readOnly = false, legacyReview }) {
   const { text, ...reference } = target;
   const recipients = new Map();
   let pending, draft = "", selection, last, error = "", busy = false;
@@ -88,7 +98,7 @@ export function mountDocumentAnnotations({ panel, target, liveDoc, task, bots, c
     const history = rows.filter((row) => !current.includes(row));
     const live = doc && documentAnnotationTarget(doc, target.fileIndex);
     const team = doc?.annotationTeam;
-    const outdated = !live || doc.deletedAt || (target.fileIndex === -1 && doc.files?.length) ||
+    const outdated = !live || doc.deletedAt || !text.trim() || (target.fileIndex === -1 && doc.files?.length) ||
       live.path !== target.path || live.revision !== target.revision || live.text !== text ||
       (doc.task && task(doc.task)?.versions.at(-1) !== doc.id);
     const eligible = bots.filter((bot) => ["codex", "claude"].includes(bot.engine) &&
@@ -218,6 +228,8 @@ export function mountDocumentAnnotations({ panel, target, liveDoc, task, bots, c
     const header = element("div", "annotation-card-head");
     header.append(element("h3", "", "文档批注"), element("span", "", "v" + target.revision));
     panel.replaceChildren(header);
+    if (legacyReview) panel.append(button("审阅原文与已有批注", legacyReview));
+    if (readOnly) return;
     if (error) {
       const alert = element("p", "annotation-error", error);
       alert.setAttribute("role", "alert");

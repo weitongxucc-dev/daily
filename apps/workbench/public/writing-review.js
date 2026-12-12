@@ -52,7 +52,8 @@ function diff(row,before,after) {
   }
 }
 
-export function writingReview({pane,file,bom,bots,source,cmd,openDoc,toast,preferred,task,doc,externalComment = false}) {
+export function writingReview({pane,file,bom,target,bots,source,cmd,openDoc,toast,preferred,task,doc,
+  externalComment = false, canRewrite = true, readOnly = false, legacyReview}) {
   const preview = pane.querySelector("#documentPreview");
   const toolbar = pane.querySelector("#documentReaderActions");
   const scroll = preview.parentElement;
@@ -64,6 +65,7 @@ export function writingReview({pane,file,bom,bots,source,cmd,openDoc,toast,prefe
   const hint = action("选段改写",compose,"btn wr-start");
   const noteOptions = {
     pane, externalTrigger: externalComment, liveDoc: () => doc(source), task, bots, cmd, openDoc,
+    readOnly, legacyReview,
     selected() {
       const picked = selection(preview, bom);
       if (picked?.ranges.length) return { start: picked.ranges[0].start, end: picked.ranges.at(-1).stop };
@@ -86,15 +88,15 @@ export function writingReview({pane,file,bom,bots,source,cmd,openDoc,toast,prefe
       first[0].parentElement.scrollIntoView({ block: "center" });
     },
   };
-  let notes = attachDocumentAnnotations(documentAnnotationTarget(doc(source), file ?? -1), noteOptions);
+  let notes = attachDocumentAnnotations(target || documentAnnotationTarget(doc(source), file ?? -1), noteOptions);
   hint.title = "选中正文后让助手改写";
-  toolbar.querySelector('[data-act="reader.edit"]').before(hint);
+  if (canRewrite) toolbar.querySelector('[data-act="reader.edit"]')?.before(hint);
   const pop = action("让助手改写",compose,"wr-pop");
   pop.hidden = true;
   pop.onpointerdown = hint.onpointerdown = e=>e.preventDefault();
-  pane.append(pop);
+  if (canRewrite) pane.append(pop);
   let chosen, runId, last, busy = false, instruction = "", botId, savedTop;
-  botId = (bots.find(a=>a.id===preferred) || bots.find(a=>a.name==="写作助手") || bots[0]).id;
+  botId = (bots.find(a=>a.id===preferred) || bots.find(a=>a.name==="写作助手") || bots[0])?.id;
   function hidePop() { pop.hidden=true; }
   function position() {
     if (!panel.hidden || session.signal.aborted) return;
@@ -108,12 +110,14 @@ export function writingReview({pane,file,bom,bots,source,cmd,openDoc,toast,prefe
     pop.style.left = Math.max(bounds.left+10,Math.min(bounds.right-pop.offsetWidth-12,end.right-40))+"px";
     pop.style.top = (end.bottom+45<bounds.bottom ? end.bottom+6 : end.top-37)+"px";
   }
-  preview.addEventListener("pointerup",()=>requestAnimationFrame(position),opts);
-  document.addEventListener("selectionchange",()=>{
-    if (!pop.hidden && !selection(preview,bom)) hidePop();
-  },opts);
-  scroll.addEventListener("scroll",hidePop,opts);
-  window.addEventListener("resize",hidePop,opts);
+  if (canRewrite) {
+    preview.addEventListener("pointerup",()=>requestAnimationFrame(position),opts);
+    document.addEventListener("selectionchange",()=>{
+      if (!pop.hidden && !selection(preview,bom)) hidePop();
+    },opts);
+    scroll.addEventListener("scroll",hidePop,opts);
+    window.addEventListener("resize",hidePop,opts);
+  }
   function cancel() {
     hidePop();
     panel.hidden=true;
@@ -187,7 +191,7 @@ export function writingReview({pane,file,bom,bots,source,cmd,openDoc,toast,prefe
   }
   function resume(id) {
     const w=task(id)?.writing;
-    if (!w || w.source!==source || w.file!==file || session.signal.aborted) return;
+    if (!canRewrite || !w || w.source!==source || w.file!==file || session.signal.aborted) return;
     notes.close();
     runId=id;
     last=undefined;
@@ -280,6 +284,10 @@ export function writingReview({pane,file,bom,bots,source,cmd,openDoc,toast,prefe
     if(focus) panel.querySelector('[data-key="'+focus+'"]')?.focus({preventScroll:true});
   }
   return {resume,refresh,reset,cancel,onComment: (target) => {
-    notes = openDocumentAnnotations(target, noteOptions);
+    if (!notes.panel.hidden) notes.close();
+    else {
+      if (!panel.hidden) cancel();
+      notes = openDocumentAnnotations(target, noteOptions);
+    }
   }};
 }
