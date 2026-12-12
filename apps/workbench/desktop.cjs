@@ -7,6 +7,14 @@ const { productName, version: build } = require("./package.json");
 const defaults = require("./local-defaults.cjs");
 const { matchesDesktopSender } = require("./desktop-ipc.cjs");
 const origin = "http://127.0.0.1:" + defaults.port;
+let quitting = false;
+
+function showMain(win) {
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+}
+
 async function healthy() {
   try {
     const r = await fetch(origin + "/api/health", {
@@ -180,9 +188,7 @@ function createTurnIsland(main) {
       !["session", "loop", "approval"].includes(route.view) ||
       (route.item !== undefined && !validId(route.item))) return;
     collapse();
-    if (main.isMinimized()) main.restore();
-    main.show();
-    main.focus();
+    showMain(main);
     main.webContents.send("island:route", route);
   }, { invoke: true });
   bind("island:drop-error", (message) => {
@@ -219,6 +225,7 @@ function createTurnIsland(main) {
     if (!win.isDestroyed()) win.destroy();
   });
   return {
+    hasInputFocus: () => wantsInput,
     async start() {
       place();
       await win.loadURL(url);
@@ -368,11 +375,7 @@ async function open() {
   const toggleRegistered = globalShortcut.register(toggleKey, () => {
     if (win.isDestroyed()) return;
     if (win.isVisible() && win.isFocused()) win.hide();
-    else {
-      if (win.isMinimized()) win.restore();
-      win.show();
-      win.focus();
-    }
+    else showMain(win);
   });
   ipcMain.handle("daily:window-shortcut", (event) => {
     if (matchesDesktopSender(event, win.webContents, origin + "/"))
@@ -384,10 +387,23 @@ async function open() {
     ipcMain.removeHandler("daily:window-shortcut");
   });
   const island = ["darwin", "win32"].includes(process.platform) ? createTurnIsland(win) : null;
+  if (process.platform === "darwin") {
+    win.on("close", (event) => {
+      if (quitting) return;
+      event.preventDefault();
+      win.hide();
+    });
+    const activate = () => {
+      if (!quitting && !island.hasInputFocus()) showMain(win);
+    };
+    app.on("activate", activate);
+    win.once("closed", () => app.off("activate", activate));
+  }
   await win.loadURL(origin);
   if (island) await island.start();
 }
 app.setName(productName);
+app.on("before-quit", () => { quitting = true; });
 app
   .whenReady()
   .then(open)
