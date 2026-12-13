@@ -1,3 +1,5 @@
+import { traceKey } from "./chat-trace.js";
+
 const statuses = {
   running: "进行中",
   completed: "已完成",
@@ -174,6 +176,7 @@ export function usageUI({
                 (r) =>
                   "<li>" +
                   btn(esc(r.title), "usage.task", r.task, "recordlink") +
+                  btn("查看本轮过程", "trace.open", traceKey({ taskId: r.task, epoch: r.epoch }), "textbtn") +
                   "<small>" +
                   esc(new Date(r.started).toLocaleString("zh-CN")) +
                   " · " +
