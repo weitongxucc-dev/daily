@@ -53,7 +53,8 @@ const writer = space.assistants.find((bot) => bot.engine === "claude");
 const researcher = space.assistants.find((bot) => bot.engine === "codex");
 for (const bot of [writer, researcher]) bot.modelSelection = { ...reference, source: "provider" };
 const live = mode === "deepseek";
-const groupText = live ? [
+const html = process.env.DAILY_HTML_REVIEW === "1" ? await import("./windows-html-review.mjs") : null;
+const groupText = html ? html.htmlRequest : live ? [
   "请一起写一篇《科学的春天》，以窗台上的发芽实验为线索。写作助手先写故事，研究助手独立核对哪些观察需要证据。",
   "总控请结合两人的建议，交付两份 Markdown 文件。第一份是旧稿 " + pathA + "，内容原样保留：" + other,
   "第二份是 " + pathB + "，写成约 400 字的完整作文，标题用一级标题。请以这份课堂作文为主稿，旧稿只作对照。文中把下面两行观察日记作为待核实的原始记录，各自独立成段，前后空行，逐字保留，不加引号、引用符或编号。",
@@ -216,7 +217,7 @@ async function waitRun(channel, origin) {
 }
 
 try {
-  server = mode === "sse" ? await openDocumentSseFixture() : undefined;
+  server = mode === "sse" ? await openDocumentSseFixture(html?.fixtureReply) : undefined;
   provider.endpoint = server?.endpoint || "https://api.deepseek.com";
   const cipher = readFileSync(sealed, "ascii");
   assert.ok(/^[a-zA-Z0-9+/]{32,4096}={0,2}$/.test(cipher), "隔离 DPAPI 密文格式不正确");
@@ -308,6 +309,27 @@ try {
   const groupReceipts = run.steps.map((step) => usage(current.tasks.find((task) => task.id === step.task)));
   const docId = run.steps.find((step) => step.key === "summary").result;
   const source = current.docs.find((doc) => doc.id === docId);
+  if (html) {
+    stage = "HTML 原稿、元素与区域批注、逐条取舍及重启";
+    assert.equal(incompleteStreams.length, 0);
+    const restart = async () => {
+      await app.close();
+      const ended = once(child, "exit");
+      child.kill();
+      await ended;
+      await boot();
+      app = await _electron.launch({ cwd, executablePath: binary, env,
+        args: ["--disable-gpu", "--user-data-dir=" + join(root, "desktop")] });
+      page = await workbenchWindow(app, base);
+      await page.locator("#rail").waitFor();
+    };
+    const reviewed = await html.reviewHtml({ page, source, button, dock, notes, card, shot, snapshot,
+      writer, researcher, usage, restart });
+    assert.ok(!existsSync(fallbackFile));
+    if (server) assert.deepEqual(server.calls.map(c=>c.phase).sort(),
+      ["research","research-annotation","summary","write","write-annotation"]);
+    console.log(JSON.stringify({ mode, groupReceipts, ...reviewed }));
+  } else {
   assert.ok(source.body && !source.body.includes(first));
   assert.deepEqual(source.files.map(file => file.path), [pathA, pathB]);
   assert.equal(source.files[0].text.trim(), other);
@@ -387,6 +409,7 @@ try {
     docId, fileIndex: 1, path: pathB, revision: source.version, revisedDoc: saved.id,
     increments: contributors.map((step) => liveLengths[step.task].length),
     essayLength: essay.length, groupReceipts, annotationReceipts, withheld: true, items: 0 }));
+  }
 } catch (error) {
   await shot("failed").catch(() => {});
   if (server) console.log(JSON.stringify({ mode, fixtureRequests: server.calls }));
