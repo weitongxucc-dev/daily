@@ -739,6 +739,8 @@ const assets = new Map([
     "trace-panel.js",
     "trace-panel.css",
     "chat-scroll.js",
+    "web-read-task-ui.js",
+    "pinned-export.js",
     "web-source-pane.js",
     "web-source-pane.css",
     "web-source.js",
