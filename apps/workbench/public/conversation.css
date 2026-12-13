@@ -238,3 +238,17 @@
 }
 :is(.team-status,.team-finished):has(> .trace-open) > :not(details,.trace-open) { grid-column:1/-1; }
 :is(.team-status,.team-finished) > .trace-open { margin-top:3px; }
+
+#runPreviewDock {
+  position:fixed; z-index:20; display:grid; grid-template-rows:auto minmax(0,1fr) auto;
+  background:var(--panel,Canvas); color:var(--ink,CanvasText); border:1px solid var(--border);
+  border-radius:var(--desk-canvas-radius); overflow:hidden; box-sizing:border-box;
+}
+#runPreviewDock header, #runPreviewDock footer {display:flex; align-items:center; gap:8px; padding:10px 12px;}
+#runPreviewDock header {border-bottom:1px solid var(--border);}
+#runPreviewDock header div {min-width:0; flex:1;}
+#runPreviewDock strong, #runPreviewDock small {display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+#runPreviewDock small {margin-top:3px; color:var(--muted);}
+#runPreviewDock header button {white-space:nowrap;}
+#runPreviewDock header button:last-child {font-size:19px; padding:3px 8px; border:0; background:none;}
+#runPreviewDock footer {justify-content:space-between; border-top:1px solid var(--border);}

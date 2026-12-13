@@ -8,13 +8,63 @@ const statuses = {
 };
 
 export function runningPreviewUI({ bridge, active, modal, command, button, esc, toast, dismiss }) {
-  let key, pending, shown;
+  let key, pending, shown, dock;
+  function detach() {
+    dock?.cleanup();
+    dock = undefined;
+  }
+  function showDock(context, run) {
+    detach();
+    const scope = bind(context, run.id);
+    const element = document.createElement("aside");
+    element.id = "runPreviewDock";
+    element.setAttribute("aria-label", "运行中的网页");
+    element.innerHTML = '<header><div><strong>' + esc(run.name) + '</strong><small>运行中 · ' +
+      esc(run.version) + ' · ' + esc(run.url) + '</small></div>' +
+      button("带回会话", "runningPreview.observe", run.id, "btn") +
+      '<button type="button" aria-label="关闭运行侧栏" data-act="runningPreview.hide">×</button></header>' +
+      '<div data-run-slot></div><footer>' + button("独立窗口打开", "runningPreview.open", run.id, "textbtn") +
+      button("停止预览授权", "runningPreview.stop", run.id, "textbtn") + '</footer>';
+    document.body.append(element);
+    const content = element.querySelector("[data-run-slot]");
+    let frame, last;
+    function fit() {
+      if (!element.isConnected) return;
+      const anchor = document.querySelector("#inspect")?.getBoundingClientRect();
+      if (!anchor?.width || !same(context)) { detach(); void bridge.invoke("close"); return; }
+      Object.assign(element.style, { top:anchor.top+"px", left:anchor.left+"px",
+        width:anchor.width+"px", height:anchor.height+"px" });
+      const rect = content.getBoundingClientRect();
+      const busy = document.querySelector('dialog[open], [role="dialog"]:not([hidden]), #readerDock:not([hidden]), #dailyTrace, #messageMenu:not([hidden])');
+      const bounds = busy ? null : { x:Math.ceil(rect.left), y:Math.ceil(rect.top),
+        width:Math.floor(rect.width)-1, height:Math.floor(rect.height)-1 };
+      if (last === JSON.stringify(bounds)) return;
+      last = JSON.stringify(bounds);
+      void bridge.invoke("place", { ...scope, bounds }).catch(() => {});
+    }
+    const change = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(fit); };
+    const resize = new ResizeObserver(change);
+    resize.observe(document.querySelector("#inspect"));
+    resize.observe(content);
+    const observer = new MutationObserver(change);
+    observer.observe(document.body, { subtree:true, childList:true, attributes:true, attributeFilter:["open","hidden","class"] });
+    window.addEventListener("resize",change);
+    dock = { id:run.id, cleanup() {
+      observer.disconnect();
+      resize.disconnect();
+      window.removeEventListener("resize",change);
+      cancelAnimationFrame(frame);
+      element.remove();
+    }};
+    change();
+  }
   const label = (run, status) => '<p><b>' + esc(run.name) + '</b> · 运行版本 ' + esc(run.version) + '</p>' +
     '<p><code>' + esc(run.url) + '</code></p>' + (status ? '<p role="status">' + esc(status) + '</p>' : '');
   const same = context => active()?.key === context.key;
   function contextChanged() {
     const context = active();
     if (key === context?.key) return;
+    detach();
     const wasShowing = shown;
     shown = pending = undefined;
     key = context?.key;
@@ -53,6 +103,7 @@ export function runningPreviewUI({ bridge, active, modal, command, button, esc, 
       const run = await command("status", scope);
       if (!same(context)) return;
       const link = run.state === "available" ? '<p>' +
+        button("在右栏打开", "runningPreview.dock", id, "btn primary") + " " +
         button("打开运行服务", "runningPreview.open", id, "btn") + " " +
         button("带回会话", "runningPreview.observe", id, "btn") + '</p>' : '';
       openModal("管理运行服务", '<p>' + esc(context.label) + '</p>' + label(run, statuses[run.state]) + link +
@@ -108,11 +159,19 @@ export function runningPreviewUI({ bridge, active, modal, command, button, esc, 
       const context = active();
       if (!context) throw Error("请在宿主电脑打开原话题。");
       const scope = bind(context, id);
-      if (action === "open") {
+      if (action === "hide") {
+        detach();
+        await bridge.invoke("close");
+      } else if (action === "dock") {
+        const run = await bridge.invoke("dock", scope);
+        if (same(context)) { dismiss(); showDock(context, run); }
+      } else if (action === "open") {
+        detach();
         await bridge.invoke("open", scope);
         if (same(context)) dismiss();
       } else if (action === "stop") {
         await command("stop", scope);
+        detach();
         await bridge.invoke("close");
         if (same(context)) await manage(id);
       } else if (action === "observe") {
@@ -129,7 +188,7 @@ export function runningPreviewUI({ bridge, active, modal, command, button, esc, 
     } catch (error) { toast(error.message); }
   }
 
-  bridge?.watch(({ state }) => { if (state !== "closed") toast(statuses[state] || statuses.unavailable); });
+  bridge?.watch(({ state, id }) => { if (dock?.id === id) detach(); if (state !== "closed") toast(statuses[state] || statuses.unavailable); });
   document.getElementById("dialog")?.addEventListener("close", event => {
     if (!event.currentTarget.open) shown = pending = undefined;
   });

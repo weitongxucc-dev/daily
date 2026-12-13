@@ -1,4 +1,4 @@
-const { BrowserWindow, session } = require("electron");
+const { BrowserWindow, WebContentsView, session } = require("electron");
 const { randomUUID } = require("node:crypto");
 const { matchesDesktopSender } = require("./desktop-ipc.cjs");
 
@@ -14,7 +14,10 @@ exports.installRunningPreview = function (workbench, host, ipc) {
     clearTimeout(timer);
     const old = current;
     current = undefined;
-    if (old && !old.window.isDestroyed()) old.window.destroy();
+    if (old?.docked) {
+      if (!workbench.isDestroyed()) workbench.contentView.removeChildView(old.window);
+      if (!old.window.webContents.isDestroyed()) old.window.webContents.close();
+    } else if (old && !old.window.isDestroyed()) old.window.destroy();
   }
   async function status(scope) {
     try {
@@ -49,7 +52,7 @@ exports.installRunningPreview = function (workbench, host, ipc) {
       else poll(record);
     }, 1000);
   }
-  async function open(scope) {
+  async function open(scope, docked) {
     close();
     const attempt = generation;
     const run = await status(scope);
@@ -61,11 +64,16 @@ exports.installRunningPreview = function (workbench, host, ipc) {
     isolated.on("will-download", event => event.preventDefault());
     await isolated.setProxy({ mode: "direct" });
     if (attempt !== generation || retired) throw Error("当前话题已变化。");
-    const preview = new BrowserWindow({ width: 920, height: 690, show: false, autoHideMenuBar: true,
-      title: "Daily · 运行服务预览", webPreferences: { session: isolated, contextIsolation: true,
-        sandbox: true, nodeIntegration: false, webSecurity: true, webviewTag: false, navigateOnDragDrop: false } });
-    preview.removeMenu();
-    const record = { id: run.id, scope, window: preview, key: scopeOf(scope) };
+    const webPreferences = { session: isolated, contextIsolation: true, sandbox: true,
+      nodeIntegration: false, webSecurity: true, webviewTag: false, navigateOnDragDrop: false };
+    const preview = docked ? new WebContentsView({ webPreferences }) :
+      new BrowserWindow({ width: 920, height: 690, show: false, autoHideMenuBar: true,
+        title: "Daily · 运行服务预览", webPreferences });
+    if (docked) {
+      preview.setVisible(false);
+      workbench.contentView.addChildView(preview);
+    } else preview.removeMenu();
+    const record = { id: run.id, scope, window: preview, key: scopeOf(scope), docked };
     current = record;
     const page = preview.webContents;
     function allowed(value) {
@@ -87,15 +95,15 @@ exports.installRunningPreview = function (workbench, host, ipc) {
         const url = typeof details === "string" ? details : details?.url || event.url;
         if (!allowed(url)) event.preventDefault();
       });
-    preview.on("page-title-updated", event => event.preventDefault());
-    preview.once("closed", () => {
+    page.on("page-title-updated", event => event.preventDefault());
+    if (!docked) preview.once("closed", () => {
       if (current === record) { close(); workbench.webContents.send(channel, { id: run.id, state: "closed" }); }
     });
     page.on("render-process-gone", () => report(record, "unavailable"));
     try {
-      await preview.loadURL(run.url);
+      await page.loadURL(run.url);
       if (current !== record) throw Error("预览已关闭或原话题已变化。");
-      preview.show();
+      if (!docked) preview.show();
       poll(record);
       return run;
     } catch (error) {
@@ -114,8 +122,22 @@ exports.installRunningPreview = function (workbench, host, ipc) {
     }
     if (action === "close") { close(); return; }
     if (scopeOf({ ...scope, id: undefined }) !== activeScope) throw Error("当前话题已变化。");
-    if (action === "open") return open(scope);
+    if (action === "open" || action === "dock") return open(scope, action === "dock");
     const record = current;
+    if (action === "place") {
+      if (!record?.docked || record.key !== scopeOf(scope)) return;
+      const { bounds } = scope;
+      const [width, height] = workbench.getContentSize();
+      if (!bounds || ![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isInteger) ||
+          bounds.x < 0 || bounds.y < 0 || bounds.width < 120 || bounds.height < 60 ||
+          bounds.x + bounds.width > width || bounds.y + bounds.height > height) {
+        record.window.setVisible(false);
+        return;
+      }
+      record.window.setBounds(bounds);
+      record.window.setVisible(true);
+      return;
+    }
     if (action !== "capture" || !record || record.key !== scopeOf(scope)) throw Error("请先打开当前运行预览。");
     const before = await status(scope);
     if (before.state !== "available" || current !== record) throw Error(reason(before.state));
