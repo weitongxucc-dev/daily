@@ -2,6 +2,7 @@ import { shapes, tones } from "./public/bot-portrait.js";
 import { writingCommand } from "./writing.mjs";
 import { randomUUID } from "node:crypto";
 import { taskFileWorkspace } from "./library.mjs";
+import { applyTurnModel, assistantModelDefault, bindTurnModel, freezeModel, selectionReference } from "./model-selection.mjs";
 import { teamCommand } from "./team-runs.mjs";
 import { chatPlan, lookupSources, progressBody } from "./chat-dispatch.mjs";
 import { taskTools } from "./toolbox.mjs";
@@ -203,14 +204,11 @@ export function makeTask(
     epoch: 0,
     repository: s.repository || null,
   };
-  const selection = actor.providerBindings?.[a.id] || actor.providerDefault;
-  if (selection) {
-    task.modelSelection = { ...selection, channel: room.id };
-    task.engine = selection.engine;
-    task.model = selection.modelId;
-    task.effort = selection.effort || "";
-    const { generation, actorId, deviceId, ...reference } = selection;
-    (source.modelSelections ??= {})[a.id] = reference;
+  const turn = bindTurnModel(actor.modelSelection, actor.actorId);
+  if (actor.modelBinding) turn.modelBinding = actor.modelBinding;
+  if (turn.modelSelection) {
+    applyTurnModel(task, turn);
+    (source.modelSelections ??= {})[a.id] = turn.modelSelection;
   }
   // Older clients show this single link. Each task also records its origin,
   // so newer clients can show every assignee of a shared request.
@@ -232,6 +230,7 @@ export function complete(s, t, body, files = [], readings = []) {
     task: t.id,
     ...(workspace && { fileWorkspace: workspace }),
     version: t.versions.length + 1,
+    ...(t.modelSelection && { modelSelection: t.modelSelection }),
     notes: [...t.notes],
   };
   s.docs.unshift(doc);
@@ -253,6 +252,7 @@ export function advanceFollowup(t) {
   if (!["ready", "review"].includes(t.status) || t.queueHeld || !t.followups?.length)
     return;
   const item = t.followups.shift();
+  applyTurnModel(t, item);
   t.notes.push(item.text);
   log(t, item.text, "user");
   t.status = "queued";
@@ -328,7 +328,7 @@ function checkForwardPreview(p, target, rows) {
     "接收成员或消息已变更，请重新预览后转发");
 }
 
-export function runCommand(state, op, p, requireExecution) {
+export function runCommand(state, op, p, requireExecution, models) {
   if (op === "space.create") {
     const value = space(string(p.name, "空间名", 64));
     state.spaces.push(value);
@@ -350,10 +350,10 @@ export function runCommand(state, op, p, requireExecution) {
     });
     const pending = message({ messages: [] }, string(p.draft, "需求"), p.actorName || "我",
       { authorId: actor, docs });
-    return teamCommand(s, op, p, makeTask, pending);
+    return teamCommand(s, op, p, makeTask, pending, models);
   }
   if (["team.confirm","team.retry","team.cancel","team.revoke"].includes(op))
-    return teamCommand(s,op,p,makeTask);
+    return teamCommand(s,op,p,makeTask,undefined,models);
   if (op === "team.create" || op === "team.update") return editTeam(s, p, op === "team.create");
   if (op === "message.emote") {
     const actor = p.actorId || "owner", room = find(s.channels, p.channel);
@@ -394,7 +394,8 @@ export function runCommand(state, op, p, requireExecution) {
           (doc.version || doc.revision || 1) === p.revisions?.[key], "附件不属于原消息或已有更新，请重新确认");
       }
     }
-    const created = makeTask(s, room, assistant, prompt, plan.draft ? [plan.draft] : ids, entry, p);
+    const created = makeTask(s, room, assistant, prompt, plan.draft ? [plan.draft] : ids, entry,
+      { ...p, modelSelection: freezeModel(s, assistant, p, models) });
     created.channelRole = plan.draft ? "reviewer" : "lead";
     // Channel handoff grants only the selected material, not a bound repository,
     // additional tool lookups or field actions.
@@ -421,23 +422,28 @@ export function runCommand(state, op, p, requireExecution) {
     const text = string(p.text || (docs.length ? "整理所附资料" : ""), "消息");
     const { actions, clarify, missingProgress } = chatPlan(s, room, reply, text, docs.length > 0, actor);
     for (const action of actions) {
-      const selection = p.providerBindings?.[action.assistant.id] || p.providerDefault;
-      if (selection && !action.lookup && !action.progress && !action.markdown) {
-        action.instant = undefined;
-        action.task = undefined;
-      }
-      const bound = action.task?.modelSelection;
+      const selection = p.modelSelections?.[action.assistant.id] || p.modelSelection;
+      if (selection && !action.lookup && !action.progress && !action.markdown) action.instant = undefined;
+      const bound = action.task?.modelBinding;
       if (bound && !action.lookup && !action.progress && !action.markdown && !action.instant)
         check(bound.actorId === actor && bound.deviceId === (p.providerDevice || null),
           "请在原设备继续，或在新消息中重新选择模型");
     }
-    if (actions.some(a => !a.instant && !a.lookup && !a.progress && !a.markdown)) {
+    const pending = actions.filter(a => !a.instant && !a.lookup && !a.progress && !a.markdown);
+    const selected = new Map();
+    if (pending.length) {
+      check(room.assistantId || p.modelSelection === undefined, "请按助手发送群聊模型选择。");
       check(!actions.some(a => !a.instant && !a.lookup && !a.progress && !a.markdown && a.task?.status === "waiting"),
         "助手在等你的决定，请在问题下方答复后继续。");
       requireExecution?.();
+      for (const { assistant } of pending) {
+        const ref = freezeModel(s, assistant, p, models);
+        if (ref) selected.set(assistant.id, ref);
+      }
     }
     const entry = message(room, text, p.actorName || "我", {
       authorId: actor, docs: docs.map((d) => d.id), ...(reply && { reply: reply.id }),
+      ...(selected.size && { modelSelections: Object.fromEntries([...selected].map(([id, ref]) => [id, selectionReference(ref)])) }),
     });
     if (clarify) {
       message(room, "这条话题有多位助手在处理。请 @ 要补充要求的助手。", "工作台", { reply: entry.id });
@@ -472,15 +478,19 @@ export function runCommand(state, op, p, requireExecution) {
           if (!task.inputs.some((input) => input.id === doc.id))
             task.inputs.push(snapshotInput(doc));
         }
-        const attachedDuringRun = docs.length && task.status === "running";
-        runCommand(state, attachedDuringRun ? "session.enqueue" : "task.note", {
-          space: s.id, id: task.id, text: prompt,
-        });
-        message(room, attachedDuringRun ? "已收到资料和补充，排入下一轮。" : "已收到补充，请在原会话查看进度。",
+        const ref = selected.get(assistant.id);
+        const queued = ref || task.modelSelection || (docs.length && task.status === "running");
+        const queuedId = runCommand(state, queued ? "session.enqueue" : "task.note", {
+          space: s.id, id: task.id, text: prompt, actorId: actor,
+          ...(queued && { modelSelection: selectionReference(ref) }),
+        }, requireExecution, models);
+        if (queued) (entry.modelQueueIds ??= {})[assistant.id] = queuedId;
+        message(room, queued ? "已收到补充，排入下一轮。" : "已收到补充，请在原会话查看进度。",
           assistant.name, { reply: entry.id, relatedTask: task.id });
       } else {
         const input = reply ? prompt + "\n\n引用原消息：" + reply.body : prompt;
-        const created = makeTask(s, room, assistant, input.slice(0, 16000), entry.docs, entry, p);
+        const created = makeTask(s, room, assistant, input.slice(0, 16000), entry.docs, entry,
+          { ...p, modelSelection: selected.get(assistant.id) });
         created.chatAttachments = true;
         linkReferencedItem(s, created, prompt, p);
         message(room, "已接单。", assistant.name, { reply: entry.id, relatedTask: created.id });
@@ -568,7 +578,7 @@ export function runCommand(state, op, p, requireExecution) {
     const entry = messageSource(s, p);
     return runCommand(state, "session.enqueue", {
       ...p, id: p.to, text: entry.body, sourceMessage: entry.source,
-    });
+    }, requireExecution, models);
   }
   if (op.startsWith("mailbox.") || op === "message.react")
     return mailboxCommand(s, op, p);
@@ -643,6 +653,7 @@ export function runCommand(state, op, p, requireExecution) {
       name,
       role,
       engine: runner,
+      ...assistantModelDefault(s, a, p, models),
       ...(p.skillIds === undefined
         ? {}
         : { skillIds: skillSelection(s, p.skillIds) }),
@@ -783,14 +794,15 @@ export function runCommand(state, op, p, requireExecution) {
     const origin = p.origin ? find(room.messages, p.origin) : null;
     check(!origin?.withdrawn, "消息已经撤回");
     check(!origin?.task && !origin?.teamRun, "消息已经关联任务");
+    const bot = find(s.assistants, p.assistant || room.assistantId);
     const created = makeTask(
       s,
       room,
-      find(s.assistants, p.assistant || room.assistantId),
+      bot,
       p.text ?? origin?.body,
       p.docs || origin?.docs || [],
       origin,
-      p,
+      { ...p, modelSelection: freezeModel(s, bot, p, models) },
     );
     linkReferencedItem(s, created, created.prompt, p);
     return created.id;
@@ -821,8 +833,8 @@ export function runCommand(state, op, p, requireExecution) {
         doc.blob?.sha === input.sha && doc.original.sha === input.sha && p.expectedRevision === doc.revision,
         "录音或转录已变更，请重新核对");
       t.inputs[t.inputs.indexOf(input)] = snapshotInput(doc);
-      return runCommand(state, "task.note", { space: s.id, id: t.id,
-        text: "已授权使用补充的时间戳转录，请结合本轮可用资料重新核对并标明出处。" });
+      return runCommand(state, "task.note", { space: s.id, id: t.id, actorId: actor,
+        text: "已授权使用补充的时间戳转录，请结合本轮可用资料重新核对并标明出处。" }, requireExecution, models);
     }
     case "session.revokeAttachment": {
       const source = find(s.channels, t.channel).messages.find(m => m.id === t.origin);
@@ -868,7 +880,9 @@ export function runCommand(state, op, p, requireExecution) {
       const text = string(p.text, "排队消息");
       const queue = (t.followups ??= []);
       check(queue.length < 100, "队列已满，请先处理现有消息");
-      const item = { id: id(), text, at: now() };
+      check(!(t.diagnostic && (p.modelSelection || p.modelSelections)), "本次诊断已固定模型");
+      const ref = t.diagnostic ? null : freezeModel(s, s.assistants.find(bot => bot.id === t.assistant), p, models);
+      const item = { id: id(), text, at: now(), ...bindTurnModel(ref, p.actorId) };
       if (p.sourceMessage) {
         item.sourceMessage = p.sourceMessage;
         (t.messageSources ??= []).push({ ...p.sourceMessage, queueId: item.id, at: item.at });
@@ -901,9 +915,11 @@ export function runCommand(state, op, p, requireExecution) {
         const [item] = queue.splice(index, 1);
         if (op === "session.jump") {
           if (t.status === "running") {
-            prioritizeFollowup(t, item);
+            if (item.modelSelection || t.modelSelection) queue.unshift(item);
+            else prioritizeFollowup(t, item);
             break;
           }
+          applyTurnModel(t, item);
           t.status = "queued";
           t.notes.push(item.text);
           log(t, item.text, "user");
@@ -921,6 +937,9 @@ export function runCommand(state, op, p, requireExecution) {
     case "task.note": {
       check(!["accepted", "archived"].includes(t.status), "任务已经验收");
       const note = string(p.text, "补充要求");
+      if (!t.diagnostic && (p.modelSelection !== undefined || t.modelSelection ||
+          s.assistants.find(bot => bot.id === t.assistant)?.modelSelection))
+        return runCommand(state, "session.enqueue", p, requireExecution, models);
       if (t.status === "running") {
         prioritizeFollowup(t, { id: id(), text: note, at: now() });
         break;

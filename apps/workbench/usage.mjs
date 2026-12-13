@@ -44,17 +44,19 @@ function pickRate(rates, engine, model) {
   );
 }
 export function startMeasurement(task, rates, at = new Date().toISOString()) {
-  if (!metered(task.engine)) return;
+  const engine = task.modelBinding?.engine || task.engine;
+  const model = task.modelSelection?.modelId || task.model || "";
+  if (!metered(engine)) return;
   (task.usage ??= []).push({
     epoch: task.epoch,
     started: at,
     finished: null,
     status: "running",
-    engine: task.engine,
-    model: task.model || "",
-    requestedModel: task.model || "",
+    engine,
+    model,
+    requestedModel: model,
     counts: null,
-    rate: structuredClone(pickRate(rates, task.engine, task.model || "")),
+    rate: structuredClone(pickRate(rates, engine, model)),
   });
 }
 export function updateMeasurement(task, epoch, reading, rates) {

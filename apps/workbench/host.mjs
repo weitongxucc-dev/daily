@@ -47,6 +47,7 @@ import {
 import { execute, availability, promptFor } from "./engines.mjs";
 import { modelProviders, ProviderError } from "./model-providers.mjs";
 import providerVault from "./provider-vault.cjs";
+import { projectModelCatalog, runSelectedModel, selectionReference } from "./model-selection.mjs";
 import { pumpReviewWrites, reviewWriteCommand, reviewWriteItem, reviewWriteOperations } from "./review-write.mjs";
 import { budgetUsed, DiagnosticBudgetStop, reserveDiagnostic, runDiagnostic } from "./diagnostic-provider.mjs";
 import { failureNotice, originalReplyFailed } from "./public/agent-turn.js";
@@ -200,14 +201,15 @@ async function run(sid, tid, pendingItem, reviewId) {
       epoch = ++t.epoch;
       t.status = "running";
       if (t.budgetStop) delete t.budgetStop;
-      log(t, "宿主已开始执行 · " + t.engine, "event", epoch);
+      log(t, "宿主已开始执行 · " + (t.modelBinding?.engine || t.engine), "event", epoch);
       return t.id;
     });
     running.set(tid, controller);
     const t = structuredClone(find(find(state.spaces, sid).tasks, tid));
-    if (t.modelSelection) {
-      controller.provider = [sid, t.modelSelection];
+    if (t.modelBinding) {
+      controller.provider = [sid, t.modelBinding];
       providers.resolve(...controller.provider);
+      Object.assign(t, { engine: t.modelBinding.engine, model: t.modelBinding.modelId, effort: t.modelBinding.effort || "" });
     }
     const annotation = t.annotationReview && annotationInput(s, t);
     if (annotation) t.annotationInput = { note: annotation.row.note, quote: annotation.quote };
@@ -315,8 +317,8 @@ async function run(sid, tid, pendingItem, reviewId) {
         });
         t.inputs.push({ title: receipt.name + " · MCP 回执", body: receipt.text });
       }
-      if (t.modelSelection) {
-        const receipt = await providers.run(sid, t.modelSelection, promptFor(t, previous), controller.signal);
+      if (t.modelBinding) {
+        const receipt = await providers.run(sid, t.modelBinding, promptFor(t, previous), controller.signal);
         actualModel = receipt.actualModel;
         metering(current => updateMeasurement(current, epoch, {
           model: actualModel || "", input: receipt.input, output: receipt.output, fromResponse: Boolean(actualModel),
@@ -328,7 +330,10 @@ async function run(sid, tid, pendingItem, reviewId) {
         (reading) => metering((current) => {
           Object.assign(current.diagnosticRuns.find((r) => r.epoch === epoch), reading);
           updateMeasurement(current, epoch, { ...reading, fromResponse: true }, rates);
-        })) : await execute(
+        })) : t.modelSelection ? await runSelectedModel(modelSelectionService, find(state.spaces, sid), t, {
+          previous, signal: controller.signal, onText,
+          measure: reading => metering(current => updateMeasurement(current, epoch, reading, rates)),
+        }) : await execute(
         t,
         previous,
         freshDirectory || cwd,
@@ -380,8 +385,8 @@ async function run(sid, tid, pendingItem, reviewId) {
       finishRun(sid, tid, epoch, (space, task) => finishAnnotation(space, task, body));
       return;
     }
-    const usedModel = { model: t.modelSelection ? actualModel || "" : t.model || "", effort: t.effort || "",
-      ...(t.modelSelection && { configuredModel: t.model, providerId: t.modelSelection.providerId }) };
+    const usedModel = { model: t.modelBinding ? actualModel || "" : t.modelSelection?.modelId || t.model || "", effort: t.effort || "",
+      ...(t.modelSelection && { configuredModel: t.modelSelection.modelId, providerId: t.modelSelection.providerId }) };
     const changes = t.writing && readChanges(t.writing,body);
     if (changes) body = changes.length ? "有 "+changes.length+" 条修改建议，原文未变。" : "这一段没有需要改动的句子。";
     let decision;
@@ -611,6 +616,8 @@ const assets = new Map([
     "chat-activity.js",
     "message-tools.js",
     "conversation.css",
+    "chat-model-picker.css",
+    "chat-model-picker.js",
     "document-reader.css",
     "document-reader.js",
     "provider-settings.js",
@@ -834,22 +841,13 @@ function applyHostCommand(currentActor, op, params, requestId, guard) {
   }
   guard?.();
   if (params.modelSelection !== undefined || params.modelSelections !== undefined) {
-    const space = find(state.spaces, params.space);
-    check(["message.post", "task.create", "message.handoff", "team.confirm"].includes(op), "请在新消息或派单中选择模型");
-    const room = find(space.channels, params.channel);
-    if (params.modelSelection !== undefined)
-      params.providerDefault = providers.bind(space, currentActor, params.modelSelection);
-    if (params.modelSelections !== undefined) {
-      check(params.modelSelections && typeof params.modelSelections === "object" &&
-        !Array.isArray(params.modelSelections) && params.modelSelection === undefined, "请按助手指定模型");
-      params.providerBindings = Object.fromEntries(Object.entries(params.modelSelections).map(([assistant, selection]) => {
-        find(space.assistants, assistant);
-        check((!room.assistantId || room.assistantId === assistant) && (!room.team || room.team.assistants.includes(assistant)),
-          "此助手未参与对话");
-        return [assistant, providers.bind(space, currentActor, selection)];
-      }));
-    }
+    check(["assistant.save", "message.post", "task.create", "message.handoff", "team.confirm", "session.enqueue",
+      "task.note", "annotation.dispatch"].includes(op), "请在新消息或派单中选择模型");
   }
+  const models = modelSelectionService || {
+    validate() {},
+    bind: (space, _actor, ref) => providers.bind(space, currentActor, ref),
+  };
   if (["task.resume", "task.revise", "session.enqueue", "session.jump", "session.useTranscript",
     "session.holdQueue", "task.note", "task.answer", "task.handoff", "team.retry"].includes(op)) {
     const space = find(state.spaces, params.space);
@@ -857,12 +855,11 @@ function applyHostCommand(currentActor, op, params, requestId, guard) {
       ?.messages.find(row => row.id === params.id)?.teamRun;
     const taskId = run ? run.steps.find(step => step.key === params.step)?.task : params.id;
     const task = space.tasks.find(t => t.id === taskId);
-    if (task?.modelSelection) {
-      if (task.modelSelection.actorId !== currentActor.id ||
-          task.modelSelection.deviceId !== (currentActor.providerDevice || null))
+    if (task?.modelBinding) {
+      if (task.modelBinding.actorId !== currentActor.id ||
+          task.modelBinding.deviceId !== (currentActor.providerDevice || null))
         throw new ProviderError("provider_configuration", "请在原设备继续，或在新消息中重新选择模型", 403);
-      providers.bind(space, currentActor, task.modelSelection);
-      providers.resolve(params.space, task.modelSelection);
+      providers.resolve(params.space, task.modelBinding);
     }
   }
   if (op === "doc.cancelTranscription") {
@@ -878,7 +875,7 @@ function applyHostCommand(currentActor, op, params, requestId, guard) {
   const result = change((next) => {
     let key;
     if (op.startsWith("annotation.")) {
-      key = annotationCommand(next, find(next.spaces, params.space), op, params);
+      key = annotationCommand(next, find(next.spaces, params.space), op, params, models);
     } else if (op.startsWith("filedesk.")) {
       key = fileDeskCommand(
         find(next.spaces, params.space),
@@ -966,7 +963,7 @@ function applyHostCommand(currentActor, op, params, requestId, guard) {
       ["member.save", "member.remove", "space.profile"].includes(op)
     ) {
       key = manageSpace(find(next.spaces, params.space), op, params);
-    } else key = runCommand(next, op, params, () => license.requireExecution());
+    } else key = runCommand(next, op, params, () => license.requireExecution(), models);
     rememberRequest(next, requestId, signature, key);
     return key;
   });
@@ -1434,7 +1431,7 @@ async function handle(req, res, paired = false) {
           const canReviewPublications = ["owner", "admin"].includes(actor.role);
           return {
             ...shared,
-            modelCatalog: providers.catalog(s, actor),
+            modelCatalog: projectModelCatalog(modelSelectionService ? modelSelectionService.catalog(s, actor) : providers.catalog(s, actor)),
             network: network.overview(s, actor),
             ...(paired ? { tasks: shared.tasks.map(sessionReferenceForPeer) } : {}),
             connectors: actor.local ? s.connectors || [] : [],
@@ -1577,7 +1574,9 @@ async function readJson(req, maxSize) {
   return JSON.parse(await readBody(req, maxSize) || "{}");
 }
 const server = http.createServer((req, res) => handle(req, res, false));
-export async function startHost({ publicKey, clock } = {}) {
+let modelSelectionService;
+export async function startHost({ publicKey, clock, models } = {}) {
+  modelSelectionService = models;
   const lockName =
     "daily-workbench-" +
     createHash("sha256")
@@ -1647,6 +1646,12 @@ export async function startHost({ publicKey, clock } = {}) {
         }
       }
       for (const t of s.tasks) {
+        if (!t.modelBinding && t.modelSelection?.generation) {
+          t.modelBinding = { ...t.modelSelection, channel: t.channel };
+          t.modelSelection = selectionReference(t.modelSelection);
+          const bot = s.assistants.find(row => row.id === t.assistant);
+          if (t.engine === "openai" && bot) Object.assign(t, { engine: bot.engine, model: bot.model || "", effort: bot.effort || "" });
+        }
         if (t.chatAttachments === undefined && !t.delegatedItem && chatOrigins.get(t.id) === t.origin && t.origin)
           t.chatAttachments = true;
         recoverMeasurements(t);
