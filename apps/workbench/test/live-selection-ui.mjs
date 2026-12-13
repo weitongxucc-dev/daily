@@ -55,8 +55,8 @@ try {
   }
   const first=await h.snapshot(), source=first.docs.at(-1), updatesSeen=await page.evaluate(()=>window.updates);
   console.log(JSON.stringify({firstMs:updatesSeen[0]?.t-begin,updates:updatesSeen.length,doneMs:Date.now()-begin,source:source?.body?.length,status:first.tasks.map(t=>t.status),files:source?.files?.map(f=>f.path)}));
-  await main.locator(".chat-trace > .trace-button").last().click();
-  await main.locator(".trace-log").getByText(/开始输出正文/).first().waitFor();
+  assert.ok(source?.firstTextAt);
+  await main.locator('[data-act="trace.open"][data-id="task:' + source.task + ':' + source.runEpoch + '"]').first().waitFor();
   await shot("trace");
   assert.ok(source);
   await talk("把刚才这篇作文原文输出成《科学的春天.md》，不要改字。");

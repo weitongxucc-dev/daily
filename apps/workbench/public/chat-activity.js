@@ -41,9 +41,8 @@ export function chatActivity({ esc, assistant, button, writable, drafts, reader 
     if (t.status === "waiting") return question(t, place) + trace(t, place, null, { force: true });
     if (t.status === "running") return '<div class="live-reply">' + trace(t, place) + stream(t) +
       (writable() && !t.teamOrigin ? button("停止", "pause", t.id, "textbtn") : "") + "</div>";
-    return '<div class="live-reply"><span role="status">' +
-      esc(t.status === "queued" ? "已排队" : t.status === "paused" ? "已停止" : "未完成") + '</span>' +
-      (t.status !== "queued" ? trace(t, place, null, { force: true }) : "") +
+    return '<div class="live-reply">' + (t.status === "queued" ? '<span role="status">已排队</span>' :
+      trace(t, place, null, { force: true })) +
       (writable() && !t.teamOrigin && (t.status === "queued" ? button("取消排队", "pause", t.id, "textbtn") :
         ["failed", "paused"].includes(t.status) ? button("继续执行", "resume", t.id, "textbtn") : "") || "") +
       "</div>";

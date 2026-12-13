@@ -59,8 +59,10 @@ try {
   await page.reload();
   await main.getByRole("button",{name:"回到待答复的问题"}).click();
   assert.ok(await main.locator(".chat-question textarea").evaluate(el=>el===document.activeElement));
-  await main.locator(".chat-trace > .trace-button").first().click();
-  await main.locator(".chat-trace .trace-log").getByText(/等待答复/).waitFor();
+  const trace = (scope, task, epoch) =>
+    scope.locator('[data-act="trace.open"][data-id="task:' + task + ':' + epoch + '"]').first();
+  await trace(main, before.id, before.epoch).waitFor();
+  await main.locator(".chat-trace .trace-label").getByText("等你确认", { exact: true }).first().waitFor();
   await shot("chat-ask");
   await main.locator("#msg-"+before.origin+" .open-topic").click();
   await thread.locator(".chat-question textarea").fill("周六下午两点，二楼阅览室。");
@@ -72,9 +74,9 @@ try {
   await shot("chat-stream");
   await thread.locator(".bubble").getByText(/带上一本你喜欢的书/).first().waitFor();
   assert.equal(await live.count(),0);
-  await thread.locator(".chat-trace > .trace-button").last().click();
-  await thread.locator(".chat-trace").getByText(/交回第 1 稿/).waitFor();
   const state = await h.snapshot();
+  const draft = state.docs.find(doc => doc.id === state.tasks[0].versions[0]);
+  await trace(thread, before.id, draft.runEpoch).waitFor();
   assert.equal(state.tasks.length,1);
   assert.equal(state.tasks[0].id,before.id);
   assert.equal(state.tasks[0].versions.length,1);
@@ -84,8 +86,7 @@ try {
   assert.equal(await main.locator(".question-jump").count(),0);
   await shot("chat-thread");
   await thread.getByRole("button",{name:"回到原消息"}).click();
-  await main.locator(".chat-trace > .trace-button").last().click();
-  await main.locator(".chat-trace").getByText(/交回第 1 稿/).waitFor();
+  await trace(main, before.id, draft.runEpoch).waitFor();
   await shot("chat-done");
   assert.deepEqual(errors,[]);
   console.log("PASS",before.id, state.tasks[0].status, state.tasks[0].versions.length);

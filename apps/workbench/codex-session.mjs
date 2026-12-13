@@ -156,9 +156,8 @@ export async function executeCodex(
       waiting.delete(frame.id);
       if (frame.error)
         waiter.reject(
-          new Error(
-            "Codex 未接受 " + waiter.method + "（" + frame.error.code + "）",
-          ),
+          Object.assign(new Error("Codex 未接受 " + waiter.method + "（" + frame.error.code + "）"),
+            { rejectedByEngine: true }),
         );
       else waiter.resolve(frame.result);
       return;
@@ -170,7 +169,7 @@ export async function executeCodex(
       isActive = true;
       report("Codex 开始本轮");
       registerSteer(async (text) => {
-        if (!isActive) throw new Error("本轮已经结束");
+        if (!isActive) throw Object.assign(new Error("本轮已经结束"), { rejectedByEngine: true });
         const reply = await request("turn/steer", {
           threadId: thread,
           expectedTurnId: turn,

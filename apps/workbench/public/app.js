@@ -1267,6 +1267,23 @@ function listView() {
   return publisher.catalog();
 }
 const turnModes = new Map();
+const steeringAvailable = t => online && state.actorRole !== "viewer" &&
+  t.status === "running" && Number.isSafeInteger(t.steerEpoch) && t.steerEpoch === t.epoch;
+function steerReceipt(t) {
+  const status = t.steerReceipt?.status;
+  const text = { pending: "等待引擎确认", accepted: "引擎已在本轮接收引导", queued: "本轮未接收 · 已排队",
+    unknown: "本轮接收情况未知 · 等你决定" }[status];
+  return text ? '<small class="steer-receipt" role="status">' + text + '</small>' : "";
+}
+function turnMode(t) {
+  const selection = turnModes.get(t.id);
+  if (!steeringAvailable(t) && selection === undefined)
+    return t.status === "running" ? '<small>补充要求排在下一轮</small>' : "";
+  const lost = selection !== undefined && (!steeringAvailable(t) || selection !== t.epoch);
+  return '<select id="turnMode" aria-label="发送方式"><option value="queue">排在下一轮</option>' +
+    '<option value="steer"' + (selection !== undefined ? ' selected' : "") + '>' +
+    (lost ? "本轮引导已不可用" : "引导本轮") + '</option></select>';
+}
 function sessionSource(source) {
   const original = S().channels.find((room) => room.id === source.channel)?.messages
     .find((message) => message.id === source.id && !message.withdrawn);
@@ -1277,9 +1294,14 @@ function sessionSource(source) {
 function sessionQueue(t) {
   const queue = t.followups || [];
   if (!queue.length && !t.queueHeld) return "";
+  const writable = state.actorRole !== "viewer";
   const actions = (item, index) => {
-    if (t.status === "running" && item.sendingEpoch === t.epoch)
-      return "<small>正在传给 Codex 本轮</small>";
+    if (item.steerUncertain) return "<small>接收情况未知，等你决定</small>" + (writable ?
+      button("重新排队", "session-requeueSteer", item.id, "textbtn") +
+      button("撤回至输入框", "session-recall", item.id, "textbtn") : "");
+    if (t.status === "running" && item.steerEpoch === t.epoch)
+      return "<small>等待引擎确认</small>";
+    if (!writable) return "";
     const moves = [];
     if (index) moves.push(button("上移", "session-up", item.id, "textbtn"));
     if (index + 1 < queue.length)
@@ -1293,12 +1315,12 @@ function sessionQueue(t) {
     '<section class="session-queue"><div class="sectiontitle"><h3>待发送 · ' +
     queue.length +
     "</h3>" +
-    button(
+    (writable ? button(
       t.queueHeld ? "恢复队列" : "暂停队列",
       "session-hold",
       t.id,
       "textbtn",
-    ) +
+    ) : "") +
     "</div>" +
     (t.queueHeld ? "<small>队列已暂停。当前轮次可以完成。</small>" : "") +
     "<ol>" +
@@ -1447,13 +1469,22 @@ function sessionTurns(t, activity) {
       : "";
   return rail + turns.join("") + supplements((t.notes || []).slice(previousNotes));
 }
+function runReceipt(t) {
+  const current = t.usage?.find(run => run.epoch === t.epoch);
+  const recent = current || (t.status !== "running" ? t.usage?.at(-1) : undefined);
+  if (!recent) return "";
+  const model = recent.reportedModel ? "实际模型 " + recent.reportedModel : "实际模型未上报";
+  const usage = recent.counts ? "输入 " + recent.counts.input + " · 输出 " + recent.counts.output +
+    (recent.counts.cacheRead == null ? "" : " · 缓存命中 " + recent.counts.cacheRead) + " token" : "用量未上报";
+  return '<small class="session-usage">' + esc(model + " · " + usage) + '</small>';
+}
 function taskView() {
   const t = task(),
     s = S();
   const activity = turnActivity(t, t.versions.map(doc));
   if(t.teamOrigin) return head(t.title, "协作步骤 · 由原话题统一管理",
     button("回原消息", "origin", t.id) + button("查看过程", "trace.open", traceKey({ taskId: t.id }))) +
-    '<div class="scrollarea detailview">'+status(t)+'<p class="prose">'+esc(t.prompt)+'</p>'+
+    '<div class="scrollarea detailview">'+status(t)+runReceipt(t)+'<p class="prose">'+esc(t.prompt)+'</p>'+
     t.inputs.map(d=>button(esc(d.title),"doc",d.id)).join("") + '<p>'+
     t.versions.map(id=>deliveryCard(doc(id))).join("")+'</p>'+
     activityDetails(t.id+"-team","会话动态",activity.history,true)+'</div>';
@@ -1525,8 +1556,11 @@ function taskView() {
     (t.budgetStop ? '<div class="turn-attention"><strong>审查已暂停</strong><p>' +
       esc(t.budgetStop) + "</p></div>" : "") +
     '<div class="actionrow">' +
-    controls +
-    (!t.conversationWork ? button("派生任务", "fork", t.id) : "") +
+    (state.actorRole === "viewer" ? "" : controls) +
+    (["paused", "failed"].includes(t.status) && t.question?.kind !== "handoff" ?
+      "<small>继续执行将从已保存的上下文开始一次新尝试。</small>" : "") +
+    steerReceipt(t) + runReceipt(t) +
+    (!t.conversationWork && state.actorRole !== "viewer" ? button("派生任务", "fork", t.id) : "") +
     (!t.conversationWork && state.actorRole !== "viewer" &&
     ["running", "queued", "paused", "review", "failed"].includes(t.status)
       ? button("转交本人操作", "human-step", t.id)
@@ -1538,15 +1572,13 @@ function taskView() {
     activityDetails(t.id + "-history-" + t.status + "-" + Number(study.foldExecution(t)),
       "会话动态", activity.history, t.status === "running" && !study.foldExecution(t)) +
     "</div>" +
-    (!["accepted", "archived"].includes(t.status)
+    (state.actorRole !== "viewer" && !["accepted", "archived"].includes(t.status)
       ? '<form id="noteform" class="composer">' + licenseUI.banner() +
         '<textarea id="note" aria-label="补充要求" rows="2" placeholder="' +
         (t.externalSession || t.conversationWork ? "继续这段对话…" : "补充要求…") + '">' +
         esc(drafts.get(study.draftKey(t.id)) || "") +
         '</textarea>' +
-        '<div class="composefoot"><select id="turnMode" aria-label="发送方式"><option value="queue">排队发送</option><option value="steer" ' +
-        (turnModes.get(t.id) === "steer" ? "selected" : "") +
-        ">现在插话</option></select>" +
+        '<div class="composefoot">' + turnMode(t) +
         (!t.modelSelection && !modelCatalog().length && t.engine !== "local" ? button("模型设置", "session-model", t.id, "textbtn") : "") +
         '<span id="sessionModelPicker"></span><button class="send" aria-label="提交补充"' +
         (licenseUI.blocked() ? " disabled" : "") + ">" +
@@ -2252,6 +2284,7 @@ function resetSpaceContext() {
   answers = [];
   answerSequence++;
   closeReader(false);
+  turnModes.clear();
   publishTraceSpace(null);
 }
 
@@ -2631,14 +2664,12 @@ async function act(name, id) {
       return;
     }
     case "session-jump":
-      modal(
-        "优先处理此要求",
-        t.engine === "codex"
-          ? "<p>执行中会尝试插入本轮，否则进入优先队列。</p>"
-          : "<p>当前执行会保留，此条要求优先处理。</p>",
-        () => cmd("session.jump", { id: t.id, item: id }),
-        "确认执行",
-      );
+      modal("优先处理此要求", "<p>当前执行会保留，这条要求会排到后续队列前面。</p>",
+        () => cmd("session.jump", { id: t.id, item: id }), "确认排序");
+      return;
+    case "session-requeueSteer":
+      modal("重新排队此次引导", "<p>引擎此前可能已接收这条引导。确认后将在后续轮次再发送一次。</p>",
+        () => cmd("session.requeueSteer", { id: t.id, item: id }), "确认重新排队");
       return;
     case "session-model":
       modal(
@@ -4075,7 +4106,9 @@ document.addEventListener("paste", (e) => {
 });
 document.addEventListener("change", (e) => {
   if (e.target.id !== "turnMode" || !task()) return;
-  turnModes.set(task().id, e.target.value);
+  const t = task();
+  if (e.target.value === "steer" && steeringAvailable(t)) turnModes.set(t.id, t.steerEpoch);
+  else turnModes.delete(t.id);
   const hint = e.target.parentElement.querySelector("small");
   if (hint)
     hint.textContent =
@@ -4130,8 +4163,16 @@ document.addEventListener("submit", async (e) => {
     if (t) {
       const selection = t.diagnostic || t.teamOrigin ? {} : chatModels.payload(modelContext(
         S().channels.find(channel => channel.id === t.channel), "", t));
-      const op = turnModes.get(t.id) === "steer" && !selection.modelSelection ? "task.note" : "session.enqueue";
-      await cmd(op, { id: t.id, text, ...selection });
+      const expectedEpoch = turnModes.get(t.id);
+      if (expectedEpoch !== undefined) {
+        if (!steeringAvailable(t) || expectedEpoch !== t.epoch)
+          throw Error("本轮已不能引导。补充内容已保留，可选择排在下一轮。");
+        if (selection.modelSelection)
+          throw Error("切换模型只能用于后续轮次。请改为排在下一轮。");
+        await cmd("session.steer", { id: t.id, text, expectedEpoch });
+      } else {
+        await cmd("session.enqueue", { id: t.id, text, ...selection });
+      }
       if (currentDrafts.get(study.draftKey(t.id)) === raw) currentDrafts.delete(study.draftKey(t.id));
     } else {
       await cmd("message.post", {
