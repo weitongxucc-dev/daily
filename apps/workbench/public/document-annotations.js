@@ -57,7 +57,12 @@ export function attachDocumentAnnotations(target, { pane, externalTrigger = fals
     toggle.setAttribute("aria-expanded", "false");
     if (external) external.setAttribute("aria-expanded", "false");
   }
-  const controller = { target, panel, open, close, refresh: review.refresh, useExternalTrigger: () => toggle.remove(), reset() {
+  const controller = { target, panel, open, close, refresh: review.refresh, useExternalTrigger: () => toggle.remove(),
+    chooseHtml(range) {
+      if (!options.html || options.readOnly || !range?.htmlAnchor) return false;
+      open();
+      return review.choose(range);
+    }, reset() {
     close();
     if (external) external.removeAttribute("aria-controls");
     panel.remove();
@@ -84,9 +89,10 @@ const feedbackLabel = {
 };
 
 export function mountDocumentAnnotations({ panel, target, liveDoc, task, bots, cmd, selected, locate, openDoc,
-  readOnly = false, legacyReview }) {
+  readOnly = false, legacyReview, html = false }) {
   const { text, ...reference } = target;
   const recipients = new Map();
+  const included = new Set();
   let pending, draft = "", selection, last, error = "", busy = false;
   panel.classList.add("document-annotations");
   panel.setAttribute("aria-label", "文档批注");
@@ -98,12 +104,13 @@ export function mountDocumentAnnotations({ panel, target, liveDoc, task, bots, c
     const history = rows.filter((row) => !current.includes(row));
     const live = doc && documentAnnotationTarget(doc, target.fileIndex);
     const team = doc?.annotationTeam;
-    const outdated = !live || doc.deletedAt || !text.trim() || (target.fileIndex === -1 && doc.files?.length) ||
-      live.path !== target.path || live.revision !== target.revision || live.text !== text ||
-      (doc.task && task(doc.task)?.versions.at(-1) !== doc.id);
-    const eligible = bots.filter((bot) => ["codex", "claude"].includes(bot.engine) &&
-      (!team || team.assistants.includes(bot.id)));
-    return { current, history, team, outdated, eligible };
+    const sameSource = live && !doc.deletedAt && text.trim() && !(target.fileIndex === -1 && doc.files?.length) &&
+      live.path === target.path && live.revision === target.revision && live.text === text;
+    const savedDraft = html && current.find(row => row.savedDraft)?.savedDraft;
+    const outdated = !sameSource || Boolean(savedDraft) || (doc?.task && task(doc.task)?.versions.at(-1) !== doc.id);
+    const eligible = bots.filter((bot) => (["codex", "claude"].includes(bot.engine) ||
+      (bot.engine !== "local" && bot.modelSelection)) && (!team || team.assistants.includes(bot.id)));
+    return { current, history, team, outdated, eligible, sameSource, savedDraft };
   }
 
   async function submit(op, params, success) {
@@ -129,7 +136,7 @@ export function mountDocumentAnnotations({ panel, target, liveDoc, task, bots, c
     return details;
   }
 
-  function noteCard(row, { outdated, eligible }, archived = false) {
+  function noteCard(row, { outdated, eligible, sameSource }, archived = false) {
     const card = element("article", "annotation-card");
     const header = element("div", "annotation-card-head");
     const run = row.assignment && task(row.assignment.task);
@@ -138,11 +145,14 @@ export function mountDocumentAnnotations({ panel, target, liveDoc, task, bots, c
       : !row.assignment ? "未分发"
       : ["failed", "paused"].includes(run?.status) ? "未收到反馈"
       : "等待反馈";
-    header.append(element("strong", "", (row.scope === "whole" ? "全文意见" : "选段意见") + " · v" + row.target.revision),
+    const scope = row.htmlAnchor ? (row.htmlAnchor.kind === "area" ? "区域批注" : "元素批注") :
+      row.scope === "whole" ? "全文意见" : "选段意见";
+    header.append(element("strong", "", scope + " · v" + row.target.revision),
       element("span", "annotation-status", state));
     card.append(header, element("p", "annotation-note", row.note),
       quoteBlock(row, row.scope === "whole" ? "查看全文范围" : "查看批注引文"));
-    if (locate && !archived && !outdated) card.append(button("定位原文", () => locate(row)));
+    if (locate && !archived && (!outdated || (row.htmlAnchor && sameSource)))
+      card.append(button("定位原文", () => locate(row)));
     if (!row.assignment && !archived && !outdated && eligible.length) {
       const label = element("label", "annotation-recipient", "收件助手");
       const pick = element("select");
@@ -151,10 +161,23 @@ export function mountDocumentAnnotations({ panel, target, liveDoc, task, bots, c
       pick.value = recipients.get(row.id) || "";
       pick.onchange = () => {
         recipients.set(row.id, pick.value);
-        panel.querySelector("[data-annotation-prepare]").disabled = !currentAssignments().length;
+        updatePrepare();
       };
       label.append(pick);
       card.append(label);
+      if (row.htmlAnchor) {
+        const check = element("input");
+        check.type = "checkbox";
+        check.checked = included.has(row.id);
+        check.onchange = () => {
+          if (check.checked) included.add(row.id);
+          else included.delete(row.id);
+          updatePrepare();
+        };
+        const send = element("label", "annotation-recipient");
+        send.append(check, document.createTextNode(" 本条参与分发"));
+        card.append(send);
+      }
     }
     if (row.assignment) card.append(element("small", "", "处理者 · " + row.assignment.name));
     if (!outdated && !archived && !run?.annotationStale && ["failed", "paused"].includes(run?.status))
@@ -191,8 +214,23 @@ export function mountDocumentAnnotations({ panel, target, liveDoc, task, bots, c
   }
 
   function currentAssignments() {
-    return related().current.filter((row) => !row.assignment && recipients.get(row.id))
+    return related().current.filter((row) => !row.assignment && recipients.get(row.id) &&
+      (!row.htmlAnchor || included.has(row.id)))
       .map((row) => ({ note: row.id, assistant: recipients.get(row.id) }));
+  }
+
+  function updatePrepare() {
+    const prepare = panel.querySelector("[data-annotation-prepare]");
+    if (prepare) prepare.disabled = !currentAssignments().length;
+  }
+
+  function choose(range) {
+    if (readOnly || busy || pending || related().outdated || (html && !range?.htmlAnchor)) return false;
+    error = "";
+    selection = { ...range, scope: range.scope || "selection" };
+    render();
+    panel.querySelector("textarea")?.focus();
+    return true;
   }
 
   function confirmation({ current, team, eligible, outdated }) {
@@ -200,7 +238,8 @@ export function mountDocumentAnnotations({ panel, target, liveDoc, task, bots, c
     preview.append(element("h4", "", "确认分发范围"),
       element("p", "", team
         ? "只向所选群内助手提供对应批注和引文。群内会显示处理状态。"
-        : "各助手只收到自己获准的批注和引文。处理状态在你的助手私信中可见。"));
+        : html ? "各助手只收到勾选批注的圈选文字。你的私信可查看处理过程。" :
+          "各助手只收到自己获准的批注和引文。处理状态在你的助手私信中可见。"));
     for (const entry of pending.assignments) {
       const row = current.find((item) => item.id === entry.note);
       if (!row) continue;
@@ -212,6 +251,7 @@ export function mountDocumentAnnotations({ panel, target, liveDoc, task, bots, c
     const controls = element("div", "annotation-actions");
     const send = button("确认分发", () => submit("annotation.dispatch", pending, () => {
       recipients.clear();
+      included.clear();
       pending = undefined;
     }), "btn primary");
     send.disabled = changed;
@@ -223,7 +263,7 @@ export function mountDocumentAnnotations({ panel, target, liveDoc, task, bots, c
   function render() {
     if (!panel.isConnected) return;
     const data = related();
-    const { current, history, team, outdated, eligible } = data;
+    const { current, history, team, outdated, eligible, savedDraft } = data;
     last = snapshotKey(data);
     const header = element("div", "annotation-card-head");
     header.append(element("h3", "", "文档批注"), element("span", "", "v" + target.revision));
@@ -236,26 +276,30 @@ export function mountDocumentAnnotations({ panel, target, liveDoc, task, bots, c
       panel.append(alert);
     }
     if (pending) return panel.append(confirmation(data));
-    if (outdated) panel.append(element("p", "annotation-error", "旧版批注已保留，请在最新稿继续审阅。"));
-    else {
+    if (outdated) {
+      panel.append(element("p", "annotation-error", "旧版批注已保留，请在最新稿继续审阅。"));
+      if (savedDraft && openDoc) panel.append(button("打开 HTML 修订稿", () => openDoc(savedDraft, { fileIndex: target.fileIndex })));
+    } else {
       const controls = element("div", "annotation-actions");
-      const choose = (range) => { error = ""; selection = range; render(); panel.querySelector("textarea").focus(); };
       let pressedRange;
-      const add = button("添加选段批注", (event) => {
+      const add = button(html ? "添加圈选批注" : "添加选段批注", (event) => {
         const range = event.detail > 0 && pressedRange ? pressedRange : selected?.();
         pressedRange = undefined;
-        if (range) choose({ ...range, scope: "selection" });
-        else { error = "请先在正文中选中文字。"; render(); }
+        if (!range || !choose(range)) {
+          error = html ? "请先在 HTML 预览中选择元素或区域。" : "请先在正文中选中文字。";
+          render();
+        }
       });
       add.onpointerdown = (event) => {
         pressedRange = selected?.();
         event.preventDefault();
       };
       add.onpointercancel = () => { pressedRange = undefined; };
-      controls.append(add, button("添加全文批注", () => choose({ start: 0, end: text.length, scope: "whole" })));
+      controls.append(add);
+      if (!html) controls.append(button("添加全文批注", () => choose({ start: 0, end: text.length, scope: "whole" })));
       panel.append(controls);
       if (selection) {
-        const quote = text.slice(selection.start, selection.end);
+        const quote = html ? selection.quote : text.slice(selection.start, selection.end);
         panel.append(quoteBlock({ quote }, selection.scope === "whole" ? "全文范围" : "当前选段"));
         const label = element("label", "annotation-input", "批注意见");
         const input = element("textarea");
@@ -287,7 +331,8 @@ export function mountDocumentAnnotations({ panel, target, liveDoc, task, bots, c
     }
     if (!outdated && current.some((row) => row.choices?.includes(true))) {
       const choices = current.map((row) => ({ id: row.id, feedback: row.feedback?.id, choices: row.choices || [] }));
-      panel.append(button("用已接受修改保存修订稿", () => submit("annotation.save", { choices }, openDoc), "btn primary"));
+      panel.append(button("用已接受修改保存修订稿", () => submit("annotation.save", { choices },
+        html ? id => openDoc?.(id, { fileIndex: target.fileIndex }) : openDoc), "btn primary"));
     }
     if (history.length) {
       const detail = element("details", "annotation-history");
@@ -306,5 +351,5 @@ export function mountDocumentAnnotations({ panel, target, liveDoc, task, bots, c
   function refresh() {
     if (!panel.hidden && !busy && last !== snapshotKey(related())) render();
   }
-  return { render, refresh };
+  return { render, refresh, choose };
 }

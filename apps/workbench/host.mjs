@@ -230,7 +230,8 @@ async function run(sid, tid, pendingItem, reviewId) {
       Object.assign(t, { engine: t.modelBinding.engine, model: t.modelBinding.modelId, effort: t.modelBinding.effort || "" });
     }
     const annotation = t.annotationReview && annotationInput(s, t);
-    if (annotation) t.annotationInput = { note: annotation.row.note, quote: annotation.quote };
+    if (annotation) t.annotationInput = { note: annotation.row.note, quote: annotation.quote,
+      ...(annotation.row.htmlAnchor && { parts: annotation.row.htmlAnchor.parts }) };
     if (t.reviewId || t.chatAttachments) {
       const indexed = await indexReviewWorkbooks(folder, s, t, controller.signal);
       if (indexed.length) finishRun(sid, tid, epoch, (_, current) => {
@@ -483,7 +484,7 @@ async function run(sid, tid, pendingItem, reviewId) {
     if (annotation) {
       finishRun(sid, tid, epoch, (space, task) => {
         finishAnnotation(space, task, body);
-        tracePoint(task, "output", "批注反馈已记录", { parentId: modelTraceId });
+        if (!task.annotationStale) tracePoint(task, "output", "批注反馈已记录", { parentId: modelTraceId });
       });
       return;
     }
