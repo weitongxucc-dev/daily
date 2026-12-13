@@ -143,6 +143,7 @@ try {
   const reviewText = await review.innerText();
   for (const part of ["科学的春天 · 乙组", base + "/b", quote]) assert.ok(reviewText.includes(part), part);
   assert.ok(!reviewText.includes(unselected));
+  await active("/b", 2);
   await snap("02-check");
   await review.getByRole("button", { name: "加入草稿", exact: true }).click();
   const topic = page.locator("#threadReply");

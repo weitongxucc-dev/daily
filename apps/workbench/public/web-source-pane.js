@@ -95,7 +95,15 @@ export function createWebSourcePane({ bridge, identity, context, reveal, esc }) 
 
   function canShow() {
     return !!(engaged && state.activeId && !state.error && !pendingTab && !screenshot && !dispatching &&
-      !document.hidden && ![...document.querySelectorAll(blockers)].some(visible));
+      !document.hidden && ![...document.querySelectorAll(blockers)].some(node => {
+        if (!visible(node)) return false;
+        // Keep the live source beside a docked review. Cover native content for
+        // any modal, or when the narrow layout overlays the two surfaces.
+        if (!node.matches(".web-source-review[data-web-review]")) return true;
+        const frame = slot()?.getBoundingClientRect(), review = node.getBoundingClientRect();
+        return !frame || (review.left < frame.right && review.right > frame.left &&
+          review.top < frame.bottom && review.bottom > frame.top);
+      }));
   }
 
   function fit() {
