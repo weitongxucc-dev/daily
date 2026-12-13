@@ -27,11 +27,11 @@ function reply(prompt) {
       return ["research-annotation", JSON.stringify({ status: "needs_confirmation", reason: "缺少逐日测量记录。", changes: [] })];
     return;
   }
-  if (prompt.includes("用户要求：" + writeTag))
+  if (prompt.includes("原任务：" + writeTag))
     return ["write", "写作助手已组织春天观察的成稿。嫩芽长高了，晴天记录下观察细节，文章强调记录。"];
-  if (prompt.includes("用户要求：" + researchTag))
+  if (prompt.includes("原任务：" + researchTag))
     return ["research", "研究助手已核对春天观察。当前没有逐日测量记录，增长数值仍待核实。建议继续保留原始观察。"];
-  if (prompt.includes("用户要求：按各份交稿汇总") && prompt.includes(pathB))
+  if (prompt.includes("原任务：按各份交稿汇总") && prompt.includes(pathB))
     return ["summary", JSON.stringify(delivery)];
 }
 

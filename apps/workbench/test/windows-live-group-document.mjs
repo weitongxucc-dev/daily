@@ -52,7 +52,13 @@ const state = initial(), space = state.spaces[0];
 const writer = space.assistants.find((bot) => bot.engine === "claude");
 const researcher = space.assistants.find((bot) => bot.engine === "codex");
 for (const bot of [writer, researcher]) bot.modelSelection = { ...reference, source: "provider" };
-const groupText = [
+const live = mode === "deepseek";
+const groupText = live ? [
+  "请一起写一篇《科学的春天》，以窗台上的发芽实验为线索。写作助手先写故事，研究助手独立核对哪些观察需要证据。",
+  "总控请结合两人的建议，交付两份 Markdown 文件。第一份是旧稿 " + pathA + "，内容原样保留：" + other,
+  "第二份是 " + pathB + "，写成约 400 字的完整作文，标题用一级标题。文中把下面两行观察日记作为待核实的原始记录，各自独立成段，前后空行，逐字保留，不加引号、引用符或编号。",
+  first, second, "要说明没有逐日的测量数据，不能把日记里的数字当作已经证实的事实。交付说明只写一句摘要。",
+].join("\n\n") : [
   "这是合成课堂写作，主题《科学的春天》。写作和研究各用约 220 字纯文本独立回复，真实输出正文。",
   "研究只指出原文缺逐日测量依据，不添加数据。总控汇总时，使用“交付说明”作为独立摘要，",
   "并只输出一个 JSON 交付对象，包含下面两份同名 Markdown，按给出的顺序和原文保存。",
@@ -177,7 +183,11 @@ try {
   const research = dialog().locator('[data-participant="' + researcher.id + '"]');
   for (const [slot, instruction] of [[write, writeTag], [research, researchTag]]) {
     await slot.locator('[name="join"]').check();
-    await slot.locator('[name="instruction"]').fill(instruction + "。只给纯文本，请按照群需求开展。");
+    const requirement = slot === write
+      ? "从孩子每天守着一粒种子的细节写起，写约 240 字故事正文，留出核实数字的悬念。"
+      : "就生长记录是否可信，写约 180 字的核查建议。指出缺失的对照和测量记录。";
+    await slot.locator('[name="instruction"]').fill(live ? requirement + "本步骤只交文字，由总控最后生成文件。" :
+      instruction + "。只给纯文本，请按照群需求开展。");
     await pick(slot);
   }
   await pick(dialog().locator("#teamLeadModel"));
@@ -203,9 +213,18 @@ try {
   const groupReceipts = run.steps.map((step) => usage(current.tasks.find((task) => task.id === step.task)));
   const docId = run.steps.find((step) => step.key === "summary").result;
   const source = current.docs.find((doc) => doc.id === docId);
-  assert.ok(source.body.includes(delivery.delivery) && !source.body.includes(first));
-  assert.deepEqual(source.files, delivery.files);
-  await page.locator('#main [data-act="doc"][data-id="' + docId + '"]').first().click();
+  assert.ok(source.body && !source.body.includes(first));
+  assert.deepEqual(source.files.map(file => file.path), [pathA, pathB]);
+  assert.equal(source.files[0].text.trim(), other);
+  const essay = source.files[1].text;
+  if (live) {
+    assert.match(essay, /^# .*科学的春天/);
+    assert.ok(essay.length > 200 && essay.includes(first) && essay.includes(second));
+  } else {
+    assert.ok(source.body.includes(delivery.delivery));
+    assert.deepEqual(source.files, delivery.files);
+  }
+  await button(page.locator("#main"), "打开完整汇总").click();
   await dock().getByLabel("切换文件").selectOption("1");
   assert.equal(await dock().getByLabel("切换文件").locator("option:checked").textContent(), pathB);
   await preview().getByText(first, { exact: true }).waitFor();
@@ -235,14 +254,14 @@ try {
 
   stage = "取舍后的新版本和原件核对";
   await button(notes(), "用已接受修改保存修订稿").click();
-  const accepted = original.replace(edits[0].before, edits[0].after);
+  const accepted = essay.replace(edits[0].before, edits[0].after);
   await preview().getByText(edits[0].after + edits[1].before, { exact: true }).waitFor();
   const final = await snapshot();
   const unchanged = final.docs.find((doc) => doc.id === docId);
   const saved = final.docs.find((doc) => doc.annotationDraft?.doc === docId);
   assert.ok(saved && saved.id !== docId);
   assert.deepEqual([saved.annotationDraft.fileIndex, saved.annotationDraft.revision, saved.body], [1, source.version, accepted]);
-  assert.deepEqual(unchanged.files, [{ path: pathA, text: other }, { path: pathB, text: original }]);
+  assert.deepEqual(unchanged.files, source.files);
   const reviews = unchanged.annotationReviews;
   assert.equal(reviews.length, 3);
   assert.ok(reviews.every((note) => note.target.docId === docId && note.target.fileIndex === 1 &&
@@ -262,7 +281,7 @@ try {
   console.log(JSON.stringify({ mode, upstream: server ? "controlled loopback SSE" : "DeepSeek HTTPS",
     docId, fileIndex: 1, path: pathB, revision: source.version, revisedDoc: saved.id,
     increments: contributors.map((step) => liveLengths[step.task].length),
-    groupReceipts, annotationReceipts, withheld: true, items: 0 }));
+    essayLength: essay.length, groupReceipts, annotationReceipts, withheld: true, items: 0 }));
 } catch (error) {
   await shot("failed").catch(() => {});
   if (server) console.log(JSON.stringify({ mode, fixtureRequests: server.calls }));
