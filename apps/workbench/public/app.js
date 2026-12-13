@@ -12,6 +12,7 @@ import { webSourceUI } from "./web-source-ui.js";
 import { refreshTraceWaits, traceKey, traceSelection } from "./chat-trace.js";
 import { captureReading, restoreReading, returnToLatest, paintLiveReplies } from "./chat-scroll.js";
 import { createChatModelPicker, modelDisplay, modelPickerScope, modelReceipt } from "./chat-model-picker.js";
+import { firstModelState, turnRecovery } from "./first-routine.js";
 import { teamMembers } from "./team-members.js";
 import { createBotMotion } from "./bot-motion.js";
 import { appearance, portrait, portraitEditor } from "./bot-portrait.js";
@@ -639,16 +640,17 @@ function emotePicker() {
 }
 const activityUI = chatActivity({ esc, assistant, button, drafts, reader: messageReader, writable: () => state.actorRole !== "viewer" });
 const modelCatalog = () => S().modelCatalog || state.modelCatalog || [];
+async function openModelSettings() {
+  if (state.localClient && state.actorRole === "owner" && window.dailyDesktopKeys?.providerSettings)
+    return operations.act("ops.providers");
+  return operations.settings("模型供应商");
+}
 const chatModels = createChatModelPicker({
   catalog: modelCatalog,
   engines: () => state.engines || {},
   canManage: () => state.localClient && state.actorRole === "owner",
   openSettings: async () => {
-    try {
-      if (state.localClient && state.actorRole === "owner" && window.dailyDesktopKeys?.providerSettings)
-        await operations.act("ops.providers");
-      else await operations.settings("模型供应商");
-    } catch (error) { toast(error.message); }
+    try { await openModelSettings(); } catch (error) { toast(error.message); }
   },
 });
 function webMessageOptions(form, sources, channel, root) {
@@ -718,8 +720,12 @@ function renderChatResult(m, delivery, place = "main") {
         "chat.export-choice", m.id + ":" + i, "btn")).join("") : "";
     if (m.turnState) {
       if (!related) return bubble({ ...m, id });
-      if (related.replyMessage === m.id && ["failed", "paused"].includes(related.status))
-        return bubble({ ...m, id }) + activityUI.reply(related, place);
+      if (related.replyMessage === m.id && ["failed", "paused"].includes(related.status)) {
+        const repair = related.status === "failed" && state.actorRole !== "viewer" && !related.teamOrigin && turnRecovery(m.body);
+        const recovery = repair && (repair.action !== "routine.providers" || state.localClient && state.actorRole === "owner")
+          ? button(repair.label, repair.action, related.id, "textbtn") : "";
+        return bubble({ ...m, id }) + recovery + activityUI.reply(related, place);
+      }
       const epoch = messageTraceEpoch(m, related);
       return bubble({ ...m, id }) + (m.turnState === "answer" && Number.isSafeInteger(epoch)
         ? activityUI.trace(related, place, null, { completed: true, epoch }) : "");
@@ -749,17 +755,19 @@ function renderChatResult(m, delivery, place = "main") {
     return text + (doc(target) && !doc(target).deletedAt && delivery.changes.length
       ? button(run.writing.saved ? "打开已确认的正文" : "对照修改", "writing.review",run.id,"btn") : "");
   }
+  const resultFiles = fileRows || button("打开本轮稿件 · 第 " + Number(delivery.version) + " 稿", "doc", delivery.id, "textbtn");
+  const readingReceipt = attachmentStatus(delivery, { place });
   const plan = run?.teamOrigin && room().messages.find((message) => message.id === run.teamOrigin)?.teamRun;
   if (m.teamSummary)
-    return '<div class="team-report">' + text + fileRows +
+    return '<div class="team-report">' + text + readingReceipt + resultFiles +
       (place === "main" && m.reply ? button("回原话题", "thread", m.reply, "textbtn") : "") +
       conversationLinks(m) + "</div>";
   if (!run?.teamOrigin || (plan && run.teamStep === plan.primary && !plan.steps.some((step) => step.key === "summary")))
-    return text + fileRows + conversationLinks(m);
+    return text + readingReceipt + resultFiles + conversationLinks(m);
   const excerpt = delivery.body.replace(/^#+\s*/, "").replace(/\s+/g, " ").trim();
   const label = excerpt.slice(0, 46) + (excerpt.length > 46 ? "…" : "");
   return '<details class="team-draft turn-activity" data-log-view="' + esc(place + "-draft-" + m.id) +
-    '"><summary>' + '查看原稿 · ' + esc(label) + '</summary>' + text + fileRows + conversationLinks(m) + "</details>";
+    '"><summary>' + '查看原稿 · ' + esc(label) + '</summary>' + text + readingReceipt + resultFiles + conversationLinks(m) + "</details>";
 }
 function runFromSameGroup(parent, m) {
   return parent.teamRun && m.artifact && parent.teamRun.steps.some(step => step.result === m.artifact);
@@ -874,6 +882,14 @@ function pickAssistant() {
   });
   draw();
 }
+function firstPrivateActions(channel, bot) {
+  if (!bot || state.actorRole === "viewer" || licenseUI.blocked()) return "";
+  const model = firstModelState({ bot, selection: chatModels.selection(modelContext(channel), bot),
+    catalog: modelCatalog(), engines: state.engines || {} });
+  return '<p class="first-model-state">' + esc(model.detail) + '</p>' +
+    (model.choose ? button("查看可用模型", "routine.choose", "", "btn") : "") +
+    (model.alternative ? button("换一位助手", "assistant-open", "", "textbtn") : "");
+}
 function chatView() {
   const r = room(),
     visibleMessages = r.messages.filter((m) => !m.deleted),
@@ -924,7 +940,7 @@ function chatView() {
         (v.unreadStart ? button("跳到未读", "jump", v.unreadStart, "textbtn") : "") +
         ib("inbox", "收件箱", "mail.page", "inbox") +
         ib("search", "搜索当前对话", "mail.search") +
-        ib("docs", "对话资料", "mail.info", r.id + ":media") +
+        ib("docs", "对话资料", "mail.info", r.id + ":files") +
         ib("settings", "对话选项", "mail.room", r.id),
     ) +
     (r.messages.some((m) => m.pinned)
@@ -952,13 +968,13 @@ function chatView() {
       : empty(
           a ? "agents" : "hash",
           r.team ? "想让大家一起做什么？" : a ? "给" + a.name + "发条消息" : showAssistantEntry ? "要请哪位助手帮忙？" : r.name,
-          r.team ? "写下需求，点「安排分工」。确认后助手会分别交稿，由总控在这里汇总。" : a ? a.role : showAssistantEntry ? "想单独聊，选一位助手。需要几位一起完成，就建一个群。" : "这个频道还没有消息。",
+          r.team ? "写下需求，点「安排分工」。确认后助手会分别交稿，由总控在这里汇总。" : a ? a.role + "。用一句话说清要做什么，有原件可以一起发给助手。" : showAssistantEntry ? "想单独聊，选一位助手。需要几位一起完成，就建一个群。" : "这个频道还没有消息。",
           showAssistantEntry
             ? (assistantsWithPrivateChat().length
               ? button(icon("agents") + " 按职责找助手", "assistant-open", "", "btn primary") +
                 button("新建协作群", "crew-create", "", "btn")
               : button("查看助手", "tab", "agents", "btn primary"))
-            : "",
+            : firstPrivateActions(r, a),
           r.team ? r.team.assistants.slice(0,4).map(id => portrait(assistant(id))).join("") :
           a ? portrait(a) : showAssistantEntry ? portrait({ shape: "星环", tone: "墨黑" }) : "",
         )) +
@@ -1086,6 +1102,7 @@ function mailboxPage() {
               " · " +
               esc(i.message.author) +
               (i.why ? " · " + esc(i.why) : "") +
+              (messageDelivery(i.message) ? " · 有稿件" : i.message.docs?.some(id => doc(id) && !doc(id).deletedAt) ? " · 有原件" : "") +
               (topics ? " · " + i.count + " 条回复" : "") +
               " · " +
               date(i.latest || i.message.at) +
@@ -1418,24 +1435,29 @@ function modelFields(engine, value = {}) {
       : select("推理强度", "effort", options, value?.effort || ""))
   );
 }
-function attachmentStatus(d) {
+function attachmentStatus(d, { place } = {}) {
   if (!d.attachmentReadings?.length) return "";
   const run = findTask(d.task);
   const source = S().channels.find(c => c.id === run?.channel)?.messages.find(m => m.id === run?.origin);
   const mayContinue = !run?.teamOrigin && run?.status === "review" && run.versions.at(-1) === d.id && source && !source.withdrawn &&
     state.actorRole !== "viewer" && (messageReader() === "owner" || source.authorId === messageReader());
-  return '<div class="attachment-status" role="group" aria-label="本轮附件读取情况">' +
+  const pending = d.attachmentReadings.filter(row => row.pending && !run?.revokedInputs?.includes(row.id) &&
+    doc(row.id) && !doc(row.id).deletedAt).length;
+  return (place ? '<details class="turn-activity attachment-status" ' + (pending ? 'open ' : '') +
+    'data-log-view="' + esc(place + "-readings-" + d.id) + '"><summary>' +
+    (pending ? "有 " + pending + " 份原件未读取" : "本轮原件读取情况") + '</summary>' :
+    '<div class="attachment-status" role="group" aria-label="本轮附件读取情况">') +
     d.attachmentReadings.map(row => {
       const file = doc(row.id);
       const revoked = run?.revokedInputs?.includes(row.id);
+      if (!file || file.deletedAt || revoked) return '<div>一份原件不可访问</div>';
       let actions = "";
-      if (mayContinue && row.pending && !revoked && file) {
+      if (mayContinue && row.pending) {
         actions = button(file.original ? "查看转录" : "补充转录", "chat.recording", row.id + ":" + run.id);
         if (file.original) actions += button("用转录继续核对", "chat.useTranscript", d.id + ":" + row.id);
       }
-      return '<div><span>' + esc(row.title) + " · " + esc(row.detail) +
-        (revoked ? " · 已撤权" : "") + "</span>" + actions + "</div>";
-    }).join("") + "</div>";
+      return '<div><span>' + esc(row.title) + " · " + esc(row.detail) + "</span>" + actions + "</div>";
+    }).join("") + (place ? "</details>" : "</div>");
 }
 function chatFileRows(d) {
   const revisions = findTask(d.task)?.versions.length > 1;
@@ -2413,6 +2435,16 @@ async function sourceRecordAction(name, key) {
 }
 
 async function act(name, id) {
+  if (name === "routine.choose") return $("#messageModelPicker .model-picker-model")?.click();
+  if (name === "routine.providers" && state.localClient && state.actorRole === "owner") return openModelSettings();
+  if (name === "routine.repair" && state.actorRole !== "viewer") {
+    const failed = findTask(id);
+    if (!failed || failed.channel !== room().id || failed.status !== "failed") return;
+    goTask(id);
+    const legacy = $('#noteform [data-act="session-model"]');
+    if (legacy) return legacy.click();
+    return $("#sessionModelPicker .model-picker-model")?.click();
+  }
   if (name === "note.check") {
     if ($("#dialog").open) $("#dialog").close();
     return noteCheck.start();
@@ -3483,7 +3515,7 @@ async function mailAction(name, id) {
     case "mail.search": {
       modal(
         "搜索当前对话",
-        '<label>搜索内容<input id="mailQuery" type="search" autofocus placeholder="正文或发言人"></label>' +
+          '<label>搜索内容<input id="mailQuery" type="search" autofocus placeholder="正文、发言人或文件名"></label>' +
           select(
             "范围",
             "mode",
@@ -3507,7 +3539,8 @@ async function mailAction(name, id) {
           .reverse()
           .filter(
             (m) =>
-              (m.author + " " + visibleMessageBody(m)).toLowerCase().includes(str) &&
+              ([m.author, visibleMessageBody(m), ...((m.docs || []).map(id => doc(id)).filter(d => d && !d.deletedAt).map(d => d.title)),
+                messageDelivery(m)?.title, ...(deliveryFiles(messageDelivery(m)).map(file => file.name))].join(" ").toLowerCase().includes(str)) &&
               (mode.value === "all" ||
                 (mode.value === "pinned" && m.pinned) ||
                 (mode.value === "resolved" && m.resolved) ||
@@ -3554,7 +3587,7 @@ async function mailAction(name, id) {
           ]
             .map(([key, label]) => button(label, "mail.pref", c.id + ":" + key))
             .join("") +
-          button("查看对话资料", "mail.info", c.id + ":media") +
+          button("查看对话资料", "mail.info", c.id + ":files") +
           (last
             ? button("标为未读", "mail.unread", c.id + ":" + last.id) +
               button("全部标为已读", "mail.read", c.id + ":" + last.id)

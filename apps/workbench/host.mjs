@@ -750,6 +750,7 @@ const assets = new Map([
     "conversation.css",
     "chat-model-picker.css",
     "chat-model-picker.js",
+    "first-routine.js",
     "space-switcher.css",
     "space-switcher.js",
     "workspace-view-state.js",
