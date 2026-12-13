@@ -81,6 +81,10 @@ export function chatActivity({ esc, assistant, doc, button, writable, drafts }) 
         '<form data-answer="' + esc(q.id) + '" data-task="' + esc(t.id) + '">' + control +
         '<button type="submit" class="btn primary">答复并继续</button></form>') + '</div>';
   }
+  function stream(t) {
+    if (t.status !== "running") return "";
+    return '<div class="answer-stream" data-answer-stream="' + esc(t.id) + '" data-epoch="' + t.epoch + '"></div>';
+  }
   function current(t, place) {
     const a = assistant(t.assistant);
     const done = t.versions.length && ["review","accepted","archived"].includes(t.status);
@@ -93,8 +97,8 @@ export function chatActivity({ esc, assistant, doc, button, writable, drafts }) 
       '<div class="run-line">' + (a ? portrait(a) : "") + '<b>' + esc(role + (a?.name || "助手")) +
       '</b>' + (t.status === 'running' ? '' : '<span>' + esc(status || "查看进度") + '</span>') + button("查看会话", "task", t.id, "textbtn") +
       '</div>' + (done ? "" : trace(t,place)) +
-      (t.status === "running" ? '<div class="answer-stream" data-answer-stream="' + esc(t.id) + '" data-epoch="' + t.epoch + '"></div>' : "") +
+      stream(t) +
       question(t,place) + '</section>';
   }
-  return { current, trace };
+  return { current, trace, stream };
 }

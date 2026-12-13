@@ -26,13 +26,13 @@ synchronizePrivacy(space);
 const privateWriter = space.channels.find(r => r.assistantId === writer.id).id;
 const privateResearch = space.channels.find(r => r.assistantId === research.id).id;
 writeFileSync(join(folder, "workspace.json"), JSON.stringify(state));
-const atlasA = { providerId: "example-a", providerName: "示例甲", engine: "sample", modelId: "atlas-a",
-  displayName: "Atlas", efforts: ["high"], sources: ["额度甲"] };
-const atlasB = { providerId: "example-b", providerName: "示例乙", engine: "sample", modelId: "atlas-b",
+const atlasA = { providerId: "example-a", providerName: "示例甲", engine: "openai", modelId: "atlas-a",
+  displayName: "Atlas", efforts: ["high"], sources: ["provider"] };
+const atlasB = { providerId: "example-b", providerName: "示例乙", engine: "openai", modelId: "atlas-b",
   displayName: "Atlas", efforts: [], sources: [] };
 const rows = [atlasA, atlasB];
 const choiceA = { providerId: atlasA.providerId, engine: atlasA.engine, modelId: atlasA.modelId,
-  effort: "high", source: "额度甲" };
+  effort: "high", source: "provider" };
 const choiceB = { providerId: atlasB.providerId, engine: atlasB.engine, modelId: atlasB.modelId };
 let settings = { rows: [], spaceId: space.id };
 function configure(changes) {
@@ -119,7 +119,7 @@ async function select(scope, provider, keyboard = false, bot) {
   if (provider === atlasA.providerName) {
     assert.deepEqual(await popup().getByLabel("推理强度").locator("option").allTextContents(), ["供应商默认", "高"]);
     await popup().getByLabel("推理强度").selectOption("high");
-    await popup().getByLabel("费用来源").selectOption("额度甲");
+    await popup().getByLabel("费用来源").selectOption({ label: "供应商计费" });
   } else {
     assert.equal(await popup().getByLabel("推理强度").count(), 0);
     assert.equal(await popup().getByLabel("费用来源").count(), 0);
@@ -221,7 +221,7 @@ try {
   await until(async () => (await taskFor(initialMessage.id)).versions, versions => versions.length === 2);
   const consumed = calls().filter(entry => entry.task === task.id);
   assert.deepEqual(consumed.map(entry => entry.providerId), [atlasB.providerId, atlasB.providerId, atlasA.providerId]);
-  assert.equal(consumed.at(-1).source, "额度甲");
+  assert.equal(consumed.at(-1).source, "provider");
   await cmd("session.holdQueue", { id: task.id, hold: true });
   await page.reload();
   await room(privateWriter);
@@ -346,6 +346,58 @@ try {
   assert.deepEqual(calls().filter(entry => entry.origin === issued.id && entry.assistant === research.id)
     .map(entry => entry.providerId), [atlasB.providerId, atlasB.providerId]);
 
+  stage = "《科学的春天》按助手流式显示、停止和批注";
+  async function writingRun(text) {
+    configure({ streamPhase: 1 });
+    await draft().fill(text);
+    await byName(main(), "安排分工").click();
+    for (const row of await dialog().locator("[data-participant]").all()) await row.locator("[name=join]").check();
+    assert.match(await rowPicker(writer.id).innerText(), /示例甲/);
+    assert.match(await rowPicker(research.id).innerText(), /示例乙/);
+    await byName(dialog(), "发送并开始协作").click();
+    const origin = await ownMessage(group, text);
+    const card = main().locator("#msg-" + origin.id);
+    const writing = card.locator('[data-team-step="' + writer.id + '"]');
+    const reviewing = card.locator('[data-team-step="' + research.id + '"]');
+    await writing.locator(".answer-stream").getByText("写作助手看见了窗边的嫩叶。", { exact: true }).waitFor();
+    await reviewing.locator(".answer-stream").getByText("研究助手核对了原始记录。", { exact: true }).waitFor();
+    return { origin, card, writing, reviewing };
+  }
+  const rehearsal = await writingRun("先试写《科学的春天》，写作与研究各给一段。");
+  await byName(rehearsal.card, "停止协作").click();
+  await byName(dialog(), "确认停止协作").click();
+  await rehearsal.card.getByText("已取消", { exact: true }).waitFor();
+  assert.equal(await rehearsal.card.locator(".answer-stream").count(), 0);
+  const canceled = await ownMessage(group, rehearsal.origin.body);
+  assert.ok(canceled.teamRun.steps.every(step => !step.result));
+
+  const story = await writingRun("完成《科学的春天》，写作助手成文，研究助手核对观察。");
+  await story.writing.locator(".trace-button").click();
+  await story.writing.locator(".trace-log").getByText("开始处理", { exact: true }).waitFor();
+  configure({ streamPhase: 2 });
+  await story.writing.locator(".answer-stream").getByText("接着记录了一周的变化。", { exact: true }).waitFor();
+  await story.reviewing.locator(".answer-stream").getByText("再区分观察事实与猜想。", { exact: true }).waitFor();
+  await shot("07-science-streaming");
+  configure({ streamPhase: 3 });
+  const summary = await until(async () => (await snapshot()).channels.find(row => row.id === group)
+    .messages.find(row => row.teamSummary && row.reply === story.origin.id), Boolean);
+  const report = main().locator("#msg-" + summary.id);
+  await byName(report, "回原话题").click();
+  const topic = page.locator('.threadpane[data-root="' + story.origin.id + '"]');
+  await topic.waitFor();
+  await byName(topic, "打开完整汇总").click();
+  const reader = page.locator("#readerDock");
+  await reader.locator("#documentPreview").getByText("科学始于留心，春天从窗边的嫩叶开始。", { exact: true }).waitFor();
+  await byName(reader, "文档批注").click();
+  const notes = reader.getByRole("region", { name: "文档批注" });
+  await byName(notes, "添加全文批注").click();
+  await notes.getByRole("textbox", { name: "批注意见" }).fill("把观察和猜想分开写。");
+  await byName(notes, "保存意见").click();
+  await notes.getByText("把观察和猜想分开写。", { exact: true }).waitFor();
+  assert.equal(await page.locator("dialog[open]").count(), 0);
+  await shot("08-science-annotation");
+  configure({ streamPhase: undefined });
+
   stage = "配对降权";
   const invite = await json("/api/pairing", { space: space.id, member });
   assert.equal(invite.status, 200);
@@ -370,7 +422,8 @@ try {
   assert.equal(((await snapshot()).items || []).length, 0);
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({ packaged: true, execution: "local model protocol fixture", privateTask: task.id,
-    groupMessage: issued.id, queuedProvider: atlasA.providerId, canceled: recalled.id, revoked: 403, guestWrite: write,
+    groupMessage: issued.id, scienceTopic: story.origin.id, scienceDocument: summary.artifact,
+    queuedProvider: atlasA.providerId, canceled: recalled.id, revoked: 403, guestWrite: write,
     calls: calls().length, items: 0, shots }));
 } catch (error) {
   if (page && !page.isClosed()) await shot("failed").catch(() => {});

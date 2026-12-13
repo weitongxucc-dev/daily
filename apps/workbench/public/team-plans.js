@@ -41,7 +41,7 @@ const labels = {
   stopped: "已停止",
 };
 export const teamStatus = status => labels[status] || status;
-export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd, toast, locationLabel, trace,
+export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd, toast, locationLabel, trace, stream,
   chatModels, modelContext, chatModelReceipt }) {
   const bot = (id) => getSpace().assistants.find((a) => a.id === id);
   const file = (id) => getSpace().docs.find((d) => d.id === id);
@@ -95,10 +95,12 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
         const subject = step.key === "summary" ? "汇总" : run.primary === step.key ? "主责" : "参与";
         const name = bot(step.assistant)?.name;
         const task = !step.result && step.task && getSpace().tasks.find(t => t.id === step.task && t.teamOrigin === entry.id);
+        const model = step.modelSelection || entry.modelSelections?.[step.assistant] ||
+          task?.modelSelection || run.providerBindings?.[step.assistant] || run.providerDefault;
         const retry =
           writable() && run.actor === reader() && active && step.status === "failed" && run.used < run.budget;
         return (
-          '<div class="team-row"><b>' +
+          '<div class="team-step" data-team-step="' + esc(step.key) + '"><div class="team-row"><b>' +
           (bot(step.assistant) ? portrait(bot(step.assistant)) : "") +
           subject +
           " · " +
@@ -109,8 +111,9 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
             : esc(labels[step.status] || step.status)) +
           (retry ? button("重试" + esc(name), "team.retry", entry.id + ":" + step.key) : "") +
           "</span></div>" +
-          (step.modelSelection ? chatModelReceipt?.({ [step.assistant]: step.modelSelection }) || "" : "") +
-          (task && trace && active ? trace(task, place) : "")
+          (model ? chatModelReceipt?.({ [step.assistant]: model }) || "" : "") +
+          (task && active ? (trace?.(task, place) || "") + (stream?.(task) || "") : "") +
+          "</div>"
         );
       })
       .join("");
@@ -136,7 +139,7 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
           ? "<p>已停止新增调用。可按已完成稿件核对结果。</p>"
           : "") +
       (manage
-        ? button("取消协作", "team.cancel", entry.id, "textbtn") +
+        ? button("停止协作", "team.cancel", entry.id, "textbtn") +
           button("撤回授权", "team.revoke", entry.id, "textbtn")
         : "") +
       "</section>"
@@ -179,7 +182,7 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
           '<fieldset data-participant="' + esc(a.id) +
           '"><legend><input id="team-join-'+i+'" type="checkbox" name="join" ' +
           (selected ? "checked" : "") +
-          '><label for="team-join-'+i+'">'+portrait(a)+esc(a.name)+'<small>'+esc(a.engine==="local"?"本地归档":a.engine)+'</small></label></legend>'+
+          '><label for="team-join-'+i+'">'+portrait(a)+esc(a.name)+(a.engine==="local"?"<small>本地归档</small>":"")+'</label></legend>'+
           "<div" +
           (selected ? "" : " hidden") +
           '><span id="teamModel-' + i + '"></span><label>分工要求<textarea name="instruction" maxlength="1000" rows="2">' +
@@ -322,7 +325,7 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
       await cmd(op, { channel: room.id, id, step, expectedAttempts: row.attempts });
       return;
     }
-    const title = op === "team.revoke" ? "撤回授权" : "取消协作";
+    const title = op === "team.revoke" ? "撤回授权" : "停止协作";
     modal(
       title,
       "<p>停止本轮未完成的步骤和后续汇总。已发出的请求无法收回，已交稿件保留在本话题。</p>",

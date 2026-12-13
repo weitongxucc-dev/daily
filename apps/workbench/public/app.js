@@ -547,8 +547,11 @@ const modelCatalog = () => S().modelCatalog || state.modelCatalog || [];
 const chatModels = createChatModelPicker({
   catalog: modelCatalog,
   openSettings: async () => {
-    await operations.settings("模型供应商");
-    await operations.act("ops.providers");
+    try {
+      if (state.localClient && state.actorRole === "owner" && window.dailyDesktopKeys?.providerSettings)
+        await operations.act("ops.providers");
+      else await operations.settings("模型供应商");
+    } catch (error) { toast(error.message); }
   },
 });
 function modelContext(r, reply = "", session) {
@@ -566,7 +569,7 @@ function chatModelReceipt(selections) {
     '<small class="model-picker-receipt">' + esc(label) + '</small>').join("");
 }
 const teamActions = teamPlans({getSpace:S,reader:messageReader,writable:()=>state.actorRole!=="viewer",
-  esc,button,modal,cmd,toast,locationLabel,trace:activityUI.trace, chatModels, modelContext, chatModelReceipt});
+  esc,button,modal,cmd,toast,locationLabel,trace:activityUI.trace, stream:activityUI.stream, chatModels, modelContext, chatModelReceipt});
 function renderChatResult(m, delivery, place = "main") {
   const id = place === "main" ? m.id : "thread-" + m.id;
   if (!delivery) return bubble({ ...m, id }) + conversationLinks(m);
@@ -591,7 +594,9 @@ function renderChatResult(m, delivery, place = "main") {
   if (!run?.teamOrigin) return text + deliveryCard(delivery) + conversationLinks(m);
   if (m.teamSummary) {
     return '<div class="team-report">' + text + '<div class="team-controls">' +
-      button("打开完整汇总", "doc", delivery.id) + conversationLinks(m) + "</div></div>";
+      button("打开完整汇总", "doc", delivery.id) +
+      (place === "main" && m.reply ? button("回原话题", "thread", m.reply, "textbtn") : "") +
+      conversationLinks(m) + "</div></div>";
   }
   const excerpt = delivery.body.replace(/^#+\s*/, "").replace(/\s+/g, " ").trim();
   const label = excerpt.slice(0, 46) + (excerpt.length > 46 ? "…" : "");
@@ -1205,6 +1210,14 @@ function sessionQueue(t) {
       .join("") +
     "</ol></section>"
   );
+}
+function assistantEngineField(value) {
+  // A hosted route is selected separately. The assistant's legacy engine is used only without a model reference.
+  const options = Object.entries(engineNames).filter(([id]) => id !== "openai");
+  const legacy = select("执行引擎", "engine", discovery.engineOptions(options),
+    options.some(([id]) => id === value?.engine) ? value.engine : "codex");
+  return modelCatalog().length || value?.modelSelection
+    ? "<details><summary>未选模型时的本机引擎</summary>" + legacy + "</details>" : legacy;
 }
 function modelFields(engine, value = {}) {
   const options = [
@@ -2651,6 +2664,7 @@ async function act(name, id) {
       roomId = "";
       localStorage.space = id;
       changeTab("chat");
+      void receiveAnswer();
       return;
     case "crew-create":
     case "crew-edit":
@@ -2685,12 +2699,7 @@ async function act(name, id) {
         a ? "编辑助手" : "新建助手",
         portraitEditor(look) + field("名字", "name", a?.name) +
           field("职责", "role", a?.role, true) +
-          select(
-            "执行引擎",
-            "engine",
-            discovery.engineOptions(Object.entries(engineNames)),
-            a?.engine || "codex",
-          ) +
+          assistantEngineField(a) +
           '<span id="assistantDefaultModel"></span>' +
           '<div id="assistantModelFields">' +
           legacyFields(a?.engine || "codex", a) +
@@ -4322,7 +4331,7 @@ function paintAnswers() {
       while (el.children.length > index) el.lastElementChild.remove();
       el.append(...Array.from(article.children).slice(index));
     } else el.replaceChildren();
-    const status = el.closest(".chat-run")?.querySelector(".trace-label");
+    const status = el.closest(".chat-run,.team-step")?.querySelector(".trace-label");
     if (status && row?.text) status.textContent = "正在撰写 · " + row.text.replace(/\s/g,"").length + " 字";
     if (tail) list.scrollTop = list.scrollHeight;
   }
@@ -4378,7 +4387,10 @@ async function connectWorkspace() {
   try {
     await load();
     restoreReader();
-    if (state.localClient) discovery.preload();
+    if (state.localClient) {
+      discovery.preload();
+      void receiveAnswer();
+    }
   } catch (error) {
     workspaceReadFailed(error);
   }
