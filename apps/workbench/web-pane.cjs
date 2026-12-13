@@ -137,20 +137,30 @@ exports.installWebPane = function(win, origin, ipc) {
     retire(tab);
     publish();
   }
+  function fits(rect, [width, height]) {
+    return rect.x >= 0 && rect.y >= 58 && rect.width >= 80 && rect.height >= 48 &&
+      rect.x + rect.width <= width + 2 && rect.y + rect.height <= height + 2;
+  }
   function relayout(rect) {
     let next = null;
     if (rect && ["x", "y", "width", "height"].every(key => Number.isFinite(rect[key]))) {
-      const [width, height] = win.getContentSize();
       const scale = host.getZoomFactor();
-      const [x, y, w, h] = ["x", "y", "width", "height"].map(key => Math.round(rect[key] * scale));
-      if (x >= 0 && y >= 58 && w >= 80 && h >= 48 && x + w <= width + 2 && y + h <= height + 2)
-        next = { x, y, width: w, height: h };
+      const [x, y, width, height] = ["x", "y", "width", "height"].map(key => Math.round(rect[key] * scale));
+      const proposed = { x, y, width, height };
+      if (fits(proposed, win.getContentSize())) next = proposed;
     }
     if (next && bounds && ["x", "y", "width", "height"].every(key => next[key] === bounds[key])) return;
     if (!next && !bounds) return;
     bounds = next;
     layoutRevision++;
     applyLayout(active());
+  }
+  function screenshotRect() {
+    if (!bounds || !win.isVisible() || win.isMinimized()) return null;
+    const size = win.getContentSize();
+    if (!fits(bounds, size)) return null;
+    return { x: 0, y: 0, width: Math.min(bounds.width, size[0] - bounds.x),
+      height: Math.min(bounds.height, size[1] - bounds.y) };
   }
 
   function create() {
@@ -188,8 +198,9 @@ exports.installWebPane = function(win, origin, ipc) {
 
     page.on("did-start-navigation", (event, details, inPlace, main) => {
       const data = navigationDetails(event, details, inPlace, main);
-      if (!present(tab) || !data.isMainFrame) return;
+      if (!present(tab)) return;
       tab.navigation++;
+      if (!data.isMainFrame) return;
       if (!data.isSameDocument) {
         tab.pendingUrl = data.url || "";
         if (httpsAddress(data.url)) tab.requestedUrl = data.url;
@@ -201,12 +212,14 @@ exports.installWebPane = function(win, origin, ipc) {
     });
     page.on("did-redirect-navigation", (event, details, inPlace, main) => {
       const data = navigationDetails(event, details, inPlace, main);
-      if (!present(tab) || !data.isMainFrame) return;
+      if (!present(tab)) return;
       tab.navigation++;
+      if (!data.isMainFrame) return;
       tab.pendingUrl = data.url || "";
       tab.privateDocument ||= privateAddress(data.url);
       publish();
     });
+    page.on("did-frame-navigate", () => { tab.navigation++; });
     page.on("did-navigate", () => {
       tab.navigation++;
       tab.pendingUrl = "";
@@ -214,8 +227,9 @@ exports.installWebPane = function(win, origin, ipc) {
     });
     page.on("did-navigate-in-page", (event, details, main) => {
       const data = navigationDetails(event, details, true, main);
-      if (!present(tab) || !data.isMainFrame) return;
+      if (!present(tab)) return;
       tab.navigation++;
+      if (!data.isMainFrame) return;
       tab.pendingUrl = "";
       tab.privateDocument ||= privateAddress(data.url);
       tab.loading = false;
@@ -320,13 +334,16 @@ exports.installWebPane = function(win, origin, ipc) {
       if (!selectedText.text) throw Error("请先在当前网页选一段文字。");
       result.text = selectedText.text;
     } else if (kind === "screenshot") {
-      if (!bounds || !win.isVisible() || win.isMinimized()) throw Error("请先显示当前网页再截图。");
-      const { width, height } = bounds;
+      const rect = screenshotRect();
+      if (!rect) throw Error("请先显示当前网页再截图。");
       const scale = screen.getDisplayMatching(win.getBounds()).scaleFactor;
-      if (Math.ceil(width * scale) * Math.ceil(height * scale) > maxViewportPixels)
+      if (Math.ceil(rect.width * scale) * Math.ceil(rect.height * scale) > maxViewportPixels)
         throw Error("可见网页范围过大，请缩小窗口后重试。");
-      const image = await readWhenCurrent(() => page.capturePage({ x: 0, y: 0, width, height }, { stayHidden: true }));
-      if (!win.isVisible() || win.isMinimized()) throw Error("网页已隐藏，请重新取材。");
+      const image = await readWhenCurrent(() => page.capturePage(rect, { stayHidden: true }));
+      const next = screenshotRect();
+      if (!next || next.width !== rect.width || next.height !== rect.height ||
+          screen.getDisplayMatching(win.getBounds()).scaleFactor !== scale)
+        throw Error("网页可见范围已改变，请重新取材。");
       const size = image.getSize();
       if (image.isEmpty()) throw Error("未取得可见网页画面。");
       if (size.width * size.height > maxViewportPixels) throw Error("可见网页范围过大，请缩小窗口后重试。");

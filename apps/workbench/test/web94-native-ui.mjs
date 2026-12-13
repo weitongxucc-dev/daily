@@ -99,8 +99,9 @@ try {
   const settle = url => until(snapshot, state => state?.url === url && state.loading === false && !state.error);
   const visibleViews = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].contentView.children
     .filter(child => child.getVisible()).map(child => child.webContents.getURL()));
-  const remote = script => app.evaluate(({ BrowserWindow }, code) => BrowserWindow.getAllWindows()[0].contentView.children
-    .find(child => child.getVisible()).webContents.executeJavaScript(code), script);
+  const remote = (script, userGesture = false) => app.evaluate(({ BrowserWindow }, { script, userGesture }) =>
+    BrowserWindow.getAllWindows()[0].contentView.children.find(child => child.getVisible())
+      .webContents.executeJavaScript(script, userGesture), { script, userGesture });
 
   // Legacy callers may open a string. A new tab gets a fresh partition and the active layout.
   await browse("layout", bounds);
@@ -112,6 +113,15 @@ try {
   assert.ok(await remote("window.scrollY") >= 470);
   assert.match(await remote("document.cookie"), /daily-web-fixture=one/);
   assert.equal(await remote("typeof window.dailyDesktopKeys"), "undefined");
+  assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]
+    .contentView.children.find(child => child.getVisible()).webContents.session.isPersistent()), false);
+  assert.equal(await remote("window.open('/next') === null", true), true);
+  assert.equal(await remote(`new Promise(resolve => {
+    const image = new Image();
+    image.onerror = () => resolve("blocked");
+    image.onload = () => resolve("loaded");
+    image.src = ${JSON.stringify(address + "/forbidden")};
+  })`), "blocked");
 
   await browse("open", { url: site + "/second", newTab: true });
   let state = await settle(site + "/second");
@@ -158,6 +168,37 @@ try {
   await assert.rejects(capture("screenshot"), /先显示/);
   assert.deepEqual(await visibleViews(), []);
   await browse("layout", bounds);
+  const windowSize = await app.evaluate(({ BrowserWindow }) => {
+    const win = BrowserWindow.getAllWindows()[0], old = win.getContentSize();
+    win.setContentSize(350, 220);
+    return old;
+  });
+  await assert.rejects(capture("screenshot"), /先显示/);
+  await app.evaluate(({ BrowserWindow }, [width, height]) =>
+    BrowserWindow.getAllWindows()[0].setContentSize(width, height), windowSize);
+
+  // The successful case above used Chrome's actual viewport. Supply an oversized
+  // native PNG here to check the byte limit independently of the display size.
+  await app.evaluate(({ BrowserWindow, nativeImage }) => {
+    const contents = BrowserWindow.getAllWindows()[0].contentView.children.find(child => child.getVisible()).webContents;
+    const original = contents.capturePage;
+    contents.capturePage = async () => {
+      contents.capturePage = original;
+      const width = 920, height = 920, pixels = Buffer.alloc(width * height * 4);
+      let next = 123456789;
+      for (let offset = 0; offset < pixels.length; offset += 4) {
+        next ^= next << 13;
+        next ^= next >>> 17;
+        next ^= next << 5;
+        pixels[offset] = next & 255;
+        pixels[offset + 1] = next >>> 8 & 255;
+        pixels[offset + 2] = next >>> 16 & 255;
+        pixels[offset + 3] = 255;
+      }
+      return nativeImage.createFromBitmap(pixels, { width, height });
+    };
+  });
+  await assert.rejects(capture("screenshot"), /超过 2 MiB/);
 
   async function lockCapture(method) {
     await app.evaluate(({ BrowserWindow }, method) => {
@@ -235,6 +276,9 @@ try {
   await settle(site + "/title");
   assert.equal((await capture("link")).title, "127.0.0.1");
   assert.doesNotMatch(JSON.stringify(await page.evaluate(() => window.webStates)), new RegExp(leaked));
+  await browse("open", site + "/next?state=spring&lesson=classroom#token");
+  await settle(site + "/next?state=spring&lesson=classroom#token");
+  assert.equal((await capture("link")).url, site + "/next?state=spring&lesson=classroom#token");
 
   for (let index = 2; index < 8; index++)
     await browse("open", { url: site + "/next?tab=" + index, newTab: true });
@@ -243,8 +287,13 @@ try {
   await assert.rejects(browse("open", { url: site + "/next?tab=8", newTab: true }), /8 个/);
   await browse("closeTab", state.activeId);
   assert.equal((await settle(site + "/next?tab=6")).tabs.length, 7);
+  await remote("window.addEventListener('beforeunload', event => event.preventDefault()); undefined", true);
+  const closing = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].contentView.children
+    .map(child => child.webContents.id));
   await browse("close");
   await until(snapshot, snap => snap?.activeId === "" && snap.tabs.length === 0);
+  await until(() => app.evaluate(({ webContents }, ids) =>
+    ids.every(id => !webContents.fromId(id)), closing), Boolean);
   assert.deepEqual(await visibleViews(), []);
   await browse("layout", bounds);
   await browse("open", site + "/second");
