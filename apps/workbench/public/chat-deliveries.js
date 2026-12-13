@@ -1,6 +1,6 @@
 import { documentTarget } from "./document-target.js";
 
-const textDocument = /\.(?:md|markdown|mdown|txt)$/i;
+const textDocument = /\.(?:md|markdown|mdown|txt|html?)$/i;
 const basename = (path) => path.split(/[\\/]/).at(-1);
 
 export function deliveryFiles(doc) {
