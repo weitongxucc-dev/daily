@@ -1,0 +1,159 @@
+import { maxWebSources, mergeWebSources, readableWebUrl, sameWebSource, webDraftKey, webSource, webSourceLabel } from "./web-source.js";
+
+function element(tag, text) {
+  const node = document.createElement(tag);
+  if (text != null) node.textContent = text;
+  return node;
+}
+
+export function webSourceUI({ activeDraft, restoreDraft, draftStore, currentMessage, render, toast, esc, button }) {
+  let review;
+
+  function stillActive(context) {
+    return activeDraft(context.requestedThread)?.key === context.key;
+  }
+
+  function cancel(restore = false) {
+    if (!review) return;
+    const { context, panel } = review;
+    review = undefined;
+    panel.remove();
+    if (restore && stillActive(context)) restoreDraft(context);
+  }
+
+  function contextChanged() {
+    const context = review?.context;
+    if (context && !stillActive(context)) cancel();
+  }
+
+  function mountReview() {
+    if (!review || review.panel.isConnected) return;
+    const form = document.getElementById(review.context.thread ? "threadForm" : "composer") ||
+      document.getElementById("composer");
+    form?.prepend(review.panel);
+  }
+
+  function sending(scope) {
+    const context = review?.context;
+    if (scope && context && webDraftKey(scope) === webDraftKey(context)) cancel();
+  }
+
+  function read(scope, store = draftStore()) {
+    if (!scope) return [];
+    const saved = store.get(webDraftKey(scope));
+    return Array.isArray(saved) ? saved.map(value => webSource(value)).filter(Boolean).slice(0, maxWebSources) : [];
+  }
+
+  function replace(scope, next, store = draftStore()) {
+    const key = webDraftKey(scope);
+    if (next.length) store.set(key, next);
+    else store.delete(key);
+  }
+
+  function reviewCapture(event) {
+    const context = activeDraft(event.detail?.threadId);
+    if (!context || document.querySelector("#dialog[open]")) {
+      toast("请先打开要加入网页来源的可写消息草稿。");
+      return;
+    }
+    cancel();
+    const source = webSource(event.detail);
+    if (!source) {
+      restoreDraft(context);
+      toast("网页取材无效，请回原页重试。");
+      return;
+    }
+    const store = draftStore();
+    const panel = element("section");
+    panel.dataset.webReview = "";
+    panel.className = "web-source-review";
+    panel.setAttribute("aria-labelledby", "webSourceReviewTitle");
+    const heading = element("h3", "核对网页来源");
+    heading.id = "webSourceReviewTitle";
+    const summary = element("p", context.label);
+    summary.className = "web-source-destination";
+    const url = element("p", source.url);
+    url.className = "web-source-url";
+    panel.append(heading, summary, element("strong", source.title), url,
+      element("small", "先加入草稿，发送前仍可移除。"));
+    if (source.text) panel.append(element("blockquote", source.text));
+    const actions = element("footer");
+    const discard = element("button", "取消");
+    const accept = element("button", "加入草稿");
+    discard.type = accept.type = "button";
+    discard.className = "btn";
+    accept.className = "btn primary";
+    discard.onclick = () => cancel(true);
+    accept.onclick = () => {
+      if (!stillActive(context)) return cancel();
+      const prior = read(context, store);
+      const next = mergeWebSources(prior, [source]);
+      if (next.length > maxWebSources) {
+        toast("每条消息最多 4 个网页来源。");
+        return;
+      }
+      replace(context, next, store);
+      cancel(true);
+      document.getElementById(context.input)?.focus({ preventScroll: true });
+    };
+    actions.append(discard, accept);
+    panel.append(actions);
+    review = { context, panel };
+    mountReview();
+    discard.focus({ preventScroll: true });
+  }
+  window.addEventListener("daily:web-source", reviewCapture);
+  const css = element("link");
+  css.rel = "stylesheet";
+  css.href = "/web-sources.css";
+  document.head.append(css);
+
+  function chips(scope, privateBot) {
+    const entries = read(scope);
+    if (!entries.length) return "";
+    return '<div class="web-source-chips" aria-label="草稿网页来源">' + entries.map((source, index) =>
+      '<span class="contextchip">' + esc(webSourceLabel[source.kind] + " · " + source.title) +
+      button("移除", "webSource.remove", (scope.thread ? "thread" : "room") + ":" + index, "textbtn") + "</span>").join("") +
+      (privateBot && entries.some(entry => entry.kind === "selection")
+        ? '<label class="web-ask"><input type="checkbox" name="askWithSources">发送时请助手按要求处理选段</label>'
+        : "<small>网页引用仅保存到对话</small>") + "</div>";
+  }
+
+  function snapshot(message, place, canReopen) {
+    if (message.withdrawn || message.deleted) return "";
+    return (message.webSources || []).map(item => {
+      const source = webSource(item);
+      if (!source) return "";
+      const key = place + "-web-source-" + item.id;
+      return '<details class="web-source-snapshot turn-activity" data-log-view="' + esc(key) + '">' +
+        '<summary>' + esc("引用资料 · " + webSourceLabel[source.kind] + " · " + source.title) + '</summary>' +
+        '<div class="web-source-url">' + esc(source.url) + '</div><time datetime="' + esc(source.capturedAt) + '">' +
+        esc(new Date(source.capturedAt).toLocaleString("zh-CN")) + '</time>' +
+        (source.text ? "<blockquote>" + esc(source.text) + "</blockquote>" : "") +
+        (canReopen ? button("回到原网页", "webSource.reopen", message.id + ":" + item.id, "textbtn") : "") +
+        '</details>';
+    }).join("");
+  }
+
+  function reopen(key) {
+    const [messageId, sourceId] = key.split(":");
+    const message = currentMessage(messageId);
+    const url = message && !message.withdrawn && !message.deleted &&
+      readableWebUrl(message.webSources?.find(item => item.id === sourceId)?.url);
+    if (!url) throw Error("这条网页来源已不可查看。");
+    window.dispatchEvent(new CustomEvent("daily:web-reopen", { detail: { url } }));
+  }
+  function sent(scope, posted, store) {
+    if (!posted.length) return;
+    const pending = read(scope, store);
+    replace(scope, pending.filter(source => !posted.some(item =>
+      item.capturedAt === source.capturedAt && sameWebSource(item, source))), store);
+  }
+  return { cancel, contextChanged, mountReview, sending, read, chips, snapshot, reopen, sent, reviewing: () => Boolean(review),
+    remove(scope, index) {
+      if (!scope) return;
+      replace(scope, read(scope).filter((_, position) => position !== index));
+      render();
+    },
+  };
+}

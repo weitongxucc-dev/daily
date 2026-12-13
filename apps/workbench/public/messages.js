@@ -41,6 +41,7 @@ export function changeMessage(space, op, params) {
     entry.withdrawn = true;
     for (const key of [
       "docs",
+      "webSources",
       "artifact",
       "forward",
       "bundle",

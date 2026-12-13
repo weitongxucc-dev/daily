@@ -1,6 +1,7 @@
 import { teamStatus } from "./team-plans.js";
 import { portrait } from "./bot-portrait.js";
 import { deliveryPage } from "./delivery-pages.js";
+import { createWebSourcePane } from "./web-source-pane.js";
 
 export const places = [
   ["chat", "消息"],
@@ -62,7 +63,6 @@ export function createShell({
   run,
 }) {
   const drawer = new Map();
-  const addressBook = new Map();
   const selectedPreview = new Map();
   const search = new Map();
   const folded = new Set();
@@ -338,7 +338,7 @@ export function createShell({
     );
   }
   function right(view) {
-    const active = picked(view);
+    const active = view === "chat" && messageView().thread ? "" : picked(view);
     const toggle = (key, label, glyph) =>
       '<button class="iconbtn ' +
       (active === key ? "on" : "") +
@@ -398,71 +398,33 @@ export function createShell({
     await run("task", entry.sourceTaskId);
     await run("reader.html", entry.sourceDocId + ":" + page.index + ":" + entry.sourceRevision);
   }
-  const browser = window.dailyDesktopKeys?.browse;
-  let browsing = "", webInfo = {}, currentSlot;
-  function fitWeb() {
-    if (!browsing) return;
-    const box = currentSlot?.getBoundingClientRect();
-    const hide = !box?.width || document.querySelector("dialog[open],#messageMenu:not([hidden]),#shell[data-reading]");
-    browser("layout", hide ? null : { x:box.x,y:box.y,width:box.width,height:box.height });
-  }
-  const resizeWeb = new ResizeObserver(fitWeb);
-  function syncWeb() {
-    const slot = document.getElementById("webSlot");
-    if (slot !== currentSlot) {
-      resizeWeb.disconnect();
-      currentSlot = slot;
-      if (slot) resizeWeb.observe(slot);
-    }
-    if (browsing && (!slot || browsing !== S().id)) {
-      browsing = "";
-      webInfo = {};
-      browser("close");
-    }
-    if (!browsing) return;
-    const address = document.getElementById("browserAddress");
-    if (address && document.activeElement !== address && webInfo.url) address.value = webInfo.url;
-    const status = document.getElementById("webStatus");
-    if (status) status.textContent = webInfo.error ? "网页加载失败，请检查地址或网络" : webInfo.loading ? "正在打开…" : "";
-    for (const key of ["back","forward"]) {
-      const btn = document.querySelector('[data-web="'+key+'"]');
-      if (btn) btn.disabled = !webInfo[key];
-    }
-    fitWeb();
-  }
-  if (browser) {
-    window.dailyDesktopKeys.onBrowser(value => { webInfo=value; syncWeb(); });
-    const observer = new MutationObserver(syncWeb);
-    observer.observe(document.getElementById("inspect"),{childList:true});
-    observer.observe(document.getElementById("shell"),{attributes:true,attributeFilter:["data-reading"]});
-    observer.observe(document.getElementById("dialog"),{attributes:true,attributeFilter:["open"]});
-    document.addEventListener("click",event=>{
-      if (event.target.closest("[data-external-web]")) {
-        const form = document.getElementById("deskBrowserForm");
-        const submit = document.createElement("button");
-        submit.type = "submit";
-        submit.hidden = true;
-        submit.value = "system";
-        form.append(submit);
-        form.requestSubmit(submit);
-        submit.remove();
-        return;
-      }
-      const button = event.target.closest("[data-web]");
-      if (button) browser(button.dataset.web);
-      const link = event.target.closest('a[target="deskBrowser"]');
-      if (link && !link.dataset.external) {
-        event.preventDefault();
-        const field = document.getElementById("browserAddress");
-        if (field) { field.value=link.href; field.form.requestSubmit(); }
-      }
-      requestAnimationFrame(fitWeb);
-    });
-    window.addEventListener("resize",fitWeb);
-    window.addEventListener("keydown",()=>requestAnimationFrame(fitWeb));
-    window.addEventListener("scroll",fitWeb,true);
-  }
+  const webPane = createWebSourcePane({
+    bridge: window.dailyDesktopKeys,
+    identity: () => {
+      const actor = state();
+      return actor && [S().id, actor.actorId || "owner", actor.actorRole || "owner"].join(":");
+    },
+    context: () => {
+      if (document.getElementById("shell").dataset.place !== "chat" || messageView().page !== "room") return;
+      const current = room();
+      if (!current) return;
+      const root = id => current.messages.find(item => item.id === id && !item.withdrawn && !item.deleted);
+      const thread = messageView().thread, source = root(thread)?.body;
+      return { room: current.id, thread, hasRoot: id => Boolean(root(id)),
+        title: thread ? (source || "当前话题").replace(/\s+/g, " ").slice(0, 60) : "" };
+    },
+    reveal: () => {
+      const view = document.getElementById("shell").dataset.place;
+      if (!view) return;
+      messageView().thread = null;
+      drawer.set(view, "browser");
+      document.body.classList.toggle("inspectopen", innerWidth <= 1100);
+      render();
+    },
+    esc,
+  });
   function panel(view) {
+    webPane.prepare();
     const key = picked(view);
     const title = {
       activity: "全部助手事项",
@@ -478,29 +440,7 @@ export function createShell({
       "</b>" +
       ib("close", "关闭侧栏", "desk.drawer", key) +
       "</div>";
-    if (key === "browser") {
-      const saved = addressBook.get(S().id) || { address: "", history: [] };
-      return (
-        header +
-        (browsing === S().id ? "" : view === "tasks" ? deliveryPreview(task()) : "") +
-        (browser ? '<div class="web-navigation"><button type="button" data-web="back" aria-label="后退" disabled>←</button>' +
-         '<button type="button" data-web="forward" aria-label="前进" disabled>→</button>' +
-         '<button type="button" data-web="reload" aria-label="重新加载">↻</button><span role="status" id="webStatus"></span><button type="button" data-external-web="" aria-label="在系统浏览器打开" title="在系统浏览器打开">↗</button></div>' : "") +
-        '<form class="dock-browser" id="deskBrowserForm"><label>网址<input id="browserAddress" type="url" placeholder="https://" required value="' +
-        esc(saved.address) +
-        '"></label><button class="btn primary">' + (browser ? "打开" : "在系统浏览器打开") + '</button></form>' +
-        (browsing === S().id ? '<div id="webSlot"></div>' : saved.history
-          .map(
-            (url) =>
-              '<a class="desk-side-row" target="deskBrowser" rel="noopener noreferrer" href="' +
-              esc(url) +
-              '">' +
-              esc(url) +
-              "</a>",
-          )
-          .join(""))
-      );
-    }
+    if (key === "browser") return header + (view === "tasks" ? deliveryPreview(task()) : "") + webPane.markup();
     if (key === "files") return header + '<div id="reviewDockSlot"></div>';
     if (key === "messages")
       return (
@@ -612,14 +552,17 @@ export function createShell({
         if (folded.has(id)) folded.delete(id);
         else folded.add(id);
         break;
-      case "desk.drawer":
+      case "desk.drawer": {
+        const paneVisible = !(view === "chat" && messageView().thread) && picked(view) === id;
+        if (id === "browser" && !paneVisible) webPane.rememberTopic();
         messageView().thread = null;
-        drawer.set(view, picked(view) === id ? "" : id);
+        drawer.set(view, paneVisible ? "" : id);
         document.body.classList.toggle(
           "inspectopen",
           !!picked(view) && innerWidth <= 1100,
         );
         break;
+      }
       case "desk.topic": {
         const [roomId, mid] = id.split(":");
         await run("room", roomId);
@@ -680,58 +623,11 @@ export function createShell({
       document.querySelector("#dialog").close();
     render();
   }
-  document.addEventListener("submit", (event) => {
-    if (event.target.id !== "deskBrowserForm") return;
-    event.preventDefault();
-    const box = event.target.querySelector("input");
-    let url;
-    try {
-      url = new URL(box.value);
-    } catch {
-      return;
-    }
-    if (url.protocol !== "https:" || url.username || url.password) {
-      box.setCustomValidity("请输入不含账号密码的 HTTPS 网址");
-      box.reportValidity();
-      return;
-    }
-    const history = addressBook.get(S().id)?.history || [];
-    addressBook.set(S().id, {
-      address: url.href,
-      history: [url.href, ...history.filter((a) => a !== url.href)].slice(
-        0,
-        10,
-      ),
-    });
-    if (browser && event.submitter?.value !== "system") {
-      browsing = S().id;
-      webInfo = {url:url.href,loading:true};
-      browser("open",url.href).catch(()=>{webInfo={error:true}; syncWeb();});
-      render();
-      syncWeb();
-      return;
-    }
-    const link = document.createElement("a");
-    link.href = url.href;
-    link.dataset.external = "true";
-    link.target = "deskBrowser";
-    link.rel = "noopener noreferrer";
-    link.click();
-    render();
-  });
   function input(target) {
     if (target.id === "deskPreviewFile" && task()) {
       selectedPreview.set(task().id, target.value);
       render();
       document.getElementById("deskPreviewFile")?.focus();
-      return;
-    }
-    if (target.id === "browserAddress") {
-      target.setCustomValidity("");
-      addressBook.set(S().id, {
-        address: target.value,
-        history: addressBook.get(S().id)?.history || [],
-      });
       return;
     }
     if (!target.dataset.deskQuery) return;

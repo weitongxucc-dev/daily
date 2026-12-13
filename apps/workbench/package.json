@@ -1,6 +1,6 @@
 {
   "name": "@daily/workbench",
-  "version": "0.4.16",
+  "version": "0.4.17",
   "productName": "Daily",
   "private": true,
   "type": "module",
