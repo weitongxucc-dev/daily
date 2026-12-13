@@ -33,6 +33,7 @@ export function createWinReview(
   { readDoc, saveDoc, launch = launchNotepad },
 ) {
   const previews = new Map();
+  let grant;
   function context(space, id) {
     if (!uuid.test(space) || !uuid.test(id)) throw Error("无效的资料编号");
     const dir = join(root, space + "-" + id);
@@ -91,6 +92,44 @@ export function createWinReview(
       }
       await launch(path(c, r));
       return { base: r.baseRevision };
+    },
+    async grantRead(space, id, channel, reply) {
+      const ticket = { token: randomUUID(), until: Date.now() + 120000 };
+      grant = ticket;
+      try {
+        const doc = await readDoc(space, id, { channel, reply });
+        const { base } = await this.open(space, id);
+        if (grant !== ticket || Date.now() >= ticket.until || base !== (doc.revision || 1))
+          throw Error("授权已结束或原稿已变，请重新打开");
+        Object.assign(ticket, { space, id, channel, reply, base, digest: hash(doc.body) });
+        return { token: ticket.token, until: ticket.until, base };
+      } catch (error) {
+        if (grant === ticket) grant = undefined;
+        throw error;
+      }
+    },
+    revokeRead(token) {
+      if (!token || grant?.token === token) grant = undefined;
+    },
+    async inspectRead(token) {
+      const ticket = grant;
+      if (!ticket?.id || ticket.token !== token || ticket.busy || Date.now() >= ticket.until)
+        throw Error("记事本读取授权已结束");
+      ticket.busy = true;
+      try {
+        const { space, id, channel, reply, base, digest } = ticket;
+        const doc = await readDoc(space, id, { channel, reply });
+        if (grant !== ticket || Date.now() >= ticket.until) throw Error("已停止读取");
+        const c = context(space, id), record = load(c);
+        if (!record || record.baseRevision !== base || (doc.revision || 1) !== base ||
+            record.baseHash !== digest || hash(doc.body) !== digest) throw Error("原稿有变化，请重新核对");
+        const draft = read(c, record);
+        const chars = text => Array.from(text.replace(/\s/gu, "")).length;
+        return { at: new Date().toISOString(), base, original: chars(doc.body), saved: chars(draft),
+          changed: draft !== doc.body };
+      } finally {
+        if (grant === ticket) grant = undefined;
+      }
     },
     async preview(space, id, rebase = false) {
       const c = context(space, id),

@@ -57,8 +57,10 @@ export function webSourceUI({ activeDraft, restoreDraft, draftStore, currentMess
       return;
     }
     cancel();
-    const source = webSource(event.detail);
-    if (!source) {
+    const batch = event.type === "daily:web-sources";
+    const payload = batch ? event.detail?.sources : [event.detail];
+    const sources = Array.isArray(payload) && payload.length <= maxWebSources ? payload.map(webSource) : [];
+    if (!sources.length || !sources.every(Boolean)) {
       restoreDraft(context);
       toast("网页取材无效，请回原页重试。");
       return;
@@ -72,11 +74,21 @@ export function webSourceUI({ activeDraft, restoreDraft, draftStore, currentMess
     heading.id = "webSourceReviewTitle";
     const summary = element("p", context.label);
     summary.className = "web-source-destination";
-    const url = element("p", source.url);
-    url.className = "web-source-url";
-    panel.append(heading, summary, element("strong", source.title), url,
-      element("small", "先加入草稿，发送前仍可移除。"));
-    if (source.text) panel.append(element("blockquote", source.text));
+    panel.append(heading, summary);
+    const choices = sources.map(source => {
+      const url = element("p", source.url);
+      url.className = "web-source-url";
+      const label = element("label");
+      const selected = element("input");
+      selected.type = "checkbox";
+      selected.checked = true;
+      if (batch) label.append(selected);
+      label.append(element("strong", source.title));
+      panel.append(label, url);
+      if (source.text) panel.append(element("blockquote", source.text));
+      return selected;
+    });
+    panel.append(element("small", "先加入草稿，发送前仍可移除。"));
     const actions = element("footer");
     const discard = element("button", "取消");
     const accept = element("button", "加入草稿");
@@ -87,7 +99,9 @@ export function webSourceUI({ activeDraft, restoreDraft, draftStore, currentMess
     accept.onclick = () => {
       if (!stillActive(context)) return cancel();
       const prior = read(context, store);
-      const next = mergeWebSources(prior, [source]);
+      const chosen = sources.filter((_, index) => choices[index].checked);
+      if (!chosen.length) return toast("请选择至少一个来源，或取消。");
+      const next = mergeWebSources(prior, chosen);
       if (next.length > maxWebSources) {
         toast("每条消息最多 4 个网页来源。");
         return;
@@ -103,6 +117,7 @@ export function webSourceUI({ activeDraft, restoreDraft, draftStore, currentMess
     discard.focus({ preventScroll: true });
   }
   window.addEventListener("daily:web-source", reviewCapture);
+  window.addEventListener("daily:web-sources", reviewCapture);
   const css = element("link");
   css.rel = "stylesheet";
   css.href = "/web-sources.css";

@@ -13,3 +13,6 @@
 .web-source-review small { color:var(--mute); }
 .web-source-chips .web-ask { display:inline-flex; align-items:center; gap:5px; font-size:var(--type-caption,12px); cursor:pointer; }
 .web-ask input[type=checkbox] { width:14px; height:14px; margin:0; }
+.desktop-check { grid-column:1/-1; flex:1 0 100%; min-width:0; overflow-wrap:anywhere; }
+.desktop-check select { max-width:100%; }
+.web-source-review label input[type=checkbox] { width:14px; height:14px; margin-right:6px; }

@@ -739,6 +739,7 @@ const assets = new Map([
     "web-source-pane.js",
     "web-source-pane.css",
     "web-source.js",
+    "notepad-check.js",
     "web-source-ui.js",
     "web-sources.css",
     "message-tools.js",

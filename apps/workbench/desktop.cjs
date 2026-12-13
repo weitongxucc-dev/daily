@@ -285,12 +285,18 @@ async function open() {
   if (process.platform === "win32") {
     const { createWinReview } = await import("./win-review.mjs");
     const review = createWinReview(path.join(defaults.data, "manual-reviews"), {
-      async readDoc(space, id) {
+      async readDoc(space, id, scope) {
         const res = await fetch(origin + "/api/state"),
           state = await res.json();
         const d = state.spaces
           ?.find((s) => s.id === space)
           ?.docs.find((d) => d.id === id);
+        if (scope) {
+          const room = state.spaces?.find(s => s.id === space)?.channels.find(r => r.id === scope.channel);
+          if (!room || state.actorRole !== "owner" || (d?.privateOwner && d.privateOwner !== room.privateOwner) ||
+              (scope.reply && !room.messages.some(m => m.id === scope.reply && !m.withdrawn && !m.deleted)))
+            throw Error("对话或原文权限已变化");
+        }
         if (!res.ok || !d || d.task || d.blob)
           throw Error("仅支持当前空间中可编辑的文本资料");
         return d;
@@ -308,7 +314,7 @@ async function open() {
         if (!res.ok) throw Error((await res.json()).error);
       },
     });
-    for (const operation of ["open", "preview", "confirm"])
+    for (const operation of ["open", "preview", "confirm", "grantRead", "revokeRead", "inspectRead"])
       ipcMain.handle("desk-review:" + operation, (event, ...args) => {
         if (!matchesDesktopSender(event, win.webContents, origin + "/"))
           throw Error("系统审稿仅限本机桌面的主工作台");

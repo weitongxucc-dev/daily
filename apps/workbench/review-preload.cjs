@@ -27,6 +27,9 @@ if (process.isMainFrame && ["darwin", "win32"].includes(process.platform)) {
 }
 if (process.platform === "win32")
   contextBridge.exposeInMainWorld("miraDeskReview", {
+    grantRead: (space, id, channel, reply) => ipcRenderer.invoke("desk-review:grantRead", space, id, channel, reply),
+    revokeRead: token => ipcRenderer.invoke("desk-review:revokeRead", token),
+    inspectRead: token => ipcRenderer.invoke("desk-review:inspectRead", token),
     open: (space, id) => ipcRenderer.invoke("desk-review:open", space, id),
     preview: (space, id, rebase) =>
       ipcRenderer.invoke("desk-review:preview", space, id, rebase === true),

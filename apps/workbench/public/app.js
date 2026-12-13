@@ -7,6 +7,7 @@ import { documentTarget } from "./document-target.js";
 import { messageTools } from "./message-tools.js";
 import { plainReceipt } from "./messages.js";
 import { chatActivity } from "./chat-activity.js";
+import { notepadCheck } from "./notepad-check.js";
 import { webSourceUI } from "./web-source-ui.js";
 import { refreshTraceWaits, traceKey, traceSelection } from "./chat-trace.js";
 import { captureReading, restoreReading, returnToLatest, paintLiveReplies } from "./chat-scroll.js";
@@ -278,6 +279,13 @@ function activeWebDraft(requestedThread) {
     key: JSON.stringify([S().id, messageReader(), state.actorRole, scope.channel, scope.thread, scope.reply]),
     label: thread ? channel.name + " · 话题 · " + root.body.slice(0, 60) : channel.name + " · 消息草稿" };
 }
+const noteCheck = notepadCheck({
+  active: activeWebDraft, space: () => S().id, toast,
+  available: () => state?.localClient && state.actorRole === "owner" && room()
+    ? S().docs.filter(d => !d.blob && !d.task && !d.privateOwner && typeof d.body === "string") : [],
+});
+const noteControl = () => window.miraDeskReview?.grantRead && state.localClient && state.actorRole === "owner"
+  ? button("记事本核对", "note.check", "", "textbtn") : "";
 const webSources = webSourceUI({
   activeDraft: activeWebDraft, draftStore: () => workspaceViews.forCurrent(),
   currentMessage: id => online && state?.localClient && room()?.messages.find(row => row.id === id),
@@ -1666,6 +1674,7 @@ const reviewDock = createReview({ modal, toast, openDoc, getSpace: S });
 function render() {
   if (!state) return;
   webSources.contextChanged();
+  queueMicrotask(noteCheck.mount);
   render.rememberScroll?.();
 
   const active = document.activeElement,
@@ -2369,6 +2378,10 @@ const spaceSwitcher = createSpaceSwitcher({
 });
 
 async function act(name, id) {
+  if (name === "note.check") {
+    if ($("#dialog").open) $("#dialog").close();
+    return noteCheck.start();
+  }
   if (name === "webSource.reopen") {
     await load({ allowDelivery: false });
     return webSources.reopen(id);
@@ -3063,7 +3076,7 @@ async function act(name, id) {
         inputDocs = selectedDocs(key);
       modal(
         "引用资料",
-        button("上传本地文件", "mailUpload") +
+        button("上传本地文件", "mailUpload") + noteControl() +
           "<p>也可以将文件拖入输入框，或粘贴图片。</p>" +
           (s.docs.length
             ? '<div class="checks">' +
@@ -3836,7 +3849,7 @@ function renderThreadDock() {
     webSources.chips(webDraft, r.assistantId) +
     '<label>回复话题<textarea id="threadReply" rows="2">' +
     '\n' + esc(drafts.get(draftKey) || "") +
-    '</textarea></label><div id="threadReplyMentions" class="checks" aria-label="提及助手" hidden></div><span id="threadModelPicker"></span><button class="btn primary">回复</button></form>';
+    '</textarea></label><div id="threadReplyMentions" class="checks" aria-label="提及助手" hidden></div><span id="threadModelPicker"></span>' + noteControl() + '<button class="btn primary">回复</button></form>';
   webSources.mountReview();
   const threadModel = modelContext(r, key);
   if (threadModel) chatModels.mount($("#threadModelPicker"), { ...threadModel, compact: true });
