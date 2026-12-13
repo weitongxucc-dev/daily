@@ -44,8 +44,9 @@ export function promptFor(task, previous) {
   if (task.writing) return writingPrompt(task.writing);
   if (usesOriginalEvidence(task)) return [
     originalInstructions,
+    task.inputs.some(d => d.webCitation) && "每页网页摘录只有一个行首出处标记。引用摘录时复制对应标记，系统会自动填入原始标题与摘录时间。不要自行推算编号。",
     task.inputs.some(d => d.sha && /\.(docx|pptx)$/i.test(d.title)) &&
-      "Word 和 PowerPoint 正文以文件名及可用的页码注明出处，无需数字标记。直接写所需正文，不解释标记规则。仅表格与录音用行首的数字标记。",
+      "Word 和 PowerPoint 正文以文件名及可用的页码注明出处，无需数字标记。直接写所需正文，不解释标记规则。只在有行首标记时使用数字标记。",
     "助手职责：" + task.role,
     "用户要求：" + task.prompt,
     previous && !task.revokedInputs?.length ? "同会话前一稿（仅作修订背景）：\n" + previous : "",

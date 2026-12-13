@@ -410,7 +410,7 @@ export function createShell({
       if (!current) return;
       const root = id => current.messages.find(item => item.id === id && !item.withdrawn && !item.deleted);
       const thread = messageView().thread, source = root(thread)?.body;
-      return { room: current.id, thread, hasRoot: id => Boolean(root(id)),
+      return { room: current.id, roomName: current.name, thread, hasRoot: id => Boolean(root(id)),
         title: thread ? (source || "当前话题").replace(/\s+/g, " ").slice(0, 60) : "" };
     },
     reveal: () => {

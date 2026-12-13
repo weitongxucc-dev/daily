@@ -7,6 +7,7 @@ import { documentTarget } from "./document-target.js";
 import { messageTools } from "./message-tools.js";
 import { plainReceipt } from "./messages.js";
 import { chatActivity } from "./chat-activity.js";
+import { notepadCheck } from "./notepad-check.js";
 import { webSourceUI } from "./web-source-ui.js";
 import { refreshTraceWaits, traceKey, traceSelection } from "./chat-trace.js";
 import { captureReading, restoreReading, returnToLatest, paintLiveReplies } from "./chat-scroll.js";
@@ -278,6 +279,13 @@ function activeWebDraft(requestedThread) {
     key: JSON.stringify([S().id, messageReader(), state.actorRole, scope.channel, scope.thread, scope.reply]),
     label: thread ? channel.name + " · 话题 · " + root.body.slice(0, 60) : channel.name + " · 消息草稿" };
 }
+const noteCheck = notepadCheck({
+  active: activeWebDraft, space: () => S().id, toast,
+  available: () => state?.localClient && state.actorRole === "owner" && room()
+    ? S().docs.filter(d => !d.blob && !d.task && !d.privateOwner && !d.deletedAt && typeof d.body === "string" && d.body.trim()) : [],
+});
+const noteControl = () => window.miraDeskReview?.grantRead && state.localClient && state.actorRole === "owner"
+  ? button("记事本核对", "note.check", "", "textbtn") : "";
 const webSources = webSourceUI({
   activeDraft: activeWebDraft, draftStore: () => workspaceViews.forCurrent(),
   currentMessage: id => online && state?.localClient && room()?.messages.find(row => row.id === id),
@@ -1666,6 +1674,7 @@ const reviewDock = createReview({ modal, toast, openDoc, getSpace: S });
 function render() {
   if (!state) return;
   webSources.contextChanged();
+  queueMicrotask(noteCheck.mount);
   render.rememberScroll?.();
 
   const active = document.activeElement,
@@ -2044,7 +2053,7 @@ function openReaderDraft(target) {
   });
 }
 function openDoc(id, options = "") {
-  const { recordingTask = "", fileIndex, automatic = false } = typeof options === "string" ? { recordingTask: options } : options;
+  const { recordingTask = "", fileIndex, automatic = false, startExport = false } = typeof options === "string" ? { recordingTask: options } : options;
   const d = doc(id);
   if (!d || d.deletedAt) return toast("资料不存在");
   if (recordingTask && findTask(recordingTask)?.revokedInputs?.includes(id)) return toast("本会话已撤回录音授权");
@@ -2154,9 +2163,19 @@ function openDoc(id, options = "") {
   const editableReader = d.files?.length || d.task || /\.(?:md|markdown|mdown)$/i.test(d.title);
   const canEdit = Boolean(editableReader && state.actorRole !== "viewer");
   const view = openFileReader(d, {
-      show, meta, controls, fileIndex, canEdit, space: S().id, actor: messageReader(), toast,
+      show, meta, controls, fileIndex, canEdit, space: S().id, actor: messageReader(), toast, startExport,
       finalRevision: readerFinalVersion(d),
       currentTarget: currentReaderTarget,
+      exportSpace: () => state.localClient || online ? S() : null,
+      verifyExportSpace: async () => {
+        if (state.localClient) return S();
+        const space = S().id, actor = state.actorId, role = state.actorRole;
+        const response = await fetch("/api/state", { cache: "no-store" });
+        if (!response.ok) return null;
+        const latest = await response.json();
+        return latest.actorId === actor && latest.actorRole === role
+          ? latest.spaces.find(row => row.id === space) : null;
+      },
       canComment: (_target, writing) => Boolean(writing?.onComment),
       onComment: target => reading.writing?.onComment(target),
       onTarget: target => {
@@ -2368,7 +2387,37 @@ const spaceSwitcher = createSpaceSwitcher({
   run: act, toast,
 });
 
+async function sourceRecordAction(name, key) {
+  const [messageId, sourceId, offset] = key.split(":");
+  const scope = sid + ":" + room().id + ":" + messageReader();
+  if (name === "sourceRecords.original") {
+    if (!online) return toast("原件仍需连接宿主。已保存的摘录可在消息中回看。");
+    await load({ allowDelivery: false });
+    if (scope !== sid + ":" + room().id + ":" + messageReader()) return;
+  }
+  const message = room().messages.find(row => row.id === messageId && !row.withdrawn && !row.deleted);
+  const source = message?.sourceRecords?.find(entry => entry.id === sourceId && !entry.unavailable);
+  if (!source) return toast("来源已失效或不再获授权。");
+  if (name === "sourceRecords.page") return webSources.showPage(message, source, Number(offset));
+  const d = doc(source.doc);
+  if (!d || d.deletedAt) return toast("原件已不可访问。");
+  if (source.kind === "library" && !d.task && (d.revision || 1) !== source.revision)
+    return library.history(d, source.revision);
+  if (source.sha ? d.blob?.sha !== source.sha : (d.task ? d.version : d.revision || 1) !== source.revision)
+    return toast("固定原版本已变化，可回看消息中的摘录。");
+  if (offset === undefined) return openDoc(d.id);
+  const excerpt = source.excerpts[Number(offset)];
+  if (!excerpt || excerpt.clipped || !["audio", "sheet"].includes(source.kind)) return;
+  return openOriginal({ ...excerpt, quote: excerpt.text, doc: source.doc, title: source.title,
+    revision: source.revision, kind: source.kind, sha: source.sha }, S(), { modal, esc, back: "" });
+}
+
 async function act(name, id) {
+  if (name === "note.check") {
+    if ($("#dialog").open) $("#dialog").close();
+    return noteCheck.start();
+  }
+  if (name.startsWith("sourceRecords.")) return sourceRecordAction(name, id);
   if (name === "webSource.reopen") {
     await load({ allowDelivery: false });
     return webSources.reopen(id);
@@ -3063,7 +3112,7 @@ async function act(name, id) {
         inputDocs = selectedDocs(key);
       modal(
         "引用资料",
-        button("上传本地文件", "mailUpload") +
+        button("上传本地文件", "mailUpload") + noteControl() +
           "<p>也可以将文件拖入输入框，或粘贴图片。</p>" +
           (s.docs.length
             ? '<div class="checks">' +
@@ -3836,7 +3885,7 @@ function renderThreadDock() {
     webSources.chips(webDraft, r.assistantId) +
     '<label>回复话题<textarea id="threadReply" rows="2">' +
     '\n' + esc(drafts.get(draftKey) || "") +
-    '</textarea></label><div id="threadReplyMentions" class="checks" aria-label="提及助手" hidden></div><span id="threadModelPicker"></span><button class="btn primary">回复</button></form>';
+    '</textarea></label><div id="threadReplyMentions" class="checks" aria-label="提及助手" hidden></div><span id="threadModelPicker"></span>' + noteControl() + '<button class="btn primary">回复</button></form>';
   webSources.mountReview();
   const threadModel = modelContext(r, key);
   if (threadModel) chatModels.mount($("#threadModelPicker"), { ...threadModel, compact: true });

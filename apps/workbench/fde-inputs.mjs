@@ -127,6 +127,7 @@ export function containsModelAction(body) {
 
 export function originalPrompt(input, index) {
   if (input.pendingAudio) return "未读取录音。缺少时间戳转录，不得推断录音内容或引用录音。";
+  if (input.webCitation) return "【出处" + (index + 1) + ".1】 " + input.body;
   if (!input.original?.entries.length) return input.body;
   return input.original.entries.map((entry, offset) => {
     const location = entry.sheet ? entry.sheet + "!" + entry.cell : entry.stamp;
@@ -139,6 +140,11 @@ export function citedDelivery(body, inputs) {
   // when both indices and the extra locator match the frozen original.
   const text = body.replace(/【出处([1-9]\d{0,3})\.([1-9]\d{0,5})(?:\.([^】\r\n]{1,128}))?】/g, (token, i, j, locator, offset) => {
     const input = inputs[Number(i) - 1];
+    if (input?.webCitation && j === "1" && locator === undefined) {
+      const { title, capturedAt } = input.webCitation;
+      const label = title.replace(/[\x00-\x1f<>[\]()*_#|!~\x60\\]/g, " ").trim().slice(0, 96);
+      return "〔" + (label || input.title) + " · " + capturedAt + "〕";
+    }
     const original = input?.original;
     const entry = original?.entries[Number(j) - 1];
     if (!entry) return "〔出处未核实〕";
@@ -158,6 +164,22 @@ export function citedDelivery(body, inputs) {
     return "〔" + input.title + " · " + (entry.sheet ? entry.sheet + "!" + entry.cell : entry.stamp) + "〕";
   });
   return { text, citations };
+}
+// Files and the chat summary are separate parts of one delivery. Resolve
+// spreadsheet/transcript references against the exact same frozen inputs.
+export function citeDeliveryParts(delivery, inputs) {
+  const summary = citedDelivery(delivery.body, inputs);
+  delivery.body = summary.text;
+  for (const file of delivery.files || []) {
+    if (!/\.(md|markdown|mdown|txt)$/i.test(file.path) || typeof file.text !== "string") continue;
+    const part = citedDelivery(file.text, inputs);
+    file.text = part.text;
+    for (const ref of part.citations) {
+      if (!summary.citations.some(row => row.doc === ref.doc && row.entry === ref.entry))
+        summary.citations.push(ref);
+    }
+  }
+  return summary;
 }
 export function requireTranscriptRevision(doc, revision) {
   if (!doc?.blob?.mime.startsWith("audio/")) throw Error("请选择录音原件");
@@ -243,7 +265,7 @@ async function attachmentText(doc, file, signal) {
   return "Excel 台账 · 以工作表和单元格地址标注。公式只读取文件中保存的值。\n" + stdout;
 }
 
-export async function hydrateEvidenceInputs(data, space, task, signal) {
+export async function hydrateEvidenceInputs(data, space, task, signal, onRead) {
   const docs = new Map(space.docs.map((doc) => [doc.id, doc]));
   let remaining = outputLimit;
   for (const input of task.inputs) {
@@ -257,22 +279,29 @@ export async function hydrateEvidenceInputs(data, space, task, signal) {
     if (input.sha && input.sha !== blob.sha) throw Error("附件原件已更换，请重新授权");
     if (remaining <= 0) {
       input.body += "\n本轮附件文本额度已用完，请分批核验原件。";
+      onRead?.({ ...input, readContent: { text: "", missing: ["本轮文本额度已用完，请分批核验"] } });
       continue;
     }
+    let readContent;
     try {
       const text = await attachmentText(doc, join(data, "blobs", blob.sha), signal);
-      input.body += "\n" + text.slice(0, remaining);
+      const clipped = text.slice(0, remaining);
+      input.body += "\n" + clipped;
+      const headerEnd = clipped.indexOf("\n");
+      const originalBody = headerEnd < 0 ? "" : clipped.slice(headerEnd + 1);
+      const note = headerEnd < 0 ? clipped : clipped.slice(0, headerEnd);
+      readContent = { text: originalBody, truncated: text.length > remaining, missing: note ? [note] : [] };
       if (text.length > remaining) input.body += "\n本轮文本已截取，请补充需要核验的原文片段。";
       remaining -= text.length;
     } catch (error) {
       signal?.throwIfAborted();
-      if (/\.(docx|pptx)$/i.test(doc.title)) {
-        input.body += "\n" + error.message;
-        continue;
-      }
-      input.body += "\n" + (error.code === "ENOENT"
-        ? pdf ? "缺少 pdftotext。请将 PDF 原文片段存入资料库。" : "缺少 Python 3。请在资料库提供台账的文本导出。"
-        : "附件未能提取文本。请核对原件并提供带页码或行号的摘录。");
+      const description = /\.(docx|pptx)$/i.test(doc.title) ? error.message :
+        error.code === "ENOENT"
+          ? pdf ? "缺少 pdftotext。请将 PDF 原文片段存入资料库。" : "缺少 Python 3。请在资料库提供台账的文本导出。"
+          : "附件未能提取文本。请核对原件并提供带页码或行号的摘录。";
+      input.body += "\n" + description;
+      readContent = { text: "", missing: [description] };
     }
+    onRead?.({ ...input, readContent });
   }
 }

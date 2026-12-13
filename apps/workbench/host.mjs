@@ -99,11 +99,12 @@ import {
   proposeGraph, queryGraph, traceProcess,
 } from "./enterprise-graph.mjs";
 import {
-  hydrateEvidenceInputs, attachmentReadings, indexReviewWorkbooks, readWorkbook, citedDelivery, usesOriginalEvidence, containsModelAction,
+  hydrateEvidenceInputs, attachmentReadings, indexReviewWorkbooks, readWorkbook, citeDeliveryParts, usesOriginalEvidence, containsModelAction,
   requireTranscriptRevision, saveRecognizedTranscript, saveTranscript,
 } from "./fde-inputs.mjs";
 import { transcribeLocally } from "./local-asr.mjs";
 import { readUploadPreview } from "./upload-preview.mjs";
+import { recordSourceReads } from "./source-records.mjs";
 import { advanceTeams, summarizeTeam, checkedResponseTimes } from "./team-runs.mjs";
 import { createLicense } from "./license.mjs";
 import { turnIslandState, validQuickAnswer } from "./turn-island-state.mjs";
@@ -234,8 +235,9 @@ async function run(sid, tid, pendingItem, reviewId) {
       ...(annotation.row.htmlAnchor && { parts: annotation.row.htmlAnchor.parts }) };
     if (t.reviewId || t.chatAttachments) {
       const indexed = await indexReviewWorkbooks(folder, s, t, controller.signal);
-      if (indexed.length) finishRun(sid, tid, epoch, (_, current) => {
+      if (indexed.length) finishRun(sid, tid, epoch, (space, current) => {
         for (const { id, body, original } of indexed) Object.assign(find(current.inputs, id), { body, original });
+        recordSourceReads(space, current, indexed);
       });
     }
     const loop = s.loops?.find((loop) => loop.id === t.fde?.loopId);
@@ -292,7 +294,8 @@ async function run(sid, tid, pendingItem, reviewId) {
     }
     const evidenceBot = s.assistants.some((a) => a.id === t.assistant && a.marketRole === "fde-evidence");
     if ((originalsOnly || loop || evidenceBot || t.delegatedItem) && t.engine !== "local")
-      await hydrateEvidenceInputs(folder, s, t, controller.signal);
+      await hydrateEvidenceInputs(folder, s, t, controller.signal, input =>
+        finishRun(sid, tid, epoch, (space, current) => recordSourceReads(space, current, [input])));
     if (!executionAvailable()) return;
     const current = find(find(state.spaces, sid).tasks, tid);
     if (current.status !== "running" || current.epoch !== epoch) return;
@@ -537,8 +540,7 @@ async function run(sid, tid, pendingItem, reviewId) {
               delivery: [decision.delivery, actionText].filter((text) => typeof text === "string" && text).join("\n\n"),
               files: decision.files ?? [], primaryFile: decision.primaryFile,
             })) : readDelivery(outcome.text);
-      const sources = t.chatAttachments ? citedDelivery(delivery.body, issuedInputs) : null;
-      if (sources) delivery.body = sources.text;
+      const sources = t.chatAttachments ? citeDeliveryParts(delivery, issuedInputs) : null;
       const responseChecks = t.teamOrigin && sources ? checkedResponseTimes(issuedInputs, sources.citations) : [];
       if (responseChecks.length) delivery.body = "### 表格核算\n\n" +
         responseChecks.map(c => c.text).join("\n") + "\n\n" + delivery.body;
@@ -736,9 +738,12 @@ const assets = new Map([
     "trace-panel.js",
     "trace-panel.css",
     "chat-scroll.js",
+    "web-read-task-ui.js",
+    "pinned-export.js",
     "web-source-pane.js",
     "web-source-pane.css",
     "web-source.js",
+    "notepad-check.js",
     "web-source-ui.js",
     "web-sources.css",
     "message-tools.js",

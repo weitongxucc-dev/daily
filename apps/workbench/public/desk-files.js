@@ -38,7 +38,7 @@ function sheetText(cols, rows, details = []) {
     ]),
   ].join("\n");
 }
-function sheetData(body) {
+export function sheetData(body) {
   const lines = (body || "").split("\n");
   if (
     lines[0] !== sheetMark ||
@@ -949,6 +949,7 @@ export function createFilesPages({
           : "") +
         b("files.export-table", d.id, "导出 CSV", "导出 CSV", "df-bordered") +
         b("files.export-xlsx", d.id + ":" + version(d), "导出 Excel 工作簿", "导出 Excel", "df-bordered") +
+        b("files.export-pinned", d.id, "导出指定稿次", "导出指定稿次", "df-bordered") +
         b("doc", d.id, "文档与版本", "文档与版本", "df-bordered") +
         "</div>",
     );
@@ -1023,6 +1024,10 @@ export function createFilesPages({
       }
       case "files.print":
         window.print();
+        break;
+      case "files.export-pinned":
+        if (!d || !sheetData(d.body)) throw Error("表格不可用");
+        openDoc(id, { startExport: true });
         break;
       case "files.export-docx":
       case "files.export-xlsx": {

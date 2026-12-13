@@ -28,6 +28,8 @@ const files = [
   "desktop.cjs",
   "desktop-ipc.cjs",
   "web-pane.cjs",
+  "web-read-task.cjs",
+  "source-records.mjs",
   "local-defaults.cjs",
   "review-preload.cjs",
   "island-preload.cjs",

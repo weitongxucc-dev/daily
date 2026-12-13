@@ -32,3 +32,41 @@ test("系统审稿独立草稿、来源与预览版本检查，冲突后可复�
   await assert.rejects(review.confirm(space,id,merged.token),/重新预览/);
   assert.equal((await review.preview(space,id)).changed,false);
 });
+test("按次核对记事本，撤权、过期、核对中停止与重复调用均不回传", async t => {
+  const root=mkdtempSync(join(tmpdir(),"desk-count-"));
+  t.after(()=>rmSync(root,{recursive:true,force:true}));
+  const args=[randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+  const doc={body:"芽 苗", revision:1};
+  let file, pause;
+  const review=createWinReview(root,{ launch: async path=>{file=path;}, readDoc:async()=>{if(pause) await pause; return doc;} });
+  const one=await review.grantRead(...args);
+  review.revokeRead(one.token);
+  await assert.rejects(review.inspectRead(one.token),/授权已结束/);
+  const two=await review.grantRead(...args);
+  let resolve;
+  pause=new Promise(done=>{resolve=done;});
+  const running=review.inspectRead(two.token);
+  review.revokeRead(two.token);
+  resolve();
+  await assert.rejects(running,/已停止/);
+  const expired=await review.grantRead(...args);
+  t.mock.method(Date,"now",()=>expired.until);
+  await assert.rejects(review.inspectRead(expired.token),/授权已结束/);
+  const fresh=await review.grantRead(...args);
+  writeFileSync(file,"新芽 🌱\n");
+  const checked=await review.inspectRead(fresh.token);
+  assert.deepEqual([checked.original,checked.saved,checked.changed],[2,3,true]);
+  assert.equal(Object.hasOwn(checked,"body"),false);
+  await assert.rejects(review.inspectRead(fresh.token),/授权已结束/);
+});
+
+test("读取资料时撤销授权不会启动记事本", async t => {
+  const root = mkdtempSync(join(tmpdir(),"desk-cancel-"));
+  t.after(()=>rmSync(root,{recursive:true,force:true}));
+  let launches = 0;
+  const review = createWinReview(root, {launch: async () => {launches++;}, readDoc: async () => ({body:"正文"})});
+  const opening = review.grantRead(randomUUID(),randomUUID(),randomUUID(),"");
+  review.revokeRead();
+  await assert.rejects(opening,/已结束/);
+  assert.equal(launches,0);
+});

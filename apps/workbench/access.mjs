@@ -1,6 +1,7 @@
 import { publicTrace } from "./task-trace.mjs";
 import { randomUUID } from "node:crypto";
 import { projectPoll } from "./polls.mjs";
+import { projectSourceRecords } from "./source-records.mjs";
 import { scopedSpace } from "./privacy.mjs";
 import { projectTaskEvents } from "./public/agent-turn.js";
 import { mayDecideReview } from "./delegation.mjs";
@@ -123,6 +124,15 @@ export function publicSpace(space, actor) {
   const { pollBoxes, modelProviders, itemViews = [], ...shared } = projection(space),
     now = Date.now();
   const visibleDocs = new Set(space.docs.filter(doc => !doc.deletedAt).map(doc => doc.id));
+  const revokedByOrigin = new Map();
+  const byTask = new Map(space.tasks.map(task => [task.id, task]));
+  for (const task of space.tasks) {
+    if (!task.origin || !task.revokedInputs?.length) continue;
+    const key = task.channel + ":" + task.origin;
+    const restricted = revokedByOrigin.get(key) || new Set();
+    for (const id of task.revokedInputs) restricted.add(id);
+    revokedByOrigin.set(key, restricted);
+  }
   const approvedWrites = new Set(space.items.filter(item => mayDecideReview(space, item, actor.id))
     .flatMap(item => (item.reviewWrites || []).map(write => write.id)));
   const revokedTeams = new Set(space.channels.flatMap(room => room.messages)
@@ -144,7 +154,9 @@ export function publicSpace(space, actor) {
     channels: space.channels.map((room) => ({
       ...projection(room),
       messages: room.messages.map((message) =>
-        projectPoll(message, pollBoxes, actor, now),
+        projectSourceRecords(projectPoll(message, pollBoxes, actor, now), visibleDocs,
+          revokedByOrigin.get(room.id + ":" + message.id) ||
+          (message.relatedTask && new Set(byTask.get(message.relatedTask)?.revokedInputs || []))),
       ),
     })),
   };

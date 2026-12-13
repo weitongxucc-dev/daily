@@ -1,3 +1,5 @@
+import { webReadTaskUI } from "./web-read-task-ui.js";
+
 const blockers = 'dialog[open],[role="dialog"],#messageMenu:not([hidden]),#readerDock:not([hidden]),#dailyTrace,[data-web-review]';
 
 export function webAddress(value, shorthand = false) {
@@ -51,12 +53,29 @@ export function createWebSourcePane({ bridge, identity, context, reveal, esc }) 
   let opening = false, draft, pendingTab = false, notice = "", screenshot, capturing = false, dispatching = false;
   let topic, frame = 0, resizeTarget, lastBounds, contextKey, contextRevision = 0, tabRevision = 0;
   const resize = new ResizeObserver(schedule);
+  const readTask = webReadTaskUI({
+    browse, getTabs: () => state,
+    getContext() {
+      const { room, threadId } = topicContext();
+      return scope && scope === identity() && room ? { threadId: threadId || "room:" + room, label: topic?.label || context()?.roomName,
+        key: JSON.stringify([scope, room, threadId]) } : null;
+    },
+    changed: () => { fit(); schedule(); },
+    notice: setNotice,
+    deliver(result) {
+      dispatching = true;
+      fit();
+      try { window.dispatchEvent(new CustomEvent("daily:web-sources", { detail: result.threadId.startsWith("room:") ? { sources: result.sources } : result })); }
+      finally { dispatching = false; schedule(); }
+    },
+  });
 
   function syncScope() {
     const next = identity();
     if (next === scope) return;
     const destroy = scope && engaged;
     scope = next;
+    readTask.close("revoke", false);
     generation++;
     engaged = opening = pendingTab = capturing = dispatching = false;
     discardScreenshot();
@@ -207,6 +226,7 @@ export function createWebSourcePane({ bridge, identity, context, reveal, esc }) 
     }
     for (const control of pane.querySelectorAll("[data-web-capture]"))
       control.disabled = !current || state.error || state.loading || capturing || !!screenshot;
+    pane.querySelector('[data-web="read-task"]').disabled = !current || state.error || state.loading || capturing || !!screenshot;
     const display = pane.querySelector(".web-content");
     const idle = display.querySelector(".web-empty");
     const hideIdle = !!screenshot || (current && !state.error);
@@ -243,7 +263,8 @@ export function createWebSourcePane({ bridge, identity, context, reveal, esc }) 
         '<div class="web-sources"><p id="webTopic" hidden></p>' +
         '<button type="button" data-web-capture data-web="selection" disabled>引用选段</button>' +
         '<button type="button" data-web-capture data-web="link" disabled>引用链接</button>' +
-        '<button type="button" data-web-capture data-web="screenshot" disabled>截屏</button></div>' +
+        '<button type="button" data-web-capture data-web="screenshot" disabled>截屏</button>' +
+        '<button type="button" data-web="read-task" disabled>批准读取两页</button></div>' +
         '<div class="web-content"><p class="web-empty">输入 HTTPS 网址以打开网页。</p><div class="web-shot-host" hidden></div></div>' : "") +
       '</section>';
   }
@@ -398,6 +419,7 @@ export function createWebSourcePane({ bridge, identity, context, reveal, esc }) 
 
   if (browse) {
     bridge.onBrowser(next => {
+      readTask.status(next?.readTask);
       syncScope();
       if (!engaged || !next || !Array.isArray(next.tabs)) return;
       const changed = state.activeId !== next.activeId;
@@ -427,6 +449,7 @@ export function createWebSourcePane({ bridge, identity, context, reveal, esc }) 
       if (webTab) return void navigate("switch", webTab);
       if (webClose) return void navigate("closeTab", webClose);
       if (web === "new-tab" || web === "cancel-tab") return blank(web === "new-tab");
+      if (web === "read-task") return readTask.open(control);
       if (web === "cancel-shot") {
         discardScreenshot();
         paint();
@@ -474,5 +497,5 @@ export function createWebSourcePane({ bridge, identity, context, reveal, esc }) 
     window.addEventListener("pagehide", () => { if (engaged) void browse("close").catch(() => {}); });
   }
   installStyles();
-  return { markup, rememberTopic, prepare() { syncScope(); topicContext(); schedule(); } };
+  return { markup, rememberTopic, prepare() { syncScope(); topicContext(); readTask.check(); schedule(); } };
 }
