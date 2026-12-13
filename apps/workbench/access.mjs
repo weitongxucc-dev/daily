@@ -1,3 +1,4 @@
+import { publicTrace } from "./task-trace.mjs";
 import { randomUUID } from "node:crypto";
 import { projectPoll } from "./polls.mjs";
 import { scopedSpace } from "./privacy.mjs";
@@ -121,9 +122,23 @@ export function publicSpace(space, actor) {
   }
   const { pollBoxes, modelProviders, itemViews = [], ...shared } = projection(space),
     now = Date.now();
+  const visibleDocs = new Set(space.docs.filter(doc => !doc.deletedAt).map(doc => doc.id));
+  const approvedWrites = new Set(space.items.filter(item => mayDecideReview(space, item, actor.id))
+    .flatMap(item => (item.reviewWrites || []).map(write => write.id)));
+  const revokedTeams = new Set(space.channels.flatMap(room => room.messages)
+    .filter(message => message.teamRun?.status === "revoked").map(message => message.id));
   return {
     ...shared,
-    tasks: space.tasks.map(projectTaskEvents),
+    tasks: space.tasks.map(task => ({
+      ...projectTaskEvents(task),
+      trace: publicTrace(task, { visibleDocs, approvedWrites, actor, teamRevoked: revokedTeams.has(task.teamOrigin), providerVisible: (id, generation) => {
+        // Injected protocol fixtures have no persisted provider generation.
+        if (generation == null) return true;
+        const provider = modelProviders?.find?.(entry => entry.id === id);
+        return Boolean(provider?.enabled && provider.generation === generation &&
+          ((actor.local && actor.role === "owner") || provider.access === "members"));
+      } }),
+    })),
     items: space.items.map((item) => ({ ...item, mayDecideReview: mayDecideReview(space, item, actor.id) })),
     itemViews: itemViews.filter((view) => view.author === actor.id),
     channels: space.channels.map((room) => ({

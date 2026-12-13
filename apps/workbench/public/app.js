@@ -7,6 +7,7 @@ import { documentTarget } from "./document-target.js";
 import { messageTools } from "./message-tools.js";
 import { plainReceipt } from "./messages.js";
 import { chatActivity } from "./chat-activity.js";
+import { refreshTraceWaits, traceKey, traceSelection } from "./chat-trace.js";
 import { captureReading, restoreReading, returnToLatest, paintLiveReplies } from "./chat-scroll.js";
 import { createChatModelPicker, modelDisplay, modelPickerScope, modelReceipt } from "./chat-model-picker.js";
 import { teamMembers } from "./team-members.js";
@@ -277,6 +278,7 @@ async function load({ allowDelivery = true } = {}) {
     location.protocol === "https:"
   ) {
     if (state && !state.localClient) chatModels.clear([messageReader(), sid]);
+    publishTraceSpace(null);
     location.replace("/pair");
     throw new Error("设备授权已结束");
   }
@@ -336,6 +338,7 @@ async function load({ allowDelivery = true } = {}) {
     await operations.settings(settingsQuery);
   }
   planning.refreshDetail();
+  publishTraceSpace(S());
 }
 async function cmd(op, p = {}) {
   const requestId = crypto.randomUUID();
@@ -589,7 +592,7 @@ function emotePicker() {
         button("移出收藏", "emoji-remove", image.id) + "</div>";
     }).join("") || "<p>在聊天图片的消息操作里可以收藏表情。</p>"));
 }
-const activityUI = chatActivity({ esc, assistant, doc, button, drafts, reader: messageReader, writable: () => state.actorRole !== "viewer" });
+const activityUI = chatActivity({ esc, assistant, button, drafts, reader: messageReader, writable: () => state.actorRole !== "viewer" });
 const modelCatalog = () => S().modelCatalog || state.modelCatalog || [];
 const chatModels = createChatModelPicker({
   catalog: modelCatalog,
@@ -622,6 +625,32 @@ function chatModelReceipt(selections) {
 const teamActions = teamPlans({getSpace:S,reader:messageReader,writable:()=>state.actorRole!=="viewer",
   esc,button,modal,cmd,toast,locationLabel,trace:activityUI.trace, stream:activityUI.stream, question:activityUI.question,
   chatModels, modelContext, chatModelReceipt});
+function messageTraceEpoch(message, task, delivery) {
+  return delivery?.runEpoch ?? message.runEpoch ??
+    (task.replyMessage === message.id ? task.epoch : undefined);
+}
+function publishTraceSpace(space) {
+  window.dispatchEvent(new CustomEvent("daily:trace-update", { detail: { space } }));
+}
+async function showTrace(control) {
+  const id = control.dataset.id;
+  const scope = sid, actor = state.actorId, role = state.actorRole;
+  if (!traceSelection(S(), id) || (!online && !state.localClient)) throw Error("此过程已不可查看。");
+  let panel;
+  try { panel = await import("./trace-panel.js"); }
+  catch { throw Error("过程面板暂不可用。"); }
+  const sameScope = () => sid === scope && state.actorId === actor && state.actorRole === role &&
+    (online || state.localClient);
+  const target = sameScope() && traceSelection(S(), id);
+  if (!target) throw Error("此过程已不可查看。");
+  const anchor = control.closest("#dialog") ? document.activeElement : control;
+  if (control.closest("#dialog")) $("#dialog").close();
+  toolsUI.close();
+  return panel.openTrace({ space: S(), ...target, focus: anchor, openDoc: (id, options) => {
+    if (!sameScope() || !doc(id) || doc(id).deletedAt) throw Error("此文档已不可查看。");
+    return openDoc(id, options);
+  } });
+}
 function renderChatResult(m, delivery, place = "main") {
   const id = place === "main" ? m.id : "thread-" + m.id;
   if (!delivery) {
@@ -635,8 +664,14 @@ function renderChatResult(m, delivery, place = "main") {
     const choices = !m.withdrawn && !m.exportedDoc && state.actorRole !== "viewer" && m.exportActor === messageReader()
       ? (m.markdownChoices || []).map((choice, i) => button(esc(choice.path + " · v" + choice.version + " · " + date(choice.at)),
         "chat.export-choice", m.id + ":" + i, "btn")).join("") : "";
-    if (m.turnState) return bubble({ ...m, id }) + (related?.replyMessage === m.id &&
-      ["failed", "paused"].includes(related.status) ? activityUI.reply(related, place) : "");
+    if (m.turnState) {
+      if (!related) return bubble({ ...m, id });
+      if (related.replyMessage === m.id && ["failed", "paused"].includes(related.status))
+        return bubble({ ...m, id }) + activityUI.reply(related, place);
+      const epoch = messageTraceEpoch(m, related);
+      return bubble({ ...m, id }) + (m.turnState === "answer" && Number.isSafeInteger(epoch)
+        ? activityUI.trace(related, place, null, { completed: true, epoch }) : "");
+    }
     return bubble({ ...m, id }) + (choices ? '<div class="actions">' + choices + '</div>' : "") + conversationLinks(m);
   }
   if (delivery.markdownSource) return deliveryCard(delivery);
@@ -1232,6 +1267,23 @@ function listView() {
   return publisher.catalog();
 }
 const turnModes = new Map();
+const steeringAvailable = t => online && state.actorRole !== "viewer" &&
+  t.status === "running" && Number.isSafeInteger(t.steerEpoch) && t.steerEpoch === t.epoch;
+function steerReceipt(t) {
+  const status = t.steerReceipt?.status;
+  const text = { pending: "等待引擎确认", accepted: "引擎已在本轮接收引导", queued: "本轮未接收 · 已排队",
+    unknown: "本轮接收情况未知 · 等你决定" }[status];
+  return text ? '<small class="steer-receipt" role="status">' + text + '</small>' : "";
+}
+function turnMode(t) {
+  const selection = turnModes.get(t.id);
+  if (!steeringAvailable(t) && selection === undefined)
+    return t.status === "running" ? '<small>补充要求排在下一轮</small>' : "";
+  const lost = selection !== undefined && (!steeringAvailable(t) || selection !== t.epoch);
+  return '<select id="turnMode" aria-label="发送方式"><option value="queue">排在下一轮</option>' +
+    '<option value="steer"' + (selection !== undefined ? ' selected' : "") + '>' +
+    (lost ? "本轮引导已不可用" : "引导本轮") + '</option></select>';
+}
 function sessionSource(source) {
   const original = S().channels.find((room) => room.id === source.channel)?.messages
     .find((message) => message.id === source.id && !message.withdrawn);
@@ -1242,9 +1294,14 @@ function sessionSource(source) {
 function sessionQueue(t) {
   const queue = t.followups || [];
   if (!queue.length && !t.queueHeld) return "";
+  const writable = state.actorRole !== "viewer";
   const actions = (item, index) => {
-    if (t.status === "running" && item.sendingEpoch === t.epoch)
-      return "<small>正在传给 Codex 本轮</small>";
+    if (item.steerUncertain) return "<small>接收情况未知，等你决定</small>" + (writable ?
+      button("重新排队", "session-requeueSteer", item.id, "textbtn") +
+      button("撤回至输入框", "session-recall", item.id, "textbtn") : "");
+    if (t.status === "running" && item.steerEpoch === t.epoch)
+      return "<small>等待引擎确认</small>";
+    if (!writable) return "";
     const moves = [];
     if (index) moves.push(button("上移", "session-up", item.id, "textbtn"));
     if (index + 1 < queue.length)
@@ -1258,12 +1315,12 @@ function sessionQueue(t) {
     '<section class="session-queue"><div class="sectiontitle"><h3>待发送 · ' +
     queue.length +
     "</h3>" +
-    button(
+    (writable ? button(
       t.queueHeld ? "恢复队列" : "暂停队列",
       "session-hold",
       t.id,
       "textbtn",
-    ) +
+    ) : "") +
     "</div>" +
     (t.queueHeld ? "<small>队列已暂停。当前轮次可以完成。</small>" : "") +
     "<ol>" +
@@ -1381,7 +1438,7 @@ function sessionTurns(t, activity) {
       " 稿</span><time>" +
       date(delivery.created) +
       "</time></header>" +
-      activityDetails(id, "本轮执行", activity.turns.get(id)) +
+      activityUI.trace(t, "session", delivery) +
       bubble({ id, body: delivery.body }) +
       (measurement && !t.conversationWork ? '<p class="turn-meter">' + esc(measurement) + '</p>' : "") +
       deliveryCard(delivery) +
@@ -1412,12 +1469,22 @@ function sessionTurns(t, activity) {
       : "";
   return rail + turns.join("") + supplements((t.notes || []).slice(previousNotes));
 }
+function runReceipt(t) {
+  const current = t.usage?.find(run => run.epoch === t.epoch);
+  const recent = current || (t.status !== "running" ? t.usage?.at(-1) : undefined);
+  if (!recent) return "";
+  const model = recent.reportedModel ? "实际模型 " + recent.reportedModel : "实际模型未上报";
+  const usage = recent.counts ? "输入 " + recent.counts.input + " · 输出 " + recent.counts.output +
+    (recent.counts.cacheRead == null ? "" : " · 缓存命中 " + recent.counts.cacheRead) + " token" : "用量未上报";
+  return '<small class="session-usage">' + esc(model + " · " + usage) + '</small>';
+}
 function taskView() {
   const t = task(),
     s = S();
   const activity = turnActivity(t, t.versions.map(doc));
-  if(t.teamOrigin) return head(t.title,"协作步骤 · 由原话题统一管理",button("回原消息","origin",t.id)) +
-    '<div class="scrollarea detailview">'+status(t)+'<p class="prose">'+esc(t.prompt)+'</p>'+
+  if(t.teamOrigin) return head(t.title, "协作步骤 · 由原话题统一管理",
+    button("回原消息", "origin", t.id) + button("查看过程", "trace.open", traceKey({ taskId: t.id }))) +
+    '<div class="scrollarea detailview">'+status(t)+runReceipt(t)+'<p class="prose">'+esc(t.prompt)+'</p>'+
     t.inputs.map(d=>button(esc(d.title),"doc",d.id)).join("") + '<p>'+
     t.versions.map(id=>deliveryCard(doc(id))).join("")+'</p>'+
     activityDetails(t.id+"-team","会话动态",activity.history,true)+'</div>';
@@ -1454,6 +1521,7 @@ function taskView() {
         (t.modelSelection ? modelDisplay(modelCatalog(), t.modelSelection).label : t.model || engineNames[t.engine]) +
         (t.effort ? " · " + t.effort : ""),
       button("回原消息", "origin", t.id) +
+        button("查看过程", "trace.open", traceKey({ taskId: t.id })) +
         ib("settings", "会话操作", "session-menu", t.id),
     ) +
     '<div class="scrollarea detailview"><div class="sectiontitle"><span>' +
@@ -1488,8 +1556,11 @@ function taskView() {
     (t.budgetStop ? '<div class="turn-attention"><strong>审查已暂停</strong><p>' +
       esc(t.budgetStop) + "</p></div>" : "") +
     '<div class="actionrow">' +
-    controls +
-    (!t.conversationWork ? button("派生任务", "fork", t.id) : "") +
+    (state.actorRole === "viewer" ? "" : controls) +
+    (["paused", "failed"].includes(t.status) && t.question?.kind !== "handoff" ?
+      "<small>继续执行将从已保存的上下文开始一次新尝试。</small>" : "") +
+    steerReceipt(t) + runReceipt(t) +
+    (!t.conversationWork && state.actorRole !== "viewer" ? button("派生任务", "fork", t.id) : "") +
     (!t.conversationWork && state.actorRole !== "viewer" &&
     ["running", "queued", "paused", "review", "failed"].includes(t.status)
       ? button("转交本人操作", "human-step", t.id)
@@ -1501,15 +1572,13 @@ function taskView() {
     activityDetails(t.id + "-history-" + t.status + "-" + Number(study.foldExecution(t)),
       "会话动态", activity.history, t.status === "running" && !study.foldExecution(t)) +
     "</div>" +
-    (!["accepted", "archived"].includes(t.status)
+    (state.actorRole !== "viewer" && !["accepted", "archived"].includes(t.status)
       ? '<form id="noteform" class="composer">' + licenseUI.banner() +
         '<textarea id="note" aria-label="补充要求" rows="2" placeholder="' +
         (t.externalSession || t.conversationWork ? "继续这段对话…" : "补充要求…") + '">' +
         esc(drafts.get(study.draftKey(t.id)) || "") +
         '</textarea>' +
-        '<div class="composefoot"><select id="turnMode" aria-label="发送方式"><option value="queue">排队发送</option><option value="steer" ' +
-        (turnModes.get(t.id) === "steer" ? "selected" : "") +
-        ">现在插话</option></select>" +
+        '<div class="composefoot">' + turnMode(t) +
         (!t.modelSelection && !modelCatalog().length && t.engine !== "local" ? button("模型设置", "session-model", t.id, "textbtn") : "") +
         '<span id="sessionModelPicker"></span><button class="send" aria-label="提交补充"' +
         (licenseUI.blocked() ? " disabled" : "") + ">" +
@@ -2215,6 +2284,8 @@ function resetSpaceContext() {
   answers = [];
   answerSequence++;
   closeReader(false);
+  turnModes.clear();
+  publishTraceSpace(null);
 }
 
 function enterSpace(id) {
@@ -2227,6 +2298,7 @@ function enterSpace(id) {
   roomId = room().id;
   messageView().page = "room";
   changeTab("chat");
+  publishTraceSpace(S());
   void receiveAnswer();
 }
 const spaceSwitcher = createSpaceSwitcher({
@@ -2245,14 +2317,6 @@ async function act(name, id) {
   if (name === "chat.export-choice") {
     const [question, index] = id.split(":");
     return cmd("message.exportMarkdown", { channel: room().id, id: question, index: Number(index) });
-  }
-  if (name === "trace.toggle") {
-    const control = document.getElementById(id);
-    if (!control) return;
-    const target = control.closest(".chat-trace");
-    target.open = !target.open;
-    control.setAttribute("aria-expanded",String(target.open));
-    return;
   }
   if (name === "writing.review") {
     const run = findTask(id), w = run?.writing;
@@ -2600,14 +2664,12 @@ async function act(name, id) {
       return;
     }
     case "session-jump":
-      modal(
-        "优先处理此要求",
-        t.engine === "codex"
-          ? "<p>执行中会尝试插入本轮，否则进入优先队列。</p>"
-          : "<p>当前执行会保留，此条要求优先处理。</p>",
-        () => cmd("session.jump", { id: t.id, item: id }),
-        "确认执行",
-      );
+      modal("优先处理此要求", "<p>当前执行会保留，这条要求会排到后续队列前面。</p>",
+        () => cmd("session.jump", { id: t.id, item: id }), "确认排序");
+      return;
+    case "session-requeueSteer":
+      modal("重新排队此次引导", "<p>引擎此前可能已接收这条引导。确认后将在后续轮次再发送一次。</p>",
+        () => cmd("session.requeueSteer", { id: t.id, item: id }), "确认重新排队");
       return;
     case "session-model":
       modal(
@@ -3250,7 +3312,10 @@ function showMessageMenu(anchor, id) {
   const sourceRun = findTask(m.relatedTask || messageDelivery(m)?.task || m.task);
   const content = !m.withdrawn && !m.deleted && messageDelivery(m);
   const bodyDoc = content && !deliveryFiles(content).length ? content.id : undefined;
-  const extra = (m.docs || []).map(doc).filter(stickerImage).map(image => {
+  const trace = m.teamRun ? traceKey({ origin: m.id }) : sourceRun && (m.turnState || content)
+    ? traceKey({ taskId: sourceRun.id, epoch: messageTraceEpoch(m, sourceRun, content) }) : "";
+  const extra = (trace ? button("查看过程", "trace.open", trace) : "") +
+    (m.docs || []).map(doc).filter(stickerImage).map(image => {
     const saved = readerPrefs(s, reader).stickers?.includes(image.id);
     return button((saved ? "移出个人表情" : "收藏为表情") + " · " + esc(image.title),
       saved ? "mail.stickerRemove" : "mail.stickerSave", image.id);
@@ -3941,6 +4006,7 @@ document.addEventListener("click", async (e) => {
     if (b.dataset.act === "mail.message") return showMessageMenu(b, b.dataset.id);
     if (b.dataset.act === "tools.work" || b.dataset.act === "tools.back")
       return toolsUI.expand(b.dataset.act === "tools.work");
+    if (b.dataset.act === "trace.open") return await showTrace(b);
     toolsUI.close();
     if (b.dataset.act === "doc" && b.dataset.fileIndex !== undefined) {
       const target = documentTarget(doc(b.dataset.id), Number(b.dataset.fileIndex));
@@ -4040,7 +4106,9 @@ document.addEventListener("paste", (e) => {
 });
 document.addEventListener("change", (e) => {
   if (e.target.id !== "turnMode" || !task()) return;
-  turnModes.set(task().id, e.target.value);
+  const t = task();
+  if (e.target.value === "steer" && steeringAvailable(t)) turnModes.set(t.id, t.steerEpoch);
+  else turnModes.delete(t.id);
   const hint = e.target.parentElement.querySelector("small");
   if (hint)
     hint.textContent =
@@ -4095,8 +4163,16 @@ document.addEventListener("submit", async (e) => {
     if (t) {
       const selection = t.diagnostic || t.teamOrigin ? {} : chatModels.payload(modelContext(
         S().channels.find(channel => channel.id === t.channel), "", t));
-      const op = turnModes.get(t.id) === "steer" && !selection.modelSelection ? "task.note" : "session.enqueue";
-      await cmd(op, { id: t.id, text, ...selection });
+      const expectedEpoch = turnModes.get(t.id);
+      if (expectedEpoch !== undefined) {
+        if (!steeringAvailable(t) || expectedEpoch !== t.epoch)
+          throw Error("本轮已不能引导。补充内容已保留，可选择排在下一轮。");
+        if (selection.modelSelection)
+          throw Error("切换模型只能用于后续轮次。请改为排在下一轮。");
+        await cmd("session.steer", { id: t.id, text, expectedEpoch });
+      } else {
+        await cmd("session.enqueue", { id: t.id, text, ...selection });
+      }
       if (currentDrafts.get(study.draftKey(t.id)) === raw) currentDrafts.delete(study.draftKey(t.id));
     } else {
       await cmd("message.post", {
@@ -4488,6 +4564,7 @@ stream.onerror = () => {
   online = false;
   disconnected = true;
   if (state && !state.localClient) {
+    publishTraceSpace(null);
     spaceSwitcher.close();
     chatModels.close();
     $("#dialog").close();
@@ -4522,4 +4599,5 @@ async function connectWorkspace() {
     workspaceReadFailed(error);
   }
 }
+setInterval(() => refreshTraceWaits(document), 1000);
 void connectWorkspace();

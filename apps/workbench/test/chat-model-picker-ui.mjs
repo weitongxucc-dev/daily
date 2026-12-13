@@ -502,8 +502,8 @@ try {
   const story = await writingRun("完成《科学的春天》，写作助手成文，研究助手核对观察。");
   await story.card.locator(".team-status details > summary").click();
   const trace = story.card.locator('[data-team-step="' + writer.id + '"]');
-  await trace.locator(".trace-button").click();
-  await trace.locator(".trace-log").getByText(/开始处理/).waitFor();
+  const liveTask = (await snapshot()).tasks.find(task => task.teamOrigin === story.origin.id && task.assistant === writer.id);
+  await trace.locator('[data-act="trace.open"][data-id="task:' + liveTask.id + ':' + liveTask.epoch + '"]').waitFor();
   await configure({ streamPhase: 2 });
   const writingDelta = story.writing.locator(".answer-stream").getByText("接着记录了一周的变化。", { exact: true });
   const reviewingDelta = story.reviewing.locator(".answer-stream").getByText("再区分观察事实与猜想。", { exact: true });

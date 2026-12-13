@@ -33,6 +33,7 @@ export async function executeCodex(
   measure = () => {},
   hostTools = null,
   onText = () => {},
+  onTool = () => {},
 ) {
   let answerItem;
   signal.throwIfAborted();
@@ -95,6 +96,8 @@ export async function executeCodex(
           p.turnId === turn &&
           !p.namespace
         ) {
+          const observed = hostTools.tools.some(tool => tool.name === p.tool);
+          if (observed) onTool({ id: frame.id, name: p.tool, phase: "started" });
           try {
             const data = hostTools.call(p.tool, p.arguments);
             send({
@@ -106,6 +109,7 @@ export async function executeCodex(
                 ],
               },
             });
+            if (observed) onTool({ id: frame.id, name: p.tool, phase: "completed" });
             report(
               p.tool === "miradesk_repo_read"
                 ? "Codex 已读取已提交的仓库文本"
@@ -114,6 +118,7 @@ export async function executeCodex(
                   : "Codex 已查询企业流程图谱",
             );
           } catch (e) {
+            if (observed) onTool({ id: frame.id, name: p.tool, phase: "failed" });
             send({
               id: frame.id,
               result: {
@@ -151,9 +156,8 @@ export async function executeCodex(
       waiting.delete(frame.id);
       if (frame.error)
         waiter.reject(
-          new Error(
-            "Codex 未接受 " + waiter.method + "（" + frame.error.code + "）",
-          ),
+          Object.assign(new Error("Codex 未接受 " + waiter.method + "（" + frame.error.code + "）"),
+            { rejectedByEngine: true }),
         );
       else waiter.resolve(frame.result);
       return;
@@ -165,7 +169,7 @@ export async function executeCodex(
       isActive = true;
       report("Codex 开始本轮");
       registerSteer(async (text) => {
-        if (!isActive) throw new Error("本轮已经结束");
+        if (!isActive) throw Object.assign(new Error("本轮已经结束"), { rejectedByEngine: true });
         const reply = await request("turn/steer", {
           threadId: thread,
           expectedTurnId: turn,

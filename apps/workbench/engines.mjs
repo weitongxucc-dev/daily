@@ -132,6 +132,8 @@ export async function execute(
   measure = () => {},
   graph = null,
   onText = () => {},
+  onRequest = () => {},
+  onTool = () => {},
 ) {
   const hasGraph = Boolean(graph && task.engine !== "local");
   if (hasGraph) task.graphAvailable = true;
@@ -142,21 +144,22 @@ export async function execute(
       writeFileSync(snapshot, JSON.stringify(graph), { mode: 0o600 });
       const args = [fileURLToPath(new URL("./mcp-worker.mjs", import.meta.url)), "enterprise-graph", snapshot];
       const env = process.versions.electron ? { ELECTRON_RUN_AS_NODE: "1" } : {};
-      return await executeEngine(task, previous, cwd, signal, report, registerSteer, measure, graph, onText, {
+      return await executeEngine(task, previous, cwd, signal, report, registerSteer, measure, graph, onText, onRequest, onTool, {
         command: process.execPath, args, env,
       });
     } finally {
       rmSync(folder, { recursive: true, force: true });
     }
   }
-  return executeEngine(task, previous, cwd, signal, report, registerSteer, measure, hasGraph ? graph : null, onText);
+  return executeEngine(task, previous, cwd, signal, report, registerSteer, measure, hasGraph ? graph : null, onText, onRequest, onTool);
 }
 
-async function executeEngine(task, previous, cwd, signal, report, registerSteer, measure, graph, onText, mcp) {
+async function executeEngine(task, previous, cwd, signal, report, registerSteer, measure, graph, onText, onRequest, onTool, mcp) {
   if (task.engine === "kimi") {
     const target = kimiCommand();
     if (!target)
       throw new Error("本机未找到 Kimi Code CLI，请安装后继续或选择其他引擎。");
+    onRequest();
     return kimiTurn(target, {
       cwd,
       signal,
@@ -197,6 +200,7 @@ async function executeEngine(task, previous, cwd, signal, report, registerSteer,
     throw new Error(
       "本机未找到 " + task.engine + " CLI，可安装并登录该引擎或选择其他助手。",
     );
+  onRequest();
   if (task.engine === "codex") {
     const repository = task.repository ? repositoryReader(cwd) : null;
     const graphNames = new Set(graphTools.map((tool) => tool.name));
@@ -219,7 +223,7 @@ async function executeEngine(task, previous, cwd, signal, report, registerSteer,
       report,
       registerSteer,
       measure,
-      tools, onText,
+      tools, onText, onTool,
     );
   }
   const args = [
@@ -248,7 +252,8 @@ async function executeEngine(task, previous, cwd, signal, report, registerSteer,
     });
     let stderr = "",
       expired = false;
-    const events = engineEvents(task.engine, report, measure, onText);
+    const names = new Set(mcp ? graphTools.map(tool => "mcp__daily_graph__" + tool.name) : []);
+    const events = engineEvents(task.engine, report, measure, onText, onTool, names);
     function stop() {
       if (!child.pid || child.exitCode !== null) return;
       if (process.platform === "win32")

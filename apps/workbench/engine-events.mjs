@@ -4,13 +4,24 @@ import { modelUnavailable } from "./public/agent-turn.js";
 
 export const unknownModel = /model_not_found|unknown[ _]model|invalid[ _]model|model.{0,80}(?:not found|does not exist|not available|unavailable)|模型不存在/i;
 
-export function engineEvents(engine, report,measure=()=>{}, onText=()=>{}) {
+export function engineEvents(engine, report,measure=()=>{}, onText=()=>{}, onTool=()=>{}, toolNames=new Set()) {
   let tail = "",
     skipping = false,
     result,
     failed = false,
     rejectedModel = false;
   const maxLine = 2_000_000;
+  const pendingTools = new Map();
+  // Claude can emit a stream start, content blocks and an assistant record for
+  // the same response. Keep IDs in this attempt's parser and report only the count.
+  const responseIds = new Set();
+  function observeResponse(message) {
+    const id = message?.id;
+    if (typeof id !== "string" || !id.trim() || id.length > 512 ||
+        (message.role && message.role !== "assistant") || responseIds.has(id)) return;
+    responseIds.add(id);
+    measure({ responseCount: responseIds.size });
+  }
   const steps = new Map([
     ["command_execution", "本地命令"],
     ["web_search", "搜索"],
@@ -46,10 +57,28 @@ export function engineEvents(engine, report,measure=()=>{}, onText=()=>{}) {
       if (event.type === "turn.completed")
         report("Codex 完成本轮" + usage(event.usage));
     } else {
+      const content = event.message?.content;
+      if (Array.isArray(content) && ["assistant", "user"].includes(event.type)) {
+        for (const part of content) {
+          if (!part || typeof part !== "object") continue;
+          if (event.type === "assistant" && part.type === "tool_use" && toolNames.has(part.name) &&
+              typeof part.id === "string" && !pendingTools.has(part.id)) {
+            pendingTools.set(part.id, part.name);
+            onTool({ id: part.id, name: part.name, phase: "started" });
+          } else if (event.type === "user" && part.type === "tool_result" && pendingTools.get(part.tool_use_id)) {
+            const name = pendingTools.get(part.tool_use_id);
+            pendingTools.set(part.tool_use_id, null);
+            onTool({ id: part.tool_use_id, name, phase: part.is_error ? "failed" : "completed" });
+          }
+        }
+      }
       // Only public assistant text. Never forward chain-of-thought, tool JSON or raw frames.
       if (event.type === "stream_event" && !event.parent_tool_use_id) {
         const frame = event.event;
-        if (frame?.type === "message_start") onText("", true);
+        if (frame?.type === "message_start") {
+          if (!event.isApiErrorMessage && !event.error) observeResponse(frame.message);
+          onText("", true);
+        }
         if (frame?.type === "content_block_delta" && frame.delta?.type === "text_delta" &&
             typeof frame.delta.text === "string") onText(frame.delta.text);
       }
@@ -57,10 +86,9 @@ export function engineEvents(engine, report,measure=()=>{}, onText=()=>{}) {
         if(typeof event.model==="string")measure({model:event.model});
         report("Claude 已建立会话");
       }
-      if (
-        event.type === "assistant" && !event.isApiErrorMessage && !event.error &&
-        event.message?.content?.some((part) => part.type === "text")
-      ) {
+      const assistant = event.type === "assistant" && !event.isApiErrorMessage && !event.error;
+      if (assistant && !event.parent_tool_use_id) observeResponse(event.message);
+      if (assistant && Array.isArray(content) && content.some(part => part?.type === "text")) {
         const model = event.message.model;
         if (typeof model === "string" && /^[\w./:-]{1,120}$/.test(model))
           measure({ model, fromResponse: true });

@@ -232,7 +232,8 @@ export function conversationReply(s, task, body, state, detail = {}) {
     });
     task.replyMessage = reply.id;
   }
-  Object.assign(reply, { body, turnState: state, ...detail });
+  const runEpoch = ["running", "answer", "clarification", "draft", "failed"].includes(state) ? task.epoch : reply.runEpoch;
+  Object.assign(reply, { body, turnState: state, ...(runEpoch !== undefined && { runEpoch }), ...detail });
   task.turnState = state;
   return reply;
 }
@@ -279,7 +280,9 @@ export function complete(s, t, body, files = [], readings = []) {
 export function advanceFollowup(t) {
   if (!["ready", "review"].includes(t.status) || t.queueHeld || !t.followups?.length)
     return;
-  const item = t.followups.shift();
+  const index = t.followups.findIndex(item => !item.steerUncertain);
+  if (index < 0) return;
+  const [item] = t.followups.splice(index, 1);
   applyTurnModel(t, item);
   if (t.conversationWork) {
     t.turnIntent = conversationIntent(item.text, t.turnIntent);
@@ -303,17 +306,28 @@ function saveChatMarkdown(state, space, room, actor, reply, assistant, choice, n
     { reply, assistantId: assistant?.id, artifact: key });
   return key;
 }
-function prioritizeFollowup(t, item) {
+export function suspendSteering(task) {
+  for (const item of task.followups || []) {
+    if (item.steerEpoch === undefined && item.sendingEpoch === undefined) continue;
+    const uncertain = item.sendingEpoch !== undefined;
+    delete item.steerEpoch;
+    delete item.sendingEpoch;
+    if (uncertain) item.steerUncertain = true;
+    if (task.steerReceipt?.id === item.id || uncertain)
+      task.steerReceipt = { epoch: task.epoch, id: item.id, status: uncertain ? "unknown" : "queued" };
+  }
+}
+function prioritizeFollowup(t, item, steer = t.engine === "codex") {
   const queue = (t.followups ??= []);
   check(queue.length < 100, "队列已满，请先处理现有消息");
   item.priority = true;
-  if (t.engine === "codex") item.steerEpoch = t.epoch;
+  if (steer) item.steerEpoch = t.epoch;
   const after = queue.findIndex((x) => !x.priority);
   queue.splice(after < 0 ? queue.length : after, 0, item);
   log(
     t,
-    t.engine === "codex"
-      ? "已收到插话，正在尝试传给本轮"
+    steer
+      ? "已收到引导，等待引擎确认"
       : "已保留当前执行，补充要求将在下一轮优先处理",
   );
 }
@@ -398,7 +412,7 @@ export function runCommand(state, op, p, requireExecution, models) {
       { authorId: actor, docs });
     return teamCommand(s, op, p, makeTask, pending, models);
   }
-  if (["team.confirm","team.retry","team.cancel","team.revoke"].includes(op))
+  if (["team.confirm","team.retry","team.cancel","team.revoke","team.stopStep"].includes(op))
     return teamCommand(s,op,p,makeTask,undefined,models);
   if (op === "team.create" || op === "team.update") return editTeam(s, p, op === "team.create");
   if (op === "message.emote") {
@@ -937,6 +951,27 @@ export function runCommand(state, op, p, requireExecution, models) {
       );
       break;
     }
+    case "session.steer": {
+      check(t.status === "running" && t.epoch === p.expectedEpoch && t.engine === "codex" &&
+        !t.modelSelection && !t.modelBinding, "当前轮次已不能引导，请改为排队发送");
+      const item = { id: id(), text: string(p.text, "本轮引导"), at: now() };
+      prioritizeFollowup(t, item, true);
+      t.steerReceipt = { epoch: t.epoch, id: item.id, status: "pending" };
+      return item.id;
+    }
+    case "session.requeueSteer": {
+      const queue = t.followups || [];
+      const index = queue.findIndex(row => row.id === p.item && row.steerUncertain);
+      check(index >= 0, "本次引导已处理");
+      const [item] = queue.splice(index, 1);
+      delete item.steerUncertain;
+      delete item.priority;
+      queue.push(item);
+      if (t.steerReceipt?.id === item.id) delete t.steerReceipt;
+      log(t, "已明确将未确认的引导排入后续轮次");
+      advanceFollowup(t);
+      break;
+    }
     case "session.enqueue": {
       check(!["accepted", "archived"].includes(t.status), "任务已经验收");
       const text = string(p.text, "排队消息");
@@ -964,6 +999,7 @@ export function runCommand(state, op, p, requireExecution, models) {
         t.status !== "running" || queue[index].sendingEpoch !== t.epoch,
         "这条消息正在传给当前轮次",
       );
+      check(op === "session.recall" || !queue[index].steerUncertain, "请先决定是否重新排队这条引导");
       if (op === "session.move") {
         check(p.delta === -1 || p.delta === 1, "移动方向无效");
         const target = index + p.delta;
@@ -976,10 +1012,11 @@ export function runCommand(state, op, p, requireExecution, models) {
             "请先继续会话或答复当前问题",
           );
         const [item] = queue.splice(index, 1);
+        if (op === "session.recall" && t.steerReceipt?.id === item.id) delete t.steerReceipt;
         if (op === "session.jump") {
           if (t.status === "running") {
             if (item.modelSelection || t.modelSelection) queue.unshift(item);
-            else prioritizeFollowup(t, item);
+            else prioritizeFollowup(t, item, false);
             break;
           }
           applyTurnModel(t, item);
@@ -1024,6 +1061,7 @@ export function runCommand(state, op, p, requireExecution, models) {
     }
     case "task.pause":
       check(["queued", "running"].includes(t.status), "当前不能暂停");
+      suspendSteering(t);
       t.epoch++;
       t.status = "paused";
       log(t, "已暂停，可从已保存的上下文重新执行");
@@ -1098,6 +1136,7 @@ export function runCommand(state, op, p, requireExecution, models) {
     }
     case "task.resume":
       check(["paused", "failed"].includes(t.status), "当前不能继续");
+      suspendSteering(t);
       if (t.question?.kind === "handoff") {
         t.status = "waiting";
         log(t, "继续等待本人确认");

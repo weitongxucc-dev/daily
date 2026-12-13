@@ -225,3 +225,16 @@
 #copyEditor:focus { outline:1px solid var(--accent); }
 #copyEditor p { white-space:pre-wrap; }
 #copyEditor [contenteditable=false] { background:var(--soft); }
+
+.trace-line { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 9px; }
+.trace-line .trace-label { overflow-wrap:anywhere; }
+.trace-line .trace-open, .team-status > .trace-open, .team-finished > .trace-open { padding:0; color:var(--accent); }
+.trace-tools { margin-block:2px 4px; }
+:is(.team-status,.team-finished):has(> .trace-open) {
+  display:grid;
+  grid-template-columns:minmax(0, 1fr) auto;
+  align-items:start;
+  column-gap:8px;
+}
+:is(.team-status,.team-finished):has(> .trace-open) > :not(details,.trace-open) { grid-column:1/-1; }
+:is(.team-status,.team-finished) > .trace-open { margin-top:3px; }

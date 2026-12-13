@@ -86,7 +86,7 @@ export function paintLiveReplies(rows, preview) {
     prior.text = text;
     element.toggleAttribute("data-has-text", Boolean(text));
     phase.set(element, prior);
-    const label = element.closest(".live-reply,.team-step,.chat-run")?.querySelector(".trace-label");
+    const label = element.closest(".live-reply,.team-step,.chat-run")?.querySelector("[data-trace-stream-label]");
     if (label && text) label.textContent = "正在回复";
   }
   for (const [pane, view] of panes) restoreReading(pane, view);

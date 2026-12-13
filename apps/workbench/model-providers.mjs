@@ -84,9 +84,12 @@ async function send(provider, key, path, { signal, timeout = 12000, body, list =
 const receiptFor = (value, key) => {
   const actual = value?.model;
   const cache = value?.usage?.prompt_tokens_details?.cached_tokens ?? value?.usage?.prompt_cache_hit_tokens;
+  const cacheWrite = value?.usage?.prompt_tokens_details?.cache_creation_input_tokens ??
+    value?.usage?.cache_creation_input_tokens;
   return { actualModel: safeModel(actual) && !actual.includes(key) ? actual : null,
     input: usageCount(value?.usage?.prompt_tokens), output: usageCount(value?.usage?.completion_tokens),
-    ...(usageCount(cache) !== null && { cacheRead: cache }) };
+    ...(usageCount(cache) !== null && { cacheRead: cache }),
+    ...(usageCount(cacheWrite) !== null && { cacheWrite }) };
 };
 
 async function readChatStream(body, key, onText, onReceipt) {
@@ -245,6 +248,7 @@ export function modelProviders({ folder, state, change, devices, canExecute, uns
     // Decrypting is asynchronous. Check current authorization again before sending.
     const current = resolve(space, binding);
     signal.throwIfAborted();
+    callbacks?.onRequest?.();
     const receipt = await chat(current, key, binding.modelId, prompt, binding.effort, signal, false, callbacks);
     signal.throwIfAborted();
     resolve(space, binding);

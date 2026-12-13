@@ -6,7 +6,8 @@ import net from "node:net";
 import defaults from "./local-defaults.cjs";
 import { recoverNetworkJobs, spaceNetwork } from "./space-network.mjs";
 import { bridgeCommand } from "./bridges.mjs";
-import { augmentTask, invokeTool, manageTool } from "./toolbox.mjs";
+import { finishTrace, recoverTrace, traceEvent, traceFirstText, tracePoint, traceResponseCount, traceReviewWrite, traceTaskChange } from "./task-trace.mjs";
+import { augmentTask, invokeTool, manageTool, taskTools, toolResultSummary } from "./toolbox.mjs";
 import { callReviewTool, connectorCommand, useConnector } from "./mcp-http.mjs";
 import { clientCopy, copyPage, deliverFinal, manageClientLink, recordDecision } from "./client-receipts.mjs";
 import { allowSiteVersion, siteListener } from "./site-listener.mjs";
@@ -34,7 +35,7 @@ import {
   initial,
   runCommand,
   complete,
-  conversationReply,
+  conversationReply, suspendSteering,
   advanceFollowup,
   log,
   find,
@@ -149,6 +150,20 @@ function change(fn) {
   for (const s of next.spaces) {
     advanceTeams(s, makeTask);
     synchronizePrivacy(s);
+    const prior = state.spaces.find(space => space.id === s.id);
+    const previous = new Map(prior?.tasks.map(task => [task.id, task]));
+    const revoked = new Set(s.channels.flatMap(room => room.messages)
+      .filter(message => message.teamRun?.status === "revoked").map(message => message.id));
+    for (const task of s.tasks) traceTaskChange(task, previous.get(task.id), revoked.has(task.teamOrigin));
+    const writes = (s.items || []).flatMap(item => item.reviewWrites || []);
+    if (writes.length) {
+      const earlier = new Map(prior?.items?.flatMap(item => item.reviewWrites || []).map(write => [write.id, write.status]));
+      for (const write of writes) {
+        if (earlier.get(write.id) === write.status) continue;
+        const task = s.tasks.find(task => task.id === write.run);
+        if (task) traceReviewWrite(task, write, write.status);
+      }
+    }
   }
   persist(next);
   return result;
@@ -239,7 +254,41 @@ async function run(sid, tid, pendingItem, reviewId) {
     const permitted = effectiveFieldActions(s, t);
     t.collectionAllowed = !t.privateOwner && !t.comparisonOf && permitted.includes("collect");
     t.graphProposalsAllowed = !t.privateOwner && !t.comparisonOf && permitted.includes("propose");
-    if (!t.modelSelection && !t.diagnostic && !originalsOnly && !t.writing && !annotation) await augmentTask(t, controller.signal);
+    async function withTool(label, details, invoke, describe) {
+      controller.signal.throwIfAborted();
+      let step;
+      finishRun(sid, tid, epoch, (_, current) => { step = traceEvent(current, "tool", label, details); });
+      controller.signal.throwIfAborted();
+      if (!step) throw Error("本轮执行已结束");
+      try {
+        const result = await invoke();
+        controller.signal.throwIfAborted();
+        finishRun(sid, tid, epoch, (_, current) => {
+          finishTrace(current, step, "completed", { result: describe?.(result) || "已收到工具结果并用于本轮输入" });
+        });
+        return result;
+      } catch (error) {
+        finishRun(sid, tid, epoch, (_, current) => {
+          finishTrace(current, step, controller.signal.aborted ? "canceled" : "failed",
+            { result: "工具结果未用于本轮" });
+        });
+        throw error;
+      }
+    }
+    if (!t.diagnostic && !originalsOnly && !t.writing && !annotation) {
+      await augmentTask(t, controller.signal, (tool, invoke) => {
+        const allowed = () => taskTools(find(state.spaces, sid), t.assistant).includes(tool.id);
+        if (!allowed()) throw Error("资料工具授权已撤回");
+        return withTool("宿主预读 · " + tool.name, {
+          tool: tool.method, summary: "宿主使用本轮已授权的附件文本，先读取再发送给执行引擎。",
+          ...(t.inputs.length === 1 && { docId: t.inputs[0].id }),
+        }, async () => {
+          const result = await invoke();
+          if (!allowed()) throw Error("资料工具授权已撤回");
+          return result;
+        }, result => toolResultSummary(tool.id, result));
+      });
+    }
     const evidenceBot = s.assistants.some((a) => a.id === t.assistant && a.marketRole === "fde-evidence");
     if ((originalsOnly || loop || evidenceBot || t.delegatedItem) && t.engine !== "local")
       await hydrateEvidenceInputs(folder, s, t, controller.signal);
@@ -280,8 +329,13 @@ async function run(sid, tid, pendingItem, reviewId) {
     const freshDirectory = restricted ? mkdtempSync(join(tmpdir(), "daily-reauthorized-")) : null;
     if (restricted) t.repository = null;
     // Ephemeral preview for local readers only. Durable state contains final deliveries only.
-    let previewTimer, firstTextAt, partial = "";
+    let previewTimer, firstTextAt, modelTraceId, observedText = false, partial = "";
     function onText(chunk, reset) {
+      if (!observedText && modelTraceId && !controller.signal.aborted && chunk?.trim()) {
+        observedText = true;
+        const received = new Date().toISOString();
+        finishRun(sid, tid, epoch, (_, current) => traceFirstText(current, modelTraceId, received));
+      }
       if (controller.signal.aborted || t.writing || annotation || originalsOnly || t.diagnostic || t.fde || t.delegatedItem || t.revokedInputs?.length) return;
       if (reset) { partial = ""; firstTextAt = undefined; }
       if (partial.length < 200000) partial += chunk;
@@ -296,6 +350,22 @@ async function run(sid, tid, pendingItem, reviewId) {
           res.write("event: answer\ndata: update\n\n");
       }, 90);
     }
+    const nativeTools = new Map();
+    function onTool(call) {
+      if (controller.signal.aborted) return;
+      finishRun(sid, tid, epoch, (_, current) => {
+        const known = nativeTools.get(call.id);
+        if (call.phase === "started" && !known) {
+          nativeTools.set(call.id, traceEvent(current, "tool", "引擎请求 · 已授权只读工具", {
+            tool: call.name, parentId: modelTraceId,
+          }));
+        } else if (known && call.phase !== "started") {
+          finishTrace(current, known, call.phase, {
+            result: call.phase === "completed" ? "引擎收到工具结果" : "工具未返回可用结果",
+          });
+        }
+      });
+    }
     let body, actualModel, budgetStopped = false,
       measured = false,
       engineCompleted = false;
@@ -303,16 +373,33 @@ async function run(sid, tid, pendingItem, reviewId) {
     function metering(f) {
       return change((next) => f(find(find(next.spaces, sid).tasks, tid)));
     }
-    try {
-      if (t.engine !== "local") {
-        metering((current) => startMeasurement(current, rates));
+    function onRequest() {
+      if (measured || t.engine === "local") return;
+      finishRun(sid, tid, epoch, (_, current) => {
+        startMeasurement(current, rates);
         measured = true;
-      }
+        const retry = current.trace?.findLast(row => row.epoch === epoch && row.kind === "wait" && row.parentId);
+        modelTraceId = traceEvent(current, "model", t.modelSelection ? "模型请求" : "引擎开始本轮", {
+          metered: true,
+          summary: (t.modelBinding ? "本机宿主 → 已选供应商" :
+            t.modelSelection || t.diagnostic ? "本机宿主 → 已选模型服务" : "本机宿主 → 本机引擎") +
+            (t.teamOrigin ? "。仅使用分工授权的资料及上游交稿，不能访问工作区或图谱。" :
+             annotation ? "。仅使用这条批注获准的内容。" :
+             originalsOnly ? "。仅核对本轮授权的原件，不开放工作区和图谱。" :
+             t.modelBinding ? "。按本轮授权发送内容，模型无本机工具权限。" :
+             "。已实际调用的授权工具在下方记录。"),
+          ...(retry && { parentId: retry.parentId }),
+          ...(t.modelBinding && { providerId: t.modelBinding.providerId, providerGeneration: t.modelBinding.generation }),
+        });
+      });
+    }
+    try {
       if (t.diagnostic && budgetUsed(t) >= t.diagnostic.maxTokens)
         throw new DiagnosticBudgetStop("预算停止 · 本次审查累计 token 已用完或已预留。");
       if (annotation) annotationInput(find(state.spaces, sid), current);
       if (!originalsOnly && t.mcpBinding) {
-        const receipt = await callReviewTool(t, () => find(state.spaces, sid), controller.signal);
+        const receipt = await withTool("宿主预读 · 审查 MCP", { summary: "宿主按审查授权执行已注册的只读工具。" },
+          () => callReviewTool(t, () => find(state.spaces, sid), controller.signal));
         controller.signal.throwIfAborted();
         finishRun(sid, tid, epoch, (_, current) => {
           (current.mcpReceipts ??= []).push(receipt);
@@ -324,21 +411,27 @@ async function run(sid, tid, pendingItem, reviewId) {
         const record = receipt => {
           actualModel = receipt.actualModel;
           metering(current => updateMeasurement(current, epoch, {
-            model: actualModel || "", input: receipt.input, output: receipt.output, cacheRead: receipt.cacheRead,
+            model: actualModel || "", input: receipt.input, output: receipt.output,
+            cacheRead: receipt.cacheRead, cacheWrite: receipt.cacheWrite,
             fromResponse: Boolean(actualModel),
           }, rates));
         };
         const receipt = await providers.run(sid, t.modelBinding, promptFor(t, previous), controller.signal,
-          { onText, onReceipt: record });
+          { onText, onReceipt: record, onRequest });
         record(receipt);
+        // One successful direct completion, regardless of how many SSE deltas arrived.
+        finishRun(sid, tid, epoch, (_, current) => traceResponseCount(current, modelTraceId, 1));
         body = receipt.answer;
       } else body = t.diagnostic ? await runDiagnostic(t, previous, controller.signal,
-        (input) => metering((current) => reserveDiagnostic(current, epoch, input)),
+        (input) => {
+          metering(current => reserveDiagnostic(current, epoch, input));
+          onRequest();
+        },
         (reading) => metering((current) => {
           Object.assign(current.diagnosticRuns.find((r) => r.epoch === epoch), reading);
           updateMeasurement(current, epoch, { ...reading, fromResponse: true }, rates);
         })) : t.modelSelection ? await runSelectedModel(modelSelectionService, find(state.spaces, sid), t, {
-          previous, signal: controller.signal, onText,
+          previous, signal: controller.signal, onText, onRequest,
           measure: reading => metering(current => updateMeasurement(current, epoch, reading, rates)),
         }) : await execute(
         t,
@@ -350,14 +443,16 @@ async function run(sid, tid, pendingItem, reviewId) {
           controller.steer = steer;
           setImmediate(pump);
         },
-        (reading) =>
-          metering((current) =>
-            updateMeasurement(current, epoch, reading, rates),
-          ),
+        (reading) => metering(current => {
+          updateMeasurement(current, epoch, reading, rates);
+          traceResponseCount(current, modelTraceId, reading.responseCount);
+        }),
         t.delegatedItem || t.channelRole || restricted ? null : graphSnapshot(s),
-        onText,
+        onText, onRequest, onTool,
       );
       controller.signal.throwIfAborted();
+      if (!observedText && modelTraceId && typeof body === "string" && body.trim())
+        finishRun(sid, tid, epoch, (_, current) => traceFirstText(current, modelTraceId, new Date().toISOString()));
       if (originalsOnly && t.engine !== "local" && containsModelAction(readDelivery(body).body)) throw Error(originalReplyFailed);
       engineCompleted = true;
       controller.steer = null;
@@ -372,18 +467,13 @@ async function run(sid, tid, pendingItem, reviewId) {
     } finally {
       clearTimeout(previewTimer);
       delete controller.answer;
-      if (measured)
-        metering((current) =>
-          endMeasurement(
-            current,
-            epoch,
-            engineCompleted
-              ? "completed"
-              : budgetStopped || controller.signal.aborted
-                ? "interrupted"
-                : "failed",
-          ),
-        );
+      if (measured) metering(current => {
+        const interrupted = budgetStopped || controller.signal.aborted;
+        endMeasurement(current, epoch, engineCompleted ? "completed" : interrupted ? "interrupted" : "failed");
+        finishTrace(current, modelTraceId, engineCompleted ? "completed" : interrupted ? "paused" : "failed");
+        for (const id of nativeTools.values())
+          finishTrace(current, id, interrupted ? "paused" : "failed", { result: "未收到工具完成回执" });
+      });
       if (freshDirectory) rmSync(freshDirectory, { recursive: true, force: true, maxRetries: 3 });
       clearTimeout(flushTimer);
       flush();
@@ -391,7 +481,10 @@ async function run(sid, tid, pendingItem, reviewId) {
     if (!executionAvailable()) return;
     controller.signal.throwIfAborted();
     if (annotation) {
-      finishRun(sid, tid, epoch, (space, task) => finishAnnotation(space, task, body));
+      finishRun(sid, tid, epoch, (space, task) => {
+        finishAnnotation(space, task, body);
+        tracePoint(task, "output", "批注反馈已记录", { parentId: modelTraceId });
+      });
       return;
     }
     const usedModel = { model: t.modelBinding ? actualModel || "" : t.modelSelection?.modelId || t.model || "", effort: t.effort || "",
@@ -405,6 +498,7 @@ async function run(sid, tid, pendingItem, reviewId) {
       ? classified : { kind: "delivery", text: body };
     const issuedInputs = t.inputs;
     finishRun(sid, tid, epoch, (s, t) => {
+      suspendSteering(t);
       if (outcome.kind === "handoff") {
         requestHandoff(s, t, outcome.text);
         return;
@@ -431,6 +525,7 @@ async function run(sid, tid, pendingItem, reviewId) {
       if (!actionText && outcome.kind === "answer" && !t.teamOrigin) {
         conversationReply(s, t, outcome.text, "answer");
         t.status = "ready";
+        tracePoint(t, "output", "已在原消息回复", { parentId: modelTraceId });
         log(t, "已回复");
         advanceFollowup(t);
         return;
@@ -458,6 +553,7 @@ async function run(sid, tid, pendingItem, reviewId) {
         delivery.files,
       );
       complete(s, t, delivery.body, delivery.files, readings);
+      tracePoint(t, "output", "交付版本已保存", { docId: t.versions.at(-1), parentId: modelTraceId });
       Object.assign(find(s.docs, t.versions.at(-1)), { commit, runEpoch: epoch, ...usedModel,
         ...(delivery.primaryFile && { primaryFile: delivery.primaryFile }),
         ...(firstTextAt && { firstTextAt }),
@@ -488,7 +584,12 @@ async function run(sid, tid, pendingItem, reviewId) {
         catch { t.annotationStale = true; }
         notice = t.annotationStale ? "原文或授权已变化，批注未执行。" : "批注未收到可定位的反馈，可回原文重试。";
       }
+      suspendSteering(t);
       t.status = stopped ? "paused" : "failed";
+      tracePoint(t, "error", stopped ? "达到审查预算" : "本轮未完成", {
+        status: stopped ? "paused" : "failed",
+        result: stopped ? "已达到审查预算上限。" : failureNotice(e.message),
+      });
       if (stopped) t.budgetStop = notice;
       if (!t.delegatedItem && t.origin && !t.diagnostic) {
         if (t.conversationWork || t.teamOrigin) conversationReply(s, t, notice, "failed");
@@ -518,6 +619,11 @@ function executionAvailable() {
   }
   for (const runner of running.values()) runner.abort();
   return false;
+}
+function steeringEpoch(task) {
+  const runner = running.get(task.id);
+  return task.status === "running" && !task.teamOrigin && !task.annotationReview && !runner?.signal.aborted &&
+    !runner?.sending && typeof runner?.steer === "function" ? task.epoch : undefined;
 }
 function pump() {
   const canExecute = executionAvailable();
@@ -550,14 +656,20 @@ function pump() {
                   );
                   current.notes.push(row.text);
                   log(current, row.text, "user");
+                  current.steerReceipt = { epoch, id: row.id, status: "accepted" };
                   log(current, "Codex 已在同一轮接收补充要求");
+                  tracePoint(current, "control", "Codex 已接收本轮引导");
                 });
               },
-              () => {
+              (error) => {
                 update((current, row) => {
                   delete row.sendingEpoch;
                   delete row.steerEpoch;
-                  log(current, "本轮未接收插话，已保留在优先跟进队列");
+                  if (!error.rejectedByEngine) row.steerUncertain = true;
+                  current.steerReceipt = { epoch, id: row.id, status: row.steerUncertain ? "unknown" : "queued" };
+                  log(current, row.steerUncertain ? "本轮引导接收情况未知，等待你决定" :
+                    "引擎未接收引导，已排在下一轮");
+                  tracePoint(current, "control", row.steerUncertain ? "引导接收情况未知，等待确认" : "引擎未接收引导，已保留至队列");
                 });
               },
             )
@@ -610,6 +722,7 @@ function tick() {
 }
 const assets = new Map([
   ["/", ["index.html", "text/html"]],
+  ["/daily.svg", ["daily.svg", "image/svg+xml"]],
   ["/island.html", ["island.html", "text/html"]],
   ...[
     "island.js",
@@ -618,6 +731,9 @@ const assets = new Map([
     "session-study.js",
     "agent-turn.js",
     "chat-activity.js",
+    "chat-trace.js",
+    "trace-panel.js",
+    "trace-panel.css",
     "chat-scroll.js",
     "message-tools.js",
     "conversation.css",
@@ -701,6 +817,8 @@ const executionCommands = new Set([
   "task.note",
   "task.answer",
   "session.enqueue",
+  "session.steer",
+  "session.requeueSteer",
   "session.useTranscript",
   "session.jump",
   "item.dispatch",
@@ -857,7 +975,12 @@ function applyHostCommand(currentActor, op, params, requestId, guard) {
     validate() {},
     bind: (space, _actor, ref) => providers.bind(space, currentActor, ref),
   };
-  if (["task.resume", "task.revise", "session.enqueue", "session.jump", "session.useTranscript",
+  if (op === "session.steer") {
+    const task = find(find(state.spaces, params.space).tasks, params.id);
+    const epoch = steeringEpoch(task);
+    check(epoch !== undefined && epoch === params.expectedEpoch, "本轮暂不能接收引导，请改为排队发送");
+  }
+  if (["task.resume", "task.revise", "session.enqueue", "session.requeueSteer", "session.jump", "session.useTranscript",
     "session.holdQueue", "task.note", "task.answer", "task.handback", "team.retry", "annotation.resume"].includes(op)) {
     const space = find(state.spaces, params.space);
     const run = op === "team.retry" && space.channels.find(room => room.id === params.channel)
@@ -976,6 +1099,19 @@ function applyHostCommand(currentActor, op, params, requestId, guard) {
     ) {
       key = manageSpace(find(next.spaces, params.space), op, params);
     } else key = runCommand(next, op, params, () => license.requireExecution(), models);
+    const labels = {
+      "task.pause": "本人已停止本轮",
+      "session.recall": "已撤回排队消息",
+      "session.revokeAttachment": "已撤回附件访问",
+    };
+    const label = labels[op];
+    if (label) {
+      const task = find(find(next.spaces, params.space).tasks, params.id);
+      const stopped = op === "task.pause";
+      tracePoint(task, "control", label, {
+        epoch: stopped ? task.epoch - 1 : task.epoch, ...(stopped && { status: "paused" }),
+      });
+    }
     rememberRequest(next, requestId, signature, key);
     return key;
   });
@@ -1445,7 +1581,10 @@ async function handle(req, res, paired = false) {
             ...shared,
             modelCatalog: projectModelCatalog(modelSelectionService ? modelSelectionService.catalog(s, actor) : providers.catalog(s, actor)),
             network: network.overview(s, actor),
-            ...(paired ? { tasks: shared.tasks.map(sessionReferenceForPeer) } : {}),
+            tasks: shared.tasks.map(task => ({
+              ...(paired ? sessionReferenceForPeer(task) : task),
+              ...(actor.role !== "viewer" && { steerEpoch: steeringEpoch(task) }),
+            })),
             connectors: actor.local ? s.connectors || [] : [],
             docs: libraryCatalog(s),
             publications: (s.publications || [])
@@ -1668,6 +1807,8 @@ export async function startHost({ publicKey, clock, models } = {}) {
         if (t.chatAttachments === undefined && !t.delegatedItem && chatOrigins.get(t.id) === t.origin && t.origin)
           t.chatAttachments = true;
         recoverMeasurements(t);
+        recoverTrace(t);
+        suspendSteering(t);
         if (t.status === "running") {
           t.status = "paused";
           t.epoch++;
