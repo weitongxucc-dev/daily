@@ -1,6 +1,7 @@
 const { randomUUID } = require("node:crypto");
 const { WebContentsView, screen } = require("electron");
 const { matchesDesktopSender } = require("./desktop-ipc.cjs");
+const { createWebReadTask, viewportText } = require("./web-read-task.cjs");
 
 const maxTabs = 8;
 const maxText = 4000;
@@ -81,6 +82,27 @@ exports.installWebPane = function(win, origin, ipc) {
   const active = () => tabs.get(activeId);
   const present = tab => tabs.get(tab.id) === tab && !tab.page.isDestroyed();
   const loading = tab => tab.loading || tab.page.isLoadingMainFrame();
+  const readTask = createWebReadTask({
+    select(ids) {
+      if (!ids.includes(activeId)) throw Error("请在选中的网页标签上申请读取。");
+      return ids.map(id => {
+        const tab = tabs.get(id);
+        const page = tab && present(tab) && !loading(tab) && !tab.error && tab.viewport &&
+          peerPage(tab.page.getURL(), tab.privateDocument ? "" : tab.page.getTitle());
+        if (!page?.shareable || tab.privateDocument) throw Error("请先打开两页可分享的非登录网页。");
+        return { id, tab, url: page.url, title: page.title, navigation: tab.navigation, viewport: tab.viewport };
+      });
+    },
+    validate(targets) {
+      if (!targets.some(row => row.id === activeId) || targets.some(row => !present(row.tab) || loading(row.tab) ||
+          row.tab.error || row.tab.navigation !== row.navigation || row.tab.viewport !== row.viewport ||
+          row.tab.page.getURL() !== row.url)) throw Error("网页已变化。");
+    },
+    collect(target) {
+      return target.tab.page.executeJavaScriptInIsolatedWorld(worldId, [{ code: "(" + viewportText.toString() + ")()" }], false);
+    },
+    changed: publish,
+  });
 
   function info(tab) {
     const busy = loading(tab);
@@ -94,6 +116,7 @@ exports.installWebPane = function(win, origin, ipc) {
     const selected = tab && present(tab) ? info(tab) : { url: "", loading: false, error: false };
     host.send(channel, {
       tabs: [...tabs.values()].filter(present).map(info),
+      readTask: readTask.snapshot(),
       activeId, url: selected.url, loading: selected.loading, error: selected.error,
       back: tab && present(tab) ? tab.page.navigationHistory.canGoBack() : false,
       forward: tab && present(tab) ? tab.page.navigationHistory.canGoForward() : false,
@@ -102,7 +125,12 @@ exports.installWebPane = function(win, origin, ipc) {
   function applyLayout(tab) {
     if (!tab || !present(tab)) return;
     const visible = Boolean(bounds && tab.id === activeId);
-    if (visible) tab.view.setBounds(bounds);
+    if (visible) {
+      tab.view.setBounds(bounds);
+      const viewport = bounds.width + "x" + bounds.height;
+      if (tab.viewport && tab.viewport !== viewport) readTask.invalidate("网页视口大小已经变化。");
+      tab.viewport = viewport;
+    }
     tab.view.setVisible(visible);
   }
   function activate(id) {
@@ -110,6 +138,7 @@ exports.installWebPane = function(win, origin, ipc) {
       const old = active();
       activeId = id;
       activeRevision++;
+      readTask.invalidate();
       applyLayout(old);
       applyLayout(active());
     }
@@ -126,6 +155,7 @@ exports.installWebPane = function(win, origin, ipc) {
     activeRevision++;
     bounds = null;
     layoutRevision++;
+    readTask.invalidate();
     for (const tab of tabs.values()) retire(tab);
     publish();
   }
@@ -134,6 +164,7 @@ exports.installWebPane = function(win, origin, ipc) {
     const tab = tabs.get(id);
     if (!tab) return;
     if (activeId === id) activate(ids[ids.indexOf(id) + 1] || ids[ids.indexOf(id) - 1] || "");
+    if (readTask.snapshot()?.targets.some(row => row.id === id)) readTask.invalidate();
     retire(tab);
     publish();
   }
@@ -163,6 +194,10 @@ exports.installWebPane = function(win, origin, ipc) {
       height: Math.min(bounds.height, size[1] - bounds.y) };
   }
 
+  function navigated(tab) {
+    tab.navigation++;
+    if (readTask.snapshot()?.targets.some(row => row.id === tab.id)) readTask.invalidate();
+  }
   function create() {
     if (tabs.size >= maxTabs) throw Error("已打开 8 个网页标签，请先关闭一个。");
     const id = randomUUID();
@@ -190,7 +225,7 @@ exports.installWebPane = function(win, origin, ipc) {
       if (httpsAddress(data.url)) return;
       event.preventDefault();
       if (data.isMainFrame && present(tab)) {
-        tab.navigation++;
+        navigated(tab);
         tab.error = true;
         publish();
       }
@@ -199,7 +234,7 @@ exports.installWebPane = function(win, origin, ipc) {
     page.on("did-start-navigation", (event, details, inPlace, main) => {
       const data = navigationDetails(event, details, inPlace, main);
       if (!present(tab)) return;
-      tab.navigation++;
+      navigated(tab);
       if (!data.isMainFrame) return;
       if (!data.isSameDocument) {
         tab.pendingUrl = data.url || "";
@@ -213,22 +248,22 @@ exports.installWebPane = function(win, origin, ipc) {
     page.on("did-redirect-navigation", (event, details, inPlace, main) => {
       const data = navigationDetails(event, details, inPlace, main);
       if (!present(tab)) return;
-      tab.navigation++;
+      navigated(tab);
       if (!data.isMainFrame) return;
       tab.pendingUrl = data.url || "";
       tab.privateDocument ||= privateAddress(data.url);
       publish();
     });
-    page.on("did-frame-navigate", () => { tab.navigation++; });
+    page.on("did-frame-navigate", () => { navigated(tab); });
     page.on("did-navigate", () => {
-      tab.navigation++;
+      navigated(tab);
       tab.pendingUrl = "";
       publish();
     });
     page.on("did-navigate-in-page", (event, details, main) => {
       const data = navigationDetails(event, details, true, main);
       if (!present(tab)) return;
-      tab.navigation++;
+      navigated(tab);
       if (!data.isMainFrame) return;
       tab.pendingUrl = "";
       tab.privateDocument ||= privateAddress(data.url);
@@ -245,14 +280,14 @@ exports.installWebPane = function(win, origin, ipc) {
     page.on("did-fail-load", (_event, code, _description, url, main) => {
       if (!present(tab) || !main || code === -3) return;
       if (tab.opening && tab.pendingUrl && url !== tab.pendingUrl) return;
-      tab.navigation++;
+      navigated(tab);
       tab.loading = false;
       tab.error = true;
       tab.pendingUrl = "";
       publish();
     });
     page.on("render-process-gone", () => {
-      tab.navigation++;
+      navigated(tab);
       tab.opening = 0;
       tab.loading = false;
       tab.error = true;
@@ -266,7 +301,7 @@ exports.installWebPane = function(win, origin, ipc) {
   }
 
   function open(tab, url) {
-    tab.navigation++;
+    navigated(tab);
     const token = ++tab.openingSequence;
     tab.opening = token;
     tab.loading = true;
@@ -291,7 +326,7 @@ exports.installWebPane = function(win, origin, ipc) {
     if (action === "back" && !history.canGoBack()) return;
     if (action === "forward" && !history.canGoForward()) return;
     if (action === "reload" && tab.error && tab.requestedUrl) return open(tab, tab.requestedUrl);
-    tab.navigation++;
+    navigated(tab);
     tab.loading = true;
     tab.error = false;
     publish();
@@ -375,6 +410,7 @@ exports.installWebPane = function(win, origin, ipc) {
         return publish();
       case "closeTab": return closeTab(data);
       case "capture": return capture(data);
+      case "readTask": return readTask.command(data);
       case "back":
       case "forward":
       case "reload":
