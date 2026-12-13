@@ -2,10 +2,12 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { rename } from "node:fs/promises";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { _electron, chromium } from "playwright-core";
 import { initial } from "../model.mjs";
@@ -36,13 +38,23 @@ const choiceA = { providerId: atlasA.providerId, engine: atlasA.engine, modelId:
   effort: "high", source: "provider" };
 const choiceB = { providerId: atlasB.providerId, engine: atlasB.engine, modelId: atlasB.modelId };
 let settings = { rows: [], spaceId: space.id };
-function configure(changes) {
+async function configure(changes) {
   settings = { ...settings, ...changes };
   const scratch = join(folder, "catalog-next.json");
   writeFileSync(scratch, JSON.stringify(settings));
-  renameSync(scratch, join(folder, "catalog-fixture.json"));
+  const path = join(folder, "catalog-fixture.json");
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await rename(scratch, path);
+      return;
+    } catch (error) {
+      if (attempt === 10 || !["EPERM", "EBUSY", "EACCES"].includes(error.code)) throw error;
+      // Windows can briefly hold the file open while the fixture reads it.
+      await delay(25);
+    }
+  }
 }
-configure({});
+await configure({});
 const tls = await fixtureTLS(root);
 const reserve = net.createServer();
 reserve.listen(0, "127.0.0.1");
@@ -147,7 +159,7 @@ const taskFor = id => until(async () => (await snapshot()).tasks.find(row => row
 const rowPicker = id => dialog().locator('[data-participant="' + id + '"] .model-picker-trigger');
 let member, group, earlier = {};
 try {
-  if (onlyScience) configure({ rows });
+  if (onlyScience) await configure({ rows });
   await start();
   await launch();
   if (!onlyScience) {
@@ -161,7 +173,7 @@ try {
     await page.keyboard.press("Escape");
 
     stage = "助手默认模型与键盘选择";
-    configure({ rows });
+    await configure({ rows });
     await page.reload();
     await page.locator('#rail [data-id="members"]').click();
     await page.locator('#side [data-act="market.assistant"][data-id="' + writer.id + '"]').first().click();
@@ -191,7 +203,7 @@ try {
     assert.doesNotMatch(await composerPicker().innerText(), /示例乙/);
     await room(privateWriter);
     assert.match(await composerPicker().innerText(), /示例乙/);
-    configure({ hold: true });
+    await configure({ hold: true });
     const initialText = "请写一封测试活动通知。";
     await draft().fill(initialText);
     const posted = requestFor("message.post");
@@ -224,7 +236,7 @@ try {
     await app.close();
     app = undefined;
     await stop();
-    configure({ hold: false });
+    await configure({ hold: false });
     await start();
     await launch();
     await room(privateWriter);
@@ -246,7 +258,7 @@ try {
     await byName(main(), "提交补充").click();
     const pendingRevoke = await until(async () => (await taskFor(initialMessage.id)).followups[0], Boolean);
     assert.deepEqual(pendingRevoke.modelSelection, choiceB);
-    configure({ disabled: [atlasB.providerId] });
+    await configure({ disabled: [atlasB.providerId] });
     await byName(main(), "恢复队列").click();
     await until(() => taskFor(initialMessage.id), entry => entry.status === "failed");
     assert.equal(calls().length, consumed.length);
@@ -269,7 +281,7 @@ try {
     await composerPicker().click();
     await byName(popup(), "恢复助手默认").click();
     assert.match(await composerPicker().innerText(), /示例甲/);
-    configure({ disabled: [] });
+    await configure({ disabled: [] });
 
     stage = "同一私信内的两个独立话题";
     const topicA = await cmd("message.send", { channel: privateWriter, text: "话题甲的原消息。" });
@@ -342,7 +354,7 @@ try {
     await select(rowPicker(writer.id), atlasA.providerName);
     await select(rowPicker(research.id), atlasB.providerName);
     await shot("05-group-models");
-    configure({ fail: [atlasB.providerId] });
+    await configure({ fail: [atlasB.providerId] });
     const confirmation = requestFor("team.confirm");
     await byName(dialog(), "发送并开始协作").click();
     assert.deepEqual((await confirmation).postDataJSON().params.modelSelections,
@@ -355,7 +367,7 @@ try {
     assert.deepEqual(partial.steps.map(item => item.modelSelection.providerId), [atlasA.providerId, atlasB.providerId]);
     assert.ok(partial.steps.some(item => item.status === "failed"));
     await shot("06-partial-failure");
-    configure({ fail: [] });
+    await configure({ fail: [] });
     await progress().getByRole("button", { name: "重试" + research.name }).click();
     await until(getRun, run => run.status === "completed");
     assert.deepEqual(calls().filter(entry => entry.origin === issued.id && entry.assistant === research.id)
@@ -374,7 +386,7 @@ try {
 
   stage = "《科学的春天》按助手流式显示、停止和批注";
   async function writingRun(text) {
-    configure({ streamPhase: 1 });
+    await configure({ streamPhase: 1 });
     await draft().fill(text);
     await byName(main(), "安排分工").click();
     for (const row of await dialog().locator("[data-participant]").all()) await row.locator("[name=join]").check();
@@ -402,11 +414,11 @@ try {
   const story = await writingRun("完成《科学的春天》，写作助手成文，研究助手核对观察。");
   await story.writing.locator(".trace-button").click();
   await story.writing.locator(".trace-log").getByText(/开始处理/).waitFor();
-  configure({ streamPhase: 2 });
+  await configure({ streamPhase: 2 });
   await story.writing.locator(".answer-stream").getByText("接着记录了一周的变化。", { exact: true }).waitFor();
   await story.reviewing.locator(".answer-stream").getByText("再区分观察事实与猜想。", { exact: true }).waitFor();
   await shot("07-science-streaming");
-  configure({ streamPhase: 3 });
+  await configure({ streamPhase: 3 });
   const summary = await until(async () => (await snapshot()).channels.find(row => row.id === group)
     .messages.find(row => row.teamSummary && row.reply === story.origin.id), Boolean);
   const report = main().locator("#msg-" + summary.id);
@@ -424,7 +436,7 @@ try {
   await notes.getByText("把观察和猜想分开写。", { exact: true }).waitFor();
   assert.equal(await page.locator("dialog[open]").count(), 0);
   await shot("08-science-annotation");
-  configure({ streamPhase: undefined });
+  await configure({ streamPhase: undefined });
 
   stage = "配对降权";
   const invite = await json("/api/pairing", { space: space.id, member });
