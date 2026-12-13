@@ -77,6 +77,7 @@ test("pause requires explicit resume and starts a fresh complete read", async ()
 
 for (const [name, outcome, expectedState, message] of [
   ["login", { handoff: true }, "handoff", /检测到登录/],
+  ["private content", { private: true }, "failed", /可能含凭据/],
   ["limit", { limit: true }, "failed", /超过读取上限/],
   ["unreadable page", { text: "" }, "failed", /没有可读取/],
 ]) {

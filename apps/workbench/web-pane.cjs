@@ -11,7 +11,8 @@ const maxViewportPixels = 12_000_000;
 const worldId = 1001;
 const secretKey = /^(?:access|refresh|id|auth|oauth|session|security)?token$|^(?:auth|authorization|apikey|privatekey|password|passwd|pwd|secret|clientsecret|session|sessionid|sid|credential|signature|sig|assertion|samlresponse|oauthverifier|xamz\w+|xgoog\w+)$/i;
 const secretValue = /(?:\beyJ[\w-]+\.[\w-]+\.[\w-]+\b|\bsk[-_](?:live[-_])?[\w-]{12,}\b)/i;
-const urlInTitle = /https?:\/\/[^\s"'<>]+/gi;
+const inlineUrl = /https?:\/\/[^\s"'<>]+/gi;
+const inlineSecret = /\b(?:password|passwd|token|api[ -]?key|credential)\s*[:=]\s*\S+|\bbearer\s+[a-z0-9._~+/=-]{8,}/i;
 
 function httpsAddress(value) {
   if (typeof value !== "string") return null;
@@ -53,8 +54,8 @@ function peerPage(value, title = "") {
   const secret = isSensitive(address);
   const short = address.href.length <= maxUrl;
   const text = title.replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g, " ").trim();
-  const unsafeTitle = secretValue.test(text) || /\b(?:password|passwd|token|api[ -]?key|credential)\s*[:=]\s*\S+|\bbearer\s+[a-z0-9._~+/=-]{8,}/i.test(text) ||
-    [...text.matchAll(urlInTitle)].some(([value]) => {
+  const unsafeTitle = secretValue.test(text) || inlineSecret.test(text) ||
+    [...text.matchAll(inlineUrl)].some(([value]) => {
       const url = httpsAddress(value);
       return !url || isSensitive(url);
     });
@@ -98,8 +99,15 @@ exports.installWebPane = function(win, origin, ipc) {
           row.tab.error || row.tab.navigation !== row.navigation || row.tab.viewport !== row.viewport ||
           row.tab.page.getURL() !== row.url)) throw Error("网页已变化。");
     },
-    collect(target) {
-      return target.tab.page.executeJavaScriptInIsolatedWorld(worldId, [{ code: "(" + viewportText.toString() + ")()" }], false);
+    async collect(target) {
+      const result = await target.tab.page.executeJavaScriptInIsolatedWorld(worldId,
+        [{ code: "(" + viewportText.toString() + ")()" }], false);
+      if (result?.text && (secretValue.test(result.text) || inlineSecret.test(result.text) ||
+          [...result.text.matchAll(inlineUrl)].some(([value]) => {
+            const url = URL.parse(value);
+            return url && (url.username || url.password || isSensitive(url));
+          }))) return { private: true };
+      return result;
     },
     changed: publish,
   });

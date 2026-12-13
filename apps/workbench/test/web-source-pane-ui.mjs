@@ -51,7 +51,7 @@ try {
   page = await workbenchWindow(app, h.base);
   page.setDefaultTimeout(13000);
   if (!binary) {
-    for (const name of ["desk-shell.js", "web-source-pane.js", "web-source-pane.css"]) {
+    for (const name of ["desk-shell.js", "web-source-pane.js", "web-source-pane.css", "web-read-task-ui.js"]) {
       await page.route("**/" + name, route => route.fulfill({
         path: join(cwd, "public", name), contentType: name.endsWith(".css") ? "text/css" : "text/javascript",
       }));
