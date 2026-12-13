@@ -1,5 +1,7 @@
 # Daily 路线图与 GitHub Issue 全量复核
 
+> 2026-12-13 · [Windows 0.4.13 真实 DeepSeek 联验](acceptance/windows-live-group-document.md)覆盖 #91、#92、#93、#100、#101 的群内选模、双助手流式分工、汇总与右栏批注修订。后续保留 #70 真人试用，按第二轮安排继续。下列 12 月 12 日计划和数量保留为开工记录。
+
 > 2026-12-12 · [0.4.12 选段改写](acceptance/0412-selection.md)支持右栏 Markdown 正文选段、助手改写、逐条对照、接受和拒绝，以及保存私有修订稿。仅涉及个人和空间公开的 Markdown 正文，未覆盖封闭群、Office 或多人协同审阅。
 
 > 2026-12-12 · [0.4.11 实测写作和改稿](acceptance/0411-live-writing.md)覆盖私信实时排版、同稿转存、右栏编辑和指定副本续写。自动取稿只覆盖紧邻的普通私信正文。跨话题和多版本歧义仍需显式选稿。
@@ -70,7 +72,7 @@
 | --- | --- | --- | --- | --- |
 | [#91](https://github.com/weitongxucc-dev/daily/issues/91) | P0 | 收尾 | 右栏始终指向同一份文件 | 候选包已验同名文件、目录、源码与撤权。与 #93 一起核对真实助手收到的选段。 |
 | [#92](https://github.com/weitongxucc-dev/daily/issues/92) | P0 | 收尾 | 直接编辑正文，改稿可恢复 | 重启恢复、丢回执去重与版本冲突已在候选包验证。发布前保留原定稿与私人新稿回归。 |
-| [#93](https://github.com/weitongxucc-dev/daily/issues/93) | P0 | 收尾 | 多 Bot 按批注分工，逐条核对结果 | 本地模拟反馈已验。用真实服务确认两助手只收到各自获准的批注，另一条不发送。 |
+| [#93](https://github.com/weitongxucc-dev/daily/issues/93) | P0 | 收尾 | 多 Bot 按批注分工，逐条核对结果 | 双助手真实批注已验。保留选段授权、未分发及原件不变的回归。 |
 | [#70](https://github.com/weitongxucc-dev/daily/issues/70) | P0 | 并行试点 | 新用户独立完成日常任务和群协作的 Windows 试点 | [任务和离线记录页](../apps/workbench/tools/newcomer/README.md)可用。观察从首次回答到群分工和找回成稿，次周再访。 |
 | [#100](https://github.com/weitongxucc-dev/daily/issues/100) | P0 | 第一轮 | 接入第三方模型，管理可用范围 | 逐项验证连接、模型发现、实际回答和停用后拒绝调用。 |
 | [#101](https://github.com/weitongxucc-dev/daily/issues/101) | P0 | 第一轮 | 私信与群聊按助手选模 | 选模、恢复默认、发送后切换、跨话题隔离与双助手实际回执。 |

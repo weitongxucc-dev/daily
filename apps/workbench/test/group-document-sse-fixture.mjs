@@ -12,7 +12,7 @@ export const summaryText = "交付说明：两个小组的春天观察稿。";
 export const original = "# 科学的春天\n\n" + [first, second, privateLine, "> 观察比猜测可靠。",
   "| 季节 | 观察 |\n| :--- | ---: |\n| 春天 | 嫩叶 |"].join("\n\n");
 export const other = "# 科学的春天\n\n甲组独有的课前原文。";
-export const writeNote = "分别提议把「嫩芽长高了。」改为「嫩芽从泥土里探出了头。」、把「晴天写下观察。」改为「下午记下观察。」。需要两项独立的修改。";
+export const writeNote = "这是虚构作文的文字润色，作者已明确给定下列两句新文案，不作事实核查。分别提议把「嫩芽长高了。」改为「嫩芽从泥土里探出了头。」、把「晴天写下观察。」改为「下午记下观察。」。需要两项独立的修改。";
 export const researchNote = "核对数据依据。没有提供逐日测量记录，请返回 needs_confirmation，说明缺少的依据，保留原句。";
 export const withheld = "未授权的第三条意见，不能进入请求。";
 export const delivery = { delivery: summaryText, files: [{ path: pathA, text: other }, { path: pathB, text: original }] };
