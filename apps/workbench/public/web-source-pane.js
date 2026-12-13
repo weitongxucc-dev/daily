@@ -74,13 +74,16 @@ export function createWebSourcePane({ bridge, identity, context, reveal, esc }) 
   function rememberTopic() {
     syncScope();
     const view = context();
-    if (view?.thread && view.title) topic = { room: view.room, id: view.thread, label: view.title };
+    if (view?.thread && view.title) topic = { room: view.room, id: view.thread, label: view.title, showed: false };
   }
 
   function topicContext() {
     const view = context();
-    if (topic && (!view || view.room !== topic.room || (view.thread && view.thread !== topic.id) ||
-        !view.hasRoot(topic.id))) topic = undefined;
+    if (topic) {
+      if (!view || view.room !== topic.room || !view.hasRoot(topic.id) ||
+          (view.thread && view.thread !== topic.id) || (topic.showed && !view.thread)) topic = undefined;
+      else if (view.thread === topic.id) topic.showed = true;
+    }
     const key = JSON.stringify([view?.room, topic?.id || view?.thread]);
     if (key !== contextKey) {
       contextKey = key;

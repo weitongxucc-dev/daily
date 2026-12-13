@@ -338,7 +338,7 @@ export function createShell({
     );
   }
   function right(view) {
-    const active = picked(view);
+    const active = view === "chat" && messageView().thread ? "" : picked(view);
     const toggle = (key, label, glyph) =>
       '<button class="iconbtn ' +
       (active === key ? "on" : "") +
@@ -552,15 +552,17 @@ export function createShell({
         if (folded.has(id)) folded.delete(id);
         else folded.add(id);
         break;
-      case "desk.drawer":
-        if (id === "browser" && picked(view) !== "browser") webPane.rememberTopic();
+      case "desk.drawer": {
+        const paneVisible = !(view === "chat" && messageView().thread) && picked(view) === id;
+        if (id === "browser" && !paneVisible) webPane.rememberTopic();
         messageView().thread = null;
-        drawer.set(view, picked(view) === id ? "" : id);
+        drawer.set(view, paneVisible ? "" : id);
         document.body.classList.toggle(
           "inspectopen",
           !!picked(view) && innerWidth <= 1100,
         );
         break;
+      }
       case "desk.topic": {
         const [roomId, mid] = id.split(":");
         await run("room", roomId);
