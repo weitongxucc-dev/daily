@@ -3,6 +3,8 @@ if (process.isMainFrame) contextBridge.exposeInMainWorld("dailyDesktopKeys", {
   browse: (action,data) => ipcRenderer.invoke("daily:web-pane",action,data),
   onBrowser: callback => ipcRenderer.on("daily:web-pane",(_event,value)=>callback(value)),
   transcription: (action, value) => ipcRenderer.invoke("daily:transcription", action, value),
+  ...(process.platform === "win32" && { providerSettings: (action, value) =>
+    ipcRenderer.invoke("daily:provider-settings", action, value) }),
   windowShortcut: () => ipcRenderer.invoke("daily:window-shortcut"),
   onCapture: (callback) => ipcRenderer.on("daily:screen-frame", (_, bytes) => callback(bytes)),
 });

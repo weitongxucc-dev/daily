@@ -55,8 +55,12 @@ export function standaloneTitle(value) {
 // Retain source positions only for the reader. Match by position, not by text:
 // two identical paragraphs must remain independently selectable.
 export const sourcePositions = new WeakMap();
-export function markdownPreview(value, tableView, preserveBlock, trackSource = false) {
+export function markdownPreview(value, tableView, preserveBlock, trackSource = false, mapLine) {
   const article = el("article", undefined, "markdownPreview");
+  const appendBlock = (block, line) => {
+    mapLine?.(block, line);
+    article.append(block);
+  };
   const appendInline = (node, text, offset) => {
     const tokens = text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/g);
     for (const token of tokens) {
@@ -96,7 +100,7 @@ export function markdownPreview(value, tableView, preserveBlock, trackSource = f
         appendInline(p,row,offsets[paragraphStart+i]);
       });
     } else appendInline(p, paragraph.join("\n"));
-    article.append(p);
+    appendBlock(p, paragraphStart);
     paragraph = [];
   }
   const lines = value.split(/\r?\n/);
@@ -118,7 +122,7 @@ export function markdownPreview(value, tableView, preserveBlock, trackSource = f
         code = el("code");
         const pre = el("pre");
         pre.append(code);
-        article.append(pre);
+        appendBlock(pre, line);
       }
       continue;
     }
@@ -158,7 +162,7 @@ export function markdownPreview(value, tableView, preserveBlock, trackSource = f
         const wrap = el("div", undefined, "bubble-table");
         preserveBlock?.(wrap, lines.slice(tableStart, line + 1).join("\n"));
         wrap.append(table);
-        article.append(wrap);
+        appendBlock(wrap, tableStart);
         if (view.controls) article.insertAdjacentHTML("beforeend", view.controls);
         continue;
       }
@@ -170,11 +174,12 @@ export function markdownPreview(value, tableView, preserveBlock, trackSource = f
       const kind = item[1] ? "ul" : "ol";
       if (listKind !== kind) {
         block = el(kind);
-        article.append(block);
+        appendBlock(block, line);
         listKind = kind;
       }
       const li = el("li");
       appendInline(li, item[2]);
+      mapLine?.(li, line);
       block.append(li);
       continue;
     }
@@ -184,12 +189,12 @@ export function markdownPreview(value, tableView, preserveBlock, trackSource = f
       finishParagraph();
       const h = el("h" + Math.min(6, heading[1].length + 1));
       appendInline(h, heading[2]);
-      article.append(h);
+      appendBlock(h, line);
     } else if (/^>\s?/.test(text)) {
       finishParagraph();
       const quote = el("blockquote");
       appendInline(quote, text.replace(/^>\s?/, ""));
-      article.append(quote);
+      appendBlock(quote, line);
     } else if (!text.trim()) finishParagraph();
     else {
       if (!paragraph.length) paragraphStart = line;

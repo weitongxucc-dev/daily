@@ -117,6 +117,10 @@ try {
     assert.ok(doc, "资料库缺少 " + file.name);
     await results.getByRole("button", { name: file.name, exact: true }).click();
     await dialog.waitFor();
+    if (doc.blob && !baseline) {
+      assert.equal(await dialog.locator("#readerTitle").innerText(), file.name);
+      await dialog.locator(".reader-version").getByText("v" + (doc.revision || 1), { exact: true }).waitFor();
+    }
     const link = dialog.getByRole("link", { name: "下载原文件", exact: true });
     let preview;
     if (file.kind === "png") {

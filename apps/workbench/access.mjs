@@ -119,7 +119,7 @@ export function publicSpace(space, actor) {
       ? { ...rest, mailboxes: mailboxes[key] ? { [key]: mailboxes[key] } : {} }
       : rest;
   }
-  const { pollBoxes, itemViews = [], ...shared } = projection(space),
+  const { pollBoxes, modelProviders, itemViews = [], ...shared } = projection(space),
     now = Date.now();
   return {
     ...shared,

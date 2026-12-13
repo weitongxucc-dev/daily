@@ -1,10 +1,12 @@
 import { writingReview } from "./writing-review.js";
-import { editDraft } from "./draft-editor.js";
+import { editDraft, readerEditTarget } from "./draft-editor.js";
 import { mountUpload } from "./upload-reader.js";
-import { documentTitle, openFileReader } from "./document-reader.js";
+import { documentTitle, openFileReader, readerVersion } from "./document-reader.js";
+import { documentTarget } from "./document-target.js";
 import { messageTools } from "./message-tools.js";
 import { plainReceipt } from "./messages.js";
 import { chatActivity } from "./chat-activity.js";
+import { createChatModelPicker, modelDisplay, modelPickerScope, modelReceipt } from "./chat-model-picker.js";
 import { teamMembers } from "./team-members.js";
 import { createBotMotion } from "./bot-motion.js";
 import { appearance, portrait, portraitEditor } from "./bot-portrait.js";
@@ -124,6 +126,7 @@ const engineNames = {
   codex: "Codex",
   claude: "Claude Code",
   kimi: "Kimi Code",
+  openai: "第三方模型",
   local: "本地归档",
 };
 function initialPlace() {
@@ -292,11 +295,12 @@ async function load() {
 }
 async function cmd(op, p = {}) {
   const requestId = crypto.randomUUID();
+  const body = JSON.stringify({ op, params: { space: sid, ...p }, requestId });
   const send = () =>
     fetch("/api/command", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ op, params: { space: sid, ...p }, requestId }),
+      body,
     });
   let res;
   try {
@@ -493,6 +497,7 @@ function dayLabel(value) {
 function conversationLinks(m) {
   let links = (m.lookup || []).map((hit) => hit.doc ? button(esc(hit.label), "doc", hit.doc) :
     button(esc(hit.label), "mail.found", hit.channel + ":" + hit.id)).join("");
+  links += chatModelReceipt(m.modelSelections);
   if (m.emote === "image") {
     const image = doc(m.docs?.[0]);
     if (stickerImage(image)) links += button(stickerThumbnail(image, 80), "doc", image.id);
@@ -539,8 +544,33 @@ function emotePicker() {
     }).join("") || "<p>在聊天图片的消息操作里可以收藏表情。</p>"));
 }
 const activityUI = chatActivity({ esc, assistant, doc, button, drafts, writable: () => state.actorRole !== "viewer" });
+const modelCatalog = () => S().modelCatalog || state.modelCatalog || [];
+const chatModels = createChatModelPicker({
+  catalog: modelCatalog,
+  openSettings: async () => {
+    try {
+      if (state.localClient && state.actorRole === "owner" && window.dailyDesktopKeys?.providerSettings)
+        await operations.act("ops.providers");
+      else await operations.settings("模型供应商");
+    } catch (error) { toast(error.message); }
+  },
+});
+function modelContext(r, reply = "", session) {
+  if (!r || state.actorRole === "viewer") return;
+  const root = reply ? roomThreads(r).rootOf.get(reply) || reply : "";
+  const ids = session ? [session.assistant] : r.assistantId ? [r.assistantId] : r.team?.assistants || [];
+  return {
+    scope: modelPickerScope(messageReader(), S().id, r.id, root, session?.id),
+    label: session ? "仅当前工作会话 · 下一轮" : root ? "仅当前话题" : "仅当前对话",
+    bots: ids.map(assistant).filter(Boolean),
+  };
+}
+function chatModelReceipt(selections) {
+  return modelReceipt(modelCatalog(), selections, assistant).map(label =>
+    '<small class="model-picker-receipt">' + esc(label) + '</small>').join("");
+}
 const teamActions = teamPlans({getSpace:S,reader:messageReader,writable:()=>state.actorRole!=="viewer",
-  esc,button,modal,cmd,toast,locationLabel,trace:activityUI.trace});
+  esc,button,modal,cmd,toast,locationLabel,trace:activityUI.trace, stream:activityUI.stream, chatModels, modelContext, chatModelReceipt});
 function renderChatResult(m, delivery, place = "main") {
   const id = place === "main" ? m.id : "thread-" + m.id;
   if (!delivery) return bubble({ ...m, id }) + conversationLinks(m);
@@ -565,7 +595,9 @@ function renderChatResult(m, delivery, place = "main") {
   if (!run?.teamOrigin) return text + deliveryCard(delivery) + conversationLinks(m);
   if (m.teamSummary) {
     return '<div class="team-report">' + text + '<div class="team-controls">' +
-      button("打开完整汇总", "doc", delivery.id) + conversationLinks(m) + "</div></div>";
+      button("打开完整汇总", "doc", delivery.id) +
+      (place === "main" && m.reply ? button("回原话题", "thread", m.reply, "textbtn") : "") +
+      conversationLinks(m) + "</div></div>";
   }
   const excerpt = delivery.body.replace(/^#+\s*/, "").replace(/\s+/g, " ").trim();
   const label = excerpt.slice(0, 46) + (excerpt.length > 46 ? "…" : "");
@@ -727,7 +759,9 @@ function chatView() {
     head(
       r.name,
       r.team ? r.team.assistants.length + " 位助手 · " + (assistant(r.team.lead)?.name || "总控") + "负责汇总" :
-        a ? "私信 · " + (a.engine === "local" ? "本地归档" : engineNames[a.engine] || "助手") : "频道 · 直接发送给成员，@ 助手请它回答",
+        a ? a.engine === "local" ? "私信 · 本地归档" :
+          (a.modelSelection || modelCatalog().length ? "私信" : "私信 · " + (engineNames[a.engine] || "助手")) :
+          "频道 · 直接发送给成员，@ 助手请它回答",
       (r.team ? ib("members", "群成员", "crew-edit") : "") +
       (returnChannel ? button("返回原频道", "assistant-return", returnChannel.id, "textbtn") : "") +
         (v.unreadStart ? button("跳到未读", "jump", v.unreadStart, "textbtn") : "") +
@@ -800,6 +834,7 @@ function chatView() {
     ib("smile", "表情", "emoji-pick") +
     ib("image", "图片或视频", "mailUpload") +
     ib("plus", "引用资料", "attach") +
+    '<span id="messageModelPicker"></span>' +
     (!a && state.actorRole !== "viewer"
       ? button("@ 助手", "mention.start", "", "textbtn") + button("投票", "poll.create", "", "textbtn")
       : "") +
@@ -1168,6 +1203,7 @@ function sessionQueue(t) {
           '<li><p class="prose">' +
           esc(item.text) +
           "</p>" +
+          (item.modelSelection ? chatModelReceipt({ [t.assistant]: item.modelSelection }) : "") +
           (item.sourceMessage ? sessionSource(item.sourceMessage) : "") +
           '<div class="actions">' + actions(item, i) +
           "</div></li>",
@@ -1175,6 +1211,14 @@ function sessionQueue(t) {
       .join("") +
     "</ol></section>"
   );
+}
+function assistantEngineField(value) {
+  // A hosted route is selected separately. The assistant's legacy engine is used only without a model reference.
+  const options = Object.entries(engineNames).filter(([id]) => id !== "openai");
+  const legacy = select("执行引擎", "engine", discovery.engineOptions(options),
+    options.some(([id]) => id === value?.engine) ? value.engine : "codex");
+  return modelCatalog().length || value?.modelSelection
+    ? "<details><summary>未选模型时的本机引擎</summary>" + legacy + "</details>" : legacy;
 }
 function modelFields(engine, value = {}) {
   const options = [
@@ -1323,7 +1367,7 @@ function taskView() {
       t.title,
       assistant(t.assistant)?.name +
         " · " +
-        (t.model || engineNames[t.engine]) +
+        (t.modelSelection ? modelDisplay(modelCatalog(), t.modelSelection).label : t.model || engineNames[t.engine]) +
         (t.effort ? " · " + t.effort : ""),
       button("回原消息", "origin", t.id) +
         ib("settings", "会话操作", "session-menu", t.id),
@@ -1361,7 +1405,7 @@ function taskView() {
       esc(t.budgetStop) + "</p></div>" : "") +
     '<div class="actionrow">' +
     controls +
-    (!t.diagnostic && t.engine !== "local" && !["archived", "accepted"].includes(t.status)
+    (!t.diagnostic && !t.modelSelection && !modelCatalog().length && t.engine !== "local" && !["archived", "accepted"].includes(t.status)
       ? button("模型设置", "session-model", t.id)
       : "") +
     button("派生任务", "fork", t.id) +
@@ -1390,7 +1434,7 @@ function taskView() {
             ? "插入当前轮次，已结束则优先跟进"
             : "保留当前轮次，优先跟进"
           : "本轮结束后按顺序执行") +
-        '</small><button class="send" aria-label="提交补充"' +
+        '</small><span id="sessionModelPicker"></span><button class="send" aria-label="提交补充"' +
         (licenseUI.blocked() ? " disabled" : "") + ">" +
         icon("send") +
         "</button></div></form>"
@@ -1455,8 +1499,12 @@ function render() {
     same = render.last === key;
   render.last = key;
   if (answers?.length) answers = answers.filter(a=>S().tasks.some(t=>t.id===a.id && t.status==="running" && t.epoch===a.epoch && !t.revokedInputs?.length));
-  if (reading && (reading.context !== readerContext() || !doc(reading.id) || doc(reading.id).deletedAt))
-    closeReader(false);
+  if (reading) {
+    const visible = doc(reading.id);
+    if (reading.context !== readerContext() || !visible || visible.deletedAt ||
+        (reading.target && !currentReaderTarget(reading.target) && !readerPane.querySelector(".reader-draft-edit"))) closeReader(false);
+    else reading.view?.updateMetadata(visible, readerFinalVersion(visible));
+  }
   const shell = $("#shell");
   shell.dataset.place = tab;
   const panel = desk.picked(tab);
@@ -1509,6 +1557,11 @@ function render() {
     $("#inspect").append(section);
   }
   renderThreadDock();
+  chatModels.mount($("#messageModelPicker"), modelContext(room(), replyId));
+  if (task() && !task().diagnostic && !task().teamOrigin)
+    chatModels.mount($("#sessionModelPicker"),
+      modelContext(S().channels.find(channel => channel.id === task().channel), "", task()));
+  chatModels.finishRender();
   toolsUI.refresh();
   paintAnswers();
   bubbleObserver.disconnect();
@@ -1623,9 +1676,40 @@ function jump(id) {
 }
 // Keep the reader mounted outside the live-updating message and thread trees.
 const readerPane = $("#readerDock");
+const activeReaderKey = "daily.reader.active";
 let reading;
 function readerContext() {
-  return [sid, messageReader(), state.actorRole, tab, roomId, tid].join("|");
+  return [sid, messageReader(), state.actorRole, tab, roomId, tid, messageView().thread || ""].join("|");
+}
+function readerFinalVersion(d) {
+  const final = d.task ? S().docs.find(row => row.task === d.task && row.libraryFinal)?.libraryFinal : d.libraryFinal;
+  return final?.revision ?? null;
+}
+function currentReaderTarget(target) {
+  if (!target || reading?.target !== target || reading.context !== readerContext()) return null;
+  const live = doc(target.docId);
+  const next = live && !live.deletedAt && documentTarget(live, target.fileIndex);
+  return next && next.revision === target.revision && next.path === target.path ? next : null;
+}
+function restoreReader() {
+  let stored;
+  try { stored = JSON.parse(sessionStorage.getItem(activeReaderKey)); }
+  catch { sessionStorage.removeItem(activeReaderKey); }
+  if (!stored) return;
+  sessionStorage.removeItem(activeReaderKey);
+  const { actor, role, space, place, room: sourceRoom, task: sourceTask, thread, id, index, revision } = stored;
+  if (actor !== messageReader() || role !== state.actorRole || space !== S().id ||
+      place !== tab || sourceRoom !== roomId) return;
+  const visible = doc(id);
+  if (!visible || visible.deletedAt || documentTarget(visible, index)?.revision !== revision) return;
+  if (sourceTask) {
+    if (tab !== "tasks" || !findTask(sourceTask)) return;
+    tid = sourceTask;
+  }
+  if (thread && tab === "chat" && room().messages.some(m => m.id === thread && !m.withdrawn))
+    messageView().thread = thread;
+  if (sourceTask || messageView().thread) render();
+  openDoc(id, { fileIndex: index });
 }
 function preserveTimeline(change) {
   const list = $("#main .timeline");
@@ -1641,6 +1725,8 @@ function closeReader(restore = true) {
   if (!reading) return;
   const { trigger, threadTop } = reading;
   reading.writing?.reset();
+  readerPane.readerLifetime?.abort();
+  sessionStorage.removeItem(activeReaderKey);
   reading = null;
   preserveTimeline(() => {
     readerPane.hidden = true;
@@ -1653,44 +1739,119 @@ function closeReader(restore = true) {
   if (restore) (trigger?.isConnected ? trigger : $("#draft"))?.focus({preventScroll:true});
 }
 function editInReader(title, html, submit, label) {
+  $("#readerEditor")?.returnToReader(false);
   const original = readerPane.querySelector(".reader-scroll");
   const heading = $("#readerTitle");
   const priorTitle = heading.textContent;
+  const comments = $("#readerComments");
+  const commentDisabled = comments?.disabled;
+  if (comments) comments.disabled = true;
   const form = document.createElement("form");
   form.id = "readerEditor";
-  form.innerHTML = html + '<footer><button type="button" class="btn">取消</button>' +
-    '<button type="submit" class="btn primary">' + esc(label) + '</button></footer>';
+  form.innerHTML = html + '<footer><button type="button" class="btn">返回阅读</button>' +
+    (submit ? '<button type="submit" class="btn primary">' + esc(label) + '</button>' : "") + '</footer>';
   original.hidden = true;
   heading.textContent = title;
   readerPane.append(form);
-  form.querySelector("footer button").onclick = () => {
+  form.returnToReader = (focus = true) => {
     form.remove();
     original.hidden = false;
     heading.textContent = priorTitle;
-    original.querySelector('[data-act="reader.edit"]')?.focus({preventScroll:true});
+    if (comments) comments.disabled = commentDisabled;
+    if (focus && form.classList.contains("reader-draft-edit") && !currentReaderTarget(reading?.target)) {
+      if (reading?.target) openDoc(reading.id, { fileIndex: reading.target.fileIndex });
+      return;
+    }
+    if (focus) (form.classList.contains("reader-legacy-review")
+      ? comments : original.querySelector('[data-act="reader.edit"]'))?.focus({preventScroll:true});
   };
-  form.onsubmit = async e => {
+  form.querySelector("footer button").onclick = () => form.returnToReader();
+  if (submit) form.onsubmit = async e => {
     e.preventDefault();
     const send = form.querySelector("footer .primary");
+    const error = form.querySelector("[data-form-error]");
     if (send.disabled) return;
     send.disabled = true;
+    error.textContent = "";
     try { await submit(new FormData(form)); }
-    catch (err) { form.querySelector("[data-form-error]").textContent = err.message; }
-    finally { send.disabled = false; }
+    catch (err) { error.textContent = err.message; }
+    finally { send.disabled = form.querySelector(".draft-conflict")?.hidden === false; }
   };
+  return form;
 }
-function openDoc(id, recordingTask = "") {
+function openLegacyReaderReview(target) {
+  const opened = reading;
+  const present = (title, html, submit, label) => {
+    if (reading !== opened) return;
+    const returnOrReview = editInReader(title, html + (html.includes("data-form-error") ? "" :
+      '<p role="alert" data-form-error></p>'), submit, label);
+    returnOrReview.classList.add("reader-legacy-review");
+    returnOrReview.addEventListener("click", async event => {
+      const action = event.target.closest("[data-act]");
+      if (!action) return;
+      event.preventDefault();
+      event.stopPropagation();
+      try { await filePages.act(action.dataset.act, action.dataset.id, present); }
+      catch (error) { returnOrReview.querySelector("[data-form-error]").textContent = error.message; }
+    });
+    return returnOrReview;
+  };
+  return filePages.act("files.review", target.docId, present);
+}
+function openReaderDraft(target) {
+  const source = doc(target.docId);
+  if (!source || state.actorRole === "viewer" || !reading || reading.id !== target.docId ||
+      $("#readerEditor")) return;
+  const opened = reading, space = S().id, actorId = state.actorId;
+  const editable = readerEditTarget(source, target.fileIndex, actorId);
+  if (!editable || editable.path !== target.path) return toast("请重新打开选中的正文。");
+  target = { ...target, inPlace: editable.inPlace };
+  const name = target.path.split(/[\\/]/).at(-1) || source.title;
+  reading.writing?.cancel();
+  return editDraft({
+    modal: editInReader, esc, target, name, space, actorId,
+    async save(base, title, body, requestId) {
+      if (S().id !== space || actorId !== state.actorId || state.actorRole === "viewer" || reading !== opened)
+        throw Error("请使用当前身份重新打开资料。");
+      const params = { space, id: base.docId, fileIndex: base.fileIndex, path: base.path,
+        expectedRevision: base.revision, expectedInPlace: Boolean(base.inPlace), title, body };
+      let response;
+      try {
+        response = await fetch("/api/command", { method: "POST", headers: { "content-type": "application/json" },
+          body: JSON.stringify({ op: "doc.revise", params, requestId }) });
+      } catch {
+        throw Error("宿主未响应。草稿仍在此设备，可重新连接后再保存。");
+      }
+      const result = await response.json();
+      if (!response.ok) throw Object.assign(Error(result.error), { draftConflict: result.draftConflict });
+      return result.id;
+    },
+    async onSaved(id) {
+      try {
+        await load();
+        if (reading === opened && S().id === space && state.actorId === actorId) openDoc(id);
+      } catch {
+        toast("版本已保存。恢复连接后，可从资料库打开。");
+      }
+    },
+  });
+}
+function openDoc(id, options = "") {
+  const { recordingTask = "", fileIndex } = typeof options === "string" ? { recordingTask: options } : options;
   const d = doc(id);
   if (!d || d.deletedAt) return toast("资料不存在");
+  if (recordingTask && findTask(recordingTask)?.revokedInputs?.includes(id)) return toast("本会话已撤回录音授权");
   if ($("#dialog").open) $("#dialog").close();
-  const show = (title, html) => {
+  const show = (title, html, header = "") => {
     const trigger = document.activeElement;
     reading?.writing?.reset();
+    readerPane.readerLifetime?.abort();
+    sessionStorage.removeItem(activeReaderKey);
     reading = { id, context: readerContext(), threadTop: reading?.threadTop ?? $(".threadpane")?.scrollTop,
       trigger: readerPane.contains(trigger) ? reading?.trigger : trigger };
     preserveTimeline(() => {
       readerPane.classList.remove("df-focus");
-      readerPane.innerHTML = '<header><h2 id="readerTitle"></h2>' +
+      readerPane.innerHTML = '<header><h2 id="readerTitle"></h2>' + header +
         ib("close", "关闭预览", "reader.close") + '</header><div class="reader-scroll">' + html + '</div>';
       readerPane.querySelector("#readerTitle").textContent = title;
       readerPane.hidden = false;
@@ -1704,6 +1865,9 @@ function openDoc(id, recordingTask = "") {
   if (d.blob) {
     const src = "/media/" + encodeURIComponent(d.id),
       mime = d.blob.mime;
+    const format = ({docx:"Word 文档",xlsx:"Excel 工作簿",pdf:"PDF 文档",md:"Markdown",txt:"文本文件",
+      markdown:"Markdown",tsv:"表格文本",csv:"表格文本"})[d.title.split(".").pop().toLowerCase()] || mime;
+    const recordingSource = recordingTask && findTask(recordingTask);
     const tag = mime.startsWith("image/")
       ? "img"
       : mime.startsWith("audio/")
@@ -1725,13 +1889,7 @@ function openDoc(id, recordingTask = "") {
           : "";
     show(
       d.title,
-      "<small>" +
-        esc(({docx:"Word 文档",xlsx:"Excel 工作簿",pdf:"PDF 文档",md:"Markdown",txt:"文本文件",
-          markdown:"Markdown",tsv:"表格文本",csv:"表格文本"})[d.title.split(".").pop().toLowerCase()] || mime) +
-        " · " +
-        (d.blob.size / 1024).toFixed(1) +
-        " KiB</small>" +
-        (tag ? preview : '<div id="uploadPreview"></div>') +
+      (tag ? preview : '<div id="uploadPreview"></div>') +
         (tag === "audio" ? (d.original ? '<details><summary>时间戳转录 · ' +
           (d.original.source === "faster-whisper" ? "本地转写" : "手动转录") + ' v' + d.revision + '</summary><p class="prose">' +
           esc(d.original.entries.map((entry) => entry.stamp + (entry.endStamp ? " – " + entry.endStamp : "") +
@@ -1742,6 +1900,12 @@ function openDoc(id, recordingTask = "") {
         '<footer><a class="btn" href="' +
         src +
         '?download" download>下载原文件</a></footer>',
+      '<span class="docmeta reader-version">' + esc(readerVersion(d).label) + '</span>' +
+        '<button type="button" class="reader-tool" disabled title="此原件暂不支持评论">评论</button>' +
+        '<button type="button" class="reader-tool" data-act="reader.focus" aria-pressed="false">专注</button>' +
+        '<details class="reader-controls"><summary>更多</summary><div class="reader-more">' +
+        '<p class="docmeta">原件 · ' + esc(format) + " · " + (d.blob.size / 1024).toFixed(1) + " KiB</p>" +
+        (recordingSource ? button("打开来源会话", "files.source", recordingSource.id) : "") + "</div></details>",
     );
     if (!tag) void mountUpload(d, S().id, $("#uploadPreview"));
     return;
@@ -1765,9 +1929,8 @@ function openDoc(id, recordingTask = "") {
         (S().publications || []).filter(p => p.clientDelivery && p.versions.some(v => v.doc === d.id))
           .map(p => button("查看客户交付与签收 · v" + p.current, "pub-history", p.id)).join("") : "") +
       filePages.reviewControls(d) +
-      '<footer>' + (d.files?.length || (!d.task && !/\.(?:md|markdown)$/i.test(d.title))
-        ? '<a class="btn" href="/files/' + d.id + '" download>' +
-          (d.files?.length ? "下载交付说明" : "下载 Markdown") + "</a>" : "") +
+      '<footer>' + (d.files?.length
+        ? '<a class="btn" href="/files/' + d.id + '" download>下载交付说明</a>' : "") +
       (d.commit
         ? '<a class="btn" href="/bundles/' + d.id + '" download>下载 ZIP</a>'
         : "") +
@@ -1780,25 +1943,46 @@ function openDoc(id, recordingTask = "") {
         ? "<small>私信资料</small>"
         : button("本机发布", "publish", d.id)) +
       "</footer>";
-  if (d.files?.length || (d.task && !d.blob) || /\.(?:md|markdown)$/i.test(d.title))
-    return openFileReader(d, { show, meta, controls, canEdit: state.actorRole !== "viewer",
-      attachWriting:(pane,file,bom)=>{
+  const editableReader = d.files?.length || d.task || /\.(?:md|markdown|mdown)$/i.test(d.title);
+  const canEdit = Boolean(editableReader && state.actorRole !== "viewer");
+  const view = openFileReader(d, {
+      show, meta, controls, fileIndex, canEdit, space: S().id, actor: messageReader(), toast,
+      finalRevision: readerFinalVersion(d),
+      currentTarget: currentReaderTarget,
+      canComment: (_target, writing) => Boolean(writing?.onComment),
+      onComment: target => reading.writing?.onComment(target),
+      onTarget: target => {
+        const source = t && { task: t.id, channel: t.channel, message: t.origin };
+        reading.writing = undefined;
+        reading.target = target;
+        reading.document = { space: S().id, source, role: state.actorRole, canEdit };
+        sessionStorage.setItem(activeReaderKey, JSON.stringify({
+          actor: messageReader(), role: state.actorRole, space: S().id,
+          place: tab, room: roomId, task: tab === "tasks" ? tid : "", thread: messageView().thread,
+          id: target.docId, index: target.fileIndex, revision: target.revision,
+        }));
+        readerPane.dispatchEvent(new CustomEvent("daily:document-target", {
+          detail: { ...reading.document, target },
+        }));
+      },
+      attachWriting:(pane,file,bom,target,isMarkdown)=>{
         const actor = messageReader();
-        if (d.privateOwner && d.privateOwner !== actor) return;
-        const bots = S().assistants.filter(a=>a.engine !== "local" &&
-          S().channels.some(r=>r.assistantId===a.id && r.privateOwner===actor));
-        if (!bots.length) return;
-        return reading.writing = writingReview({pane,file,bom,bots,source:id,cmd,openDoc,toast,
+        const readOnly = state.actorRole === "viewer";
+        const personal = !d.privateOwner || d.privateOwner === actor;
+        const team = S().channels.find(r => d.privateOwner === "team:" + r.id && r.team?.members.includes(actor));
+        const legacyReview = file === null && ((!readOnly && personal) || d.comments?.length)
+          ? () => openLegacyReaderReview(target) : undefined;
+        if ((!personal && !team) || (readOnly && !legacyReview)) return;
+        const bots = readOnly ? [] : S().assistants.filter(a=>a.engine !== "local" &&
+          (team ? team.team.assistants.includes(a.id) : S().channels.some(r=>r.assistantId===a.id && r.privateOwner===actor)));
+        return reading.writing = writingReview({pane,file,bom,target,bots,source:target.docId,cmd,openDoc,toast,externalComment:true,
+          readOnly,legacyReview,canRewrite:canEdit && personal && isMarkdown && !!target.text && bots.length > 0,
           preferred:room()?.assistantId,task:findTask,doc});
       },
-      canQuote: tab === "chat" && !task() && room()?.assistantId && room().privateOwner === d.privateOwner &&
+      canQuote: editableReader && tab === "chat" && !task() && room()?.assistantId && room().privateOwner === d.privateOwner &&
         !messageView().thread && state.actorRole !== "viewer" });
-  show(d.title,
-    '<div class="docmeta">' + meta +
-    '</div><div id="documentPreview"></div><details><summary>Markdown 源文</summary><pre class="docbody">' +
-    esc(d.body) + "</pre></details>" +
-    '<details class="reader-controls"><summary>文档操作</summary>' + controls + '</details>');
-  $("#documentPreview").append(markdownPreview(d.body, (_,visibleRows) => ({visibleRows})));
+  if (!view) return toast("找不到指定文件，请重新选择");
+  reading.view = view;
 }
 function handoffMessage(r, id) {
   const space = S(), entry = r.messages.find(m => m.id === id);
@@ -1944,21 +2128,21 @@ async function act(name, id) {
   if (name === "writing.review") {
     const run = findTask(id), w = run?.writing;
     if (!w) return;
-    openDoc(w.saved || w.source);
-    if (!w.saved) {
-      const select = $("#documentReaderFile");
-      if (select && w.file !== null && select.value !== String(w.file)) {
-        select.value = String(w.file);
-        select.dispatchEvent(new Event("change"));
-      }
+    openDoc(w.saved || w.source, w.saved || w.file == null ? {} : { fileIndex: w.file });
+    if (!w.saved && reading?.id === w.source)
       reading?.writing?.resume(id);
-    }
     return;
   }
   if (name === "reader.close") return closeReader();
+  if (name === "reader.focus") {
+    const focused = readerPane.classList.toggle("df-focus");
+    readerPane.querySelector('[data-act="reader.focus"]')?.setAttribute("aria-pressed", String(focused));
+    return;
+  }
   if (name === "reader.quote") {
-    const d = reading && doc(reading.id);
-    if (!d || d.deletedAt || state.actorRole === "viewer" || !room()?.assistantId ||
+    const target = currentReaderTarget(reading?.target);
+    const d = target && doc(target.docId);
+    if (!d || target.fileIndex !== -1 || state.actorRole === "viewer" || !room()?.assistantId ||
         d.privateOwner !== room().privateOwner || !$("#draft") || messageView().thread) return;
     attachmentDrafts.set(attachmentKey(), [...new Set([...selectedDocs(),d.id])]);
     render();
@@ -2402,21 +2586,11 @@ async function act(name, id) {
       return;
     }
     case "reader.edit": {
-      reading?.writing?.cancel();
-      const source = doc(id);
-      if (!source || state.actorRole === "viewer") return;
-      const index = $("#documentPreview")?.dataset.fileIndex;
-      const file = index ? source.files?.[Number(index)] : null;
-      const text = file ? file.text : source.body;
-      if (!text || text.length > 200000) return toast("只支持编辑 20 万字以内的正文。");
-      const space = S().id;
-      return editDraft({modal: editInReader,esc,text,name:file?.path.split(/[\\/]/).at(-1) || documentTitle(source),
-        audience:source.privateOwner ? "副本保留原文的可见范围" : "副本在当前空间可见",
-        save:async (title, body) => {
-          if (S().id !== space || !doc(id)) throw Error("请重新打开原文再保存");
-          const copy = await cmd("doc.save",{space,doc:id,title,body});
-          if (reading?.id === id && S().id === space) openDoc(copy);
-        }});
+      if (reading?.id !== id || state.actorRole === "viewer") return;
+      const target = currentReaderTarget(reading.target);
+      if (!target) return toast("请重新打开选中的正文。");
+      if (typeof target.text !== "string" || target.text.length > 200000) return toast("只支持编辑 20 万字以内的正文。");
+      return openReaderDraft(target);
     }
     case "thread.quote":
     case "thread.unquote": {
@@ -2491,6 +2665,7 @@ async function act(name, id) {
       roomId = "";
       localStorage.space = id;
       changeTab("chat");
+      void receiveAnswer();
       return;
     case "crew-create":
     case "crew-edit":
@@ -2504,20 +2679,31 @@ async function act(name, id) {
     case "agent": {
       const a = assistant(id);
       const look = appearance(a || { id: crypto.randomUUID() });
+      let selectedDefault = a?.modelSelection || null, defaultChanged = false, resetLegacyModel = false;
+      const defaultBot = { id: a?.id || "new", name: a?.name || "新助手", engine: a?.engine || "codex" };
+      const legacyFields = (engine, value) => engine === "local" || modelCatalog().length ? "" : modelFields(engine, value);
+      const bindDefaultModel = () => chatModels.mount($("#assistantDefaultModel"), {
+        scope: modelPickerScope(messageReader(), S().id, "assistant", defaultBot.id),
+        label: "助手默认模型 · 保存配置后生效", title: "选择助手默认模型",
+        resetLabel: "恢复引擎默认", bots: [defaultBot],
+        get: () => selectedDefault,
+        set: (_, value) => {
+          selectedDefault = value;
+          defaultChanged = true;
+          resetLegacyModel = value === null;
+          if (resetLegacyModel)
+            for (const input of $("#assistantModelFields").querySelectorAll('[name="model"],[name="effort"]')) input.value = "";
+          $("#modalForm [data-dirty]").textContent = "改动还没保存";
+        },
+      });
       (a ? settingsModal : modal)(
         a ? "编辑助手" : "新建助手",
         portraitEditor(look) + field("名字", "name", a?.name) +
           field("职责", "role", a?.role, true) +
-          select(
-            "执行引擎",
-            "engine",
-            discovery.engineOptions(Object.entries(engineNames)),
-            a?.engine || "codex",
-          ) +
+          assistantEngineField(a) +
+          '<span id="assistantDefaultModel"></span>' +
           '<div id="assistantModelFields">' +
-          ((a?.engine || "codex") === "local"
-            ? ""
-            : modelFields(a?.engine || "codex", a)) +
+          legacyFields(a?.engine || "codex", a) +
           "</div>" +
           '<fieldset><legend>现场操作权限</legend>' + Object.entries(fieldPermissions).map(([key, label]) =>
             '<label class="mk-permission"><input type="checkbox" name="fieldAction" value="' + key + '"' +
@@ -2536,12 +2722,15 @@ async function act(name, id) {
             id,
             ...Object.fromEntries(f),
             expectedRevision: a?.profileRevision || 0,
+            ...(defaultChanged && { modelSelection: selectedDefault }),
+            ...(resetLegacyModel && !f.has("model") && { model: "", effort: "" }),
             fieldActions: f.getAll("fieldAction"),
             skillIds: f.getAll("selectedSkill"),
           });
           if (tab === "members") await marketPages.act("market.assistant", saved);
         },
       );
+      bindDefaultModel();
       $("#modalForm").addEventListener("input", () => { $("#modalForm [data-dirty]").textContent = "改动还没保存"; }, { once: true });
       $("#modalForm").addEventListener("change", (event) => {
         if (!["shape", "tone"].includes(event.target.name)) return;
@@ -2553,11 +2742,21 @@ async function act(name, id) {
         const form = $("#modalForm");
         for (const input of form.querySelectorAll('[name="fieldAction"]')) input.checked = true;
         for (const input of form.querySelectorAll('[name="model"],[name="effort"]')) input.value = "";
+        selectedDefault = null;
+        defaultChanged = true;
+        resetLegacyModel = true;
+        bindDefaultModel();
         form.querySelector("[data-dirty]").textContent = "已恢复默认值，保存后生效";
       };
       $('#modalForm select[name="engine"]').onchange = (e) => {
+        defaultBot.engine = e.target.value;
+        if (defaultBot.engine === "local") {
+          selectedDefault = null;
+          defaultChanged = true;
+          $("#assistantDefaultModel").replaceChildren();
+        } else bindDefaultModel();
         $("#assistantModelFields").innerHTML =
-          e.target.value === "local" ? "" : modelFields(e.target.value);
+          legacyFields(e.target.value);
       };
       return;
     }
@@ -3371,7 +3570,8 @@ function renderThreadDock() {
       "引用的消息已不可用，请取消引用") + ib("close", "取消引用", "thread.unquote") + "</div>" : "") +
     '<label>回复话题<textarea id="threadReply" rows="2" required>' +
     esc(drafts.get(draftKey) || "") +
-    '</textarea></label><div id="threadReplyMentions" class="checks" aria-label="提及助手" hidden></div><button class="btn primary">回复</button></form>';
+    '</textarea></label><div id="threadReplyMentions" class="checks" aria-label="提及助手" hidden></div><span id="threadModelPicker"></span><button class="btn primary">回复</button></form>';
+  chatModels.mount($("#threadModelPicker"), modelContext(r, key));
   const el = $("#threadReply");
   el.oninput = () => drafts.set(draftKey, el.value);
   $("#threadForm").onsubmit = async (e) => {
@@ -3381,7 +3581,8 @@ function renderThreadDock() {
     el.disabled = true;
     try {
       if (target && !quote) throw Error("引用的消息已不可用，请取消引用");
-      await cmd("message.post", { channel: r.id, reply: target || key, text: value });
+      await cmd("message.post", { channel: r.id, reply: target || key, text: value,
+        ...chatModels.payload(modelContext(r, key), undefined, !r.assistantId) });
       drafts.delete(targetKey);
       drafts.delete(draftKey);
       render();
@@ -3748,38 +3949,42 @@ document.addEventListener("submit", async event => {
     answering.delete(key);
   }
 });
-let sending = false;
+const sending = new Set();
 document.addEventListener("submit", async (e) => {
   if (!["composer", "noteform"].includes(e.target.id)) return;
   e.preventDefault();
-  if (sending) return;
   const r = room(),
     t = task(),
     key = attachmentKey(),
     inputDocs = selectedDocs(key),
-    text = (t ? $("#note") : $("#draft"))?.value.trim();
+    sendKey = t ? sid + ":session:" + t.id : key,
+    raw = (t ? $("#note") : $("#draft"))?.value,
+    text = raw?.trim();
+  if (sending.has(sendKey)) return;
   if (!text && (t || !inputDocs.length)) return;
   if (licenseUI.blocked() && t) return;
-  sending = true;
+  sending.add(sendKey);
   try {
     if (t) {
-      const op =
-        turnModes.get(t.id) === "steer" ? "task.note" : "session.enqueue";
-      await cmd(op, { id: t.id, text });
-      drafts.delete(study.draftKey(t.id));
+      const selection = t.diagnostic || t.teamOrigin ? {} : chatModels.payload(modelContext(
+        S().channels.find(channel => channel.id === t.channel), "", t));
+      const op = turnModes.get(t.id) === "steer" && !selection.modelSelection ? "task.note" : "session.enqueue";
+      await cmd(op, { id: t.id, text, ...selection });
+      if (drafts.get(study.draftKey(t.id)) === raw) drafts.delete(study.draftKey(t.id));
     } else {
       await cmd("message.post", {
         channel: r.id,
         text: text || (r.assistantId ? "整理所附资料" : "分享资料"),
         docs: inputDocs,
         reply: replyId,
+        ...chatModels.payload(modelContext(r, replyId), undefined, !r.assistantId),
       });
-      drafts.delete(r.id);
+      if (drafts.get(r.id) === raw) drafts.delete(r.id);
       attachmentDrafts.set(
         key,
         selectedDocs(key).filter((id) => !inputDocs.includes(id)),
       );
-      replyId = "";
+      if (attachmentKey() === key && !task()) replyId = "";
     }
     render();
     const timeline = !t && room()?.id === r.id && $("#main .timeline");
@@ -3787,7 +3992,7 @@ document.addEventListener("submit", async (e) => {
   } catch (err) {
     toast(err.message);
   } finally {
-    sending = false;
+    sending.delete(sendKey);
   }
 });
 document.addEventListener("keydown", (e) => {
@@ -3988,7 +4193,10 @@ const pageCtx = {
   face: desk.face,
 };
 const filePages = createFilesPages(pageCtx),
-  marketPages = createMarketPages(pageCtx),
+  marketPages = createMarketPages({ ...pageCtx, modelLabel: ref => {
+    const view = modelDisplay(modelCatalog(), ref);
+    return view.label + (view.invalid ? " · 不可用" : "");
+  } }),
   planPages = createPlanPages(pageCtx);
 const fdePages = loopPages({ ...pageCtx, date, task, openDeliveryPage: desk.openDeliveryPage });
 const study = sessionStudy({ S, state: () => state, task, doc, esc, modal, button, select, goTask, render, status, cmd,
@@ -4126,7 +4334,7 @@ function paintAnswers() {
       while (el.children.length > index) el.lastElementChild.remove();
       el.append(...Array.from(article.children).slice(index));
     } else el.replaceChildren();
-    const status = el.closest(".chat-run")?.querySelector(".trace-label");
+    const status = el.closest(".chat-run,.team-step")?.querySelector(".trace-label");
     if (status && row?.text) status.textContent = "正在撰写 · " + row.text.replace(/\s/g,"").length + " 字";
     if (tail) list.scrollTop = list.scrollHeight;
   }
@@ -4181,7 +4389,11 @@ async function connectWorkspace() {
   if (!state) $("#main").innerHTML = '<p class="loading" role="status">正在连接本地宿主…</p>';
   try {
     await load();
-    if (state.localClient) discovery.preload();
+    restoreReader();
+    if (state.localClient) {
+      discovery.preload();
+      void receiveAnswer();
+    }
   } catch (error) {
     workspaceReadFailed(error);
   }

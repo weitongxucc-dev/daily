@@ -176,7 +176,13 @@ export function scopedSpace(s, actorId) {
     ...s,
     channels,
     tasks: s.tasks.filter(visible),
-    docs: s.docs.filter(visible),
+    docs: s.docs.filter(visible).map((doc) => {
+      const team = doc.privateOwner?.startsWith("team:") &&
+        channels.find((room) => room.id === doc.privateOwner.slice(5))?.team;
+      if (!team && !doc.annotationReviews) return doc;
+      return { ...doc, annotationReviews: (doc.annotationReviews || []).filter((row) => row.actor === actorId),
+        ...(team && { annotationTeam: { revision: team.revision, assistants: team.assistants } }) };
+    }),
     items: (s.items || []).filter(visible),
     loops: (s.loops || []).filter((loop) => !loop.deletedAt).map((loop) => ({
       ...loop,
@@ -213,6 +219,7 @@ export function authorizeContent(s, actorId, op, p) {
     p.doc,
     p.version,
     p.expectedVersion,
+    ...(op.startsWith("annotation.") ? [p.target?.docId] : []),
     ...(Array.isArray(p.docs) ? p.docs : []),
   ])
     get(id);

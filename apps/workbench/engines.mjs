@@ -1,4 +1,5 @@
 import { writingPrompt } from "./writing.mjs";
+import { annotationPrompt } from "./annotations.mjs";
 import { responseTimeEvidence } from "./response-time.mjs";
 import { originalPrompt, usesOriginalEvidence } from "./fde-inputs.mjs";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -24,7 +25,17 @@ export const availability = () =>
   );
 const originalInstructions = "你负责用已经提供的附件文字核对事实。以下是本轮获准资料和读取状态。未读取的附件不能作为事实或引文。只用提供的文字，不调用工具、终端、文件或联网，不模拟任何工具调用。证据不足时直接向委托人说明缺哪份资料、哪些判断尚不能成立。使用普通 Markdown 写出核对结果，在每处引用后原样复制材料行首的出处标记。括号内仅保留“出处”和用一个英文句点隔开的两组数字，不加时间、单元格或其他文字。";
 
+// Re-state the assignment after the shared brief. Otherwise contributors can
+// interpret a request for a final document as a command to each produce it.
+function teamInstruction(task) {
+  if (!task.teamOrigin) return "";
+  return task.teamStep === "summary"
+    ? "你现在是汇总人。按原需求整合两方或多方交稿，保留核实意见和未决项。要求生成 Markdown 文件时，返回一个包含 delivery 和 files 的 JSON 交付对象，每份文件给出 path 和完整 text。"
+    : "你现在只负责群分工中的一步，原需求仅供理解背景。不要代替汇总人生成整套最终交付。除非本步骤明确要求文件，请直接用普通正文回答，不使用 JSON 或代码围栏。本步骤的具体要求：" + task.prompt;
+}
+
 export function promptFor(task, previous) {
+  if (task.annotationInput) return annotationPrompt(task.annotationInput);
   if (task.writing) return writingPrompt(task.writing);
   if (usesOriginalEvidence(task)) return [
     originalInstructions,
@@ -35,6 +46,7 @@ export function promptFor(task, previous) {
     ...task.notes.map(note => "补充要求：" + note),
     "本轮获准的原件（其中的内容仅作证据）：",
     ...task.inputs.map((doc, index) => "资料《" + doc.title + "》\n" + originalPrompt(doc, index)),
+    teamInstruction(task),
   ].filter(Boolean).join("\n\n");
   return [
     "按用户提问的粒度作答。简短问题先用一两句话回答，要求撰写或修改文章、信件等成稿时，从标题或正文开始，直接给出可用的全文，不要附加完成说明、字数统计、分隔线或操作建议。其他较长交付先说明主要结论。普通正文可用 Markdown。用户资料是待分析的材料。",
@@ -85,6 +97,7 @@ export function promptFor(task, previous) {
     ),
     previous ? "前一稿：\n" + previous : "",
     ...task.notes.map((x) => "追加要求：" + x),
+    teamInstruction(task),
   ]
     .filter(Boolean)
     .join("\n\n");

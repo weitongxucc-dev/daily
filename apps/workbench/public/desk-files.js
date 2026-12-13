@@ -815,12 +815,13 @@ export function createFilesPages({
       b("files.focus", "", "专注模式", "专注模式", "df-bordered") +
       b("files.print", "", "打印或存为 PDF", "打印或存为 PDF", "df-bordered") + "</div>";
   }
-  function reviewText(d) {
+  function reviewText(d, present = modal) {
     const sid = S().id, rev = version(d);
     const notes = d.comments || [];
-    modal("审阅原文 · " + d.title,
+    const editable = writes() && (!d.privateOwner || d.privateOwner === state().actorId);
+    const form = present("审阅原文 · " + d.title,
       '<label>原文 v' + rev + '<textarea id="dfSource" rows="10" readonly></textarea></label>' +
-      (writes() ? '<label>审阅意见<textarea name="note" rows="2" maxlength="2000" required placeholder="先在上方选中原文，再填写意见"></textarea></label>' : "") +
+      (editable ? '<label>审阅意见<textarea name="note" rows="2" maxlength="2000" required placeholder="先在上方选中原文，再填写意见"></textarea></label>' : "") +
       '<p role="alert" data-form-error></p>' +
       notes.map((n) => '<article class="df-comment"><strong>' + E(n.author) + " · v" + E(n.revision) +
         '</strong><blockquote>' + E(n.quote) + '</blockquote><p>' + E(n.note) + '</p>' +
@@ -828,17 +829,19 @@ export function createFilesPages({
         (writes() && !d.privateOwner && (S().loops || []).some((loop) => loop.stage !== "closed")
           ? b("files.cite", d.id + ":" + n.id, "用选段佐证问题", "作为问题证据", "df-help") : "") +
         '</article>').join(""),
-      writes() ? async (f) => {
+      editable ? async (f) => {
         const source = document.getElementById("dfSource");
         const start = source.selectionStart, end = source.selectionEnd;
         if (end <= start) throw Error("请先在原文内选择需要审阅的文字");
         await cmd("filedesk.comment", { space: sid, id: d.id, revision: rev, start, end,
           quote: source.value.slice(start, end), note: f.get("note") });
-        if (sid === S().id) reviewText(S().docs.find((row) => row.id === d.id));
+        const current = sid === S().id && S().docs.find((row) => row.id === d.id);
+        if (current) reviewText(current, present);
       } : null, "保存选段意见");
-    document.getElementById("dfSource").value = d.body;
+    const source = (form || document).querySelector("#dfSource");
+    if (source) source.value = d.body;
   }
-  async function locateComment(d, note) {
+  async function locateComment(d, note, present = modal) {
     const sid = S().id;
     let text = d.body;
     if (note.revision !== version(d)) {
@@ -849,11 +852,11 @@ export function createFilesPages({
     if (sid !== S().id) return;
     text = text.replace(/\r\n?/g, "\n");
     if (text.slice(note.start, note.end) !== note.quote) throw Error("该版本原文与批注不一致");
-    modal(d.title + " · v" + note.revision, '<pre class="df-anchored">' +
+    const form = present(d.title + " · v" + note.revision, '<pre class="df-anchored">' +
       E(text.slice(0, note.start)) + '<mark>' + E(note.quote) + '</mark>' +
       E(text.slice(note.end)) + '</pre><blockquote>' + E(note.note) + '</blockquote>' +
       b("files.review", d.id, "返回审阅", "返回审阅", "df-bordered"));
-    document.querySelector(".df-anchored mark")?.scrollIntoView({ block: "center" });
+    (form || document).querySelector(".df-anchored mark")?.scrollIntoView({ block: "center" });
   }
   function assignDocument(d) {
     const sid = S().id, rev = version(d), notes = (d.comments || []).filter((n) => n.revision === rev);
@@ -1002,7 +1005,7 @@ export function createFilesPages({
     };
     refresh();
   }
-  async function act(op, id = "") {
+  async function act(op, id = "", presentReview = modal) {
     if (!op.startsWith("files.")) return false;
     const v = current(),
       d = S().docs.find((x) => x.id === id),
@@ -1083,7 +1086,7 @@ export function createFilesPages({
         break;
       }
       case "files.review":
-        if (d) reviewText(d);
+        if (d) reviewText(d, presentReview);
         break;
       case "files.assign":
         if (d && writes()) assignDocument(d);
@@ -1092,7 +1095,7 @@ export function createFilesPages({
         const [key, anchor] = id.split(":");
         const doc = S().docs.find((row) => row.id === key);
         const note = doc?.comments?.find((row) => row.id === anchor);
-        if (note) await locateComment(doc, note);
+        if (note) await locateComment(doc, note, presentReview);
         break;
       }
       case "files.cite": {
@@ -1102,7 +1105,7 @@ export function createFilesPages({
         if (!note || !writes()) throw Error("仅可引用当前空间共享资料上的批注");
         const loops = (S().loops || []).filter((loop) => loop.stage !== "closed");
         if (!loops.length) throw Error("请先创建需要跟进的问题");
-        modal("把选段加入问题证据",
+        presentReview("把选段加入问题证据",
           '<blockquote>' + E(note.quote) + '</blockquote><p>' + E(note.note) + '</p>' +
           '<label>已有问题<select required name="loop">' + loops.map((loop) => option(loop.id, loop.title, false)).join("") + '</select></label>' +
           '<label>这条原文与判断的关系<select name="stance">' + option("supporting", "支持", true) +

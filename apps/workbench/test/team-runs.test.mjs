@@ -1,4 +1,5 @@
 import test from "node:test";
+import { promptFor } from "../engines.mjs";
 import assert from "node:assert/strict";
 import { initial, runCommand, makeTask, complete } from "../model.mjs";
 import { synchronizePrivacy } from "../privacy.mjs";
@@ -73,6 +74,9 @@ test("编辑提案不派单，显式材料和依赖锁定，汇总有可回查�
     [first.versions[0], second.versions[0]],
   );
   assert.equal(summary.teamStep, "summary");
+  assert.ok(promptFor(first).endsWith("拟定通知"));
+  assert.ok(promptFor(second).endsWith("核对时间"));
+  assert.match(promptFor(summary), /你现在是汇总人/);
   const body = summarizeTeam(s, { ...summary, engine: "local" }, "");
   assert.match(body, /时间可能冲突/);
   assert.match(body, /是否提前入场/);
