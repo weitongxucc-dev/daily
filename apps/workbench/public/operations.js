@@ -1,16 +1,11 @@
 import { settingsNavigation } from "./settings-search.js";
 import { providerSettings } from "./provider-settings.js";
+import { routineEditor, routineTime } from "./routine-ui.js";
 const roles = {
   viewer: "访客",
   member: "协作者",
   admin: "管理员",
   owner: "所有者",
-};
-const dt = (ms) => {
-  const date = new Date(ms);
-  return new Date(date.getTime() - date.getTimezoneOffset() * 60000)
-    .toISOString()
-    .slice(0, 16);
 };
 export function operationsUI({
   state,
@@ -28,6 +23,7 @@ export function operationsUI({
   empty,
   date,
   goTask,
+  goRoutineOrigin,
 }) {
   const local = () => state().localClient;
   const manages = () => ["owner", "admin"].includes(state().actorRole);
@@ -108,6 +104,7 @@ export function operationsUI({
       "ops.resume",
       "ops.delete",
       "ops.run",
+      "ops.revokeSchedule",
     ];
     const writes = [
       "assign",
@@ -308,80 +305,13 @@ export function operationsUI({
       "</div>"
     );
   }
-  function schedule(id, preset) {
-    const s = space(),
-      existing = s.schedules.find((j) => j.id === id),
-      job = existing || preset;
-    const initial = job?.cron ? "cron" : job?.minutes ? "interval" : "once";
-    modal(
-      existing ? "编辑自动化" : "创建自动化",
-      field("任务要求", "prompt", job?.prompt || "", true) +
-        select("运行条件", "condition", [
-          ["always", "每次到点执行"],
-          ["pending-evidence", "仅当空间有待补的现场证据"],
-        ], job?.condition || "always") +
-        select(
-          "执行助手",
-          "assistant",
-          s.assistants.map((a) => [a.id, a.name]),
-          job?.assistant,
-        ) +
-        select(
-          "回传频道",
-          "channel",
-          s.channels.map((c) => [c.id, c.name]),
-          job?.channel,
-        ) +
-        select(
-          "触发方式",
-          "mode",
-          [
-            ["once", "指定时间"],
-            ["interval", "固定间隔"],
-            ["cron", "Cron"],
-          ],
-          initial,
-        ) +
-        '<label data-when="at">起始时间<input type="datetime-local" name="at" value="' +
-        dt(Math.max(Date.now() + 300000, job?.at || 0)) +
-        '"></label>' +
-        '<label data-when="interval">间隔（分钟）<input type="number" name="minutes" min="1" max="525600" value="' +
-        (job?.minutes || 60) +
-        '"></label>' +
-        '<label data-when="cron">Cron（分 时 日 月 周）<input name="cron" value="' +
-        esc(job?.cron || "0 9 * * 1-5") +
-        '"><small>例如工作日 09:00，使用宿主时区 ' +
-        esc(state().timezone || "本地时间") +
-        "。</small></label>",
-      (f) => {
-        const mode = f.get("mode");
-        return cmd(existing ? "schedule.edit" : "schedule.create", {
-          id,
-          channel: f.get("channel"),
-          assistant: f.get("assistant"),
-          prompt: f.get("prompt"),
-          condition: f.get("condition"),
-          cron: mode === "cron" ? f.get("cron") : "",
-          minutes: mode === "interval" ? Number(f.get("minutes")) : 0,
-          at: mode === "cron" ? undefined : new Date(f.get("at")).toISOString(),
-        });
-      },
-    );
-    const form = document.getElementById("modalForm"),
-      mode = form.elements.mode;
-    function change() {
-      for (const el of form.querySelectorAll("[data-when]")) {
-        const visible =
-          el.dataset.when === mode.value ||
-          (el.dataset.when === "at" && mode.value !== "cron");
-        el.hidden = !visible;
-        el.querySelector("input").disabled = !visible;
-        el.querySelector("input").required = visible;
-      }
-    }
-    mode.onchange = change;
-    change();
-  }
+  const schedule = routineEditor({ state, space, esc, btn, field, select, modal, cmd,
+    async preview(plan) {
+      const result = await post("/api/command", { op: "schedule.preview",
+        requestId: crypto.randomUUID(), params: { ...plan, space: space().id } });
+      return result.id;
+    },
+  });
   async function act(name, id) {
     if (name === "ops.providers" || name.startsWith("ops.providers-")) return providers.act(name, id);
     const s = space(),
@@ -467,36 +397,36 @@ export function operationsUI({
       case "ops.schedule":
         return schedule(id);
       case "ops.history": {
-        const runs = job.runs?.length
-          ? job.runs
-          : job.lastTask
-            ? [{ task: job.lastTask }]
-            : [];
-        return modal(
-          "运行记录",
+        const runs = job.runs?.length ? job.runs : job.lastTask ? [{ task: job.lastTask }] : [];
+        return modal("运行记录",
+          (job.blocked ? "<p>" + esc(job.blocked) + "</p>" : "") +
           (job.condition === "pending-evidence" && job.lastCheck
-            ? "<p>最近检查 " + esc(date(job.lastCheck.at)) + " · 待采集 " +
-              esc(job.lastCheck.count) + " 张" + (job.lastCheck.count ? "" : "，已静默跳过") + "</p>"
-            : "") + (runs.length
-            ? runs
-                .map((run) => {
-                  const t = s.tasks.find((t) => t.id === run.task);
-                  return (
-                    '<div class="op-line"><div><b>' +
-                    esc(run.manual ? "手动触发" : "定时触发") +
-                    "</b><small>" +
-                    esc(run.at ? date(run.at) : "较早的记录") +
-                    " · " +
-                    esc(run.note || t?.events.at(-1)?.body || "") +
-                    "</small></div>" +
-                    btn("查看会话", "task", run.task) +
-                    "</div>"
-                  );
-                })
-                .join("")
-            : "尚无执行会话。"),
-        );
+            ? "<p>最近检查 " + esc(date(job.lastCheck.at)) + " · 待采集 " + esc(job.lastCheck.count) + " 张</p>" : "") +
+          (runs.length ? runs.map(run => {
+            const task = s.tasks.find(row => row.id === run.task);
+            const id = run.channel || task?.channel, origin = run.origin || task?.origin;
+            const hasOrigin = s.channels.find(row => row.id === id)?.messages.some(row => row.id === origin && !row.withdrawn);
+            const status = task && ({
+              queued: "已排队", running: "执行中", paused: "已暂停", waiting: "等待补充",
+              failed: "失败", ready: "已回复", review: "已交付", accepted: "已验收", archived: "已归档",
+            })[task.status];
+            return '<div class="op-line"><div><b>' + esc((run.manual ? "手动触发" : "定时触发") +
+              " · " + (run.state === "skipped" ? "已跳过" : run.state === "blocked" ? "已阻止" : status || "已记录")) +
+              "</b><small>" + esc(run.at ? routineTime(run.at, job.timeZone || state().timezone) : "较早的记录") +
+              "</small><small>" + esc([run.reason, run.note, task?.events?.at(-1)?.body].filter(Boolean).join(" · ")) +
+              "</small></div>" + (hasOrigin ? btn("回到原对话", "ops.scheduleOrigin", id + ":" + origin) : "") +
+              (task ? btn("查看会话", "task", run.task) : "") + "</div>";
+          }).join("") : "尚无执行记录。"));
       }
+      case "ops.scheduleOrigin": {
+        const [channel, origin] = id.split(":");
+        if (s.channels.find(row => row.id === channel)?.messages.some(row => row.id === origin && !row.withdrawn))
+          return goRoutineOrigin(channel, origin);
+        return toast("原消息已不在当前可见范围。");
+      }
+      case "ops.revokeSchedule":
+        return modal("撤回定时授权", "<p>撤回后将停止后续执行，已收到的结果和运行记录会保留。</p>",
+          () => cmd("schedule.revoke", { id }), "撤回授权");
       case "ops.run":
         return modal(
           "立即执行自动化",
@@ -504,13 +434,15 @@ export function operationsUI({
           async (f) => {
             const key = await cmd("schedule.run", { id, note: f.get("note") });
             if (key) goTask(key);
-            else toast("当前没有待采集卡，本次未启动助手");
+            else toast(space().schedules.find(row => row.id === id)?.runs?.[0]?.reason || "当前没有待采集卡，本次未启动助手");
           },
           "立即执行",
         );
       case "ops.pause":
         return cmd("schedule.stop", { id });
       case "ops.resume":
+        if (job.authorization && !job.minutes && !job.cron && job.at <= Date.now())
+          return schedule(id);
         if (!job.minutes && !job.cron && job.at <= Date.now())
           return modal(
             "重新启用单次任务",

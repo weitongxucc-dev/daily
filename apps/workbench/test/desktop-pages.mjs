@@ -168,6 +168,7 @@ try {
   const dialog = page.locator("#dialog");
   assert.equal(await dialog.locator('[name="condition"]').inputValue(), "pending-evidence");
   await dialog.locator('footer .primary').click();
+  await dialog.getByRole("button", { name: "确认授权" }).click();
   await dialog.waitFor({ state: "hidden" });
   await page.locator('#main [data-act="ops.run"]').click();
   await dialog.locator('footer .primary').click();

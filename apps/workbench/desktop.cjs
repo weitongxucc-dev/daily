@@ -282,6 +282,7 @@ async function open() {
   });
   win.removeMenu();
   require("./web-pane.cjs").installWebPane(win, origin, ipcMain);
+  require("./running-preview-desktop.cjs").installRunningPreview(win, origin, ipcMain);
   if (process.platform === "win32") {
     const { createWinReview } = await import("./win-review.mjs");
     const review = createWinReview(path.join(defaults.data, "manual-reviews"), {
