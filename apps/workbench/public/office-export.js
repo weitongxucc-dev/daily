@@ -60,7 +60,7 @@ function contentTypes(overrides) {
     overrides.map(([path, type]) => '<Override PartName="/' + path + '" ContentType="' +
       typePrefix + type + '"/>').join("") + '</Types>';
 }
-export function wordDocument(title, body) {
+export function wordDocument(title, body, provenance = []) {
   function paragraph(text, bold = false) {
     const runs = text.split("\t").map((part) =>
       '<w:t xml:space="preserve">' + escapeText(part) + "</w:t>").join("<w:tab/>");
@@ -71,7 +71,9 @@ export function wordDocument(title, body) {
     paragraph(title, true) + body.split(/\r\n?|\n/).map((line) => {
       const heading = /^(#{1,6})\s+(.+)$/.exec(line);
       return paragraph(heading ? heading[2] : line, Boolean(heading));
-    }).join("") + '<w:sectPr/></w:body></w:document>';
+    }).join("") + (provenance.length ? paragraph("来源与版本", true) +
+      provenance.map(([name, value]) => paragraph(name + " · " + value)).join("") : "") +
+    '<w:sectPr/></w:body></w:document>';
   return archive({
     "[Content_Types].xml": contentTypes([[path, "wordprocessingml.document.main+xml"]]),
     "_rels/.rels": relationships([["rId1", "officeDocument", path]]),
@@ -83,7 +85,7 @@ function columnName(index) {
   for (let i = index + 1; i > 0; i = Math.floor((i - 1) / 26)) name = String.fromCharCode(65 + (i - 1) % 26) + name;
   return name;
 }
-export function excelWorkbook({ cols, rows, details }) {
+export function excelWorkbook({ cols, rows, details, provenance }) {
   const xmlNS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
   function worksheet(records) {
     return header + '<worksheet xmlns="' + xmlNS + '"><sheetData>' + records.map((cells, ri) => {
@@ -99,6 +101,7 @@ export function excelWorkbook({ cols, rows, details }) {
   const path = "xl/workbook.xml", sheets = [["记录", [cols, ...rows]]];
   const children = (details || []).flatMap((items, i) => items.map(([name, value]) => [String(i + 2), name, value]));
   if (children.length) sheets.push(["明细", [["记录工作表行号", "项目", "说明"], ...children]]);
+  if (provenance?.length) sheets.push(["来源与版本", [["字段", "值"], ...provenance]]);
   const overrides = [[path, "spreadsheetml.sheet.main+xml"]], rels = [];
   const parts = { "_rels/.rels": relationships([["rId1", "officeDocument", path]]) };
   parts[path] = header + '<workbook xmlns="' + xmlNS + '" xmlns:r="' + office + '"><sheets>' +

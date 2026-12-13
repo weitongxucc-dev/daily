@@ -38,7 +38,7 @@ function sheetText(cols, rows, details = []) {
     ]),
   ].join("\n");
 }
-function sheetData(body) {
+export function sheetData(body) {
   const lines = (body || "").split("\n");
   if (
     lines[0] !== sheetMark ||
