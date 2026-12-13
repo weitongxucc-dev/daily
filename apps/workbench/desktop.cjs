@@ -4,6 +4,9 @@ const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 const { readFileSync, renameSync, writeFileSync } = require("node:fs");
 const { productName, version: build } = require("./package.json");
+if (process.platform === "win32") {
+  app.setAppUserModelId(require("./package.json").channel === "personal-pilot" ? "Daily.PersonalPilot" : "Daily.Workbench");
+}
 const defaults = require("./local-defaults.cjs");
 const { matchesDesktopSender } = require("./desktop-ipc.cjs");
 const { registerProviderSettings } = require("./provider-desktop.cjs");
@@ -254,6 +257,7 @@ async function open() {
     minWidth: 700,
     minHeight: 530,
     title: productName,
+    ...(process.platform === "win32" && app.isPackaged ? { icon: path.join(__dirname, "daily.ico") } : {}),
     ...(process.platform === "darwin" && {
       titleBarStyle: "hiddenInset",
       trafficLightPosition: { x: 14, y: 14 },

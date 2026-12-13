@@ -610,6 +610,7 @@ function tick() {
 }
 const assets = new Map([
   ["/", ["index.html", "text/html"]],
+  ["/daily.svg", ["daily.svg", "image/svg+xml"]],
   ["/island.html", ["island.html", "text/html"]],
   ...[
     "island.js",

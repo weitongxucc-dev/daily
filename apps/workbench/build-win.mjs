@@ -8,6 +8,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { brandWindows } from "./brand-windows.mjs";
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 if (process.platform !== "win32" || process.arch !== "x64")
@@ -107,6 +108,7 @@ writeFileSync(
   join(dest, "daily-cli.cmd"),
   '@echo off\r\nsetlocal\r\nset ELECTRON_RUN_AS_NODE=1\r\n"%~dp0Daily.exe" "%~dp0resources\\app\\cli.mjs" %*\r\nexit /b %ERRORLEVEL%\r\n',
 );
+brandWindows(join(dest, "Daily.exe"), appDir, version, productName);
 console.log(join(dest, "Daily.exe"));
 writeFileSync(
   join(dest, "Daily-Parallel.cmd"),
