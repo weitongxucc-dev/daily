@@ -14,7 +14,7 @@ import { teamSignature } from "../public/team-plans.js";
 const executablePath = process.env.MIRADESK_TEST_EXE;
 assert.ok(executablePath && process.platform === "win32", "需要 Windows 便携版及 MIRADESK_TEST_EXE");
 const secret = randomBytes(20).toString("hex");
-let condition = "", delayRun = false;
+let condition = "";
 const calls = [];
 const upstream = http.createServer(async (request, response) => {
   const auth = request.headers.authorization === "Bearer " + secret;
@@ -25,7 +25,6 @@ const upstream = http.createServer(async (request, response) => {
   const status = !auth ? 401 : condition === "auth" ? 403 : condition === "quota" ? 429 :
     condition === "timeout" ? 504 : condition === "offline" ? 503 :
     request.url.endsWith("/models") && condition === "listing" ? 404 : 200;
-  if (delayRun && payload) await new Promise(resolve => setTimeout(resolve, 2000));
   const annotation = payload?.messages?.[0]?.content?.startsWith("你只负责这一条文档批注。");
   const answer = annotation ? JSON.stringify({ status: "unchanged", reason: "保留指定事实。", changes: [] }) : "合成供应商回复。";
   const mode = condition;
@@ -277,15 +276,17 @@ try {
   const memberId = await h.command("member.save", { name: "受控成员", role: "member" });
   const paired = await h.paired(memberId);
   assert.equal((await paired.snapshot()).spaces[0].modelCatalog[0].providerId, model.providerId);
-  delayRun = true;
+  condition = "sse-hold";
   const started = calls.length;
   const active = await paired.command("task.create", { channel: channel.id, assistant: legacy.id, text: "等候撤权", modelSelection: model });
   await until(() => calls.length, count => count > started);
+  await until(live, rows => rows.some(row => row.id === active));
   await h.command("member.save", { id: memberId, name: "受控成员", role: "viewer" });
   const stopped = await until(h.snapshot, s => s.tasks.some(task => task.id === active && task.status === "failed"));
   assert.equal(stopped.tasks.find(task => task.id === active).versions.length, 0);
+  assert.ok(!(await live()).some(row => row.id === active));
   assert.deepEqual((await paired.snapshot()).spaces[0].modelCatalog, []);
-  delayRun = false;
+  condition = "";
   await btn("停用").click();
   await seen(/已停用/);
   assert.equal((await command("message.post", post)).status, 409);
