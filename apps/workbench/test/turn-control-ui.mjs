@@ -1,16 +1,22 @@
-// Source Electron with an isolated host and two local protocol fixtures.
+// Electron and host from source or the same Windows portable package, using local protocol fixtures.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, join } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { _electron } from "playwright-core";
 import { workbenchWindow } from "./main-window.mjs";
 import { until } from "./network-fixture.mjs";
 
+const binary = process.env.MIRADESK_TEST_EXE && resolve(process.env.MIRADESK_TEST_EXE);
+const packagedHost = binary && join(dirname(binary), "resources", "app", "host.mjs");
+if (binary) {
+  assert.ok(existsSync(binary), "MIRADESK_TEST_EXE 指向的可执行文件不存在");
+  assert.ok(existsSync(packagedHost), "便携包缺少 resources/app/host.mjs");
+}
 const root = mkdtempSync(join(tmpdir(), "daily-turn-controls-"));
 const bin = join(root, "cli"), data = join(root, "host"), profile = join(root, "profile");
 const cwd = fileURLToPath(new URL("../", import.meta.url));
@@ -57,7 +63,8 @@ const release = name => writeFileSync(seen(name), "");
 const shot = async name => { if (shots) await page.screenshot({ path: join(shots, name + ".png") }); };
 
 async function start() {
-  child = spawn(process.execPath, ["test/host-fixture.mjs", "--regression-license"], { cwd, env, windowsHide: true,
+  const args = ["test/host-fixture.mjs", "--regression-license", ...(packagedHost ? [packagedHost] : [])];
+  child = spawn(process.execPath, args, { cwd, env, windowsHide: true,
     stdio: ["ignore", "ignore", "inherit"] });
   await until(async () => {
     try { return (await request("/api/health")).ok; } catch { return false; }
@@ -97,7 +104,9 @@ try {
   const reviewOrigin = await command("message.send", { channel, text: "核对观察材料" });
   const writing = await command("task.create", { channel, origin, assistant: codex, text: "写《科学的春天》" });
   const review = await command("task.create", { channel, origin: reviewOrigin, assistant: claude, text: "核对观察材料" });
-  app = await _electron.launch({ cwd, env, args: [".", "--disable-gpu", "--user-data-dir=" + join(profile, "electron")] });
+  app = await _electron.launch({ cwd, env, executablePath: binary || undefined,
+    args: [...(binary ? [] : ["."]), "--disable-gpu", "--user-data-dir=" + join(profile, "electron")] });
+  if (binary) assert.equal(resolve(await app.evaluate(() => process.execPath)).toLowerCase(), binary.toLowerCase());
   page = await workbenchWindow(app, base);
   page.setDefaultTimeout(15000);
   page.on("pageerror", error => errors.push(error.message));
@@ -195,7 +204,9 @@ try {
   assert.deepEqual((await run(writing)).versions, fixed.versions);
   await shot("codex-stopped");
   assert.deepEqual(errors, []);
-  console.log("Windows 源码 Electron：Codex 同轮确认，Claude 排队，宿主重启无自动重发，保留原话题和稿件验收。");
+  const runtime = binary ? "Windows Daily.exe " + await app.evaluate(({ app }) => app.getVersion()) +
+    " 与包内 resources/app/host.mjs" : "源码 Electron 与宿主";
+  console.log(runtime + " · Codex 同轮确认，Claude 排队，宿主重启无自动重发，保留原话题和稿件验收。");
 } catch (error) {
   if (page && !page.isClosed()) await shot("failed").catch(() => {});
   const toast = page && !page.isClosed() && await page.evaluate(() => window.turnTestToasts).catch(() => []);
