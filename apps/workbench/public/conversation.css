@@ -125,6 +125,8 @@
 .team-finished .team-row { padding:1px 0; }
 .team-finished .team-row:first-of-type { margin-top:5px; }
 .team-status .chat-trace { margin-inline-start:25px; }
+.team-status .team-step + .team-step { border-top:1px solid var(--border); margin-top:4px; padding-top:4px; }
+.team-status .team-step .answer-stream:not(:empty) { margin-inline-start:25px; }
 
 /* Keep shortcuts next to their message. Never resize the reading column on hover. */
 .threadmsg { position:relative; }

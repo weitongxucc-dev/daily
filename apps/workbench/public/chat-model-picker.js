@@ -1,6 +1,8 @@
 const modelKey = row => JSON.stringify([row?.providerId, row?.engine, row?.modelId]);
 const preferenceKey = (context, bot) => "daily.chat-model:" + JSON.stringify([...context.scope, bot.id]);
 const effortNames = { low: "低", medium: "中", high: "高", xhigh: "很高", max: "最高", none: "关闭" };
+const sourceNames = { provider: "供应商计费" };
+const engineNames = { openai: "托管模型", codex: "Codex", claude: "Claude", kimi: "Kimi" };
 const labelOption = (option, labels = {}) => labels[option] || option;
 const eligible = bot => bot && bot.engine !== "local";
 
@@ -183,7 +185,7 @@ export function createChatModelPicker({ catalog, openSettings, store = () => loc
       options = {};
       for (const [name, values, label, labels] of [
         ["effort", chosenRow?.efforts, "推理强度", effortNames],
-        ["source", chosenRow?.sources, "费用来源", {}],
+        ["source", chosenRow?.sources, "费用来源", sourceNames],
       ]) {
         if (!values?.length) continue;
         const field = make("label", label), select = make("select");
@@ -217,7 +219,7 @@ export function createChatModelPicker({ catalog, openSettings, store = () => loc
         option.dataset.model = "";
         option.disabled = !row.available;
         option.setAttribute("aria-pressed", String(modelKey(row) === modelKey(picked)));
-        option.append(make("span", row.displayName), make("small", row.providerName + " · " + row.engine +
+        option.append(make("span", row.displayName), make("small", row.providerName + " · " + labelOption(row.engine, engineNames) +
           (!row.available ? " · " + (row.unavailableReason || "不可用") : "")));
         results.append(option);
       }
@@ -233,7 +235,7 @@ export function createChatModelPicker({ catalog, openSettings, store = () => loc
       chosenRow = view.invalid ? undefined : view.row;
       current.textContent = "当前使用 · " + view.label +
         (picked?.effort ? " · " + labelOption(picked.effort, effortNames) : "") +
-        (picked?.source ? " · " + picked.source : "");
+        (picked?.source ? " · " + labelOption(picked.source, sourceNames) : "");
       status.textContent = view.invalid || "";
       use.disabled = !chosenRow;
       updateOptions();
@@ -277,7 +279,8 @@ export function createChatModelPicker({ catalog, openSettings, store = () => loc
 export function modelReceipt(catalog, selections, bot) {
   return Object.entries(selections || {}).map(([id, ref]) => {
     const selected = modelDisplay(catalog, ref);
-    return [bot(id)?.name || "助手", selected.label, ref.effort && labelOption(ref.effort, effortNames), ref.source]
+    return [bot(id)?.name || "助手", selected.label, ref.effort && labelOption(ref.effort, effortNames),
+      ref.source && labelOption(ref.source, sourceNames)]
       .filter(Boolean).join(" · ");
   });
 }

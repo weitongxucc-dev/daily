@@ -30,7 +30,7 @@ function validate(space, actorId, ref) {
       (ref.source && !row.sources.includes(ref.source)))
     throw Object.assign(Error(row?.unavailableReason || "模型或费用来源无权使用。"), { httpStatus: 403 });
 }
-async function execute({ task, selection, signal, measure }) {
+async function execute({ task, selection, signal, measure, onText }) {
   appendFileSync(join(directory, "model-calls.jsonl"), JSON.stringify({
     assistant: task.assistant, task: task.id, origin: task.origin, ...(task.teamStep && { step: task.teamStep }),
     epoch: task.epoch, ...selection,
@@ -39,6 +39,19 @@ async function execute({ task, selection, signal, measure }) {
   signal.throwIfAborted();
   if (config().fail?.includes(selection.providerId)) throw Error("测试请求未完成。");
   measure({ model: selection.modelId, input: 8, output: 4, fromResponse: true });
+  if (config().streamPhase && task.teamStep) {
+    const [first, second] = task.teamStep === "summary"
+      ? ["# 科学的春天\n\n科学始于留心，春天从窗边的嫩叶开始。", "\n\n一起把猜想写成可以复查的记录。"]
+      : selection.providerId === "example-a"
+        ? ["# 科学的春天\n\n写作助手看见了窗边的嫩叶。", "\n\n接着记录了一周的变化。"]
+        : ["# 观察复核\n\n研究助手核对了原始记录。", "\n\n再区分观察事实与猜想。"];
+    onText(first);
+    while (config().streamPhase < 2) await setTimeout(35, undefined, { signal });
+    onText(second);
+    while (config().streamPhase < 3) await setTimeout(35, undefined, { signal });
+    signal.throwIfAborted();
+    return first + second;
+  }
   return "已完成受控测试，本轮模型为 " + selection.modelId + "。";
 }
 await startHost({ publicKey: readFileSync(issuer), models: { catalog, validate, execute } });
