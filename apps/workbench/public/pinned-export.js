@@ -1,6 +1,7 @@
 import { documentTarget } from "./document-target.js";
 import { sheetData } from "./desk-files.js";
 import { excelWorkbook, wordDocument } from "./office-export.js";
+import { webSource } from "./web-source.js";
 
 const formats = {
   md: { label: "Markdown", type: "text/markdown", loss: "保留原 Markdown 正文，后附来源与版本。" },
@@ -118,9 +119,8 @@ export function exportProvenance(space, row, format) {
     data.push(["来源话题", room.name + " · " + task.origin]);
     const origin = room.messages.find(message => message.id === task.origin);
     for (const entry of origin.webSources || []) {
-      let url;
-      try { url = new URL(entry.url); } catch { continue; }
-      if (url.protocol === "https:" && !url.username && !url.password) data.push(["网页来源", [entry.title, url.href, entry.capturedAt].filter(Boolean).join(" · ")]);
+      const source = webSource(entry);
+      if (source) data.push(["网页来源", [source.title, source.url, source.capturedAt].filter(Boolean).join(" · ")]);
     }
   }
   for (const cite of doc.citations || []) {
@@ -196,13 +196,13 @@ function downloadFile(blob, name) {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 
-export function mountPinnedExport({ button, anchor, opened, space, stillOpen, onStatus }) {
+export function mountPinnedExport({ button, anchor, opened, space, verifySpace, stillOpen, onStatus }) {
   const panel = document.createElement("form");
   panel.className = "pinned-export";
   panel.setAttribute("aria-label", "导出指定稿次");
   panel.innerHTML = '<header><strong>导出指定稿次</strong><button class="reader-tool" type="button" data-close>关闭</button></header>' +
-    '<div class="pinned-export-options"><label>稿次<select name="version" required></select></label>' +
-    '<label>格式<select name="format" required></select></label></div>' +
+    '<div class="pinned-export-options"><label>稿次<select name="version" aria-label="稿次" required></select></label>' +
+    '<label>格式<select name="format" aria-label="格式" required></select></label></div>' +
     '<p data-scope></p><p data-loss></p><footer><p role="status"></p><button type="submit" class="btn">保存文件</button></footer>';
   const { version, format } = panel.elements;
   const submit = panel.querySelector('[type="submit"]');
@@ -210,12 +210,13 @@ export function mountPinnedExport({ button, anchor, opened, space, stillOpen, on
   let history = [], closed = false, busy = false;
   const key = space()?.id;
   const live = () => !closed && stillOpen() && space()?.id === key ? space() : null;
-  const choices = () => live() ? exportChoices(live(), opened, history) : [];
+  const choices = (active = live()) => active ? exportChoices(active, opened, history) : [];
   const close = () => {
     closed = true;
     panel.remove();
     button.setAttribute("aria-expanded", "false");
   };
+  let readingHistory = "";
   const reflect = () => {
     const row = choices().find(item => item.key === version.value);
     const prior = format.value;
@@ -223,7 +224,7 @@ export function mountPinnedExport({ button, anchor, opened, space, stillOpen, on
     if (row?.supported.includes(prior)) format.value = prior;
     panel.querySelector("[data-scope]").textContent = row ? row.review + " · " + row.scope : "当前没有可导出的固定稿次。";
     panel.querySelector("[data-loss]").textContent = formats[format.value]?.loss || "";
-    submit.disabled = busy || !row;
+    submit.disabled = busy || !row || readingHistory === row.key;
   };
   function selectVersions() {
     const entries = choices();
@@ -246,22 +247,50 @@ export function mountPinnedExport({ button, anchor, opened, space, stillOpen, on
     button.focus({ preventScroll: true });
   };
   panel.querySelector("[data-close]").onclick = () => { close(); button.focus({ preventScroll: true }); };
-  version.onchange = reflect;
+  version.onchange = () => {
+    const row = choices().find(item => item.key === version.value);
+    if (row && row.text === undefined) {
+      readingHistory = row.key;
+      status.textContent = "正在读取所选历史稿次…";
+      void query(String(row.revision)).then(snapshot => {
+        if (!live() || version.value !== row.key) return;
+        if (snapshot.revision !== row.revision || typeof snapshot.body !== "string") throw Error("历史稿次不可用。");
+        history = [...history.filter(item => item.revision !== snapshot.revision), snapshot];
+        status.textContent = "";
+      }).catch(error => {
+        if (live() && version.value === row.key)
+          status.textContent = error instanceof TypeError ? "本机历史稿次暂未缓存，请恢复连接。" : error.message;
+      }).finally(() => {
+        if (readingHistory === row.key) readingHistory = "";
+        if (live()) reflect();
+      });
+    }
+    reflect();
+  };
   format.onchange = () => { panel.querySelector("[data-loss]").textContent = formats[format.value]?.loss || ""; };
   panel.onsubmit = async event => {
     event.preventDefault();
     const item = choices().find(row => row.key === version.value);
     const kind = format.value;
-    if (busy || !item?.supported.includes(kind)) return;
+    if (busy) return;
+    if (!item?.supported.includes(kind)) {
+      status.textContent = "权限或所选稿次已变化，请重新打开导出。";
+      return;
+    }
     busy = true;
     submit.disabled = true;
     status.textContent = "正在准备所选稿次…";
-    const same = () => choices().some(row => row.key === item.key && row.text === item.text &&
+    const same = fresh => choices(fresh).some(row => row.key === item.key && row.text === item.text &&
       row.review === item.review && row.scope === item.scope);
     try {
       const report = await writePinnedExport({ filename: safeName(item, kind), format: kind, download: downloadFile,
         async read() {
           if (!same()) throw Error("权限或所选稿次已变化，请重新打开导出。");
+          if (verifySpace) {
+            const verified = await verifySpace();
+            if (!live() || !verified || !same(verified))
+              throw Error("权限、审核状态或稿次已变化，请重新打开导出。");
+          }
           let row = item;
           if (row.text === undefined) {
             const fixed = await query(String(item.revision));
@@ -286,7 +315,9 @@ export function mountPinnedExport({ button, anchor, opened, space, stillOpen, on
   if (doc && !doc.task && !doc.blob && opened.fileIndex === -1) {
     void query().then(rows => {
       if (!live() || !Array.isArray(rows)) return;
-      history = rows;
+      const versions = new Map(rows.map(row => [row.revision, row]));
+      for (const row of history) versions.set(row.revision, row);
+      history = [...versions.values()];
       selectVersions();
     }).catch(() => {});
   }

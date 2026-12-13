@@ -13,7 +13,7 @@ const first = { id: "first", task: "turn", version: 1, title: "春天观察", bo
 const signed = { ...first, id: "signed", version: 2, files: [first.files[0], { path, text: "# 已签收观察\n新芽第一天出现。" }] };
 const latest = { ...first, id: "latest", version: 3, files: [{ path, text: "# 内部新增\n该行严禁混入签收稿。" }, first.files[0]] };
 const room = { id: "chat", name: "课堂记录", messages: [{ id: "topic", webSources: [
-  { kind: "link", title: "乙组观察网页", url: "https://example.invalid/b", capturedAt: "2026-12-13T01:00:00.000Z" },
+  { kind: "link", title: "乙组观察网页", text: "", url: "https://example.invalid/b", capturedAt: "2026-12-13T01:00:00.000Z" },
 ] }] };
 const link = { version: 2, expiresAt: "2099-12-13T00:00:00.000Z",
   receipt: { doc: signed.id, version: 2, sourceRevision: 2, decision: "accept" } };
