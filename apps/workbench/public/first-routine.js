@@ -12,7 +12,7 @@ export function firstModelState({ bot, selection, catalog, engines }) {
     };
   }
   if (engines[bot.engine] === false) return {
-    detail: "未找到这个助手的本机引擎。可选已配置的模型，或换一位助手。",
+    detail: "启动时未找到这个助手的本机引擎。可选已配置的模型，或换一位助手。",
     choose: true,
     alternative: true,
   };
@@ -24,13 +24,13 @@ export function firstModelState({ bot, selection, catalog, engines }) {
   };
 }
 
-export function turnRecovery(notice) {
+export function turnRecovery(notice, frozenModel) {
   if ([providerNotices.auth, providerNotices.disabled, providerNotices.unreachable].includes(notice))
     return { action: "routine.providers", label: "检查模型供应商" };
-  if ([modelUnavailable, providerNotices.unavailable, providerNotices.revoked, providerNotices.removed,
-    providerNotices.rotated].includes(notice))
+  if (notice === modelUnavailable && !frozenModel)
     return { action: "routine.repair", label: "更换本轮模型" };
-  if (/未找到所选引擎|请检查引擎的登录/.test(notice))
-    return { action: "routine.repair", label: "查看模型与引擎" };
+  if ([modelUnavailable, providerNotices.unavailable, providerNotices.revoked, providerNotices.removed,
+    providerNotices.rotated].includes(notice) || /未找到所选引擎|请检查引擎的登录/.test(notice))
+    return { action: "routine.choose", label: "为下一条消息选模型" };
   return null;
 }

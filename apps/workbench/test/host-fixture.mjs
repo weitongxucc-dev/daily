@@ -29,9 +29,10 @@ if (process.argv[2] === "--regression-license") {
   }
   await startHost({ publicKey: readFileSync(issuerFile) });
 } else {
-  const [issuerFile, clockFile] = process.argv.slice(2);
+  const [issuerFile, clockFile, hostPath] = process.argv.slice(2);
   if (!issuerFile || !clockFile) throw Error("License test needs an issuer and clock");
-  await startSourceHost({
+  const startHost = hostPath ? (await import(pathToFileURL(resolve(hostPath)))).startHost : startSourceHost;
+  await startHost({
     publicKey: readFileSync(issuerFile),
     clock: () => Number(readFileSync(clockFile, "utf8")),
   });
