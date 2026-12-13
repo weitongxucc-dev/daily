@@ -130,6 +130,77 @@ function usage(task) {
   assert.ok(row.counts?.input > 0 && row.counts?.output > 0, "供应商应上报两个实际计数");
   return { requested: row.requestedModel, reported: row.reportedModel, input: row.counts.input, output: row.counts.output };
 }
+async function checkMeters(rows, tools, prefix) {
+  const stats = page.locator(".trace-stats strong");
+  await stats.first().waitFor({timeout:12000});
+  assert.deepEqual((await stats.allTextContents()).map(v => Number(v.replace(/,/g, ""))),
+    [rows.length, tools, ...["input", "output"].map(k => rows.reduce((a, r) => a + r[k], 0))]);
+  await shot(prefix + "-side");
+  await page.locator(".trace-scroll").locator("..").locator("[data-expand]").click();
+  await shot(prefix + "-full");
+}
+async function checkGroupTrace(current, run, receipts) {
+  const intervals = run.steps.map(step => {
+    const task = current.tasks.find(row => row.id === step.task);
+    const calls = task.trace.filter(e => e.kind === "model");
+    assert.equal(calls.length, 1);
+    const call = calls[0];
+    assert.ok(call.started && call.finished && call.status === "completed");
+    return [Date.parse(call.started), Date.parse(call.finished)];
+  });
+  assert.ok(Math.max(intervals[0][0], intervals[1][0]) < Math.min(intervals[0][1], intervals[1][1]), "两人应并行执行");
+  await page.getByRole("button", {name:"查看协作过程",exact:true}).first().click({timeout:12000});
+  await checkMeters(receipts, 0, "06-team");
+  await page.locator("[data-close][aria-label='关闭处理过程']").click();
+  await page.locator(".trace-stats").waitFor({state:"hidden"});
+}
+async function checkMcp() {
+  const state = await snapshot();
+  const channel = state.channels.find(row => row.assistantId === writer.id).id;
+  const tool = "markdown-outline";
+  await command("tool.install", {tool});
+  await command("tool.assign", {tool,assistant:writer.id,enabled:true});
+  const doc = await command("doc.save",{title:"观察记录.md",body:"# 窗台观察\n\n第一天记录播种。\n\n## 第三天\n\n观察到出芽。"});
+  await page.locator('#side [data-id="' + channel + '"]').first().click();
+  await command("message.post", {channel, docs:[doc], modelSelection:reference,
+    text:"根据附件及 Markdown 大纲工具的结果，请直接告诉我一级标题和二级标题，不生成文件。"});
+  let recalled = false;
+  const deadline = Date.now()+90000;
+  while (Date.now() < deadline) {
+    const next = await snapshot();
+    const task = next.tasks.find(t => !state.tasks.some(old => old.id === t.id));
+    if (!recalled && task?.status === "running") {
+      const id = task.id;
+      const item = await command("session.enqueue",{id,text:"这条补充将在开始前撤回。",modelSelection:reference});
+      const queued = (await snapshot()).tasks.find(t=>t.id===id);
+      assert.equal(queued.followups.find(r=>r.id===item)?.modelSelection?.providerId,reference.providerId);
+      assert.equal(queued.steerEpoch, undefined);
+      await command("session.recall",{id,item});
+      recalled = true;
+    }
+    if (task && !["running","queued"].includes(task.status)) {
+      assert.ok(recalled && !task.followups?.length);
+      assert.equal(task.usage.length,1);
+      const trace = task.trace || [];
+      const steps = trace.filter(e => e.kind === "tool");
+      assert.equal(steps.length,1,"必须触发一次授权 MCP");
+      const step = steps[0];
+      assert.equal(step.status,"completed");
+      assert.match(step.result, /返回 2 个标题/);
+      assert.ok(step.finished && trace.some(e=>e.kind==="model" && e.seq>step.seq && e.status==="completed"));
+      assert.equal(next.items.length,0);
+      const row = usage(task);
+      await page.locator("#main .timeline [data-act='trace.open']").last().click({timeout:12000});
+      await checkMeters([row],1,"07-mcp");
+      await page.locator(".trace-list").getByRole("button",{name:/宿主预读/}).first().click({timeout:10000});
+      await page.locator(".trace-detail").getByText(/返回 2 个标题/).first().waitFor({timeout:10000});
+      await shot("08-tool");
+      return {recalled,method:step.tool, result:step.result, model:row};
+    }
+    await new Promise(resolve=>setTimeout(resolve,250));
+  }
+  throw Error("MCP 及模型未完成");
+}
 async function waitRun(channel, origin) {
   const deadline = Date.now() + (mode === "deepseek" ? 240000 : 30000);
   while (Date.now() < deadline) {
@@ -194,8 +265,8 @@ try {
     await slot.locator('[name="join"]').check();
     const requirement = slot === write
       ? "从孩子每天守着一粒种子的细节写起，写约 240 字故事正文，留出核实数字的悬念。"
-      : "就生长记录是否可信，写约 180 字的核查建议。指出缺失的对照和测量记录。";
-    await slot.locator('[name="instruction"]').fill(live ? requirement + "本步骤只交文字，由总控最后生成文件。" :
+      : "就生长记录是否可信，写约 300 字的核查建议。指出缺失的对照和测量记录。";
+    await slot.locator('[name="instruction"]').fill(live ? requirement + "本步骤只交普通正文，首行直接写中文，不用 JSON、代码块或文件包装。文件全部由总控最后生成。" :
       instruction + "。只给纯文本，请按照群需求开展。");
     await pick(slot);
   }
@@ -226,6 +297,12 @@ try {
   const contributors = run.steps.filter((step) => step.key !== "summary");
   assert.equal(contributors.length, 2);
   const incompleteStreams = contributors.filter((step) => (liveLengths[step.task] || []).length < 2);
+  console.log(JSON.stringify({streams:contributors.map(step=>{
+    const task = current.tasks.find(t=>t.id===step.task);
+    const call = task.trace.find(e=>e.kind==="model");
+    return {samples:liveLengths[task.id]?.length||0,
+      afterFirstMs:call?.firstTextAt ? Date.parse(call.finished)-Date.parse(call.firstTextAt) : null};
+  })}));
   const groupReceipts = run.steps.map((step) => usage(current.tasks.find((task) => task.id === step.task)));
   const docId = run.steps.find((step) => step.key === "summary").result;
   const source = current.docs.find((doc) => doc.id === docId);
@@ -300,7 +377,11 @@ try {
   await shot("05-revised-document");
   assert.equal(incompleteStreams.length, 0, "至少一位参与者的增量不足两次，实际采样次数 " +
     contributors.map((step) => (liveLengths[step.task] || []).length).join(", "));
-  console.log(JSON.stringify({ mode, upstream: server ? "controlled loopback SSE" : "DeepSeek HTTPS",
+  stage = "群消息汇总和实际 Token 核对";
+  await checkGroupTrace(current, run, groupReceipts);
+  stage = "真实授权工具和模型独立计数";
+  const mcp = live ? await checkMcp() : undefined;
+  console.log(JSON.stringify({ mode, mcp, upstream: server ? "controlled loopback SSE" : "DeepSeek HTTPS",
     docId, fileIndex: 1, path: pathB, revision: source.version, revisedDoc: saved.id,
     increments: contributors.map((step) => liveLengths[step.task].length),
     essayLength: essay.length, groupReceipts, annotationReceipts, withheld: true, items: 0 }));
