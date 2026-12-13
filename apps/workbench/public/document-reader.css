@@ -68,6 +68,12 @@
     #shell[data-reading="true"] #main { visibility:hidden; }
     #readerDock { margin-inline:0 var(--desk-gap); }
   }
+  @media(min-width:761px) {
+    body #shell[data-reading="true"][data-reader-topic="true"] #inspect {
+      display:flex; position:relative; inset:auto; width:auto; max-width:none; grid-area:main;
+    }
+    #shell[data-reading="true"][data-reader-topic="true"] #main { visibility:hidden; }
+  }
   #documentReaderActions {
     position: sticky;
     top: 0;

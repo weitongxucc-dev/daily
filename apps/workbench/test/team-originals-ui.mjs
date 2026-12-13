@@ -86,6 +86,8 @@ try {
     await row(bot).locator('[name=grant][value="'+doc.id+'"]').check();
   }
   assert.equal((await h.snapshot()).tasks.length,0);
+  await page.locator("#dialog .team-advanced summary").click();
+  await page.locator("#dialog [name=summaryAssistant]").selectOption({ index: 1 });
   await click("确认分工");
   await main.getByRole("region",{name:"协作进度"}).getByText("已汇总",{exact:true}).waitFor({timeout:45000});
   const verified=await until(h.snapshot,s=>s.tasks.length===3);

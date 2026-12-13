@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { _electron } from "playwright-core";
 import { host, until } from "./network-fixture.mjs";
-import { workbenchWindow } from "./main-window.mjs";
+import { openMessageSource, workbenchWindow } from "./main-window.mjs";
 
 const binary = process.env.MIRADESK_TEST_EXE;
 const shots = process.env.DAILY_TEST_ASR_SHOTS;
@@ -139,7 +139,7 @@ try {
     await shot("asr23-" + key + "-anchor");
     await page.keyboard.press("Escape");
     console.log(JSON.stringify({ key, sha: audio.blob.sha, origin: task.origin, segments: audio.original.entries }));
-    await button(msg, "查看工作会话").click();
+    await openMessageSource(page, msg);
     await button(page.locator("#main"), "撤回 " + name + " 的会话授权").click();
     await assert.rejects(h.command("doc.transcribe", { id: source.id, task: task.id, expectedRevision: 2 }), /撤权/);
     await page.locator('#rail [data-id="chat"]').click();

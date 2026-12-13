@@ -102,6 +102,7 @@
 :is(.threadpane,.timeline) .delivery-link.version { max-width:100%; width:fit-content; padding:4px 8px; gap:7px; margin:5px 0; }
 :is(.threadpane,.timeline) .delivery-link > span { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
 :is(.threadpane,.timeline) .delivery-link strong { font-size:var(--type-caption); font-weight:400; }
+:is(.threadpane,.timeline) .chat-file-row > span { display:grid; gap:0; text-align:left; }
 :is(.timeline,.threadpane) .team-status { max-width:38rem; padding:6px 10px; margin:6px 0; border-radius:6px; }
 :is(.timeline,.threadpane) .team-row { min-height:24px; gap:5px; font-size:var(--type-secondary); }
 :is(.timeline,.threadpane) .team-row .botface { width:18px; }
@@ -136,6 +137,7 @@
 .team-finished summary strong { font-weight:500; color:var(--accent); }
 .team-finished .team-row { padding:1px 0; }
 .team-finished .team-row:first-of-type { margin-top:5px; }
+.team-review-notice { display:block; color:var(--mute); overflow-wrap:anywhere; }
 .team-status .chat-trace { margin-inline-start:25px; }
 .team-status .team-step + .team-step { border-top:1px solid var(--border); margin-top:4px; padding-top:4px; }
 .team-status .team-step .answer-stream:not(:empty) { margin-inline-start:25px; }

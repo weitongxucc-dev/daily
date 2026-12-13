@@ -10,3 +10,8 @@ export async function workbenchWindow(app, base) {
     app.context().waitForEvent("page", { timeout: 15000 }).then(waitForHost),
   ]);
 }
+
+export async function openMessageSource(page, message) {
+  await message.getByRole("button", { name: "更多", exact: true }).click();
+  await page.locator("#messageMenu").getByRole("button", { name: "打开来源会话", exact: true }).click();
+}

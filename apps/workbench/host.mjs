@@ -437,7 +437,7 @@ async function run(sid, tid, pendingItem, reviewId) {
         t.diagnostic || t.engine === "local" ? { body, files: [] }
           : actionText ? readDelivery(JSON.stringify({
               delivery: [decision.delivery, actionText].filter((text) => typeof text === "string" && text).join("\n\n"),
-              files: decision.files ?? [],
+              files: decision.files ?? [], primaryFile: decision.primaryFile,
             })) : readDelivery(outcome.text);
       const sources = t.chatAttachments ? citedDelivery(delivery.body, issuedInputs) : null;
       if (sources) delivery.body = sources.text;
@@ -457,6 +457,7 @@ async function run(sid, tid, pendingItem, reviewId) {
       );
       complete(s, t, delivery.body, delivery.files, readings);
       Object.assign(find(s.docs, t.versions.at(-1)), { commit, runEpoch: epoch, ...usedModel,
+        ...(delivery.primaryFile && { primaryFile: delivery.primaryFile }),
         ...(firstTextAt && { firstTextAt }),
         ...(changes && {changes}),
         ...(responseChecks.length && { responseChecks }),
@@ -627,6 +628,7 @@ const assets = new Map([
     "document-reader.js",
     "provider-settings.js",
     "document-target.js",
+    "chat-deliveries.js",
     "writing-review.js",
     "document-annotations.js",
     "document-annotations.css",
@@ -964,6 +966,7 @@ function applyHostCommand(currentActor, op, params, requestId, guard) {
       complete(s, t, source.body, source.files || []);
       const restored = find(s.docs, t.versions.at(-1));
       restored.commit = commit;
+      if (source.primaryFile) restored.primaryFile = source.primaryFile;
       if (source.citations) restored.citations = structuredClone(source.citations);
       key = t.id;
     } else if (

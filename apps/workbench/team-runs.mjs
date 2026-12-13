@@ -47,8 +47,14 @@ function prepare(s, room, entry, p, models) {
     "请至少选择两位助手",
   );
   ensure(
-    Number.isSafeInteger(p.budget) && p.budget >= p.steps.length + 1 && p.budget <= 100,
-    "调用预算至少覆盖每位参与者和一次总控汇总，最多 100 次",
+    p.summaryAssistant === undefined || p.summaryAssistant === "" || team.assistants.includes(p.summaryAssistant),
+    "请选择本群的汇总助手",
+  );
+  // Older clients omitted this field and always scheduled a lead summary.
+  const summary = p.summaryAssistant ?? team.lead;
+  ensure(
+    Number.isSafeInteger(p.budget) && p.budget >= p.steps.length + Number(Boolean(summary)) && p.budget <= 100,
+    "调用预算至少覆盖已选分工，最多 100 次",
   );
   ensure(["pause", "continue"].includes(p.stop), "请选择停止条件");
   const keys = new Set(p.steps.map((step) => step.assistant));
@@ -86,9 +92,9 @@ function prepare(s, room, entry, p, models) {
     ensure(assistant(s, step.assistant)?.engine !== "local" || step.docs.length || step.after,
       "本地归档需要勾选附件或等待其他助手交稿");
   }
-  steps.push({
+  if (summary) steps.push({
     key: "summary",
-    assistant: team.lead,
+    assistant: summary,
     profileRevision: p.leadRevision,
     attempts: 0,
     docs: [],
@@ -110,6 +116,7 @@ function prepare(s, room, entry, p, models) {
     signature: p.signature,
     revision: p.expectedRevision,
     primary: p.primary,
+    unassigned: team.assistants.filter((id) => !steps.some((step) => step.assistant === id)),
     budget: p.budget,
     used: 0,
     stop: p.stop,
@@ -195,7 +202,7 @@ function advance(s, room, entry, makeTask) {
     } else if (["failed", "paused"].includes(t.status)) step.status = "failed";
     else step.status = t.status;
   }
-  if (run.steps.at(-1).result) {
+  if (run.steps.every((step) => step.result)) {
     run.status = "completed";
     return;
   }
@@ -212,7 +219,7 @@ function advance(s, room, entry, makeTask) {
     const needs = summary ? run.steps.slice(0, -1) : run.steps.filter((t) => t.key === step.after);
     step.status = "blocked";
     if (pause || run.used >= run.budget || needs.some((dep) => !dep.result)) continue;
-    const subject = summary ? "总控汇总" : run.primary === step.key ? "主责" : "协作";
+    const subject = summary ? "汇总" : run.primary === step.key ? "交稿" : "复核";
     const inputs = [...step.docs.map((d) => d.id), ...needs.map((dep) => dep.result)];
     const t = makeTask(
       s,
@@ -227,6 +234,7 @@ function advance(s, room, entry, makeTask) {
     Object.assign(t, {
       teamOrigin: entry.id,
       teamStep: step.key,
+      ...(run.primary === step.key && !run.steps.some((part) => part.key === "summary") && { teamDelivery: true }),
       repository: null,
       tools: [],
       fieldActions: [],

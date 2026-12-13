@@ -1,4 +1,5 @@
 import { writingReview } from "./writing-review.js";
+import { deliveryFiles, incomingDelivery } from "./chat-deliveries.js";
 import { editDraft, readerEditTarget } from "./draft-editor.js";
 import { mountUpload } from "./upload-reader.js";
 import { documentTitle, openFileReader, readerVersion } from "./document-reader.js";
@@ -262,7 +263,13 @@ function toast(message) {
 }
 let stateRequest = 0;
 let appliedStateRequest = 0;
-async function load() {
+function readerAutoOpenBlocked() {
+  return reading || $("#dialog").open || !$("#messageMenu")?.hidden || window.getSelection()?.isCollapsed === false ||
+    (messageView().thread && document.activeElement?.closest("#main")) || innerWidth <= 760;
+}
+async function load({ allowDelivery = true } = {}) {
+  const priorContext = allowDelivery && online && state && tab === "chat" && messageView().page === "room" &&
+    document.hasFocus() && document.visibilityState === "visible" && readerContext();
   const request = ++stateRequest;
   const res = await fetch("/api/state");
   if (
@@ -299,6 +306,9 @@ async function load() {
   }
   if (!state && !next.localClient && next.actorRole === "viewer")
     chatModels.clear([next.actorId, next.spaces[0]?.id]);
+  const previousSpace = priorContext && !identityChanged ? S() : null;
+  const previousRoom = previousSpace && room();
+  const readerWasBusy = previousRoom && readerAutoOpenBlocked();
   appliedStateRequest = request;
   state = next;
   $("#shell").hidden = false;
@@ -308,6 +318,15 @@ async function load() {
   localStorage.space = sid;
   roomId = room().id;
   render();
+  if (previousRoom && priorContext === readerContext() && document.hasFocus() && document.visibilityState === "visible") {
+    const target = incomingDelivery({ previous: previousSpace, current: S(), previousRoom, room: room(),
+      roots: roomThreads(room()).rootOf, topic: messageView().thread });
+    if (target) {
+      if (readerWasBusy || readerAutoOpenBlocked())
+        toast("新稿可从原消息打开");
+      else openDoc(target.docId, { fileIndex: target.fileIndex, automatic: true });
+    }
+  }
   if (reopenNetwork) {
     mesh.panel();
     const input = $("#settingsQuery");
@@ -534,7 +553,7 @@ function conversationLinks(m) {
     else if (m.consult.recipient === messageReader()) response = button("答复并回到原话题", "mail.consultAnswer", m.id);
     links += '<div class="contextchip">' + esc(m.consult.recipientName) + " · " + response + "</div>";
   }
-  if (m.relatedTask) links += button(m.handoff ? "查看交接会话" : "查看工作会话", "task", m.relatedTask);
+  if (m.relatedTask && m.handoff) links += button("查看交接会话", "task", m.relatedTask);
   const delivery = messageDelivery(m);
   const run = delivery && S().tasks.find(t => t.id === delivery.task);
   for (const [index, cite] of (delivery?.citations || []).entries()) {
@@ -620,6 +639,9 @@ function renderChatResult(m, delivery, place = "main") {
     return bubble({ ...m, id }) + (choices ? '<div class="actions">' + choices + '</div>' : "") + conversationLinks(m);
   }
   if (delivery.markdownSource) return deliveryCard(delivery);
+  if (!delivery) return bubble({ ...m, id }) + conversationLinks(m);
+  const fileRows = chatFileRows(delivery);
+  if (delivery.markdownSource) return bubble({ id, body: "已保存原文。" }) + fileRows;
   const run = findTask(delivery.task);
   // The full report keeps the export appendix. In chat the same sources are clickable below.
   let body = delivery.body;
@@ -631,23 +653,25 @@ function renderChatResult(m, delivery, place = "main") {
         .replace("\n\n### 待决项\n\n请确认各稿是否满足原需求。", "");
     }
   }
-  const text = (run ? activityUI.trace(run, place, delivery) : "") + bubble({ id, body });
+  const intro = fileRows ? body.split(/\r?\n\s*\r?\n/)[0].trim() : body;
+  const text = (run ? activityUI.trace(run, place, delivery) : "") +
+    bubble({ id, body: fileRows && intro.length > 140 ? intro.slice(0, 139) + "…" : intro || "写好了。" });
   if (run?.writing && delivery.changes) {
     const target = run.writing.saved || run.writing.source;
     return text + (doc(target) && !doc(target).deletedAt && delivery.changes.length
       ? button(run.writing.saved ? "打开已确认的正文" : "对照修改", "writing.review",run.id,"btn") : "");
   }
-  if (!run?.teamOrigin) return text + deliveryCard(delivery) + conversationLinks(m);
-  if (m.teamSummary) {
-    return '<div class="team-report">' + text + '<div class="team-controls">' +
-      button("打开完整汇总", "doc", delivery.id) +
+  const plan = run?.teamOrigin && room().messages.find((message) => message.id === run.teamOrigin)?.teamRun;
+  if (m.teamSummary)
+    return '<div class="team-report">' + text + fileRows +
       (place === "main" && m.reply ? button("回原话题", "thread", m.reply, "textbtn") : "") +
-      conversationLinks(m) + "</div></div>";
-  }
+      conversationLinks(m) + "</div>";
+  if (!run?.teamOrigin || (plan && run.teamStep === plan.primary && !plan.steps.some((step) => step.key === "summary")))
+    return text + fileRows + conversationLinks(m);
   const excerpt = delivery.body.replace(/^#+\s*/, "").replace(/\s+/g, " ").trim();
   const label = excerpt.slice(0, 46) + (excerpt.length > 46 ? "…" : "");
   return '<details class="team-draft turn-activity" data-log-view="' + esc(place + "-draft-" + m.id) +
-    '"><summary>' + '查看原稿 · ' + esc(label) + '</summary>' + text + deliveryCard(delivery) + conversationLinks(m) + "</details>";
+    '"><summary>' + '查看原稿 · ' + esc(label) + '</summary>' + text + fileRows + conversationLinks(m) + "</details>";
 }
 function runFromSameGroup(parent, m) {
   return parent.teamRun && m.artifact && parent.teamRun.steps.some(step => step.result === m.artifact);
@@ -803,7 +827,7 @@ function chatView() {
   return (
     head(
       r.name,
-      r.team ? r.team.assistants.length + " 位助手 · " + (assistant(r.team.lead)?.name || "总控") + "负责汇总" :
+      r.team ? r.team.assistants.length + " 位助手 · 群协调人 " + (assistant(r.team.lead)?.name || "未设置") :
         a ? a.engine === "local" ? "私信 · 本地归档" :
           (a.modelSelection || modelCatalog().length ? "私信" : "私信 · " + (engineNames[a.engine] || "助手")) :
           "频道 · 直接发送给成员，@ 助手请它回答",
@@ -1302,6 +1326,16 @@ function attachmentStatus(d) {
         (revoked ? " · 已撤权" : "") + "</span>" + actions + "</div>";
     }).join("") + "</div>";
 }
+function chatFileRows(d) {
+  const revisions = findTask(d.task)?.versions.length > 1;
+  return deliveryFiles(d).map((file) =>
+    button(icon("docs") + '<span><strong>' + esc(file.name) + '</strong>' +
+      (file.showPath || revisions ? '<small>' + esc([file.showPath ? file.path : "", revisions ? "第 " + file.revision + " 稿" : ""]
+        .filter(Boolean).join(" · ")) + '</small>' : "") + '</span>' + icon("arrow"),
+      "doc", file.docId, "version delivery-link chat-file-row")
+      .replace("<button ", '<button data-file-index="' + file.fileIndex + '" data-file-revision="' + file.revision + '" '),
+  ).join("");
+}
 function deliveryCard(d) {
   if (d.markdownSource) return button(icon("docs") + '<span><strong>' + esc(d.title) +
     '</strong><small>原文已保存 · ' + d.body.replace(/\s/g,"").length + ' 字</small></span>' +
@@ -1786,6 +1820,7 @@ function closeReader(restore = true) {
     readerPane.replaceChildren();
     readerPane.classList.remove("df-focus");
     delete $("#shell").dataset.reading;
+    delete $("#shell").dataset.readerTopic;
   });
   const pane = $(".threadpane");
   if (pane && threadTop != null) pane.scrollTop = threadTop;
@@ -1890,7 +1925,7 @@ function openReaderDraft(target) {
   });
 }
 function openDoc(id, options = "") {
-  const { recordingTask = "", fileIndex } = typeof options === "string" ? { recordingTask: options } : options;
+  const { recordingTask = "", fileIndex, automatic = false } = typeof options === "string" ? { recordingTask: options } : options;
   const d = doc(id);
   if (!d || d.deletedAt) return toast("资料不存在");
   if (recordingTask && findTask(recordingTask)?.revokedInputs?.includes(id)) return toast("本会话已撤回录音授权");
@@ -1909,10 +1944,11 @@ function openDoc(id, options = "") {
       readerPane.querySelector("#readerTitle").textContent = title;
       readerPane.hidden = false;
       $("#shell").dataset.reading = "true";
-      document.body.classList.remove("menuopen");
+      $("#shell").dataset.readerTopic = String(tab === "chat" && !!messageView().thread);
+      if (!automatic) document.body.classList.remove("menuopen");
     });
     operations.reflectPermissions(readerPane);
-    readerPane.querySelector('[data-act="reader.close"]').focus({preventScroll:true});
+    if (!automatic) readerPane.querySelector('[data-act="reader.close"]').focus({preventScroll:true});
     return readerPane;
   };
   if (d.blob) {
@@ -3210,6 +3246,7 @@ function showMessageMenu(anchor, id) {
   if (!m || m.withdrawn || m.deleted) return;
   const prefs = readerPrefs(r, reader);
   const writable = state.actorRole !== "viewer";
+  const sourceRun = findTask(m.relatedTask || messageDelivery(m)?.task || m.task);
   const extra = (m.docs || []).map(doc).filter(stickerImage).map(image => {
     const saved = readerPrefs(s, reader).stickers?.includes(image.id);
     return button((saved ? "移出个人表情" : "收藏为表情") + " · " + esc(image.title),
@@ -3225,7 +3262,7 @@ function showMessageMenu(anchor, id) {
     mesh.dispatch(m) + bridges.shareButton(m) +
     "<hr>" + button("以此创建问题", "mail.newLoop", id) + button("发给问题闭环", "mail.toLoop", id) +
     button(m.resolved ? "重新打开" : "标为已解决", "mail.resolve", id) : "");
-  toolsUI.show(anchor,m,{saved:prefs.saved?.includes(id),owned:writable && isOwn(m,reader),extra});
+  toolsUI.show(anchor,m,{saved:prefs.saved?.includes(id),owned:writable && isOwn(m,reader),source:sourceRun?.id,extra});
 }
 
 async function mailAction(name, id) {
@@ -3902,6 +3939,11 @@ document.addEventListener("click", async (e) => {
     if (b.dataset.act === "tools.work" || b.dataset.act === "tools.back")
       return toolsUI.expand(b.dataset.act === "tools.work");
     toolsUI.close();
+    if (b.dataset.act === "doc" && b.dataset.fileIndex !== undefined) {
+      const target = documentTarget(doc(b.dataset.id), Number(b.dataset.fileIndex));
+      if (!target || String(target.revision) !== b.dataset.fileRevision) return toast("稿次已变化，请重新查看原消息");
+      return openDoc(target.docId, { fileIndex: target.fileIndex });
+    }
     await act(b.dataset.act, b.dataset.id || "");
   } catch (err) {
     toast(err.message);
@@ -4432,10 +4474,11 @@ const usage = usageUI({
   goTask,
 });
 stream.onmessage = (e) => {
+  const wasOnline = online;
   online = true;
   disconnected = false;
   if (!state || $("#shell").hidden || Number(e.data) > state.revision)
-    load().catch(workspaceReadFailed);
+    load({ allowDelivery: wasOnline }).catch(workspaceReadFailed);
   else render();
 };
 stream.onerror = () => {

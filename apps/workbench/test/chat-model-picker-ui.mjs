@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { _electron, chromium } from "playwright-core";
 import { initial, runCommand } from "../model.mjs";
 import { synchronizePrivacy } from "../privacy.mjs";
-import { workbenchWindow } from "./main-window.mjs";
+import { openMessageSource, workbenchWindow } from "./main-window.mjs";
 import { fixtureTLS, until } from "./network-fixture.mjs";
 
 const binary = process.env.MIRADESK_TEST_EXE;
@@ -141,15 +141,6 @@ async function select(scope, provider, keyboard = false, bot) {
   await byName(popup(), "确认选择").click();
   await popup().waitFor({ state: "hidden" });
 }
-async function openSource(id) {
-  const link = main().locator('[data-act="task"][data-id="' + id + '"]');
-  await link.first().waitFor({ state: "attached" });
-  if (!await link.filter({ visible: true }).count()) {
-    await main().locator(".chat-trace").filter({ has: page.locator('[data-act="task"][data-id="' + id + '"]') })
-      .first().locator(".trace-button").click();
-  }
-  await link.filter({ visible: true }).first().click();
-}
 const composerPicker = () => page.locator("#messageModelPicker .model-picker-model");
 const requestFor = op => page.waitForRequest(req => req.url().endsWith("/api/command") && req.postDataJSON()?.op === op);
 const ownMessage = async (channel, value) => until(async () =>
@@ -220,7 +211,7 @@ try {
     const task = await taskFor(initialMessage.id);
     await until(calls, entries => entries.some(entry => entry.task === task.id));
     assert.deepEqual((await taskFor(initialMessage.id)).modelSelection, choiceB);
-    await openSource(task.id);
+    await openMessageSource(page, main().locator("#msg-" + initialMessage.id));
     const session = () => page.locator("#sessionModelPicker button");
     await select(session(), atlasA.providerName);
     const queued = requestFor("session.enqueue");
@@ -250,7 +241,7 @@ try {
     assert.match(await composerPicker().innerText(), /示例乙/);
     assert.deepEqual((await taskFor(initialMessage.id)).followups[0].modelSelection, choiceA);
     const resumed = requestFor("task.resume");
-    await openSource(task.id);
+    await openMessageSource(page, main().locator("#msg-" + initialMessage.id));
     await byName(main(), "继续执行").click();
     await resumed;
     await until(async () => (await taskFor(initialMessage.id)).versions, versions => versions.length === 2);
@@ -260,7 +251,7 @@ try {
     await cmd("session.holdQueue", { id: task.id, hold: true });
     await page.reload();
     await room(privateWriter);
-    await openSource(task.id);
+    await openMessageSource(page, main().locator("#msg-" + initialMessage.id));
     await main().locator("#note").fill("供应商停用前先排队。");
     await byName(main(), "提交补充").click();
     const pendingRevoke = await until(async () => (await taskFor(initialMessage.id)).followups[0], Boolean);
@@ -439,7 +430,7 @@ try {
     await progress().getByRole("button", { name: "重试" + research.name }).waitFor();
     const getRun = async () => (await ownMessage(group, teamText)).teamRun;
     const partial = await getRun();
-    assert.deepEqual(partial.steps.map(item => item.modelSelection.providerId), [atlasA.providerId, atlasB.providerId, atlasA.providerId]);
+    assert.deepEqual(partial.steps.map(item => item.modelSelection.providerId), [atlasA.providerId, atlasB.providerId]);
     assert.ok(partial.steps.some(item => item.status === "failed"));
     await shot("06-partial-failure");
     configure({ fail: [] });
@@ -467,6 +458,8 @@ try {
     for (const row of await dialog().locator("[data-participant]").all()) await row.locator("[name=join]").check();
     assert.match(await rowPicker(writer.id).innerText(), /示例甲/);
     assert.match(await rowPicker(research.id).innerText(), /示例乙/);
+    await dialog().locator(".team-advanced summary").click();
+    await dialog().locator("[name=summaryAssistant]").selectOption(writer.id);
     await byName(dialog(), "发送并开始协作").click();
     const origin = await ownMessage(group, text);
     const card = main().locator("#msg-" + origin.id);
@@ -498,7 +491,7 @@ try {
   await byName(report, "回原话题").click();
   const topic = page.locator('.threadpane[data-root="' + story.origin.id + '"]');
   await topic.waitFor();
-  await byName(topic, "打开完整汇总").click();
+  await topic.locator('[data-act="doc"][data-id="' + summary.artifact + '"][data-file-index]').click();
   const reader = page.locator("#readerDock");
   await reader.locator("#documentPreview").getByText("科学始于留心，春天从窗边的嫩叶开始。", { exact: true }).waitFor();
   await byName(reader, "文档批注").click();
