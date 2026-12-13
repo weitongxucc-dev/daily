@@ -33,6 +33,7 @@ export async function executeCodex(
   measure = () => {},
   hostTools = null,
   onText = () => {},
+  onTool = () => {},
 ) {
   let answerItem;
   signal.throwIfAborted();
@@ -95,6 +96,8 @@ export async function executeCodex(
           p.turnId === turn &&
           !p.namespace
         ) {
+          const observed = hostTools.tools.some(tool => tool.name === p.tool);
+          if (observed) onTool({ id: frame.id, name: p.tool, phase: "started" });
           try {
             const data = hostTools.call(p.tool, p.arguments);
             send({
@@ -106,6 +109,7 @@ export async function executeCodex(
                 ],
               },
             });
+            if (observed) onTool({ id: frame.id, name: p.tool, phase: "completed" });
             report(
               p.tool === "miradesk_repo_read"
                 ? "Codex 已读取已提交的仓库文本"
@@ -114,6 +118,7 @@ export async function executeCodex(
                   : "Codex 已查询企业流程图谱",
             );
           } catch (e) {
+            if (observed) onTool({ id: frame.id, name: p.tool, phase: "failed" });
             send({
               id: frame.id,
               result: {

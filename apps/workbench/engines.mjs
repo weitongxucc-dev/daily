@@ -133,6 +133,7 @@ export async function execute(
   graph = null,
   onText = () => {},
   onRequest = () => {},
+  onTool = () => {},
 ) {
   const hasGraph = Boolean(graph && task.engine !== "local");
   if (hasGraph) task.graphAvailable = true;
@@ -143,17 +144,17 @@ export async function execute(
       writeFileSync(snapshot, JSON.stringify(graph), { mode: 0o600 });
       const args = [fileURLToPath(new URL("./mcp-worker.mjs", import.meta.url)), "enterprise-graph", snapshot];
       const env = process.versions.electron ? { ELECTRON_RUN_AS_NODE: "1" } : {};
-      return await executeEngine(task, previous, cwd, signal, report, registerSteer, measure, graph, onText, onRequest, {
+      return await executeEngine(task, previous, cwd, signal, report, registerSteer, measure, graph, onText, onRequest, onTool, {
         command: process.execPath, args, env,
       });
     } finally {
       rmSync(folder, { recursive: true, force: true });
     }
   }
-  return executeEngine(task, previous, cwd, signal, report, registerSteer, measure, hasGraph ? graph : null, onText, onRequest);
+  return executeEngine(task, previous, cwd, signal, report, registerSteer, measure, hasGraph ? graph : null, onText, onRequest, onTool);
 }
 
-async function executeEngine(task, previous, cwd, signal, report, registerSteer, measure, graph, onText, onRequest, mcp) {
+async function executeEngine(task, previous, cwd, signal, report, registerSteer, measure, graph, onText, onRequest, onTool, mcp) {
   if (task.engine === "kimi") {
     const target = kimiCommand();
     if (!target)
@@ -222,7 +223,7 @@ async function executeEngine(task, previous, cwd, signal, report, registerSteer,
       report,
       registerSteer,
       measure,
-      tools, onText,
+      tools, onText, onTool,
     );
   }
   const args = [
@@ -251,7 +252,8 @@ async function executeEngine(task, previous, cwd, signal, report, registerSteer,
     });
     let stderr = "",
       expired = false;
-    const events = engineEvents(task.engine, report, measure, onText);
+    const names = new Set(mcp ? graphTools.map(tool => "mcp__daily_graph__" + tool.name) : []);
+    const events = engineEvents(task.engine, report, measure, onText, onTool, names);
     function stop() {
       if (!child.pid || child.exitCode !== null) return;
       if (process.platform === "win32")

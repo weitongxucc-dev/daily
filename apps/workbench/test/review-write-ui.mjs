@@ -52,7 +52,14 @@ async function desktop() {
   page.setDefaultTimeout(12000);
   page.on("pageerror", err => pageErrors.push(err.message));
 }
-const snapshot = async () => (await (await fetch(base + "/api/state")).json()).spaces[0];
+const snapshot = async () => {
+  const read = async () => (await (await fetch(base + "/api/state")).json()).spaces[0];
+  try { return await read(); }
+  catch (error) {
+    if (error.cause?.code !== "ECONNRESET") throw error;
+    return read();
+  }
+};
 let space, item, topic, workbook, reviewer;
 async function post(op, params, requestId = crypto.randomUUID()) {
   return fetch(base + "/api/command", { method: "POST", headers: { "Content-Type": "application/json" },
@@ -173,6 +180,9 @@ try {
   const id = pending.id;
   checkpoint(stage, { item, write: id });
   assert.equal(pending.review, review.id);
+  const traceFor = async () => (await snapshot()).tasks.find(task => task.id === pending.run).trace;
+  const awaiting = (await traceFor()).find(row => row.kind === "approval");
+  assert.equal(awaiting.status, "waiting");
   assert.deepEqual(calls(), []);
   assert.deepEqual(receipts(), []);
   assert.equal((await snapshot()).docs.filter(d => d.reviewWrite).length, 0);
@@ -202,6 +212,13 @@ try {
   await startHost();
   await until(snapshot, s => writeOn(s, id).status === "completed");
   const result = await assertFinished(id);
+  const recoveredTrace = await traceFor();
+  const approvalRow = recoveredTrace.find(row => row.id === awaiting.id);
+  const writeStep = recoveredTrace.find(row => row.tool === "local.response-time-record");
+  assert.equal(approvalRow.status, "completed");
+  assert.equal(writeStep.status, "completed");
+  assert.equal(writeStep.parentId, approvalRow.id);
+  assert.equal(recoveredTrace.filter(row => row.docId === result.evidence && row.parentId === writeStep.id).length, 1);
   checkpoint(stage, { write: id, evidence: result.evidence, receipt: result.receipt, origin: topic, calls: calls().length });
   const params = { id: item, write: id };
   assert.equal(await command("item.approveReviewWrite", params, approvedRequest), id);

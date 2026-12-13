@@ -6,8 +6,8 @@ import net from "node:net";
 import defaults from "./local-defaults.cjs";
 import { recoverNetworkJobs, spaceNetwork } from "./space-network.mjs";
 import { bridgeCommand } from "./bridges.mjs";
-import { finishTrace, recoverTrace, traceEvent, traceFirstText, tracePoint, traceTaskChange } from "./task-trace.mjs";
-import { augmentTask, invokeTool, manageTool, taskTools } from "./toolbox.mjs";
+import { finishTrace, recoverTrace, traceEvent, traceFirstText, tracePoint, traceReviewWrite, traceTaskChange } from "./task-trace.mjs";
+import { augmentTask, invokeTool, manageTool, taskTools, toolResultSummary } from "./toolbox.mjs";
 import { callReviewTool, connectorCommand, useConnector } from "./mcp-http.mjs";
 import { clientCopy, copyPage, deliverFinal, manageClientLink, recordDecision } from "./client-receipts.mjs";
 import { allowSiteVersion, siteListener } from "./site-listener.mjs";
@@ -150,8 +150,20 @@ function change(fn) {
   for (const s of next.spaces) {
     advanceTeams(s, makeTask);
     synchronizePrivacy(s);
-    const previous = new Map(state.spaces.find(space => space.id === s.id)?.tasks.map(task => [task.id, task]));
-    for (const task of s.tasks) traceTaskChange(task, previous.get(task.id));
+    const prior = state.spaces.find(space => space.id === s.id);
+    const previous = new Map(prior?.tasks.map(task => [task.id, task]));
+    const revoked = new Set(s.channels.flatMap(room => room.messages)
+      .filter(message => message.teamRun?.status === "revoked").map(message => message.id));
+    for (const task of s.tasks) traceTaskChange(task, previous.get(task.id), revoked.has(task.teamOrigin));
+    const writes = (s.items || []).flatMap(item => item.reviewWrites || []);
+    if (writes.length) {
+      const earlier = new Map(prior?.items?.flatMap(item => item.reviewWrites || []).map(write => [write.id, write.status]));
+      for (const write of writes) {
+        if (earlier.get(write.id) === write.status) continue;
+        const task = s.tasks.find(task => task.id === write.run);
+        if (task) traceReviewWrite(task, write, write.status);
+      }
+    }
   }
   persist(next);
   return result;
@@ -242,7 +254,7 @@ async function run(sid, tid, pendingItem, reviewId) {
     const permitted = effectiveFieldActions(s, t);
     t.collectionAllowed = !t.privateOwner && !t.comparisonOf && permitted.includes("collect");
     t.graphProposalsAllowed = !t.privateOwner && !t.comparisonOf && permitted.includes("propose");
-    async function withTool(label, details, invoke) {
+    async function withTool(label, details, invoke, describe) {
       controller.signal.throwIfAborted();
       let step;
       finishRun(sid, tid, epoch, (_, current) => { step = traceEvent(current, "tool", label, details); });
@@ -252,7 +264,7 @@ async function run(sid, tid, pendingItem, reviewId) {
         const result = await invoke();
         controller.signal.throwIfAborted();
         finishRun(sid, tid, epoch, (_, current) => {
-          finishTrace(current, step, "completed", { result: "已收到工具结果并用于本轮输入" });
+          finishTrace(current, step, "completed", { result: describe?.(result) || "已收到工具结果并用于本轮输入" });
         });
         return result;
       } catch (error) {
@@ -274,7 +286,7 @@ async function run(sid, tid, pendingItem, reviewId) {
           const result = await invoke();
           if (!allowed()) throw Error("资料工具授权已撤回");
           return result;
-        });
+        }, result => toolResultSummary(tool.id, result));
       });
     }
     const evidenceBot = s.assistants.some((a) => a.id === t.assistant && a.marketRole === "fde-evidence");
@@ -337,6 +349,22 @@ async function run(sid, tid, pendingItem, reviewId) {
         for (const res of clients) if (res.localPreview && !res.writableNeedDrain)
           res.write("event: answer\ndata: update\n\n");
       }, 90);
+    }
+    const nativeTools = new Map();
+    function onTool(call) {
+      if (controller.signal.aborted) return;
+      finishRun(sid, tid, epoch, (_, current) => {
+        const known = nativeTools.get(call.id);
+        if (call.phase === "started" && !known) {
+          nativeTools.set(call.id, traceEvent(current, "tool", "引擎请求 · 已授权只读工具", {
+            tool: call.name, parentId: modelTraceId,
+          }));
+        } else if (known && call.phase !== "started") {
+          finishTrace(current, known, call.phase, {
+            result: call.phase === "completed" ? "引擎收到工具结果" : "工具未返回可用结果",
+          });
+        }
+      });
     }
     let body, actualModel, budgetStopped = false,
       measured = false,
@@ -411,9 +439,11 @@ async function run(sid, tid, pendingItem, reviewId) {
             updateMeasurement(current, epoch, reading, rates),
           ),
         t.delegatedItem || t.channelRole || restricted ? null : graphSnapshot(s),
-        onText, onRequest,
+        onText, onRequest, onTool,
       );
       controller.signal.throwIfAborted();
+      if (!observedText && modelTraceId && typeof body === "string" && body.trim())
+        finishRun(sid, tid, epoch, (_, current) => traceFirstText(current, modelTraceId, new Date().toISOString()));
       if (originalsOnly && t.engine !== "local" && containsModelAction(readDelivery(body).body)) throw Error(originalReplyFailed);
       engineCompleted = true;
       controller.steer = null;
@@ -432,6 +462,8 @@ async function run(sid, tid, pendingItem, reviewId) {
         const interrupted = budgetStopped || controller.signal.aborted;
         endMeasurement(current, epoch, engineCompleted ? "completed" : interrupted ? "interrupted" : "failed");
         finishTrace(current, modelTraceId, engineCompleted ? "completed" : interrupted ? "paused" : "failed");
+        for (const id of nativeTools.values())
+          finishTrace(current, id, interrupted ? "paused" : "failed", { result: "未收到工具完成回执" });
       });
       if (freshDirectory) rmSync(freshDirectory, { recursive: true, force: true, maxRetries: 3 });
       clearTimeout(flushTimer);
@@ -1039,6 +1071,19 @@ function applyHostCommand(currentActor, op, params, requestId, guard) {
     ) {
       key = manageSpace(find(next.spaces, params.space), op, params);
     } else key = runCommand(next, op, params, () => license.requireExecution(), models);
+    const labels = {
+      "task.pause": "本人已停止本轮",
+      "session.recall": "已撤回排队消息",
+      "session.revokeAttachment": "已撤回附件访问",
+    };
+    const label = labels[op];
+    if (label) {
+      const task = find(find(next.spaces, params.space).tasks, params.id);
+      const stopped = op === "task.pause";
+      tracePoint(task, "control", label, {
+        epoch: stopped ? task.epoch - 1 : task.epoch, ...(stopped && { status: "paused" }),
+      });
+    }
     rememberRequest(next, requestId, signature, key);
     return key;
   });

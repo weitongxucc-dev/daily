@@ -61,3 +61,22 @@ test("Claude 增量只取当前助手的公开正文，不投送推理、工具�
   }
   assert.deepEqual(chunks,["春","天"]);
 });
+
+test("Claude 只记录已授权工具的请求和完成回执，按工具 ID 去重", () => {
+  const toolName = "mcp__daily_graph__fixture";
+  const calls = [];
+  const engine = engineEvents("claude", () => {}, () => {}, () => {}, call => calls.push(call), new Set([toolName]));
+  const request = { type: "assistant", message: { content: [
+    { type: "tool_use", name: toolName, id: "call-1", input: { sensitive: "fixture arguments" } },
+    { type: "tool_use", name: "unregistered", id: "call-ignored", input: {} },
+  ] } };
+  const result = { type: "user", message: { content: [
+    { type: "tool_result", tool_use_id: "call-1", content: "fixture raw output" },
+    { type: "tool_result", tool_use_id: "call-ignored", content: "do not project" },
+  ] } };
+  for (const row of [request, request, result, result]) engine.push(JSON.stringify(row) + "\n");
+  assert.deepEqual(calls, [
+    { id: "call-1", name: toolName, phase: "started" },
+    { id: "call-1", name: toolName, phase: "completed" },
+  ]);
+});
