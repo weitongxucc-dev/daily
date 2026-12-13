@@ -3495,7 +3495,7 @@ function showMessageMenu(anchor, id) {
   }).join("") + (writable ?
     planning.messageLink(r, m) + button("发给会话", "mail.toSession", id) +
     (!m.task && !m.relatedTask ? button("转为任务", "convert", id) : "") +
-    (["owner","admin"].includes(state.actorRole) && m.body && !m.privateOwner && !r.privateOwner
+    (["owner","admin"].includes(state.actorRole) && m.body && !m.withdrawn
       ? button("设为自动化", "mail.schedule", id) : "") +
     (!r.privateOwner && !m.privateOwner && !r.assistantId &&
       (reader !== "owner" || s.members?.some(person => person.role !== "viewer")) ?
@@ -3719,9 +3719,9 @@ async function mailAction(name, id) {
     }
     case "mail.schedule": {
       const message = msg(r.id, id);
-      if (!message?.body || message.withdrawn || message.privateOwner || r.privateOwner ||
+      if (!message?.body || message.withdrawn ||
           !["owner", "admin"].includes(state.actorRole)) return;
-      const preset = parsePlan(message.body, Date.now(), state.timezone) || { prompt: message.body };
+      const preset = parsePlan(message.body, Date.now(), state.timezone) || { prompt: message.body, ambiguous: true };
       return operations.schedule("", { ...preset, channel: r.id });
     }
     case "mail.copy":
@@ -4502,6 +4502,12 @@ const operations = operationsUI({
   empty,
   date,
   goTask,
+  goRoutineOrigin(channel, origin) {
+    messageView().thread = null;
+    goRoom(channel);
+    if (!room()?.assistantId) return act("thread", origin);
+    jump(origin);
+  },
 });
 const planning = planningUI({
   state: () => state,

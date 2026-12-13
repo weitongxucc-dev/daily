@@ -22,7 +22,7 @@ import { itemCommand, linkReferencedItem } from "./planning.mjs";
 import { pollCommand } from "./polls.mjs";
 import { configureRate } from "./usage.mjs";
 import { destinationOwner } from "./privacy.mjs";
-import { configureSchedule, fireSchedule } from "./schedules.mjs";
+import { applyScheduleReview, assertScheduleResume, configureSchedule, fireSchedule } from "./schedules.mjs";
 import { channelHandoff, mailboxCommand, changeMessage, fieldEmotes, readerPrefs, stickerImage } from "./public/messages.js";
 import {
   skillCommand,
@@ -390,7 +390,7 @@ function checkForwardPreview(p, target, rows) {
     "接收成员或消息已变更，请重新预览后转发");
 }
 
-export function runCommand(state, op, p, requireExecution, models) {
+export function runCommand(state, op, p, requireExecution, models, routineRuntime) {
   if (op === "space.create") {
     const value = space(string(p.name, "空间名", 64));
     state.spaces.push(value);
@@ -840,23 +840,33 @@ export function runCommand(state, op, p, requireExecution, models) {
         ? find(s.schedules, p.id)
         : { id: id(), runs: [], active: true, createdById: p.actorId || "owner" };
     check(!job.archived, "请先恢复已归档的自动化");
+    check(!job.authorization || p.review, "请重新核对并确认自动化授权。");
     Object.assign(job, {
       prompt: string(p.prompt, "任务"),
       channel: find(s.channels, p.channel).id,
       assistant: find(s.assistants, p.assistant).id,
-      ...configureSchedule({ ...p, condition: p.condition ?? job.condition }),
+      ...applyScheduleReview(s, { ...p, condition: p.condition ?? job.condition }, models),
     });
+    if (job.authorization) {
+      delete job.revoked;
+      delete job.blocked;
+    }
     if (op === "schedule.create") s.schedules.push(job);
     return job.id;
   }
   if (op === "schedule.stop") {
-    find(s.schedules, p.id).active = false;
+    Object.assign(find(s.schedules, p.id), { active: false, paused: true });
+    return p.id;
+  }
+  if (op === "schedule.revoke") {
+    Object.assign(find(s.schedules, p.id), { active: false, paused: true, revoked: now() });
     return p.id;
   }
   if (op === "schedule.archive" || op === "schedule.restore") {
     const job = find(s.schedules, p.id);
     job.archived = op === "schedule.archive";
     job.active = false;
+    job.paused = true;
     return job.id;
   }
   if (op === "schedule.run") {
@@ -864,20 +874,25 @@ export function runCommand(state, op, p, requireExecution, models) {
     check(!job.archived, "请先恢复已归档的自动化");
     const note = String(p.note || "").trim();
     check(note.length <= 200, "触发原因最多 200 字");
-    return fireSchedule(s, job, makeTask, { manual: true, note })?.id ?? null;
+    return fireSchedule(s, job, makeTask, { manual: true, note, runtime: routineRuntime, post: message })?.id ?? null;
   }
   if (op === "schedule.resume") {
     const job = find(s.schedules, p.id);
     check(!job.archived, "请先恢复已归档的自动化");
+    assertScheduleResume(s, job, routineRuntime);
     if (job.at <= Date.now()) {
       if (job.cron || job.minutes)
         job.at = configureSchedule({
           ...job,
           at: new Date(Date.now() + job.minutes * 60000).toISOString(),
         }).at;
-      else job.at = configureSchedule({ at: p.at }).at;
+      else {
+        check(!job.authorization, "请编辑单次自动化并重新核对执行时间。");
+        job.at = configureSchedule({ at: p.at, wallAt: p.wallAt, timeZone: job.timeZone }).at;
+      }
     }
     job.active = true;
+    job.paused = false;
     return job.id;
   }
   if (op === "schedule.delete") {

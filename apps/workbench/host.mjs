@@ -75,7 +75,7 @@ import {
 } from "./worktrees.mjs";
 import { pairedListener } from "./pairing.mjs";
 import { assignmentFor, beginDelegation, delegationReason, reportDelegationBlock, reportDelegatedRun } from "./delegation.mjs";
-import { fireSchedule } from "./schedules.mjs";
+import { fireSchedule, previewSchedule, queuedRoutineReason, routineQuotaStop } from "./schedules.mjs";
 import { maxUpload, mediaName, receiveMedia, saveMedia, streamMedia } from "./media.mjs";
 import { identity, authorize, manageSpace, publicSpace } from "./access.mjs";
 import {
@@ -124,10 +124,32 @@ const providers = modelProviders({
   folder, state: () => state, change, devices: space => pairing?.list(space) || [],
   canExecute: () => license.requireExecution(),
 });
+function modelsForActor(actor) {
+  return modelSelectionService || {
+    validate() {},
+    bind: (space, _actor, ref) => providers.bind(space, actor, ref),
+  };
+}
+const routineRuntime = {
+  deviceAllowed: (space, auth) => Boolean(pairing?.list(space.id)
+    .some(row => row.id === auth.deviceId && row.member === auth.actorId && row.expires > Date.now())),
+  modelsFor: (space, auth) => modelsForActor({
+    id: auth.actorId, role: auth.actorId === "owner" ? "owner" : space.members?.find(row => row.id === auth.actorId)?.role,
+    local: auth.actorId === "owner" && !auth.deviceId, providerDevice: auth.deviceId,
+  }),
+};
 function recheckProviderRuns() {
   for (const runner of running.values()) {
-    if (!runner.provider || runner.signal.aborted) continue;
-    try { providers.resolve(...runner.provider); }
+    if (runner.signal.aborted) continue;
+    try {
+      if (runner.routine) {
+        const [sid, tid] = runner.routine;
+        const space = find(state.spaces, sid);
+        const reason = queuedRoutineReason(space, find(space.tasks, tid), routineRuntime, { running: true });
+        if (reason) throw new ProviderError("provider_configuration", reason, 403);
+      }
+      if (runner.provider) providers.resolve(...runner.provider);
+    }
     catch (error) { runner.abort(error); }
   }
 }
@@ -217,6 +239,14 @@ async function run(sid, tid, pendingItem, reviewId) {
     tid = change((next) => {
       const space = find(next.spaces, sid);
       const t = pendingItem ? beginDelegation(space, find(space.items, pendingItem), makeTask, reviewId) : find(space.tasks, tid);
+      const routineBlock = queuedRoutineReason(space, t, routineRuntime);
+      if (routineBlock) {
+        t.status = "failed";
+        log(t, routineBlock, "error");
+        if (space.channels.some(row => row.id === t.channel) && space.assistants.some(row => row.id === t.assistant))
+          conversationReply(space, t, routineBlock, "failed");
+        return t.id;
+      }
       epoch = ++t.epoch;
       t.status = "running";
       if (t.conversationWork || t.teamOrigin) conversationReply(space, t, "正在等待回答", "running");
@@ -224,8 +254,10 @@ async function run(sid, tid, pendingItem, reviewId) {
       log(t, "宿主已开始执行 · " + (t.modelBinding?.engine || t.engine), "event", epoch);
       return t.id;
     });
+    if (epoch === undefined) return;
     running.set(tid, controller);
     const t = structuredClone(find(find(state.spaces, sid).tasks, tid));
+    if (t.scheduleGrant) controller.routine = [sid, tid];
     if (t.modelBinding) {
       controller.provider = [sid, t.modelBinding];
       providers.resolve(...controller.provider);
@@ -303,7 +335,7 @@ async function run(sid, tid, pendingItem, reviewId) {
     const cwd = checkout(folder, sid, t);
     // Revisions and the old Git checkout can contain quotes from a revoked input.
     // Keep the archived delivery for its readers; never feed it to a new run.
-    const restricted = Boolean(t.writing || annotation) || originalsOnly || Boolean(t.teamOrigin) || Boolean(t.revokedInputs?.length);
+    const restricted = Boolean(t.writing || annotation || t.schedule) || originalsOnly || Boolean(t.teamOrigin) || Boolean(t.revokedInputs?.length);
     const prior = !t.revokedInputs?.length && t.versions.length ? find(s.docs, t.versions.at(-1)) : null;
     const previous = prior
       ? prior.body +
@@ -379,6 +411,8 @@ async function run(sid, tid, pendingItem, reviewId) {
       return change((next) => f(find(find(next.spaces, sid).tasks, tid)));
     }
     function onRequest() {
+      const reason = queuedRoutineReason(find(state.spaces, sid), t, routineRuntime);
+      if (reason) throw new ProviderError("provider_configuration", reason, 403);
       if (measured || t.engine === "local") return;
       finishRun(sid, tid, epoch, (_, current) => {
         startMeasurement(current, rates);
@@ -522,7 +556,7 @@ async function run(sid, tid, pendingItem, reviewId) {
         return;
       }
       let actionText = "";
-      if (!originalsOnly && decision && (Object.hasOwn(decision, "collect") || Object.hasOwn(decision, "graphProposals"))) {
+      if (!t.schedule && !originalsOnly && decision && (Object.hasOwn(decision, "collect") || Object.hasOwn(decision, "graphProposals"))) {
         const notices = applyFdeResponse(s, t, decision);
         for (const note of notices) log(t, note);
         actionText = notices.join("\n") || "本轮没有新增采集卡或图谱提案。";
@@ -595,6 +629,8 @@ async function run(sid, tid, pendingItem, reviewId) {
         result: stopped ? "已达到审查预算上限。" : failureNotice(e.message),
       });
       if (stopped) t.budgetStop = notice;
+      if (t.scheduleGrant && e instanceof ProviderError && e.code === "quota")
+        routineQuotaStop(s, t, "模型供应商额度不足，自动化已暂停。确认额度后请编辑并重新授权。");
       if (!t.delegatedItem && t.origin && !t.diagnostic) {
         if (t.conversationWork || t.teamOrigin) conversationReply(s, t, notice, "failed");
         else message(find(s.channels, t.channel), notice, "Daily", { reply: t.origin, relatedTask: t.id });
@@ -719,7 +755,7 @@ function tick() {
       for (const s of next.spaces)
         for (const j of s.schedules)
           if (j.active && j.at <= time) {
-            fireSchedule(s, j, makeTask, { time });
+            fireSchedule(s, j, makeTask, { time, runtime: routineRuntime, post: message });
           }
     });
   pump();
@@ -792,6 +828,8 @@ const assets = new Map([
     "market-catalog.js",
     "market-connectors.js",
     "desk-plans.js",
+    "schedule-time.js",
+    "routine-ui.js",
     "fde-loops.js",
     "local-transcription.js",
     "enterprise-graph.js",
@@ -992,10 +1030,12 @@ function applyHostCommand(currentActor, op, params, requestId, guard) {
     check(["assistant.save", "message.post", "task.create", "message.handoff", "team.confirm", "session.enqueue",
       "task.note", "annotation.dispatch"].includes(op), "请在新消息或派单中选择模型");
   }
-  const models = modelSelectionService || {
-    validate() {},
-    bind: (space, _actor, ref) => providers.bind(space, currentActor, ref),
-  };
+  const models = modelsForActor(currentActor);
+  if (op === "schedule.preview") {
+    const { authConfig, ...preview } = previewSchedule(find(state.spaces, params.space),
+      { ...params, actorId: currentActor.id, providerDevice: currentActor.providerDevice }, models);
+    return { id: preview, revision: state.revision };
+  }
   if (op === "session.steer") {
     const task = find(find(state.spaces, params.space).tasks, params.id);
     const epoch = steeringEpoch(task);
@@ -1010,6 +1050,8 @@ function applyHostCommand(currentActor, op, params, requestId, guard) {
       ?.annotationReviews?.find(row => row.id === params.note && row.actor === currentActor.id)?.assignment?.task;
     const taskId = run ? run.steps.find(step => step.key === params.step)?.task : annotationTask || params.id;
     const task = space.tasks.find(t => t.id === taskId);
+    if (task?.scheduleGrant && ["task.resume", "task.revise"].includes(op))
+      throw Error("请在自动化中核对授权后发起新一轮。");
     if (task?.modelBinding) {
       if (task.modelBinding.actorId !== currentActor.id ||
           task.modelBinding.deviceId !== (currentActor.providerDevice || null))
@@ -1119,7 +1161,7 @@ function applyHostCommand(currentActor, op, params, requestId, guard) {
       ["member.save", "member.remove", "space.profile"].includes(op)
     ) {
       key = manageSpace(find(next.spaces, params.space), op, params);
-    } else key = runCommand(next, op, params, () => license.requireExecution(), models);
+    } else key = runCommand(next, op, params, () => license.requireExecution(), models, routineRuntime);
     const labels = {
       "task.pause": "本人已停止本轮",
       "session.recall": "已撤回排队消息",
@@ -1844,7 +1886,11 @@ export async function startHost({ publicKey, clock, models } = {}) {
         if (t.status === "running") {
           t.status = "paused";
           t.epoch++;
-          log(t, "上次宿主在执行中退出，可从已有记录继续");
+          const notice = t.scheduleGrant ? "宿主在执行中退出，本次已停止，避免重复派发。" :
+            "上次宿主在执行中退出，可从已有记录继续";
+          log(t, notice);
+          if (t.scheduleGrant && t.conversationWork && s.channels.some(row => row.id === t.channel) &&
+              s.assistants.some(row => row.id === t.assistant)) conversationReply(s, t, notice, "paused");
           reportDelegatedRun(s, t, "宿主重启，已暂停，可从会话继续");
         }
       }
