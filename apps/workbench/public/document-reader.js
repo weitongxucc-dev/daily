@@ -36,7 +36,7 @@ export function readerVersion(doc, final = doc.libraryFinal?.revision) {
 // Consumers share the selected-file target. Read live permissions again before using a retained target.
 export function openFileReader(doc, {
   show, meta, controls, space, actor, fileIndex, finalRevision, canEdit, canQuote,
-  canComment, onComment, onTarget, currentTarget, attachWriting, toast,
+  canComment, onComment, onTarget, currentTarget, attachWriting, toast, exportSpace,
 }) {
   const files = doc.files || [];
   const primary = files.length ? files.indexOf(primaryDocumentFile(doc)) : -1;
@@ -50,6 +50,7 @@ export function openFileReader(doc, {
       (canQuote ? '<button type="button" class="btn" data-act="reader.quote">引用到对话</button>' : "") +
       (canEdit ? '<button type="button" class="btn" data-act="reader.edit" hidden>编辑副本</button>' : "") +
       '<a class="btn" download id="documentReaderDownload">下载</a>' +
+      (exportSpace ? '<button class="btn" type="button" id="readerPinnedExport" aria-expanded="false" hidden>导出</button>' : '') +
     '</div>' +
     '<div id="documentPreview" tabindex="0" role="region" aria-label="正文"></div>' +
     '<section class="reader-source" id="readerSource" aria-label="源码" hidden>' +
@@ -76,6 +77,7 @@ export function openFileReader(doc, {
   const edit = get('[data-act="reader.edit"]');
   const quote = get('[data-act="reader.quote"]');
   const download = get("#documentReaderDownload");
+  const exportButton = get("#readerPinnedExport");
   const comments = get("#readerComments");
   const htmlToggle = get("#readerHtmlSelect");
   const copy = get("#readerCopy");
@@ -102,7 +104,7 @@ export function openFileReader(doc, {
   applyZoom();
 
   const sourceLines = new WeakMap();
-  let target, positionKey, blocks, headings, writing, lineStarts, fileSession, htmlView;
+  let target, positionKey, blocks, headings, writing, lineStarts, fileSession, htmlView, exportPanel;
   let syncedLine, trackedScrollTop, readingBlock;
   const readingTop = () => toolbar.getBoundingClientRect().bottom + 12;
   const align = (block, delta = 0) => {
@@ -206,6 +208,20 @@ export function openFileReader(doc, {
   };
   comments.onpointerdown = event => event.preventDefault();
   const lifetime = readerLifetime(pane);
+  if (exportButton) exportButton.onclick = async () => {
+    if (exportPanel?.panel.isConnected) return exportPanel.close();
+    const active = target;
+    try {
+      const { mountPinnedExport } = await import("./pinned-export.js");
+      if (lifetime.aborted || !currentTarget(active)) return;
+      if (exportPanel?.panel.isConnected) return;
+      exportPanel = mountPinnedExport({ button: exportButton, anchor: preview, opened: active,
+        space: exportSpace, stillOpen: () => !lifetime.aborted && !!currentTarget(active), onStatus: toast });
+    } catch {
+      if (!lifetime.aborted) toast("导出工具暂不可用。");
+    }
+  };
+  lifetime.addEventListener("abort", () => exportPanel?.close(), { once: true });
   lifetime.addEventListener("abort", () => fileSession?.abort(), { once: true });
   document.addEventListener("pointerdown", event => {
     if (more.open && !more.contains(event.target)) more.open = false;
@@ -268,6 +284,7 @@ export function openFileReader(doc, {
     }
   }
   function display(index) {
+    exportPanel?.close();
     writing?.reset();
     fileSession?.abort();
     fileSession = new AbortController();
@@ -293,6 +310,7 @@ export function openFileReader(doc, {
     download.setAttribute("aria-label", isMarkdown ? "下载 Markdown" : "下载文件");
     if (edit) edit.hidden = !isMarkdown;
     if (quote) quote.hidden = index !== -1;
+    if (exportButton) exportButton.hidden = !supportedText || !target.text;
     // These legacy actions operate on doc.body. Keep them available for direct documents.
     for (const action of more.querySelectorAll('[data-act="files.assign"],[data-act="files.distribute"],[data-act="files.export-docx"]'))
       action.hidden = index !== -1;

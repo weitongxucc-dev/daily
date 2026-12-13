@@ -2157,6 +2157,7 @@ function openDoc(id, options = "") {
       show, meta, controls, fileIndex, canEdit, space: S().id, actor: messageReader(), toast,
       finalRevision: readerFinalVersion(d),
       currentTarget: currentReaderTarget,
+      exportSpace: () => state.localClient || online ? S() : null,
       canComment: (_target, writing) => Boolean(writing?.onComment),
       onComment: target => reading.writing?.onComment(target),
       onTarget: target => {
