@@ -76,7 +76,8 @@ try {
       await dlg.getByLabel("触发方式").inputValue(),
       ["cron", "interval", "once", "cron"][i],
     );
-    await btn("保存", dlg).click();
+    await btn("核对执行计划", dlg).click();
+    await btn("确认授权", dlg).click();
     await dlg.waitFor({ state: "hidden" });
     assert.equal((await space()).schedules.length, i + 1);
     await btn("归档", page.locator("#main")).click();

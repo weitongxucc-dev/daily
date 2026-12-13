@@ -1,3 +1,7 @@
+import { parsePlan } from "./schedule-time.js";
+import { routineState, routineTime } from "./routine-ui.js";
+export { parsePlan };
+
 const examples = [
   "每个工作日早上 9 点，总结昨天的提交",
   "每 30 分钟，汇总待补的现场证据",
@@ -31,75 +35,6 @@ const itemFilters = {
   goals: "全部目标",
   archive: "已归档",
 };
-// Construct tomorrow's wall-clock date in the host timezone even on a traveling phone.
-function tomorrowAt(now, hour, minute, timeZone) {
-  const format = new Intl.DateTimeFormat("en-GB", {
-    timeZone,
-    year: "numeric",
-    month: "numeric",
-    day: "numeric",
-    hour: "numeric",
-    minute: "numeric",
-    hourCycle: "h23",
-  });
-  function wall(ms) {
-    const parts = Object.fromEntries(
-      format.formatToParts(ms).map((p) => [p.type, p.value]),
-    );
-    return Date.UTC(
-      +parts.year,
-      +parts.month - 1,
-      +parts.day,
-      +parts.hour,
-      +parts.minute,
-    );
-  }
-  const target = new Date(wall(now));
-  target.setUTCDate(target.getUTCDate() + 1);
-  target.setUTCHours(hour, minute, 0, 0);
-  let ms = +target;
-  for (let i = 0; i < 4; i++) {
-    const shift = +target - wall(ms);
-    if (!shift) return ms;
-    ms += shift;
-  }
-  throw Error("宿主时区的该时刻不存在，请手动选择时间");
-}
-export function parsePlan(
-  text,
-  now = Date.now(),
-  timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone,
-) {
-  const str = text.trim();
-  let match = /^每(?:隔)?\s*(\d+)\s*分钟[，,\s]*(.+)$/u.exec(str);
-  if (match) {
-    const minutes = Number(match[1]);
-    if (!minutes || minutes > 525600)
-      throw Error("分钟间隔须在 1 至 525600 之间");
-    return { prompt: match[2], minutes, at: now + minutes * 60000 };
-  }
-  match =
-    /^(每天|每个?工作日|每周[一二三四五六日天]|明天)\s*(凌晨|早上|上午|中午|下午|晚上)?\s*(\d{1,2})\s*(?:点|[:：])\s*(?:(\d{1,2})(?:分)?|半)?[，,\s]*(.+)$/u.exec(
-      str,
-    );
-  if (!match) return null;
-  let hour = Number(match[3]),
-    minute = match[4] ? Number(match[4]) : /点\s*半/u.test(match[0]) ? 30 : 0;
-  if (hour > 23 || minute > 59 || (match[2] && hour > 12))
-    throw Error("时间无效，请核对小时与分钟");
-  if (["下午", "晚上", "中午"].includes(match[2]) && hour < 12) hour += 12;
-  if (["凌晨", "上午", "早上"].includes(match[2]) && hour === 12) hour = 0;
-  const prompt = match[5];
-  if (match[1] === "明天")
-    return { prompt, at: tomorrowAt(now, hour, minute, timeZone) };
-  const dow = match[1].startsWith("每周")
-    ? "日一二三四五六".indexOf(match[1].slice(-1).replace("天", "日"))
-    : match[1].endsWith("工作日")
-      ? "1-5"
-      : "*";
-  return { prompt, cron: [minute, hour, "*", "*", dow].join(" ") };
-}
-
 export function createPlanPages({
   S,
   state,
@@ -182,7 +117,7 @@ export function createPlanPages({
       if (j.archived) return false;
       if (key === "mine") return (j.createdById || "owner") === state().actorId;
       if (key === "action")
-        return ["review", "failed", "waiting"].includes(
+        return Boolean(j.blocked) || ["review", "failed", "waiting", "paused"].includes(
           S().tasks.find((t) => t.id === j.lastTask)?.status,
         );
       return true;
@@ -288,20 +223,13 @@ export function createPlanPages({
   function jobCard(j) {
     const s = S(),
       history = j.runs?.length || Number(!!j.lastTask);
-    const format = new Intl.DateTimeFormat("zh-CN", {
-      timeZone: state().timezone,
-      month: "numeric",
-      day: "numeric",
-      hour: "numeric",
-      minute: "2-digit",
-    });
     const a = s.assistants.find((a) => a.id === j.assistant),
       r = s.channels.find((x) => x.id === j.channel);
     return (
       '<article class="dp-job"><div class="dp-jobtop"><strong>' +
       esc(j.prompt) +
       "</strong><small>" +
-      esc(j.archived ? "已归档" : j.active ? "已启用" : "已暂停") +
+      esc(routineState(j)) +
       "</small></div><p>" +
       esc(
         [
@@ -313,7 +241,9 @@ export function createPlanPages({
             : j.minutes
               ? "每 " + j.minutes + " 分钟"
               : "单次",
-          j.active ? "下次 " + format.format(j.at) : "",
+          j.active ? "下次 " + routineTime(j.at, j.timeZone || state().timezone) : "",
+          j.authorization ? "剩余 " + Math.max(0, j.authorization.maxRuns - j.authorization.used) + " 次" : "",
+          j.blocked || "",
         ]
           .filter(Boolean)
           .join(" · "),
@@ -323,13 +253,11 @@ export function createPlanPages({
       (manages()
         ? (j.archived
             ? b("恢复", "plans.restoreJob", j.id)
-            : b("立即执行", "ops.run", j.id) +
+            : (!j.revoked && !j.blocked && !(j.authorization?.used >= j.authorization?.maxRuns)
+              ? b("立即执行", "ops.run", j.id) + b(j.active ? "暂停" : "启用", j.active ? "ops.pause" : "ops.resume", j.id)
+              : "") +
               b("编辑", "ops.schedule", j.id) +
-              b(
-                j.active ? "暂停" : "启用",
-                j.active ? "ops.pause" : "ops.resume",
-                j.id,
-              ) +
+              (j.authorization && !j.revoked ? b("撤回授权", "ops.revokeSchedule", j.id) : "") +
               b("归档", "plans.archiveJob", j.id)) +
           b("删除", "ops.delete", j.id)
         : "") +
@@ -600,12 +528,11 @@ export function createPlanPages({
         modal(
           "新建自动化",
           '<label>按时做什么<textarea name="plan" required autofocus rows="3" maxlength="1600" placeholder="每个工作日早上 9 点，总结昨天的提交"></textarea></label>' +
-            b("手动设置时间", "ops.schedule"),
+            '<p data-form-error role="alert"></p>' + b("手动设置时间", "ops.schedule"),
           (f) => {
             const text = String(f.get("plan")),
               preset = parsePlan(text, Date.now(), state().timezone);
-            if (!preset) toast("请确认触发方式与时间");
-            operations.schedule("", preset || { prompt: text });
+            operations.schedule("", preset || { prompt: text, ambiguous: true });
           },
           "核对执行计划",
         );
