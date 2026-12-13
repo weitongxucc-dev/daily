@@ -88,7 +88,7 @@ const button = (scope, name) => scope.getByRole("button", { name, exact: true })
 const outbound = (op) => page.waitForRequest((request) => request.url().endsWith("/api/command") &&
   request.postDataJSON()?.op === op);
 async function choose(slot, model, { keyboard = false, distinct = false } = {}) {
-  await slot.locator(".model-picker-trigger").click();
+  await slot.locator(".model-picker-model").click();
   const picker = page.getByRole("dialog", { name: "模型选择" });
   const input = picker.getByRole("searchbox", { name: "搜索模型" });
   await input.waitFor();

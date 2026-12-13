@@ -62,3 +62,18 @@
 .model-picker-error:empty, .model-picker-options:empty { display:none; }
 .model-picker-receipt { display:inline-block; margin-inline-end:8px; color:var(--mute); }
 #threadModelPicker { margin-inline-end:5px; }
+.model-picker-compact { display:inline-flex; flex-wrap:wrap; align-items:center; gap:3px; min-inline-size:0; max-inline-size:100%; }
+.model-picker-compact > * { flex:0 1 auto; }
+.model-picker-compact .model-picker-trigger { max-inline-size:min(27ch,75vw); }
+.model-picker-compact .model-picker-engine, .model-picker-compact .model-picker-effort { max-inline-size:100%; }
+.model-picker-bot {
+  font:inherit;
+  font-size:var(--type-secondary,12px);
+  padding:3px 5px;
+  max-inline-size:100%;
+}
+.model-picker-option { grid-template-columns:minmax(0,1fr) auto; }
+.model-picker-option small { grid-column:1 / -1; }
+.model-picker-check { color:var(--accent); }
+.model-picker-scope:empty { display:none; }
+#composer .composefoot > small { min-inline-size:0; }

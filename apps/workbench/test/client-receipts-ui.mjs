@@ -30,7 +30,9 @@ export async function verifyReceiptBrowser({ base, space, cmd, data, reviewed })
     owner.setDefaultTimeout(15000);
     const act = (name, id) => owner.locator('[data-act="' + name + '"]' + (id ? '[data-id="' + id + '"]' : ''));
     await owner.getByRole("button", { name: "切换工作空间" }).click();
-    await act("space", space).click();
+    const menu = owner.getByRole("dialog", { name: "工作空间", exact: true });
+    await menu.locator('.space-menu-results [data-space-id="' + space + '"]').last().click();
+    await menu.waitFor({ state: "hidden" });
     const dialog = owner.locator("#dialog");
     const btn = (name) => dialog.getByRole("button", { name, exact: true });
     const results = owner.locator("#dfResults");

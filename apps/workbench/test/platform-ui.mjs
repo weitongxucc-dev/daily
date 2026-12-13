@@ -82,7 +82,9 @@ try {
   const dialog = page.locator("#dialog");
   async function space(id) {
     await press("切换工作空间");
-    await data("space", id).click();
+    const menu = page.getByRole("dialog", { name: "工作空间", exact: true });
+    await menu.locator('.space-menu-results [data-space-id="' + id + '"]').last().click();
+    await menu.waitFor({ state: "hidden" });
   }
   async function settings(name) {
     await press("工作空间设置");
