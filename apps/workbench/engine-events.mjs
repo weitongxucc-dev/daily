@@ -12,6 +12,16 @@ export function engineEvents(engine, report,measure=()=>{}, onText=()=>{}, onToo
     rejectedModel = false;
   const maxLine = 2_000_000;
   const pendingTools = new Map();
+  // Claude can emit a stream start, content blocks and an assistant record for
+  // the same response. Keep IDs in this attempt's parser and report only the count.
+  const responseIds = new Set();
+  function observeResponse(message) {
+    const id = message?.id;
+    if (typeof id !== "string" || !id.trim() || id.length > 512 ||
+        (message.role && message.role !== "assistant") || responseIds.has(id)) return;
+    responseIds.add(id);
+    measure({ responseCount: responseIds.size });
+  }
   const steps = new Map([
     ["command_execution", "本地命令"],
     ["web_search", "搜索"],
@@ -65,7 +75,10 @@ export function engineEvents(engine, report,measure=()=>{}, onText=()=>{}, onToo
       // Only public assistant text. Never forward chain-of-thought, tool JSON or raw frames.
       if (event.type === "stream_event" && !event.parent_tool_use_id) {
         const frame = event.event;
-        if (frame?.type === "message_start") onText("", true);
+        if (frame?.type === "message_start") {
+          if (!event.isApiErrorMessage && !event.error) observeResponse(frame.message);
+          onText("", true);
+        }
         if (frame?.type === "content_block_delta" && frame.delta?.type === "text_delta" &&
             typeof frame.delta.text === "string") onText(frame.delta.text);
       }
@@ -73,10 +86,9 @@ export function engineEvents(engine, report,measure=()=>{}, onText=()=>{}, onToo
         if(typeof event.model==="string")measure({model:event.model});
         report("Claude 已建立会话");
       }
-      if (
-        event.type === "assistant" && !event.isApiErrorMessage && !event.error &&
-        event.message?.content?.some((part) => part.type === "text")
-      ) {
+      const assistant = event.type === "assistant" && !event.isApiErrorMessage && !event.error;
+      if (assistant && !event.parent_tool_use_id) observeResponse(event.message);
+      if (assistant && Array.isArray(content) && content.some(part => part?.type === "text")) {
         const model = event.message.model;
         if (typeof model === "string" && /^[\w./:-]{1,120}$/.test(model))
           measure({ model, fromResponse: true });

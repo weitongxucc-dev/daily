@@ -6,7 +6,7 @@ import net from "node:net";
 import defaults from "./local-defaults.cjs";
 import { recoverNetworkJobs, spaceNetwork } from "./space-network.mjs";
 import { bridgeCommand } from "./bridges.mjs";
-import { finishTrace, recoverTrace, traceEvent, traceFirstText, tracePoint, traceReviewWrite, traceTaskChange } from "./task-trace.mjs";
+import { finishTrace, recoverTrace, traceEvent, traceFirstText, tracePoint, traceResponseCount, traceReviewWrite, traceTaskChange } from "./task-trace.mjs";
 import { augmentTask, invokeTool, manageTool, taskTools, toolResultSummary } from "./toolbox.mjs";
 import { callReviewTool, connectorCommand, useConnector } from "./mcp-http.mjs";
 import { clientCopy, copyPage, deliverFinal, manageClientLink, recordDecision } from "./client-receipts.mjs";
@@ -434,10 +434,10 @@ async function run(sid, tid, pendingItem, reviewId) {
           controller.steer = steer;
           setImmediate(pump);
         },
-        (reading) =>
-          metering((current) =>
-            updateMeasurement(current, epoch, reading, rates),
-          ),
+        (reading) => metering(current => {
+          updateMeasurement(current, epoch, reading, rates);
+          traceResponseCount(current, modelTraceId, reading.responseCount);
+        }),
         t.delegatedItem || t.channelRole || restricted ? null : graphSnapshot(s),
         onText, onRequest, onTool,
       );

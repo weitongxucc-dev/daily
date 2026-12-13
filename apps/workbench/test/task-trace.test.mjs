@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { initial } from "../model.mjs";
 import { publicSpace } from "../access.mjs";
-import { finishTrace, traceEvent } from "../task-trace.mjs";
+import { finishTrace, traceEvent, traceResponseCount } from "../task-trace.mjs";
 import { until } from "./network-fixture.mjs";
 
 const local = new URL("../.local/", import.meta.url);
@@ -26,16 +26,23 @@ test("投影保留可见任务的时间与子调用关系；降权及材料撤�
   space.tasks.push(task);
   const model = traceEvent(task, "model", "模型请求", { metered: true });
   const tool = traceEvent(task, "tool", "工具", { parentId: model, tool: "measure_text", summary: "受控摘要", docId: "missing" });
+  traceResponseCount(task, model, 2);
+  traceResponseCount(task, model, 1);
+  traceResponseCount(task, tool, 3);
   finishTrace(task, tool, "completed");
   const exposed = () => publicSpace(space, owner).tasks[0].trace;
   assert.equal(exposed()[1].parentId, model);
   assert.equal(exposed()[1].docId, undefined);
   assert.deepEqual(exposed()[0].counts, task.usage[0].counts);
+  assert.equal(exposed()[0].responseCount, 2);
+  assert.equal(exposed()[1].responseCount, undefined);
+  assert.equal(task.usage[0].responseCount, undefined);
   const guest = { id: "fixture-guest", role: "viewer", local: false };
   assert.equal(publicSpace(space, guest).tasks[0].trace[1].summary, undefined);
   task.revokedInputs = ["missing"];
   assert.equal(exposed()[1].summary, undefined);
   assert.equal(exposed()[0].reportedModel, undefined);
+  assert.equal(exposed()[0].responseCount, undefined);
 });
 
 test("源宿主与 Windows 凭据保护经真实本机 HTTP 跑通 MCP、SSE、同请求重试和宿主重启",
@@ -158,6 +165,7 @@ test("源宿主与 Windows 凭据保护经真实本机 HTTP 跑通 MCP、SSE、�
     const [attempt, retry] = byKind(complete, "model");
     assert.equal(retry.requestedModel, "fixture-requested");
     assert.equal(retry.reportedModel, "fixture-actual");
+    assert.equal(retry.responseCount, undefined);
     assert.equal(retry.parentId, attempt.id);
     assert.ok(retry.started <= retry.firstTextAt && retry.firstTextAt <= retry.finished);
     assert.deepEqual(retry.counts, { input: 20, output: 5, cacheRead: 3, cacheWrite: 2 });
