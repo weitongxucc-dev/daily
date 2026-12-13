@@ -1,6 +1,7 @@
 import { documentTarget } from "./document-target.js";
 import { markdownPreview, sourcePositions, standaloneTitle } from "./review.js";
 
+export const readerHtml = path => /\.html?$/i.test(path);
 const markdown = path => /\.(?:md|markdown|mdown)$/i.test(path);
 const filename = path => path.split(/[\\/]/).at(-1);
 const table = (_, visibleRows) => ({ visibleRows });
@@ -8,7 +9,8 @@ const zoomSteps = [80, 90, 100, 110, 125, 150, 175, 200];
 
 export function primaryDocumentFile(doc) {
   const files = doc.files || [];
-  return files.find(file => markdown(file.path)) || files.find(file => /\.txt$/i.test(file.path)) || files[0];
+  return files.find(file => file.path === doc.primaryFile) ||
+    files.find(file => markdown(file.path)) || files.find(file => /\.txt$/i.test(file.path)) || files[0];
 }
 
 export function documentTitle(doc) {
@@ -53,6 +55,7 @@ export function openFileReader(doc, {
     '<section class="reader-source" id="readerSource" aria-label="源码" hidden>' +
       '<h3>源码</h3><pre class="docbody" tabindex="0"></pre></section>',
     '<span class="docmeta reader-version"></span>' +
+    '<button type="button" class="reader-tool" id="readerHtmlSelect" aria-pressed="false" hidden>圈选</button>' +
     '<button type="button" class="reader-tool" id="readerComments" data-document-comment aria-expanded="false">文档批注</button>' +
     '<button type="button" class="reader-tool" data-act="reader.focus" aria-pressed="false">专注</button>' +
     '<details class="reader-controls"><summary>更多</summary><div class="reader-more">' +
@@ -74,6 +77,7 @@ export function openFileReader(doc, {
   const quote = get('[data-act="reader.quote"]');
   const download = get("#documentReaderDownload");
   const comments = get("#readerComments");
+  const htmlToggle = get("#readerHtmlSelect");
   const copy = get("#readerCopy");
   const more = get(".reader-controls");
   const source = get("#readerSource");
@@ -98,7 +102,7 @@ export function openFileReader(doc, {
   applyZoom();
 
   const sourceLines = new WeakMap();
-  let target, positionKey, blocks, headings, writing, lineStarts;
+  let target, positionKey, blocks, headings, writing, lineStarts, fileSession, htmlView;
   let syncedLine, trackedScrollTop, readingBlock;
   const readingTop = () => toolbar.getBoundingClientRect().bottom + 12;
   const align = (block, delta = 0) => {
@@ -157,7 +161,8 @@ export function openFileReader(doc, {
     rememberPosition();
     localStorage.setItem(zoomKey, zoom.value);
     applyZoom();
-    restorePosition();
+    if (htmlView) htmlView.refresh();
+    else restorePosition();
   });
   contents.addEventListener("change", () => {
     if (contents.value === "") return;
@@ -201,6 +206,7 @@ export function openFileReader(doc, {
   };
   comments.onpointerdown = event => event.preventDefault();
   const lifetime = readerLifetime(pane);
+  lifetime.addEventListener("abort", () => fileSession?.abort(), { once: true });
   document.addEventListener("pointerdown", event => {
     if (more.open && !more.contains(event.target)) more.open = false;
   }, { signal: lifetime });
@@ -217,21 +223,71 @@ export function openFileReader(doc, {
     version.textContent = label + (final ? " · " + status : "");
     version.title = status;
   }
+  async function previewHtml(selected, name, session) {
+    const valid = () => !session.signal.aborted && currentTarget(selected);
+    if (!valid()) {
+      if (!session.signal.aborted) preview.textContent = "原件当前不可访问。";
+      return;
+    }
+    let safeBody = () => selected.text;
+    const fallback = () => {
+      if (!valid()) return;
+      writing?.reset();
+      writing = htmlView = undefined;
+      htmlToggle.hidden = true;
+      comments.disabled = true;
+      comments.title = "原版不可用，当前正文只读";
+      const note = document.createElement("p");
+      note.className = "reader-html-status";
+      note.textContent = "原版暂不可用，已显示只读正文。";
+      const plain = document.createElement("pre");
+      plain.textContent = safeBody();
+      preview.replaceChildren(note, plain);
+    };
+    try {
+      const { mountHtmlSelection, htmlBodyText } = await import("./html-reader-selection.js");
+      safeBody = () => htmlBodyText(selected.text);
+      const { htmlPreviewSource } = await import("./html-preview.js");
+      if (!valid()) return;
+      const markup = htmlPreviewSource(doc, selected.fileIndex);
+      if (typeof markup !== "string" || !markup.trim()) return fallback();
+      const mount = new AbortController();
+      session.signal.addEventListener("abort", () => mount.abort(), { once: true });
+      htmlView = mountHtmlSelection({
+        preview, toggle: htmlToggle, source: markup, title: name, signal: mount.signal, currentTarget: valid,
+        canSelect: () => canEdit && Boolean(writing?.chooseHtml),
+        onChoose: range => writing?.chooseHtml(range),
+        onFailure: () => { mount.abort(); fallback(); },
+      });
+      if (selected.text.length <= 200000)
+        writing = attachWriting?.(pane, selected.fileIndex === -1 ? null : selected.fileIndex, 0, selected, false, htmlView);
+      comments.disabled = !canComment?.(selected, writing);
+      comments.title = comments.disabled ? "此文件暂不支持评论" : "";
+    } catch {
+      fallback();
+    }
+  }
   function display(index) {
     writing?.reset();
+    fileSession?.abort();
+    fileSession = new AbortController();
+    htmlView = undefined;
+    htmlToggle.hidden = true;
     target = documentTarget(doc, index);
     if (!target) return;
     positionKey = storageKey("position", target.revision, target.fileIndex);
     const name = index === -1 ? documentTitle(doc) : filename(target.path);
-    const isMarkdown = index === -1 || markdown(target.path);
+    const isHtml = readerHtml(target.path);
+    const isMarkdown = !isHtml && (index === -1 || markdown(target.path));
     const supportedText = isMarkdown || /\.txt$/i.test(target.path);
     const bom = target.text?.charCodeAt(0) === 0xFEFF ? 1 : 0;
-    const downloadableName = index !== -1 || markdown(name) ? name : name + ".md";
+    const downloadableName = isHtml ? filename(target.path) : index !== -1 || markdown(name) ? name : name + ".md";
     const href = "/files/" + encodeURIComponent(target.docId) + (index === -1 ? "" : "/" + index);
     title.textContent = name;
     title.title = target.path;
     preview.dataset.fileIndex = index === -1 ? "" : String(index);
     preview.dataset.revision = String(target.revision);
+    preview.toggleAttribute("data-html", isHtml);
     download.href = href + "?" + new URLSearchParams({ space, revision: String(target.revision) });
     download.download = downloadableName;
     download.setAttribute("aria-label", isMarkdown ? "下载 Markdown" : "下载文件");
@@ -245,12 +301,13 @@ export function openFileReader(doc, {
     sourceText.textContent = isMarkdown ? target.text : "";
     lineStarts = isMarkdown ? [0, ...Array.from(target.text.matchAll(/\n/g), match => match.index + 1)] : [];
     if (!target.text) preview.textContent = "这个文件没有正文。";
+    else if (isHtml) preview.textContent = "正在准备原版预览…";
     else if (isMarkdown) {
       const article = markdownPreview(target.text.replace(/^\uFEFF/, ""), table, undefined, true,
         (element, line) => sourceLines.set(element, line));
       preview.replaceChildren(article);
     } else {
-      // Keep generated HTML, scripts and SVG inert in the reading pane.
+      // Other non-text formats remain inert.
       const raw = document.createElement("pre");
       raw.textContent = target.text;
       if (supportedText) sourcePositions.set(raw.firstChild, 0);
@@ -272,6 +329,7 @@ export function openFileReader(doc, {
       writing = attachWriting?.(pane, index === -1 ? null : index, isMarkdown ? bom : 0, target, isMarkdown);
     comments.disabled = !canComment?.(target, writing);
     comments.title = comments.disabled ? "此文件暂不支持评论" : "";
+    if (isHtml && target.text) void previewHtml(target, filename(target.path), fileSession);
   }
   select.addEventListener("change", () => {
     const next = select.value === "" ? NaN : Number(select.value);

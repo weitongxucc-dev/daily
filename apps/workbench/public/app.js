@@ -2,7 +2,7 @@ import { writingReview } from "./writing-review.js";
 import { deliveryFiles, incomingDelivery } from "./chat-deliveries.js";
 import { editDraft, readerEditTarget } from "./draft-editor.js";
 import { mountUpload } from "./upload-reader.js";
-import { documentTitle, openFileReader, readerVersion } from "./document-reader.js";
+import { documentTitle, openFileReader, readerHtml, readerVersion } from "./document-reader.js";
 import { documentTarget } from "./document-target.js";
 import { messageTools } from "./message-tools.js";
 import { plainReceipt } from "./messages.js";
@@ -1846,7 +1846,9 @@ function currentReaderTarget(target) {
   if (!target || reading?.target !== target || reading.context !== readerContext()) return null;
   const live = doc(target.docId);
   const next = live && !live.deletedAt && documentTarget(live, target.fileIndex);
-  return next && next.revision === target.revision && next.path === target.path ? next : null;
+  if (!next || next.revision !== target.revision || next.path !== target.path) return null;
+  if (readerHtml(next.path) && (next.text !== target.text || findTask(live.task)?.revokedInputs?.length)) return null;
+  return next;
 }
 function restoreReader() {
   let stored;
@@ -2124,18 +2126,24 @@ function openDoc(id, options = "") {
           detail: { ...reading.document, target },
         }));
       },
-      attachWriting:(pane,file,bom,target,isMarkdown)=>{
+      attachWriting:(pane,file,bom,target,isMarkdown,htmlView)=>{
         const actor = messageReader();
         const readOnly = state.actorRole === "viewer";
         const personal = !d.privateOwner || d.privateOwner === actor;
         const team = S().channels.find(r => d.privateOwner === "team:" + r.id && r.team?.members.includes(actor));
-        const legacyReview = file === null && ((!readOnly && personal) || d.comments?.length)
+        const legacyReview = !htmlView && file === null && ((!readOnly && personal) || d.comments?.length)
           ? () => openLegacyReaderReview(target) : undefined;
         if ((!personal && !team) || (readOnly && !legacyReview)) return;
         const bots = readOnly ? [] : S().assistants.filter(a=>a.engine !== "local" &&
           (team ? team.team.assistants.includes(a.id) : S().channels.some(r=>r.assistantId===a.id && r.privateOwner===actor)));
-        return reading.writing = writingReview({pane,file,bom,target,bots,source:target.docId,cmd,openDoc,toast,externalComment:true,
-          readOnly,legacyReview,canRewrite:canEdit && personal && isMarkdown && !!target.text && bots.length > 0,
+        const openReviewDoc = htmlView ? (id, options = {}) => {
+          if (options.fileIndex !== undefined || target.fileIndex === -1) return openDoc(id, options);
+          const index = doc(id)?.files?.findIndex(entry => entry.path === target.path);
+          if (index == null || index < 0) return toast("新稿缺少原选文件，请在文件列表中核对。");
+          return openDoc(id, { ...options, fileIndex: index });
+        } : openDoc;
+        return reading.writing = writingReview({pane,file,bom,target,bots,source:target.docId,cmd,openDoc:openReviewDoc,toast,externalComment:true,
+          readOnly,legacyReview,htmlView,canRewrite:canEdit && personal && isMarkdown && !!target.text && bots.length > 0,
           preferred:room()?.assistantId,task:findTask,doc});
       },
       canQuote: editableReader && tab === "chat" && !task() && room()?.assistantId && room().privateOwner === d.privateOwner &&
@@ -2327,6 +2335,13 @@ async function act(name, id) {
     return;
   }
   if (name === "reader.close") return closeReader();
+  if (name === "reader.html") {
+    const [docId, fileIndex, revision] = id.split(":");
+    const target = documentTarget(doc(docId), Number(fileIndex));
+    if (!target || !readerHtml(target.path) || String(target.revision) !== revision)
+      return toast("原件稿次已变化，请重新打开。");
+    return openDoc(docId, { fileIndex: target.fileIndex });
+  }
   if (name === "reader.focus") {
     const focused = readerPane.classList.toggle("df-focus");
     readerPane.querySelector('[data-act="reader.focus"]')?.setAttribute("aria-pressed", String(focused));

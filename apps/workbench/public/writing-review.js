@@ -53,7 +53,7 @@ function diff(row,before,after) {
 }
 
 export function writingReview({pane,file,bom,target,bots,source,cmd,openDoc,toast,preferred,task,doc,
-  externalComment = false, canRewrite = true, readOnly = false, legacyReview}) {
+  externalComment = false, canRewrite = true, readOnly = false, legacyReview, htmlView}) {
   const preview = pane.querySelector("#documentPreview");
   const toolbar = pane.querySelector("#documentReaderActions");
   const scroll = preview.parentElement;
@@ -65,6 +65,7 @@ export function writingReview({pane,file,bom,target,bots,source,cmd,openDoc,toas
   const hint = action("选段改写",compose,"btn wr-start");
   let annotationSelection;
   function rememberAnnotationSelection() {
+    if (htmlView) return htmlView.selected();
     const picked = selection(preview, bom);
     if (picked?.ranges.length)
       annotationSelection = { start: picked.ranges[0].start, end: picked.ranges.at(-1).stop };
@@ -74,8 +75,10 @@ export function writingReview({pane,file,bom,target,bots,source,cmd,openDoc,toas
   const noteOptions = {
     pane, externalTrigger: externalComment, liveDoc: () => doc(source), task, bots, cmd, openDoc,
     readOnly, legacyReview,
+    ...(htmlView && { html: true }),
     selected: rememberAnnotationSelection,
     locate(row) {
+      if (htmlView) return htmlView.locate(row);
       const walker = document.createTreeWalker(preview, NodeFilter.SHOW_TEXT);
       let first, last;
       for (let item = walker.nextNode(); item; item = walker.nextNode()) {
@@ -94,7 +97,7 @@ export function writingReview({pane,file,bom,target,bots,source,cmd,openDoc,toas
     },
   };
   let notes = attachDocumentAnnotations(target || documentAnnotationTarget(doc(source), file ?? -1), noteOptions);
-  if (!readOnly) {
+  if (!readOnly && !htmlView) {
     document.addEventListener("selectionchange", rememberAnnotationSelection, opts);
     preview.addEventListener("pointerup", rememberAnnotationSelection, opts);
     preview.addEventListener("keydown", event => {
@@ -300,7 +303,12 @@ export function writingReview({pane,file,bom,target,bots,source,cmd,openDoc,toas
     scroll.scrollTop=top;
     if(focus) panel.querySelector('[data-key="'+focus+'"]')?.focus({preventScroll:true});
   }
-  return {resume,refresh,reset,cancel,onComment: (target) => {
+  return {resume,refresh,reset,cancel,
+    chooseHtml: htmlView && !readOnly && typeof notes.chooseHtml === "function" ? range => {
+      if (!panel.hidden) cancel();
+      return notes.chooseHtml(range);
+    } : undefined,
+    onComment: (target) => {
     if (!notes.panel.hidden) notes.close();
     else {
       if (!panel.hidden) cancel();

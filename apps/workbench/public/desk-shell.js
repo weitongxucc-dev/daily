@@ -384,25 +384,11 @@ export function createShell({
     const pick = choices.find((v) => v.id === selectedPreview.get(t.id)) || choices[0];
     const canObserve = state().actorRole !== "viewer" &&
       deliveryPage(S(), t.id, pick.docId, pick.version, pick.file.path)?.shared;
-    // A closed allowlist excludes links, forms, resources, CSS, event attributes and scripts.
-    // On older browsers show the literal source, without parsing the submitted markup.
-    const content = document.createElement("div");
-    const supported = typeof content.setHTML === "function";
-    if (supported) {
-      content.setHTML(pick.file.text, { sanitizer: {
-        elements: "main header footer nav section article aside div span h1 h2 h3 h4 h5 h6 p br hr blockquote pre code ul ol li dl dt dd table caption thead tbody tfoot tr th td b i strong em small sub sup mark figure figcaption".split(" "),
-        attributes: [], replaceWithChildrenElements: ["a", "button", "label"],
-      } });
-    }
-    const html = '<!doctype html><html lang="zh-CN"><meta charset="utf-8">' +
-      '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; base-uri \'none\'; form-action \'none\'">' +
-      '<body>' + (supported ? content.innerHTML : '<pre>' + esc(pick.file.text) + '</pre>') + '</body></html>';
     return '<section class="dock-browser"><label>交付网页<select aria-label="交付网页" id="deskPreviewFile">' +
       choices.map((v) => '<option value="' + esc(v.id) + '"' + (v.id === pick.id ? ' selected' : '') +
         '>第 ' + esc(v.version) + ' 稿 · ' + esc(v.file.path) + '</option>').join("") +
-      '</select></label><small>' + (supported ? '静态预览仅显示正文、表格和排版结构。' : '当前浏览器显示网页源码。') +
-      '</small>' + (canObserve ? button("登记验收观察", "fde.observePage", pick.id) : "") +
-      '<iframe title="交付网页预览" sandbox="" referrerpolicy="no-referrer" srcdoc="' + esc(html) + '"></iframe></section>';
+      '</select></label>' + button("在右栏打开 HTML", "reader.html", pick.id + ":" + pick.version) +
+      (canObserve ? button("登记验收观察", "fde.observePage", pick.id) : "") + '</section>';
   }
   async function openDeliveryPage(entry) {
     const page = deliveryPage(S(), entry.sourceTaskId, entry.sourceDocId, entry.sourceRevision, entry.pagePath);
@@ -410,7 +396,7 @@ export function createShell({
     selectedPreview.set(entry.sourceTaskId, entry.sourceDocId + ":" + page.index);
     drawer.set("tasks", "browser");
     await run("task", entry.sourceTaskId);
-    document.body.classList.toggle("inspectopen", innerWidth <= 1100);
+    await run("reader.html", entry.sourceDocId + ":" + page.index + ":" + entry.sourceRevision);
   }
   const browser = window.dailyDesktopKeys?.browse;
   let browsing = "", webInfo = {}, currentSlot;
