@@ -117,3 +117,11 @@ export async function augmentTask(task, signal, runTool = (_, invoke) => invoke(
     task.inputs.push({ title: tool.name + " · MCP", body });
   }
 }
+export function toolResultSummary(tool, text) {
+  let value;
+  try { value = JSON.parse(text); }
+  catch { return; }
+  if (tool === "markdown-outline" && Array.isArray(value?.headings)) return "返回 " + value.headings.length + " 个标题";
+  if (tool === "text-metrics" && Number.isSafeInteger(value?.lines)) return "统计 " + value.lines + " 行文本";
+  if (tool === "table-preview" && Number.isSafeInteger(value?.rowCount)) return "返回 " + value.rowCount + " 行的表格摘要";
+}

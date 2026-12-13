@@ -80,7 +80,7 @@ try {
   await main.getByRole("button", { name: "暂停", exact: true }).click();
   const paused = await waitTask("paused", t => t.usage.at(-1)?.status === "interrupted");
   assert.equal(paused.task.versions.length, 0);
-  const pauseReply = messages(paused.space).find(m => m.relatedTask === taskId && m.body.includes("本轮已暂停"));
+  const pauseReply = messages(paused.space).find(m => m.relatedTask === taskId && (m.turnState === "paused" || m.body.includes("本轮已暂停")));
   assert.ok(pauseReply);
   await main.getByRole("button", { name: "回原消息", exact: true }).click();
   await openMessageSource(page, main.locator("#msg-" + pauseReply.id));
@@ -89,6 +89,10 @@ try {
   await configure(model);
   const { space, task } = await waitTask("review");
   assert.deepEqual(task.usage.map(run => run.status), ["failed", "interrupted", "completed"]);
+  const models = task.trace.filter(row => row.kind === "model");
+  assert.deepEqual(models.map(row => row.status), ["failed", "paused", "completed"]);
+  assert.equal(models[1].parentId, models[0].id);
+  assert.equal(models[2].parentId, models[1].id);
   assert.equal(task.versions.length, 1);
   const draft = space.docs.find(doc => doc.id === task.versions[0]);
   assert.equal(task.origin, origin);

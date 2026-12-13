@@ -4,13 +4,14 @@ import { modelUnavailable } from "./public/agent-turn.js";
 
 export const unknownModel = /model_not_found|unknown[ _]model|invalid[ _]model|model.{0,80}(?:not found|does not exist|not available|unavailable)|模型不存在/i;
 
-export function engineEvents(engine, report,measure=()=>{}, onText=()=>{}) {
+export function engineEvents(engine, report,measure=()=>{}, onText=()=>{}, onTool=()=>{}, toolNames=new Set()) {
   let tail = "",
     skipping = false,
     result,
     failed = false,
     rejectedModel = false;
   const maxLine = 2_000_000;
+  const pendingTools = new Map();
   const steps = new Map([
     ["command_execution", "本地命令"],
     ["web_search", "搜索"],
@@ -46,6 +47,20 @@ export function engineEvents(engine, report,measure=()=>{}, onText=()=>{}) {
       if (event.type === "turn.completed")
         report("Codex 完成本轮" + usage(event.usage));
     } else {
+      const content = event.message?.content;
+      if (Array.isArray(content) && ["assistant", "user"].includes(event.type)) {
+        for (const part of content) {
+          if (event.type === "assistant" && part.type === "tool_use" && toolNames.has(part.name) &&
+              typeof part.id === "string" && !pendingTools.has(part.id)) {
+            pendingTools.set(part.id, part.name);
+            onTool({ id: part.id, name: part.name, phase: "started" });
+          } else if (event.type === "user" && part.type === "tool_result" && pendingTools.get(part.tool_use_id)) {
+            const name = pendingTools.get(part.tool_use_id);
+            pendingTools.set(part.tool_use_id, null);
+            onTool({ id: part.tool_use_id, name, phase: part.is_error ? "failed" : "completed" });
+          }
+        }
+      }
       // Only public assistant text. Never forward chain-of-thought, tool JSON or raw frames.
       if (event.type === "stream_event" && !event.parent_tool_use_id) {
         const frame = event.event;
