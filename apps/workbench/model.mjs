@@ -140,7 +140,7 @@ export function requestHandoff(s, t, step) {
   t.epoch++;
   t.status = "waiting";
   log(t, instruction, "question");
-  if (t.conversationWork) {
+  if (t.conversationWork || t.teamOrigin) {
     conversationReply(s, t, instruction, "clarification", { handoff: t.question.id });
     return;
   }
@@ -258,8 +258,12 @@ export function complete(s, t, body, files = [], readings = []) {
   t.status = "review";
   if (t.reviewId) recordReviewDelivery(s, t, a.name, doc.version);
   log(t, "已交付第 " + doc.version + " 稿，等待验收");
-  if (t.conversationWork) {
-    conversationReply(s, t, files.length ? "写好了。" : "正文已写好。", "draft", { artifact: doc.id });
+  if (t.conversationWork || t.teamOrigin) {
+    const receipt = readings.some(row => row.pending) ? "第 " + doc.version + " 稿待补录音转录。" :
+      files.length ? "写好了。" : "正文已写好。";
+    conversationReply(s, t, receipt, "draft", {
+      artifact: doc.id, ...(t.teamStep === "summary" && { teamSummary: true }),
+    });
     return;
   }
   message(
@@ -278,7 +282,7 @@ export function advanceFollowup(t) {
   const item = t.followups.shift();
   applyTurnModel(t, item);
   if (t.conversationWork) {
-    t.turnIntent = conversationIntent(item.text);
+    t.turnIntent = conversationIntent(item.text, t.turnIntent);
     t.replyAnchor = item.replyAnchor || t.origin;
     delete t.replyMessage;
   }
@@ -996,7 +1000,7 @@ export function runCommand(state, op, p, requireExecution, models) {
     case "task.note": {
       check(!["accepted", "archived"].includes(t.status), "任务已经验收");
       const note = string(p.text, "补充要求");
-      if (!t.diagnostic && (t.conversationWork || p.modelSelection !== undefined || t.modelSelection ||
+      if (!t.diagnostic && (p.modelSelection !== undefined || t.modelSelection ||
           s.assistants.find(bot => bot.id === t.assistant)?.modelSelection))
         return runCommand(state, "session.enqueue", p, requireExecution, models);
       if (t.status === "running") {
@@ -1006,6 +1010,12 @@ export function runCommand(state, op, p, requireExecution, models) {
       t.notes.push(note);
       log(t, note, "user");
       if (["ready", "review"].includes(t.status)) {
+        if (t.conversationWork) {
+          t.turnIntent = conversationIntent(note, t.turnIntent);
+          const room = find(s.channels, t.channel);
+          t.replyAnchor = room.messages.find(row => row.id === p.replyAnchor && !row.withdrawn)?.id || t.origin;
+          delete t.replyMessage;
+        }
         const message = t.status === "ready" ? "已加入执行队列" : "已加入修订队列";
         t.status = "queued";
         log(t, message);
@@ -1032,18 +1042,18 @@ export function runCommand(state, op, p, requireExecution, models) {
         "请选择卡片中的选项",
       );
       // The inline form explicitly replies in the originating conversation.
-      if (p.inChat || t.conversationWork) {
+      if (p.inChat || t.conversationWork || t.teamOrigin) {
         const room = find(s.channels, t.channel);
         const original = find(room.messages, t.origin);
         const actor = p.actorId || "owner";
         check(p.question === t.question.id && !original.withdrawn &&
           (!room.team || room.team.members.includes(actor)), "原问题已变化，请刷新对话");
-        const prior = t.conversationWork && room.messages.find(row => row.id === t.replyMessage && row.turnState === "clarification");
+        const prior = t.replyMessage && room.messages.find(row => row.id === t.replyMessage && row.turnState === "clarification");
         const ask = prior || message(room, t.question.text, find(s.assistants, t.assistant).name,
           { assistantId:t.assistant, reply:original.id });
         ask.answered = true;
         const posted = message(room, choice, p.actorName || "我", { authorId:actor, reply:ask.id });
-        if (t.conversationWork) {
+        if (t.conversationWork || t.teamOrigin) {
           t.replyAnchor = posted.id;
           delete t.replyMessage;
         }

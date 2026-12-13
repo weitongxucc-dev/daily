@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { _electron } from "playwright-core";
 import { until } from "./network-fixture.mjs";
 import { workbenchWindow } from "./main-window.mjs";
+import { teamSignature } from "../public/team-plans.js";
 
 const binary = process.env.MIRADESK_TEST_EXE;
 assert.ok(binary, "请设置 MIRADESK_TEST_EXE 为 Windows 便携版 Daily.exe");
@@ -132,7 +133,9 @@ try {
     await reply.locator(".answer-stream").getByText("第一段已经出现。", { exact: true }).waitFor();
     const timeline = page.locator("#main .timeline");
     await timeline.evaluate(node => { node.scrollTop = 40; });
+    await one("回到最新").waitFor();
     const top = await timeline.evaluate(node => node.scrollTop);
+    assert.ok(top < await timeline.evaluate(node => node.scrollHeight - node.clientHeight - 40));
     writeFileSync(join(data, "second"), "");
     await reply.locator(".answer-stream").getByText("第二段随真实增量追加。", { exact: true }).waitFor();
     assert.equal(await timeline.evaluate(node => node.scrollTop), top);
@@ -150,6 +153,38 @@ try {
     const file = (await space()).docs.find(doc => doc.id === fileTask.versions[0]);
     assert.equal(file.files[0].path, "观察/科学的春天.md");
     assert.equal((await messages()).find(row => row.id === fileTask.replyMessage).artifact, file.id);
+    const multi = await post(channel, "请生成双文件并落盘");
+    const multiTask = await turn(multi, "review");
+    const ambiguous = await post(channel, "输出成 .md 文档");
+    const choices = await until(messages, rows => rows.some(row => row.reply === ambiguous && row.markdownChoices?.length === 2));
+    const question = choices.find(row => row.reply === ambiguous && row.markdownChoices?.length === 2);
+    const window = message(question.id);
+    await window.getByText("你要导出哪一版？", { exact: true }).waitFor();
+    await shot("after-choose-markdown-version");
+    await window.getByRole("button", { name: /沟通\/科学的春天\.md/ }).click();
+    const chosen = await until(space, s => s.docs.some(doc => doc.markdownSource === multiTask.versions[0]));
+    assert.equal(chosen.docs.find(doc => doc.markdownSource === multiTask.versions[0]).body, "# 科学的春天\n\n同名第二份正文。");
+
+    stage = "协作中每位作者的回复位置延续至完成";
+    const researcher = initial.assistants.find(row => row.name === "研究助手");
+    await cmd("assistant.save", { ...researcher, modelSelection: selection });
+    const profiles = (await space()).assistants;
+    const revision = id => profiles.find(profile => profile.id === id).profileRevision;
+    const group = await cmd("team.create", { name: "春天写作小组", assistants: [writer.id, researcher.id], lead: writer.id, members: [] });
+    const team = (await space()).channels.find(room => room.id === group);
+    const groupOrigin = await cmd("team.confirm", { channel: group, draft: "合成材料分工", docs: [], budget: 4,
+      primary: writer.id, expectedRevision: 0, signature: teamSignature(team), leadRevision: revision(writer.id),
+      stop: "continue", steps: [writer, researcher].map(bot => ({
+        assistant: bot.id, instruction: "写一段观察结论", docs: [], profileRevision: revision(bot.id),
+      })) });
+    const result = await until(space, s => s.channels.find(room => room.id === group).messages
+      .some(row => row.id === groupOrigin && row.teamRun?.status === "completed"));
+    const room = result.channels.find(row => row.id === group);
+    const runs = result.tasks.filter(row => row.teamOrigin === groupOrigin);
+    assert.equal(runs.length, 3);
+    assert.ok(runs.every(row => room.messages.some(m => m.id === row.replyMessage && m.artifact === row.versions[0])));
+    assert.ok(room.messages.some(row => row.teamSummary && row.artifact));
+    assert.equal(result.items.length, 0);
     console.log("Windows 试点包通过普通答复、澄清零稿、重启续答、精确导出、Tab、同槽增量、上滚及真实文件。");
   }
 } catch (error) {
@@ -157,5 +192,5 @@ try {
   throw Error(stage + "：" + error.message, { cause: error });
 } finally {
   await stop();
-  rmSync(data, { recursive: true, force: true, maxRetries: 8, retryDelay: 200 });
+  rmSync(data, { recursive: true, force: true, maxRetries: 12, retryDelay: 250 });
 }

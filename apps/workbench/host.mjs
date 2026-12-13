@@ -202,7 +202,7 @@ async function run(sid, tid, pendingItem, reviewId) {
       const t = pendingItem ? beginDelegation(space, find(space.items, pendingItem), makeTask, reviewId) : find(space.tasks, tid);
       epoch = ++t.epoch;
       t.status = "running";
-      if (t.conversationWork) conversationReply(space, t, "正在等待回答", "running");
+      if (t.conversationWork || t.teamOrigin) conversationReply(space, t, "正在等待回答", "running");
       if (t.budgetStop) delete t.budgetStop;
       log(t, "宿主已开始执行 · " + (t.modelBinding?.engine || t.engine), "event", epoch);
       return t.id;
@@ -398,9 +398,11 @@ async function run(sid, tid, pendingItem, reviewId) {
       ...(t.modelSelection && { configuredModel: t.modelSelection.modelId, providerId: t.modelSelection.providerId }) };
     const changes = t.writing && readChanges(t.writing,body);
     if (changes) body = changes.length ? "有 "+changes.length+" 条修改建议，原文未变。" : "这一段没有需要改动的句子。";
-    const decision = !t.diagnostic && !originalsOnly && t.engine !== "local" ? turnEnvelope(body) : null;
-    const outcome = t.diagnostic || originalsOnly || t.engine === "local"
-      ? { kind: "delivery", text: body } : turnOutcome(t, body, decision);
+    const modelAnswer = !t.diagnostic && t.engine !== "local";
+    const decision = modelAnswer ? turnEnvelope(body) : null;
+    const classified = modelAnswer && turnOutcome(t, body, decision);
+    const outcome = classified && (!originalsOnly || classified.kind === "clarification")
+      ? classified : { kind: "delivery", text: body };
     const issuedInputs = t.inputs;
     finishRun(sid, tid, epoch, (s, t) => {
       if (outcome.kind === "handoff") {
@@ -415,18 +417,18 @@ async function run(sid, tid, pendingItem, reviewId) {
           ...(original?.authorId && { assignee: original.authorId }),
         };
         t.status = "waiting";
-        if (t.conversationWork) conversationReply(s, t, outcome.text, "clarification");
+        if (t.conversationWork || t.teamOrigin) conversationReply(s, t, outcome.text, "clarification");
         log(t, t.question.text, "question");
         reportDelegatedRun(s, t, "需要补充信息 · " + t.question.text);
         return;
       }
       let actionText = "";
-      if (decision && (Object.hasOwn(decision, "collect") || Object.hasOwn(decision, "graphProposals"))) {
+      if (!originalsOnly && decision && (Object.hasOwn(decision, "collect") || Object.hasOwn(decision, "graphProposals"))) {
         const notices = applyFdeResponse(s, t, decision);
         for (const note of notices) log(t, note);
         actionText = notices.join("\n") || "本轮没有新增采集卡或图谱提案。";
       }
-      if (!actionText && outcome.kind === "answer") {
+      if (!actionText && outcome.kind === "answer" && !t.teamOrigin) {
         conversationReply(s, t, outcome.text, "answer");
         t.status = "ready";
         log(t, "已回复");
@@ -488,7 +490,7 @@ async function run(sid, tid, pendingItem, reviewId) {
       t.status = stopped ? "paused" : "failed";
       if (stopped) t.budgetStop = notice;
       if (!t.delegatedItem && t.origin && !t.diagnostic) {
-        if (t.conversationWork) conversationReply(s, t, notice, "failed");
+        if (t.conversationWork || t.teamOrigin) conversationReply(s, t, notice, "failed");
         else message(find(s.channels, t.channel), notice, "Daily", { reply: t.origin, relatedTask: t.id });
       }
       reportDelegatedRun(s, t, notice);

@@ -1,5 +1,8 @@
-export function conversationIntent(text) {
+export function conversationIntent(text, previous) {
   const prompt = text.trim().replace(/^(?:请|麻烦)(?:你|帮我|帮忙)?\s*/u, "");
+  if (previous === "draft" &&
+      /^(?:(?:帮我|继续|再)\s*)?(?:补充|添加|删掉|调整|修改|重新|改一下|(?:把|将).{1,55}(?:改|润色|删|缩|补|加))/u.test(prompt))
+    return "draft";
   return /^(?:(?:帮我|帮忙|直接)\s*)?(?:写|起草|撰写|创作|改写|重写|润色|扩写|续写|拟一|把.+(?:写成|改成|整理成)|(?:生成|制作|整理成).*(?:稿|文档|文章|报告|通知|邮件|计划|表格|文件))/u.test(prompt)
     ? "draft" : "answer";
 }
@@ -34,10 +37,10 @@ export function turnOutcome(task, body, envelope = turnEnvelope(body)) {
       options: [...new Set((Array.isArray(envelope.options) ? envelope.options : [])
         .filter(value => typeof value === "string" && value.trim()).map(value => value.trim().slice(0, 160)))].slice(0, 8) };
   const explicitFiles = typeof envelope?.delivery === "string" && Array.isArray(envelope.files);
-  if (!task.conversationWork || explicitFiles) return { kind: "delivery", text: body };
+  if ((!task.conversationWork && !task.teamOrigin) || explicitFiles) return { kind: "delivery", text: body };
   if (["answer", "draft"].includes(envelope?.kind) && typeof envelope.text === "string" && envelope.text.trim())
     return { kind: envelope.kind === "draft" ? "delivery" : "answer", text: envelope.text };
   const legacy = unstructuredQuestion(body);
   if (legacy) return { kind: "clarification", text: legacy, options: [] };
-  return { kind: task.turnIntent === "draft" ? "delivery" : "answer", text: body };
+  return { kind: task.teamOrigin || task.turnIntent === "draft" ? "delivery" : "answer", text: body };
 }

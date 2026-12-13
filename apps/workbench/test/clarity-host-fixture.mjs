@@ -24,7 +24,8 @@ async function execute({ task, onText, signal }) {
   if (task.prompt.includes("为什么")) return part("豆芽有向光性。", onText);
   if (task.prompt.includes("落盘")) return JSON.stringify({
     delivery: "有一份实际文件。",
-    files: [{ path: "观察/科学的春天.md", text: "# 科学的春天\n\n新叶向光。" }],
+    files: [{ path: "观察/科学的春天.md", text: "# 科学的春天\n\n新叶向光。" },
+      ...(task.prompt.includes("双文件") ? [{ path: "沟通/科学的春天.md", text: "# 科学的春天\n\n同名第二份正文。" }] : [])],
   });
   if (task.prompt.includes("缺材料") && !task.notes.length) {
     // Simulates the older non-enveloped provider response reported in #105.
