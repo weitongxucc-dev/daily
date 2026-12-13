@@ -721,7 +721,8 @@ function renderChatResult(m, delivery, place = "main") {
     if (m.turnState) {
       if (!related) return bubble({ ...m, id });
       if (related.replyMessage === m.id && ["failed", "paused"].includes(related.status)) {
-        const repair = related.status === "failed" && state.actorRole !== "viewer" && !related.teamOrigin && turnRecovery(m.body);
+        const repair = related.status === "failed" && state.actorRole !== "viewer" && !related.teamOrigin &&
+          turnRecovery(m.body, related.modelSelection || related.modelBinding);
         const recovery = repair && (repair.action !== "routine.providers" || state.localClient && state.actorRole === "owner")
           ? button(repair.label, repair.action, related.id, "textbtn") : "";
         return bubble({ ...m, id }) + recovery + activityUI.reply(related, place);
@@ -968,7 +969,7 @@ function chatView() {
       : empty(
           a ? "agents" : "hash",
           r.team ? "想让大家一起做什么？" : a ? "给" + a.name + "发条消息" : showAssistantEntry ? "要请哪位助手帮忙？" : r.name,
-          r.team ? "写下需求，点「安排分工」。确认后助手会分别交稿，由总控在这里汇总。" : a ? a.role + "。用一句话说清要做什么，有原件可以一起发给助手。" : showAssistantEntry ? "想单独聊，选一位助手。需要几位一起完成，就建一个群。" : "这个频道还没有消息。",
+          r.team ? "写下需求，点「安排分工」。确认后助手会分别交稿，由总控在这里汇总。" : a ? a.role + " 用一句话说清需要什么，有原件可一并发送。" : showAssistantEntry ? "想单独聊，选一位助手。需要几位一起完成，就建一个群。" : "这个频道还没有消息。",
           showAssistantEntry
             ? (assistantsWithPrivateChat().length
               ? button(icon("agents") + " 按职责找助手", "assistant-open", "", "btn primary") +
@@ -2439,11 +2440,9 @@ async function act(name, id) {
   if (name === "routine.providers" && state.localClient && state.actorRole === "owner") return openModelSettings();
   if (name === "routine.repair" && state.actorRole !== "viewer") {
     const failed = findTask(id);
-    if (!failed || failed.channel !== room().id || failed.status !== "failed") return;
+    if (!failed || failed.channel !== room().id || failed.status !== "failed" || failed.modelSelection || failed.modelBinding) return;
     goTask(id);
-    const legacy = $('#noteform [data-act="session-model"]');
-    if (legacy) return legacy.click();
-    return $("#sessionModelPicker .model-picker-model")?.click();
+    return act("session-model", id);
   }
   if (name === "note.check") {
     if ($("#dialog").open) $("#dialog").close();
@@ -3537,16 +3536,19 @@ async function mailAction(name, id) {
           saved = new Set(readerPrefs(r, reader).saved || []);
         const hits = [...r.messages]
           .reverse()
-          .filter(
-            (m) =>
-              ([m.author, visibleMessageBody(m), ...((m.docs || []).map(id => doc(id)).filter(d => d && !d.deletedAt).map(d => d.title)),
-                messageDelivery(m)?.title, ...(deliveryFiles(messageDelivery(m)).map(file => file.name))].join(" ").toLowerCase().includes(str)) &&
+          .filter((m) => {
+            if (m.deleted || m.withdrawn) return false;
+            const delivery = messageDelivery(m);
+            const names = (m.docs || []).map(doc).filter(d => d && !d.deletedAt).map(d => d.title);
+            const searchText = [m.author, visibleMessageBody(m), ...names, delivery?.title,
+              ...deliveryFiles(delivery).map(file => file.name)].join(" ").toLowerCase();
+            return searchText.includes(str) &&
               (mode.value === "all" ||
                 (mode.value === "pinned" && m.pinned) ||
                 (mode.value === "resolved" && m.resolved) ||
                 (mode.value === "file" && (m.artifact || m.docs?.length)) ||
-                (mode.value === "saved" && saved.has(m.id))),
-          );
+                (mode.value === "saved" && saved.has(m.id)));
+          });
         $("#mailHits").innerHTML =
           "<small>" +
           hits.length +
