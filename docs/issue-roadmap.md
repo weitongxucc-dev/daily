@@ -1,5 +1,9 @@
 # Daily 路线图与 GitHub Issue 全量复核
 
+## 2026-12-13 · Windows 0.4.19
+
+[#72 定时执行](https://github.com/weitongxucc-dev/daily/issues/72) 和 [#28 本机运行页验收](https://github.com/weitongxucc-dev/daily/issues/28) 已通过[同包 DeepSeek 联验](acceptance/windows-routines-019.md)。[#70 首次使用](https://github.com/weitongxucc-dev/daily/issues/70) 完成技术回归，真人样本 0，待五位新人初试和次周回访。
+
 ## 2026-12-13 · Windows 0.4.18
 
 [#71 限时取材](https://github.com/weitongxucc-dev/daily/issues/71)、[#8 来源回查](https://github.com/weitongxucc-dev/daily/issues/8)、[#12 指定稿次导出](https://github.com/weitongxucc-dev/daily/issues/12) 已通过[同包技术验收](acceptance/windows-source-018.md)。范围为 Windows 网页与记事本只读、本地授权知识库、Markdown 和 Office 导出。#70 真人试用、#28 项目运行另行验收。

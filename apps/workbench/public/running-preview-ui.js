@@ -106,7 +106,7 @@ export function runningPreviewUI({ bridge, active, modal, command, button, esc, 
       if (!same(context)) return;
       const link = run.state === "available" ? '<p>' +
         button("在右栏打开", "runningPreview.dock", id, "btn primary") + " " +
-        button("打开运行服务", "runningPreview.open", id, "btn") + " " +
+        button("在独立窗口打开", "runningPreview.open", id, "btn") + " " +
         button("带回会话", "runningPreview.observe", id, "btn") + '</p>' : '';
       openModal("管理运行服务", '<p>' + esc(context.label) + '</p>' + label(run, statuses[run.state]) + link +
         (run.state !== "stopped" ? '<p>' + button("停止预览授权", "runningPreview.stop", id, "btn") + '</p>' : '') +

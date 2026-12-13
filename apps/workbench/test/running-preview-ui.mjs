@@ -55,7 +55,7 @@ try {
   };
   const openService = async () => {
     const opened = app.context().waitForEvent("page");
-    await button(dialog, "打开运行服务").click();
+    await button(dialog, "在独立窗口打开").click();
     const page = await opened;
     page.setDefaultTimeout(15000);
     await page.getByRole("heading", { name: "科学的春天 · 课堂观察测试" }).waitFor();
@@ -82,6 +82,24 @@ try {
   assert.equal((await command("status", { id: run, thread: anotherThread })).status, 400);
   await assert.rejects(paired.command("runningPreview.list", { channel, thread }), /403|宿主电脑/);
 
+  stage = "右栏在切换话题时关闭，保留原话题草稿";
+  await button(dialog, "在右栏打开").click();
+  const dock = main.locator("#runPreviewDock");
+  await dock.waitFor();
+  const visiblePages = () => win.evaluate(w => w.contentView.children.filter(view => view.webContents && view.getVisible()).length);
+  await until(visiblePages, n => n === 1);
+  await openThread(anotherThread);
+  await dock.waitFor({state:"detached"});
+  await until(visiblePages, n => n === 0);
+  await list();
+  await dialog.getByLabel("本机服务端口").waitFor();
+  assert.equal(await button(dialog, recordName("v1")).count(), 0);
+  await button(dialog, "关闭").click();
+  await dialog.waitFor({state:"hidden"});
+  await openThread(thread);
+  assert.equal(await main.locator("#threadReply").inputValue(), "隔离草稿保留在原话题");
+  await list();
+  await status("v1");
   stage = "真实运行页面筛选、同源表单及跨端口阻止";
   let preview = await openService();
   await preview.getByLabel("观察组").selectOption("甲组");
@@ -148,7 +166,7 @@ try {
   await button(dialog, "查看本话题的运行记录").click();
   await status("v1");
   await dialog.getByText("运行版本或入口已变化，请重新登记", { exact: true }).waitFor();
-  assert.equal(await button(dialog, "打开运行服务").count(), 0);
+  assert.equal(await button(dialog, "在独立窗口打开").count(), 0);
   moved = await previewFixture({ version: "v2" });
   await button(dialog, "查看本话题的运行记录").click();
   await register(moved.port);
