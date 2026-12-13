@@ -142,7 +142,7 @@ const skillDefaults = [
 ];
 
 export function createMarketPages(ctx) {
-  const { S, state, esc, icon, button, modal, cmd, render, toast } = ctx;
+  const { S, state, esc, icon, button, modal, cmd, render, toast, modelLabel } = ctx;
   const pages = new Map();
   function viewState() {
     const key = S().id + ":" + state().actorId;
@@ -475,7 +475,11 @@ export function createMarketPages(ctx) {
         (chosen === "settings" ?
           '<h2>职责</h2><p class="mk-notetext">' + esc(a.role) + '</p><div class="mk-bot-settings">' +
           '<section><h2>模型与能力</h2><dl>' + settingRow("执行引擎", engines[a.engine] || a.engine) +
-          (a.engine === "local" ? "" : settingRow("模型", a.model || "引擎默认") + settingRow("推理强度", a.effort || "引擎默认")) +
+          (a.engine === "local" ? "" : a.modelSelection
+            ? settingRow("默认模型", modelLabel?.(a.modelSelection) || a.modelSelection.modelId) +
+              (a.modelSelection.effort ? settingRow("推理强度", a.modelSelection.effort) : "") +
+              (a.modelSelection.source ? settingRow("费用来源", a.modelSelection.source) : "")
+            : settingRow("模型", a.model || "引擎默认") + settingRow("推理强度", a.effort || "引擎默认")) +
           settingRow("技能", skills.join("、") || "未选择技能") + settingRow("已绑定的资料工具", tools.map((tool) => tool.name).join("、") || "未绑定") +
           '</dl></section><section><h2>现场操作权限</h2><dl>' + permissions + '</dl>' +
           (a.engine === "local" ? '<p>本地归档仅整理资料。切换到智能引擎后使用这些授权。</p>' : "") + '</section></div>' :
