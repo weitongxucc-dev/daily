@@ -643,6 +643,13 @@ const chatModels = createChatModelPicker({
     } catch (error) { toast(error.message); }
   },
 });
+function webMessageOptions(form, sources, channel, root) {
+  const ask = sources.length && form.elements.namedItem("askWithSources")?.checked;
+  const selection = !sources.length || ask ?
+    chatModels.payload(modelContext(channel, root), undefined, !channel.assistantId) : {};
+  if (!sources.length) return selection;
+  return { webSources: sources, ...(ask && { askWithSources: true, ...selection }) };
+}
 function modelContext(r, reply = "", session) {
   if (!r || state.actorRole === "viewer") return;
   const root = reply ? roomThreads(r).rootOf.get(reply) || reply : "";
@@ -964,7 +971,7 @@ function chatView() {
         ib("close", "移除引用", "unattach") +
         "</div>"
       : "") +
-    webSources.chips(webRoomDraft(r)) +
+    webSources.chips(webRoomDraft(r), r.assistantId) +
     '<textarea id="draft" aria-label="消息或任务要求" rows="2" placeholder="' +
     (a
       ? (returnChannel || !visibleMessages.length
@@ -3826,7 +3833,7 @@ function renderThreadDock() {
     '</div>' + latest("thread") + '<form id="threadForm">' +
     (target ? '<div class="contextchip">' + (quote ? '回复 ' + esc(quote.author + " · " + visibleMessageBody(quote).slice(0,45)) :
       "引用的消息已不可用，请取消引用") + ib("close", "取消引用", "thread.unquote") + "</div>" : "") +
-    webSources.chips(webDraft) +
+    webSources.chips(webDraft, r.assistantId) +
     '<label>回复话题<textarea id="threadReply" rows="2">' +
     '\n' + esc(drafts.get(draftKey) || "") +
     '</textarea></label><div id="threadReplyMentions" class="checks" aria-label="提及助手" hidden></div><span id="threadModelPicker"></span><button class="btn primary">回复</button></form>';
@@ -3848,7 +3855,7 @@ function renderThreadDock() {
     try {
       if (target && !quote) throw Error("引用的消息已不可用，请取消引用");
       await cmd("message.post", { channel: r.id, reply: target || key, text: sources.length ? raw : value,
-        ...(sources.length ? { webSources: sources } : chatModels.payload(modelContext(r, key), undefined, !r.assistantId)) });
+        ...webMessageOptions(e.target, sources, r, key) });
       webSources.sent(webDraft, sources, currentDrafts);
       if (currentDrafts.get(targetKey) === target) currentDrafts.delete(targetKey);
       if (currentDrafts.get(draftKey) === raw) currentDrafts.delete(draftKey);
@@ -4259,8 +4266,7 @@ document.addEventListener("submit", async (e) => {
         text: sources.length ? raw : text || (r.assistantId ? "整理所附资料" : "分享资料"),
         docs: inputDocs,
         reply: webDraft.reply,
-        ...(sources.length ? { webSources: sources } :
-          chatModels.payload(modelContext(r, webDraft.reply), undefined, !r.assistantId)),
+        ...webMessageOptions(e.target, sources, r, webDraft.reply),
       });
       webSources.sent(webDraft, sources, currentDrafts);
       if (currentDrafts.get(r.id) === raw) currentDrafts.delete(r.id);

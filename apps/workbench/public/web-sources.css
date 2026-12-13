@@ -11,3 +11,5 @@
 .web-source-snapshot summary { cursor:pointer; }
 .web-source-chips > small { align-self:center; color:var(--mute); }
 .web-source-review small { color:var(--mute); }
+.web-source-chips .web-ask { display:inline-flex; align-items:center; gap:5px; font-size:var(--type-caption,12px); cursor:pointer; }
+.web-ask input[type=checkbox] { width:14px; height:14px; margin:0; }

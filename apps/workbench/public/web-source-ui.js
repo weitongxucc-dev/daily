@@ -75,7 +75,7 @@ export function webSourceUI({ activeDraft, restoreDraft, draftStore, currentMess
     const url = element("p", source.url);
     url.className = "web-source-url";
     panel.append(heading, summary, element("strong", source.title), url,
-      element("small", "作为引用资料，仅保存到对话。"));
+      element("small", "先加入草稿，发送前仍可移除。"));
     if (source.text) panel.append(element("blockquote", source.text));
     const actions = element("footer");
     const discard = element("button", "取消");
@@ -108,13 +108,15 @@ export function webSourceUI({ activeDraft, restoreDraft, draftStore, currentMess
   css.href = "/web-sources.css";
   document.head.append(css);
 
-  function chips(scope) {
+  function chips(scope, privateBot) {
     const entries = read(scope);
     if (!entries.length) return "";
     return '<div class="web-source-chips" aria-label="草稿网页来源">' + entries.map((source, index) =>
       '<span class="contextchip">' + esc(webSourceLabel[source.kind] + " · " + source.title) +
       button("移除", "webSource.remove", (scope.thread ? "thread" : "room") + ":" + index, "textbtn") + "</span>").join("") +
-      "<small>网页引用仅保存到对话</small></div>";
+      (privateBot && entries.some(entry => entry.kind === "selection")
+        ? '<label class="web-ask"><input type="checkbox" name="askWithSources">发送时请助手按要求处理选段</label>'
+        : "<small>网页引用仅保存到对话</small>") + "</div>";
   }
 
   function snapshot(message, place, canReopen) {
