@@ -1,4 +1,6 @@
 import { documentTarget } from "./document-target.js";
+import { estimate } from "./usage.js";
+import { locationLabel } from "./original-evidence.js";
 
 const kinds = { model: "模型", tool: "工具", wait: "等待", approval: "审批", output: "交付", error: "错误", control: "控制" };
 const states = { running: "运行中", completed: "完成", failed: "失败", paused: "暂停", canceled: "已取消", waiting: "等待",
@@ -140,6 +142,12 @@ function modelNames(row) {
   return [row.requestedModel, row.reportedModel].filter(Boolean);
 }
 
+function eventMeasurement(view, row) {
+  const models = view.entries.filter(entry => entry.taskId === row.taskId && entry.epoch === row.epoch && entry.kind === "model");
+  return models.length === 1 && models[0] === row
+    ? view.related.find(task => task.id === row.taskId)?.usage?.find(item => item.epoch === row.epoch) : undefined;
+}
+
 function filtered(view, filters) {
   const query = filters.query.trim().toLowerCase();
   return view.entries.filter(row => {
@@ -147,9 +155,9 @@ function filtered(view, filters) {
         (filters.model && !modelNames(row).includes(filters.model)) ||
         (filters.kind && row.kind !== filters.kind) || (filters.failed && !failed(row))) return false;
     if (!query) return true;
-    const document = view.visibleDocs.get(row.docId);
-    return [row.assistant, label(row), row.summary, row.result, row.tool, ...modelNames(row),
-      document?.title, ...(document?.files || []).map(file => file.path)]
+    const documents = traceDocuments(view, row);
+    return [performer(row), label(row), row.summary, row.result, row.tool, ...modelNames(row),
+      ...documents.flatMap(document => [document.title, ...(document.files || []).map(file => file.path)])]
       .some(value => typeof value === "string" && value.toLowerCase().includes(query));
   });
 }
@@ -190,7 +198,9 @@ export function traceTree(entries, matches, collapsed = new Set()) {
 
 function relatedAttempts(view, row) {
   const onTrack = candidate => (candidate.taskId === row.taskId && candidate.epoch !== row.epoch) ||
-    (row.step && row.step === candidate.step && row.taskId !== candidate.taskId);
+    (row.step && row.step === candidate.step && row.taskId !== candidate.taskId) ||
+    (row.kind === "tool" && candidate.kind === "tool" && row.tool && row.tool === candidate.tool &&
+      (candidate.parent === row.id || row.parent === candidate.id));
   const others = view.entries.filter(onTrack);
   const earlier = others.filter(candidate => failed(candidate) && candidate.started < row.started).at(-1);
   const newer = failed(row) && others.find(candidate => candidate.started > row.started);
@@ -215,14 +225,15 @@ function fileRows(view, row) {
       const target = documentTarget(doc, index);
       items.push({ id: doc.id, index, caption: target.path + " · v" + target.revision });
     }
-    for (const cite of doc.citations || []) {
+    for (const [offset, cite] of (doc.citations || []).entries()) {
       const cited = view.visibleDocs.get(cite.doc);
-      if (!cited) continue;
-      const location = typeof cite.ref === "string" ? " · " + cite.ref : "";
-      items.push({ id: cited.id, index: cited.files?.length ? null : -1, caption: "依据 · " + cited.title + location });
+      if (!cited || !cite.sha || cited.blob?.sha !== cite.sha || !["audio", "sheet"].includes(cite.kind)) continue;
+      const revision = cite.revision ? " · v" + cite.revision : "";
+      items.push({ id: cited.id, citation: doc.id + ":" + offset,
+        caption: "依据 · " + cited.title + revision + " · " + locationLabel(cite) });
     }
   }
-  return [...new Map(items.map(item => [key(item.id, item.index), item])).values()];
+  return [...new Map(items.map(item => [key(item.id, item.index, item.citation), item])).values()];
 }
 
 function meterView(view) {
@@ -250,12 +261,13 @@ function breakdown(view) {
     (totals.hasLegacy ? '历史用量不补算请求或工具明细。' : '') + '</p>';
 }
 
-function timeline(rows, selected, now) {
+function timeline(rows, wholeRun, selected, now) {
   const timed = rows.filter(row => Number.isFinite(row.started));
   if (!timed.length) return '<p class="trace-empty">当前没有可定位的起止时间。</p>';
-  const start = Math.min(...timed.map(row => row.started));
+  const recorded = wholeRun.filter(row => Number.isFinite(row.started));
+  const start = Math.min(...recorded.map(row => row.started));
   const endOf = row => Number.isFinite(row.finished) ? Math.max(row.started, row.finished) : active.has(row.status) ? Math.max(now, row.started) : row.started;
-  const end = Math.max(...timed.map(endOf));
+  const end = Math.max(...recorded.map(endOf));
   const span = Math.max(end - start, 1);
   const axis = '<div class="trace-axis"><span>执行者</span><div><span>0</span><span>' + text(duration((end - start) / 2)) +
     '</span><span>' + text(duration(end - start)) + '</span></div></div>';
@@ -289,22 +301,30 @@ function eventDetails(view, row) {
   const [earlier, newer] = relatedAttempts(view, row);
   const files = fileRows(view, row);
   const model = row.kind === "model";
-  const source = row.counts ? (row.reportedModel ? "供应商／引擎上报" : "引擎用量记录") : "未报告";
+  const measurement = model && eventMeasurement(view, row);
+  const counts = row.counts || measurement?.counts;
+  const reportedModel = row.reportedModel || measurement?.reportedModel;
+  const source = counts ? (reportedModel ? "供应商／引擎上报" : "引擎用量记录") : "未报告";
+  const price = measurement && estimate(measurement);
+  const cost = Number.isFinite(price) ? measurement.rate.currency + " " +
+    price.toLocaleString("zh-CN", { maximumFractionDigits: 8 }) : "不可估算";
   const data = [summary("执行者", performer(row)), summary("尝试", row.epoch), summary("类别", kinds[row.kind]),
     summary("开始", date(row.started)), summary("结束", date(row.finished)),
     summary("耗时", duration(row.finished - row.started)),
     row.tool && summary("工具", row.tool),
-    model && summary("请求模型", row.requestedModel || "未报告"),
-    model && summary("实际模型", row.reportedModel || "未报告"),
+    model && summary("请求模型", row.requestedModel || measurement?.requestedModel || "未报告"),
+    model && summary("实际模型", reportedModel || "未报告"),
     (model || Number.isFinite(row.firstTextAt)) && summary("首字延迟", duration(row.firstTextAt - row.started)),
     model && summary("用量来源", source),
-    model && Object.entries(metrics).map(([name, caption]) => summary(caption, countText(row.counts?.[name]))).join("")];
+    model && summary("费用估算", cost),
+    model && Object.entries(metrics).map(([name, caption]) => summary(caption, countText(counts?.[name]))).join("")];
   return '<div class="trace-detail-head"><h3>' + text(label(row)) + '</h3><span class="trace-tag' +
     (failed(row) ? ' trace-error' : '') + '">' + text(statusLabel(row)) + '</span></div><dl>' +
     data.filter(Boolean).join("") + '</dl>' + (row.summary ? '<h4>公开摘要</h4><p>' + text(row.summary) + '</p>' : '') +
     (row.result ? '<h4>结果</h4><p>' + text(row.result) + '</p>' : '') +
     (files.length ? '<h4>本轮原件与稿件</h4><div class="trace-files">' +
-      files.map((file, index) => action(file.caption, "trace-file", index)).join("") + '</div>' : '') +
+      files.map((file, index) => action(file.caption, "trace-file", index,
+        file.citation ? ' data-act="chat.citation" data-id="' + text(file.citation) + '"' : "")).join("") + '</div>' : '') +
     ((earlier || newer) ? '<div class="trace-files">' +
       (earlier ? action("查看之前失败的尝试", "attempt", earlier.id) : "") +
       (newer ? action("查看后续尝试", "attempt", newer.id) : "") + '</div>' : '');
@@ -331,12 +351,15 @@ function ensureStyle() {
 function savedSelection() {
   const selected = window.getSelection();
   const range = selected?.rangeCount ? selected.getRangeAt(0) : null;
-  return range?.commonAncestorContainer.parentElement?.closest("#readerDock") ? range.cloneRange() : null;
+  const node = range?.commonAncestorContainer;
+  const element = node?.nodeType === Node.ELEMENT_NODE ? node : node?.parentElement;
+  return element?.closest("#readerDock")
+    ? { range: range.cloneRange(), start: range.startContainer, end: range.endContainer } : null;
 }
 
 export function openTrace({ space, taskId, epoch, origin, focus, openDoc, docId } = {}) {
   const sourceDoc = docId && space?.docs?.find(doc => doc.id === docId && !doc.deletedAt);
-  if (docId && !sourceDoc) return;
+  if (docId && (!sourceDoc || (taskId && sourceDoc.task !== taskId))) return;
   taskId ??= sourceDoc?.task;
   epoch ??= sourceDoc?.runEpoch;
   const request = { taskId, origin };
@@ -356,8 +379,8 @@ export function openTrace({ space, taskId, epoch, origin, focus, openDoc, docId 
     '<section class="trace-chart" aria-label="并行时间线"></section>' +
     '<details class="trace-usage"><summary>各助手用量</summary><div></div></details>' +
     '<div class="trace-work"><div class="trace-filter"><label>搜索事件<input type="search" data-filter="query" placeholder="动作、摘要或文件"></label>' +
-    '<label>助手<select data-filter="assistant"></select></label><label>模型<select data-filter="model"></select></label>' +
-    '<label>类别<select data-filter="kind"><option value="">全部类别</option><option value="tool">工具</option>' +
+    '<label>助手<select data-filter="assistant" aria-label="助手"></select></label><label>模型<select data-filter="model" aria-label="模型"></select></label>' +
+    '<label>类别<select data-filter="kind" aria-label="类别"><option value="">全部类别</option><option value="tool">工具</option>' +
     '<option value="model">模型</option><option value="wait">等待</option><option value="approval">审批</option>' +
     '<option value="output">交付</option><option value="error">错误</option><option value="control">控制</option></select></label>' +
     '<label class="trace-failed"><input type="checkbox" data-filter="failed">只看失败</label></div>' +
@@ -367,9 +390,10 @@ export function openTrace({ space, taskId, epoch, origin, focus, openDoc, docId 
   const $ = selector => panel.querySelector(selector);
   const filters = { query: "", assistant: "", model: "", kind: "", failed: false };
   const collapsed = new Set();
-  const selectable = (docId ? view.entries.filter(row => row.docId === docId) : []).at(-1) ||
+  const initialEvent = () => (docId ? view.entries.filter(row => row.docId === docId) : []).at(-1) ||
     view.entries.filter(row => (!taskId || row.taskId === taskId) && (epoch == null || String(row.epoch) === String(epoch))).at(-1);
-  let selected = selectable?.id;
+  let waitingForTarget = Boolean(taskId) && !initialEvent();
+  let selected = initialEvent()?.id;
   let full = false;
   let closed = false;
 
@@ -387,10 +411,10 @@ export function openTrace({ space, taskId, epoch, origin, focus, openDoc, docId 
       [...shell.querySelectorAll("button[data-act]")].find(element => focus?.dataset &&
         element.dataset.act === focus.dataset.act && element.dataset.id === focus.dataset.id);
     (trigger || shell.querySelector("#threadReply:not([hidden]), #draft:not([hidden])"))?.focus({ preventScroll: true });
-    if (range?.commonAncestorContainer.isConnected) {
+    if (range?.start.isConnected && range.end.isConnected) {
       const selection = window.getSelection();
       selection?.removeAllRanges();
-      selection?.addRange(range);
+      selection?.addRange(range.range);
     }
   }
 
@@ -413,11 +437,16 @@ export function openTrace({ space, taskId, epoch, origin, focus, openDoc, docId 
     $(".trace-usage").hidden = !view.entries.length;
     const matches = filtered(view, filters);
     const tree = traceTree(view.entries, matches, collapsed);
-    const row = tree.find(entry => entry.row.id === selected)?.row || matches.find(entry =>
-      tree.some(node => node.row === entry)) || tree[0]?.row;
+    if (waitingForTarget) {
+      selected = initialEvent()?.id;
+      waitingForTarget = !selected;
+    }
+    const treeIds = new Set(tree.map(entry => entry.row.id));
+    const row = !waitingForTarget && (tree.find(entry => entry.row.id === selected)?.row ||
+      matches.find(entry => treeIds.has(entry.id)) || tree[0]?.row);
     selected = row?.id;
     const chart = $(".trace-chart");
-    if (setHTML(chart, timeline(tree.map(node => node.row), selected, Date.now()))) {
+    if (setHTML(chart, timeline(tree.map(node => node.row), view.entries, selected, Date.now()))) {
       for (const bar of chart.querySelectorAll("[data-x]")) {
         bar.style.setProperty("--trace-x", Math.min(Number(bar.dataset.x), 99) + "%");
         bar.style.setProperty("--trace-width", Math.max(Number(bar.dataset.width), 1) + "%");
@@ -426,7 +455,7 @@ export function openTrace({ space, taskId, epoch, origin, focus, openDoc, docId 
     const started = view.entries.find(event => Number.isFinite(event.started))?.started;
     setHTML($(".trace-list"), eventRows(tree, selected, started, collapsed));
     setHTML($(".trace-detail"), row ? eventDetails(view, row) :
-      '<p class="trace-empty">' + (view.entries.length ? '选择一个事件查看详情。' : '这一轮暂无结构化轨迹或已报告用量。') + '</p>');
+      '<p class="trace-empty">' + (view.entries.length ? '所选尝试暂无事件，可核对同一话题的其他尝试。' : '这一轮暂无结构化轨迹或已报告用量。') + '</p>');
     if (focused && !focused.isConnected) {
       const data = ["event", "fold", "attempt", "traceFile"].find(name => focusData?.[name] != null);
       const target = data && [...panel.querySelectorAll("button")].find(node => node.dataset[data] === focusData[data]);
@@ -470,6 +499,7 @@ export function openTrace({ space, taskId, epoch, origin, focus, openDoc, docId 
   panel.addEventListener("input", event => {
     const { filter } = event.target.dataset;
     if (!filter) return;
+    waitingForTarget = false;
     filters[filter] = filter === "failed" ? event.target.checked : event.target.value;
     render();
   });
@@ -482,9 +512,15 @@ export function openTrace({ space, taskId, epoch, origin, focus, openDoc, docId 
     if (data.traceFile != null) {
       const row = view.entries.find(entry => entry.id === selected);
       const file = row && fileRows(view, row)[Number(data.traceFile)];
-      if (!file || typeof openDoc !== "function") return;
+      if (!file) return event.stopPropagation();
+      if (file.citation) {
+        // Use the ordinary chat evidence action; it rechecks task access and the original SHA.
+        if (full) expand();
+        return;
+      }
+      if (typeof openDoc !== "function") return;
       const reader = document.getElementById("readerDock");
-      if (reader?.querySelector(".reader-draft-edit,#copyEditor,#copySource,.annotation-textarea")) {
+      if (reader?.querySelector(".reader-draft-edit,#copyEditor,#copySource,.document-annotations textarea")) {
         $(".trace-file-notice")?.remove();
         const notice = document.createElement("p");
         notice.className = "trace-file-notice";
@@ -500,6 +536,7 @@ export function openTrace({ space, taskId, epoch, origin, focus, openDoc, docId 
     if (data.fold) {
       if (collapsed.delete(data.fold) === false) collapsed.add(data.fold);
     } else if (data.event || data.attempt) {
+      waitingForTarget = false;
       selected = data.event || data.attempt;
       if (data.attempt) {
         for (const field of panel.querySelectorAll("[data-filter]")) {
