@@ -183,17 +183,30 @@ test("源宿主与 Windows 凭据保护经真实本机 HTTP 跑通 MCP、SSE、�
     assert.equal(byKind(stopped, "model")[0].status, "paused");
     assert.equal(requests.length, 3);
 
+    const crashing = await command("task.create", { channel: room.id, assistant: assistant.id,
+      docs: [doc], text: "模型传输中断后核对", modelSelection: selection });
+    const findCrash = async () => (await snapshot()).tasks.find(task => task.id === crashing);
+    const open = await until(findCrash, task => task?.status === "running" && byKind(task, "model")[0]?.firstTextAt);
+    const runningAttempt = byKind(open, "model")[0];
+    assert.equal(requests.length, 4);
     const oldIds = complete.trace.map(row => row.id);
     await stop();
     await start();
+    const recovered = await findCrash();
+    assert.equal(recovered.status, "paused");
+    assert.equal(byKind(recovered, "model")[0].status, "paused");
+    assert.equal(byKind(recovered, "model")[0].id, runningAttempt.id);
+    const restart = recovered.trace.find(row => row.kind === "control" && row.parentId === runningAttempt.id);
+    assert.match(restart.result, /未收到模型完成回执/);
+    assert.equal(recovered.usage[0].status, "interrupted");
     assert.deepEqual((await taskAt(origin)()).trace.map(row => row.id), oldIds);
     assert.equal((await findTask()).status, "paused");
     assert.equal((await findTask()).followups.length, 1);
-    assert.equal(requests.length, 3);
+    assert.equal(requests.length, 4);
     await command("session.revokeAttachment", { id: complete.id, doc });
     const revoked = await taskAt(origin)();
     assert.ok(revoked.trace.every(row => !row.tool && !row.counts && !row.docId && !row.summary));
-    assert.equal(requests.length, 3);
+    assert.equal(requests.length, 4);
     t.diagnostic(JSON.stringify({ origin, task: complete.id, attempts: [attempt.id, retry.id],
-      doc: complete.versions[0], stopped: stalled, requests: requests.length }));
+      doc: complete.versions[0], stopped: stalled, crashed: crashing, requests: requests.length }));
   });

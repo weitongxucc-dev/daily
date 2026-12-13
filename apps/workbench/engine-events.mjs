@@ -50,6 +50,7 @@ export function engineEvents(engine, report,measure=()=>{}, onText=()=>{}, onToo
       const content = event.message?.content;
       if (Array.isArray(content) && ["assistant", "user"].includes(event.type)) {
         for (const part of content) {
+          if (!part || typeof part !== "object") continue;
           if (event.type === "assistant" && part.type === "tool_use" && toolNames.has(part.name) &&
               typeof part.id === "string" && !pendingTools.has(part.id)) {
             pendingTools.set(part.id, part.name);

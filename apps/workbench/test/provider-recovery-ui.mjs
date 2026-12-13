@@ -107,14 +107,16 @@ try {
   assert.ok(run.reportedModel);
   if (!liveModel) assert.equal(run.reportedModel, "fixture-served");
   assert.ok(run.counts.input > 0 && run.counts.output > 0);
-  const meter = main.locator(".turn-meter").last();
+  await page.locator('#toolrail [data-act="usage.open"]').click();
+  const meter = dialog.locator(".usage-list li").filter({ hasText: run.reportedModel });
   await meter.waitFor();
-  assert.ok((await meter.textContent()).includes("实际模型 " + run.reportedModel));
+  assert.ok((await meter.textContent()).includes("输入 " + run.counts.input.toLocaleString("zh-CN")));
   if (shots) {
     mkdirSync(shots, { recursive: true });
     await meter.scrollIntoViewIfNeeded();
     await page.screenshot({ path: join(shots, "provider-recovery.png") });
   }
+  await page.keyboard.press("Escape");
   await main.getByRole("button", { name: "回原消息", exact: true }).click();
   const reply = main.locator("#msg-" + answers[0].id);
   await reply.getByRole("button", { name: "W-17.xlsx · 记录!C2", exact: true }).click();
