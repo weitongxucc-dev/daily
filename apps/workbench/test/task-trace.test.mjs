@@ -165,7 +165,9 @@ test("源宿主与 Windows 凭据保护经真实本机 HTTP 跑通 MCP、SSE、�
     const [attempt, retry] = byKind(complete, "model");
     assert.equal(retry.requestedModel, "fixture-requested");
     assert.equal(retry.reportedModel, "fixture-actual");
-    assert.equal(retry.responseCount, undefined);
+    assert.equal(attempt.responseCount, undefined);
+    assert.equal(retry.responseCount, 1, "one completed direct response across multiple SSE frames");
+    assert.match(retry.summary, /本机宿主.*供应商/);
     assert.equal(retry.parentId, attempt.id);
     assert.ok(retry.started <= retry.firstTextAt && retry.firstTextAt <= retry.finished);
     assert.deepEqual(retry.counts, { input: 20, output: 5, cacheRead: 3, cacheWrite: 2 });

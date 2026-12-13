@@ -146,6 +146,8 @@ async function checkGroupTrace(current, run, receipts) {
     assert.equal(calls.length, 1);
     const call = calls[0];
     assert.ok(call.started && call.finished && call.status === "completed");
+    assert.equal(call.responseCount, 1);
+    assert.match(call.summary, /分工授权/);
     return [Date.parse(call.started), Date.parse(call.finished)];
   });
   assert.ok(Math.max(intervals[0][0], intervals[1][0]) < Math.min(intervals[0][1], intervals[1][1]), "两人应并行执行");

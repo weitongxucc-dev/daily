@@ -57,7 +57,7 @@ try {
   await main.locator('[data-act="attach"]').click();
   for (const doc of ["I-01.wav", "W-17.xlsx"]) await dialog.getByLabel(doc, { exact: true }).check();
   await dialog.getByRole("button", { name: "确定", exact: true }).click();
-  await main.getByRole("textbox", { name: "消息或任务要求" }).fill("请依据所附 I-01 访谈与 W-17 工单核对首次人工响应是否超时，引用访谈时间点及计算所用两个单元格，说明样本边界。直接交付文字结论。");
+  await main.getByRole("textbox", { name: "消息或任务要求" }).fill("请依据所附 I-01 访谈与 W-17 工单核对首次人工响应是否超时，逐项引用主管回忆原话、提交时间、首次回复时间。每项后紧跟该条材料行首的出处标记，不合并标记。说明样本边界。直接交付文字结论。");
   await main.getByRole("button", { name: "发送", exact: true }).click();
   const failure = await waitTask("failed");
   taskId = failure.task.id;

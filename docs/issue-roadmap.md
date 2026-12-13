@@ -1,5 +1,9 @@
 # Daily 路线图与 GitHub Issue 全量复核
 
+## 2026-12-13 · Windows 0.4.15
+
+[运行轨迹 #113](https://github.com/weitongxucc-dev/daily/issues/113) 与 [并行会话 #75](https://github.com/weitongxucc-dev/daily/issues/75) 的[同包技术验收](acceptance/windows-trace-015.md)记录真实模型和可控故障的边界。早期轮次表保留原排期。#70 的真人走查单独跟进。
+
 ## 2026-12-13 · Windows 个人试点反馈优先处理
 
 [体验总验收 #108](https://github.com/weitongxucc-dev/daily/issues/108) · [工作台设计规范](../apps/workbench/DESIGN.md) · [61 条逐项用例](design/mira-61.md)。[Windows 0.4.14 技术验收与截图](acceptance/windows-office-014.md)已覆盖 #105、#106、#107 和 #108 的技术范围。#70 五人初试和次周回访保留开放。下表记录本轮验收标准。
@@ -89,7 +93,7 @@
 | [#100](https://github.com/weitongxucc-dev/daily/issues/100) | P0 | 第一轮 | 接入第三方模型，管理可用范围 | 逐项验证连接、模型发现、实际回答和停用后拒绝调用。 |
 | [#101](https://github.com/weitongxucc-dev/daily/issues/101) | P0 | 第一轮 | 私信与群聊按助手选模 | 选模、恢复默认、发送后切换、跨话题隔离与双助手实际回执。 |
 | [#10](https://github.com/weitongxucc-dev/daily/issues/10) | P1 | 第二轮 | 个人与团队空间、多个工作目录的隔离与恢复 | 第一轮先验证模型凭据和身份隔离，第二轮完成双空间、目录切换、降权和恢复。 |
-| [#75](https://github.com/weitongxucc-dev/daily/issues/75) | P1 | 第二轮 | 会话并行、插话和故障恢复按实际引擎显示 | 第一轮先锁定发送时的模型和推理档位。第二轮用两个引擎验证插话、排队、取消和恢复。 |
+| [#75](https://github.com/weitongxucc-dev/daily/issues/75) | P1 | 第二轮 | 会话并行、插话和故障恢复按实际引擎显示 | 见 [0.4.15 验收](acceptance/windows-trace-015.md)。两种实际入口与受控协议分开验证。 |
 | [#7](https://github.com/weitongxucc-dev/daily/issues/7) | P1 | 第二轮 | 让普通助手与专业助手共用可控的 MCP 工具 | 承接 #16。普通助手和专业审查各真实调用，停用后旧授权失效，断连与取消有回执。 |
 | [#73](https://github.com/weitongxucc-dev/daily/issues/73) | P1 | 第二轮 | 自建 Bot 的能力、工具授权和可纠正记忆 | 承接 #31。依托 #10 和 #7 验证角色权限、工具与可纠正记忆。 |
 | [#94](https://github.com/weitongxucc-dev/daily/issues/94) | P1 | 第三轮 | 网页材料回到当前对话 | 依托 #91 右栏与 #10 隔离，选段带回原话题，确认前不发送。操作权限另见 #71。 |

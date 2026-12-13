@@ -381,6 +381,13 @@ async function run(sid, tid, pendingItem, reviewId) {
         const retry = current.trace?.findLast(row => row.epoch === epoch && row.kind === "wait" && row.parentId);
         modelTraceId = traceEvent(current, "model", t.modelSelection ? "模型请求" : "引擎开始本轮", {
           metered: true,
+          summary: (t.modelBinding ? "本机宿主 → 已选供应商" :
+            t.modelSelection || t.diagnostic ? "本机宿主 → 已选模型服务" : "本机宿主 → 本机引擎") +
+            (t.teamOrigin ? "。仅使用分工授权的资料及上游交稿，不能访问工作区或图谱。" :
+             annotation ? "。仅使用这条批注获准的内容。" :
+             originalsOnly ? "。仅核对本轮授权的原件，不开放工作区和图谱。" :
+             t.modelBinding ? "。按本轮授权发送内容，模型无本机工具权限。" :
+             "。已实际调用的授权工具在下方记录。"),
           ...(retry && { parentId: retry.parentId }),
           ...(t.modelBinding && { providerId: t.modelBinding.providerId, providerGeneration: t.modelBinding.generation }),
         });
@@ -412,6 +419,8 @@ async function run(sid, tid, pendingItem, reviewId) {
         const receipt = await providers.run(sid, t.modelBinding, promptFor(t, previous), controller.signal,
           { onText, onReceipt: record, onRequest });
         record(receipt);
+        // One successful direct completion, regardless of how many SSE deltas arrived.
+        finishRun(sid, tid, epoch, (_, current) => traceResponseCount(current, modelTraceId, 1));
         body = receipt.answer;
       } else body = t.diagnostic ? await runDiagnostic(t, previous, controller.signal,
         (input) => {
