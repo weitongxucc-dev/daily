@@ -118,6 +118,12 @@ export function exportProvenance(space, row, format) {
   if (room?.messages.some(message => message.id === task.origin && !message.withdrawn && !message.deleted)) {
     data.push(["来源话题", room.name + " · " + task.origin]);
     const origin = room.messages.find(message => message.id === task.origin);
+    for (const record of origin.sourceRecords || []) {
+      if (!record.doc || !visibleDoc(space, record.doc) || !record.title) continue;
+      data.push(["本轮资料", [record.title, "v" + record.revision,
+        record.read ? "已读取 " + record.read + " 条" : "未核对正文",
+        ...(record.missing || [])].join(" · ")]);
+    }
     for (const entry of origin.webSources || []) {
       const source = webSource(entry);
       if (source) data.push(["网页来源", [source.title, source.url, source.capturedAt].filter(Boolean).join(" · ")]);

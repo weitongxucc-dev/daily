@@ -57,7 +57,7 @@ export function createWebSourcePane({ bridge, identity, context, reveal, esc }) 
     browse, getTabs: () => state,
     getContext() {
       const { room, threadId } = topicContext();
-      return scope && scope === identity() && threadId ? { threadId, label: topic?.label,
+      return scope && scope === identity() && room ? { threadId: threadId || "room:" + room, label: topic?.label || context()?.roomName,
         key: JSON.stringify([scope, room, threadId]) } : null;
     },
     changed: () => { fit(); schedule(); },
@@ -65,7 +65,7 @@ export function createWebSourcePane({ bridge, identity, context, reveal, esc }) 
     deliver(result) {
       dispatching = true;
       fit();
-      try { window.dispatchEvent(new CustomEvent("daily:web-sources", { detail: result })); }
+      try { window.dispatchEvent(new CustomEvent("daily:web-sources", { detail: result.threadId.startsWith("room:") ? { sources: result.sources } : result })); }
       finally { dispatching = false; schedule(); }
     },
   });

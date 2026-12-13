@@ -86,7 +86,7 @@ export function webReadTaskUI({ browse, getContext, getTabs, changed, notice, de
     if (current) return;
     const context = getContext();
     const { tabs, activeId } = getTabs();
-    if (!context?.threadId) return notice("请先在原话题打开浏览器。");
+    if (!context?.threadId) return notice("请先在对话或话题中打开浏览器。");
     const main = tabs.find(tab => tab.id === activeId && !tab.loading && !tab.error && tab.url);
     const others = tabs.filter(tab => tab.id !== activeId && !tab.loading && !tab.error && tab.url);
     if (!main || !others.length) return notice("请先打开两张可分享的 HTTPS 网页。");
@@ -99,7 +99,7 @@ export function webReadTaskUI({ browse, getContext, getTabs, changed, notice, de
     const scope = document.createElement("p");
     scope.textContent = "Windows · 只读两页的可见文字 · 一次授权，有效期 60 秒";
     const destination = document.createElement("p");
-    destination.textContent = context.label ? "读取后到原话题核对草稿 · " + context.label : "读取后到原话题核对草稿";
+    destination.textContent = context.label ? "读取后回到原处核对草稿 · " + context.label : "读取后到原话题核对草稿";
     const choices = document.createElement("label"), second = document.createElement("select");
     choices.append("第二张网页");
     for (const tab of others) second.add(new Option(tab.title || tab.url, tab.id));

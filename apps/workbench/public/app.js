@@ -282,7 +282,7 @@ function activeWebDraft(requestedThread) {
 const noteCheck = notepadCheck({
   active: activeWebDraft, space: () => S().id, toast,
   available: () => state?.localClient && state.actorRole === "owner" && room()
-    ? S().docs.filter(d => !d.blob && !d.task && !d.privateOwner && typeof d.body === "string") : [],
+    ? S().docs.filter(d => !d.blob && !d.task && !d.privateOwner && !d.deletedAt && typeof d.body === "string" && d.body.trim()) : [],
 });
 const noteControl = () => window.miraDeskReview?.grantRead && state.localClient && state.actorRole === "owner"
   ? button("记事本核对", "note.check", "", "textbtn") : "";

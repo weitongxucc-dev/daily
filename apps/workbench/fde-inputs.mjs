@@ -127,6 +127,7 @@ export function containsModelAction(body) {
 
 export function originalPrompt(input, index) {
   if (input.pendingAudio) return "未读取录音。缺少时间戳转录，不得推断录音内容或引用录音。";
+  if (input.webCitation) return "【出处" + (index + 1) + ".1】 " + input.body;
   if (!input.original?.entries.length) return input.body;
   return input.original.entries.map((entry, offset) => {
     const location = entry.sheet ? entry.sheet + "!" + entry.cell : entry.stamp;
@@ -139,6 +140,11 @@ export function citedDelivery(body, inputs) {
   // when both indices and the extra locator match the frozen original.
   const text = body.replace(/【出处([1-9]\d{0,3})\.([1-9]\d{0,5})(?:\.([^】\r\n]{1,128}))?】/g, (token, i, j, locator, offset) => {
     const input = inputs[Number(i) - 1];
+    if (input?.webCitation && j === "1" && locator === undefined) {
+      const { title, capturedAt } = input.webCitation;
+      const label = title.replace(/[\x00-\x1f<>[\]()*_#|!~\x60\\]/g, " ").trim().slice(0, 96);
+      return "〔" + (label || input.title) + " · " + capturedAt + "〕";
+    }
     const original = input?.original;
     const entry = original?.entries[Number(j) - 1];
     if (!entry) return "〔出处未核实〕";
@@ -158,6 +164,22 @@ export function citedDelivery(body, inputs) {
     return "〔" + input.title + " · " + (entry.sheet ? entry.sheet + "!" + entry.cell : entry.stamp) + "〕";
   });
   return { text, citations };
+}
+// Files and the chat summary are separate parts of one delivery. Resolve
+// spreadsheet/transcript references against the exact same frozen inputs.
+export function citeDeliveryParts(delivery, inputs) {
+  const summary = citedDelivery(delivery.body, inputs);
+  delivery.body = summary.text;
+  for (const file of delivery.files || []) {
+    if (!/\.(md|markdown|mdown|txt)$/i.test(file.path) || typeof file.text !== "string") continue;
+    const part = citedDelivery(file.text, inputs);
+    file.text = part.text;
+    for (const ref of part.citations) {
+      if (!summary.citations.some(row => row.doc === ref.doc && row.entry === ref.entry))
+        summary.citations.push(ref);
+    }
+  }
+  return summary;
 }
 export function requireTranscriptRevision(doc, revision) {
   if (!doc?.blob?.mime.startsWith("audio/")) throw Error("请选择录音原件");

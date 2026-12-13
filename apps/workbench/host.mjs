@@ -99,7 +99,7 @@ import {
   proposeGraph, queryGraph, traceProcess,
 } from "./enterprise-graph.mjs";
 import {
-  hydrateEvidenceInputs, attachmentReadings, indexReviewWorkbooks, readWorkbook, citedDelivery, usesOriginalEvidence, containsModelAction,
+  hydrateEvidenceInputs, attachmentReadings, indexReviewWorkbooks, readWorkbook, citeDeliveryParts, usesOriginalEvidence, containsModelAction,
   requireTranscriptRevision, saveRecognizedTranscript, saveTranscript,
 } from "./fde-inputs.mjs";
 import { transcribeLocally } from "./local-asr.mjs";
@@ -540,8 +540,7 @@ async function run(sid, tid, pendingItem, reviewId) {
               delivery: [decision.delivery, actionText].filter((text) => typeof text === "string" && text).join("\n\n"),
               files: decision.files ?? [], primaryFile: decision.primaryFile,
             })) : readDelivery(outcome.text);
-      const sources = t.chatAttachments ? citedDelivery(delivery.body, issuedInputs) : null;
-      if (sources) delivery.body = sources.text;
+      const sources = t.chatAttachments ? citeDeliveryParts(delivery, issuedInputs) : null;
       const responseChecks = t.teamOrigin && sources ? checkedResponseTimes(issuedInputs, sources.citations) : [];
       if (responseChecks.length) delivery.body = "### 表格核算\n\n" +
         responseChecks.map(c => c.text).join("\n") + "\n\n" + delivery.body;

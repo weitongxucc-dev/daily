@@ -67,10 +67,8 @@ export function createWinReview(
       throw Error("草稿需要 UTF-8 文本，最多 200000 字");
     return body;
   }
-  return {
-    async open(space, id) {
+  async function openCopy(space, id, d) {
       const c = context(space, id),
-        d = await readDoc(space, id),
         revision = d.revision || 1;
       mkdirSync(c.dir, { recursive: true });
       let r = load(c);
@@ -92,13 +90,18 @@ export function createWinReview(
       }
       await launch(path(c, r));
       return { base: r.baseRevision };
+  }
+  return {
+    async open(space, id) {
+      return openCopy(space, id, await readDoc(space, id));
     },
     async grantRead(space, id, channel, reply) {
       const ticket = { token: randomUUID(), until: Date.now() + 120000 };
       grant = ticket;
       try {
         const doc = await readDoc(space, id, { channel, reply });
-        const { base } = await this.open(space, id);
+        if (grant !== ticket || Date.now() >= ticket.until) throw Error("授权已结束");
+        const { base } = await openCopy(space, id, doc);
         if (grant !== ticket || Date.now() >= ticket.until || base !== (doc.revision || 1))
           throw Error("授权已结束或原稿已变，请重新打开");
         Object.assign(ticket, { space, id, channel, reply, base, digest: hash(doc.body) });

@@ -8,6 +8,7 @@ import { _electron } from "playwright-core";
 import { fixtureTLS, host, until } from "./network-fixture.mjs";
 import { workbenchWindow } from "./main-window.mjs";
 
+const binary = process.env.MIRADESK_TEST_EXE && resolve(process.env.MIRADESK_TEST_EXE);
 const root = resolve(fileURLToPath(new URL("../", import.meta.url)));
 const local = join(root, ".local"), shots = process.env.DAILY_WEB71_SHOTS;
 mkdirSync(local, { recursive: true });
@@ -39,13 +40,13 @@ try {
   web.listen(tls.port, "127.0.0.1");
   await once(web, "listening");
   const site = "https://127.0.0.1:" + web.address().port;
-  h = await host("web71");
+  h = await host("web71", "127.0.0.1", binary && resolve(binary, "../resources/app/host.mjs"));
   const workspace = await h.snapshot();
   const channel = workspace.channels.find(row => !row.assistantId && !row.team).id;
   const threadId = await h.command("message.post", { channel, text: "科学的春天 · 原话题" });
   const otherId = await h.command("message.post", { channel, text: "另一话题" });
   const commands = [];
-  app = await _electron.launch({ executablePath: process.env.DAILY_TEST_SOURCE_ELECTRON, args: [root,
+  app = await _electron.launch({ executablePath: binary || process.env.DAILY_TEST_SOURCE_ELECTRON, args: [...(binary ? [] : [root]),
     "--user-data-dir=" + join(temp, "desktop"), "--disable-gpu"], cwd: root,
     env: { ...process.env, DAILY_WORKBENCH_DATA: h.folder, DAILY_WORKBENCH_PORT: new URL(h.base).port } });
   await app.evaluate(({ app }, { site, certificate }) => {
@@ -59,24 +60,17 @@ try {
   }, { site, certificate: readFileSync(tls.cert, "utf8") });
   page = await workbenchWindow(app, h.base);
   page.setDefaultTimeout(12000);
-  await page.route("**/web-read-task-ui.js", route => route.fulfill({
-    path: join(root, "public", "web-read-task-ui.js"), contentType: "text/javascript",
-  }));
   await page.route("**/api/command", route => {
     commands.push(route.request().postDataJSON().op);
     return route.continue();
   });
-  // Fixture for the companion draft receiver. It only records the browser-to-draft event.
+  // Observe the actual draft receiver without replacing it.
   await page.addInitScript(() => {
     window.web71Events = [];
     window.web71State = null;
     window.dailyDesktopKeys?.onBrowser(value => { window.web71State = value; });
     window.addEventListener("daily:web-sources", event => {
       window.web71Events.push(event.detail);
-      const review = document.createElement("div");
-      review.dataset.webReview = "";
-      review.textContent = "两条网页材料待核对（隔离测试）";
-      document.querySelector("#main").prepend(review);
     });
   });
   await page.reload();
@@ -127,7 +121,13 @@ try {
   await shot("01-two-pages-approval");
   await button(review, "批准并读取").click();
   await page.locator("[data-web-review]").waitFor();
-  await hidden();
+  const bounds = await page.evaluate(() => {
+    const panel = document.querySelector("[data-web-review]").getBoundingClientRect();
+    const web = document.querySelector("#webSlot").getBoundingClientRect();
+    return panel.right <= web.left || panel.left >= web.right || panel.bottom <= web.top || panel.top >= web.bottom;
+  });
+  if (!bounds) await hidden();
+  assert.equal(await page.locator("[data-web-review] input:checked").count(), 2);
   const [result] = await events();
   assert.equal(result.threadId, threadId);
   assert.deepEqual(result.sources.map(row => [row.title, row.url, row.kind]), ["/beta", "/alpha"].map(path =>
@@ -142,8 +142,11 @@ try {
   assert.deepEqual(sending(), []);
   assert.deepEqual(writes, []);
   await shot("02-two-sources-awaiting-draft-review");
-  await page.locator("[data-web-review]").evaluate(element => element.remove());
+  await button(page.locator("[data-web-review]"), "取消").click();
 
+  await page.locator("#threadReply").waitFor();
+  assert.equal(await page.locator("#threadReply").inputValue(), "保留原话题草稿");
+  if (!await address.isVisible()) await page.locator('#toolrail [data-id="browser"]').click();
   stage = "login handoff and native view restore";
   await open("/account");
   await begin();

@@ -44,6 +44,7 @@ test("私信显式委托同时携带两份网页、Excel、Word、时间戳和�
   assert.equal(task.inputs.length, 6);
   assert.equal(task.inputs.filter(input => input.id).length, 4);
   assert.match(task.inputs.at(-1).body, /仅依据以下引用资料/);
+  assert.equal(task.inputs.at(-1).webCitation.title, webSources[1].title);
   assert.equal(new Set(message.sourceRecords.map(row => row.id)).size, 4);
   const [book, word, audio, library] = message.sourceRecords;
   assert.equal(book.kind, "sheet");

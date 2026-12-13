@@ -59,3 +59,14 @@ test("按次核对记事本，撤权、过期、核对中停止与重复调用�
   assert.equal(Object.hasOwn(checked,"body"),false);
   await assert.rejects(review.inspectRead(fresh.token),/授权已结束/);
 });
+
+test("读取资料时撤销授权不会启动记事本", async t => {
+  const root = mkdtempSync(join(tmpdir(),"desk-cancel-"));
+  t.after(()=>rmSync(root,{recursive:true,force:true}));
+  let launches = 0;
+  const review = createWinReview(root, {launch: async () => {launches++;}, readDoc: async () => ({body:"正文"})});
+  const opening = review.grantRead(randomUUID(),randomUUID(),randomUUID(),"");
+  review.revokeRead();
+  await assert.rejects(opening,/已结束/);
+  assert.equal(launches,0);
+});

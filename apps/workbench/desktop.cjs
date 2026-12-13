@@ -293,7 +293,7 @@ async function open() {
           ?.docs.find((d) => d.id === id);
         if (scope) {
           const room = state.spaces?.find(s => s.id === space)?.channels.find(r => r.id === scope.channel);
-          if (!room || state.actorRole !== "owner" || (d?.privateOwner && d.privateOwner !== room.privateOwner) ||
+          if (!room || state.actorRole !== "owner" || d?.privateOwner || !d?.body?.trim() || d.deletedAt ||
               (scope.reply && !room.messages.some(m => m.id === scope.reply && !m.withdrawn && !m.deleted)))
             throw Error("对话或原文权限已变化");
         }
@@ -314,6 +314,7 @@ async function open() {
         if (!res.ok) throw Error((await res.json()).error);
       },
     });
+    win.webContents.on("did-start-loading", () => review.revokeRead());
     for (const operation of ["open", "preview", "confirm", "grantRead", "revokeRead", "inspectRead"])
       ipcMain.handle("desk-review:" + operation, (event, ...args) => {
         if (!matchesDesktopSender(event, win.webContents, origin + "/"))

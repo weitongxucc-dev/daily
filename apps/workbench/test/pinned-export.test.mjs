@@ -88,3 +88,20 @@ test("保存取消不写文件，授权失效后丢弃临时写入，下载命�
   assert.notEqual(names[0], names[1]);
   assert.ok(names.every(name => /^class-v2-[0-9a-f]{8}\.md$/.test(name)));
 });
+
+test("正文与附件都用固定单元格解析出处，去重并保留未核实标记", async () => {
+  const { citeDeliveryParts, originalPrompt, citedDelivery } = await import("../fde-inputs.mjs");
+  const web = {body:"观察", webCitation:{title:"乙组", capturedAt:"2026-12-13T09:00:00Z"}};
+  assert.equal(originalPrompt(web, 1), "【出处2.1】 观察");
+  assert.equal(citedDelivery("【出处2.1】【出处2.2】", [{},web]).text,
+    "〔乙组 · 2026-12-13T09:00:00Z〕〔出处未核实〕");
+  const inputs = [{id:"sheet",title:"记录.xlsx",revision:2,
+    original:{kind:"sheet",entries:[{sheet:"观察",cell:"B2",quote:"23"}]}}];
+  const data = {body:"简报", files:[{path:"简报.md",text:"23【出处1.1】与【出处1.2】"},
+    {path:"附录.txt",text:"23【出处1.1】"},{path:"app.js",text:"【出处1.1】"}]};
+  const result = citeDeliveryParts(data,inputs);
+  assert.equal(data.files[0].text,"23〔记录.xlsx · 观察!B2〕与〔出处未核实〕");
+  assert.equal(data.files[2].text,"【出处1.1】");
+  assert.equal(result.citations.length,1);
+  assert.equal(result.citations[0].revision,2);
+});
