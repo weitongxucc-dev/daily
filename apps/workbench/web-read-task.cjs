@@ -61,6 +61,7 @@ function createWebReadTask({ select, validate, collect, changed, clock = Date.no
           transition("handoff", reason);
           throw Error(reason);
         }
+        if (outcome?.private) throw Error("网页可见文字可能含凭据，无法带回草稿。请本人检查后选段引用。");
         if (outcome?.limit) throw Error("可见文字超过读取上限，请缩小视口或改用选段引用。");
         if (typeof outcome?.text !== "string" || !outcome.text || outcome.text.length > 4000)
           throw Error("网页视口没有可读取的正文，请核对两页。");

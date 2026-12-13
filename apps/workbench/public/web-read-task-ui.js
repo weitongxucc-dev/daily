@@ -98,6 +98,8 @@ export function webReadTaskUI({ browse, getContext, getTabs, changed, notice, de
     heading.textContent = "批准网页读取";
     const scope = document.createElement("p");
     scope.textContent = "Windows · 只读两页的可见文字 · 一次授权，有效期 60 秒";
+    const destination = document.createElement("p");
+    destination.textContent = context.label ? "读取后到原话题核对草稿 · " + context.label : "读取后到原话题核对草稿";
     const choices = document.createElement("label"), second = document.createElement("select");
     choices.append("第二张网页");
     for (const tab of others) second.add(new Option(tab.title || tab.url, tab.id));
@@ -115,7 +117,7 @@ export function webReadTaskUI({ browse, getContext, getTabs, changed, notice, de
     const status = document.createElement("p"), actions = document.createElement("footer");
     actions.className = "actions";
     status.setAttribute("role", "status");
-    dialog.append(heading, scope, choices, targets, status, actions);
+    dialog.append(heading, scope, destination, choices, targets, status, actions);
     document.body.append(dialog);
     const view = { dialog, context, trigger, actions, status, attempt: 0, pending: false };
     current = view;

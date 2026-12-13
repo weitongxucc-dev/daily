@@ -57,7 +57,8 @@ export function createWebSourcePane({ bridge, identity, context, reveal, esc }) 
     browse, getTabs: () => state,
     getContext() {
       const { room, threadId } = topicContext();
-      return scope && scope === identity() && threadId ? { threadId, key: JSON.stringify([scope, room, threadId]) } : null;
+      return scope && scope === identity() && threadId ? { threadId, label: topic?.label,
+        key: JSON.stringify([scope, room, threadId]) } : null;
     },
     changed: () => { fit(); schedule(); },
     notice: setNotice,
@@ -108,7 +109,7 @@ export function createWebSourcePane({ bridge, identity, context, reveal, esc }) 
       contextKey = key;
       contextRevision++;
     }
-    return { room: view?.room, threadId: topic?.id || view?.thread };
+    return { room: view?.room, threadId: topic?.id };
   }
 
   function canShow() {
@@ -225,6 +226,7 @@ export function createWebSourcePane({ bridge, identity, context, reveal, esc }) 
     }
     for (const control of pane.querySelectorAll("[data-web-capture]"))
       control.disabled = !current || state.error || state.loading || capturing || !!screenshot;
+    pane.querySelector('[data-web="read-task"]').disabled = !current || state.error || state.loading || capturing || !!screenshot;
     const display = pane.querySelector(".web-content");
     const idle = display.querySelector(".web-empty");
     const hideIdle = !!screenshot || (current && !state.error);
@@ -262,7 +264,7 @@ export function createWebSourcePane({ bridge, identity, context, reveal, esc }) 
         '<button type="button" data-web-capture data-web="selection" disabled>引用选段</button>' +
         '<button type="button" data-web-capture data-web="link" disabled>引用链接</button>' +
         '<button type="button" data-web-capture data-web="screenshot" disabled>截屏</button>' +
-        button("read-task", "批准读取两页") + '</div>' +
+        '<button type="button" data-web="read-task" disabled>批准读取两页</button></div>' +
         '<div class="web-content"><p class="web-empty">输入 HTTPS 网址以打开网页。</p><div class="web-shot-host" hidden></div></div>' : "") +
       '</section>';
   }
