@@ -6,6 +6,7 @@ import { documentTarget } from "./document-target.js";
 import { messageTools } from "./message-tools.js";
 import { plainReceipt } from "./messages.js";
 import { chatActivity } from "./chat-activity.js";
+import { createChatModelPicker, modelDisplay, modelPickerScope, modelReceipt } from "./chat-model-picker.js";
 import { teamMembers } from "./team-members.js";
 import { createBotMotion } from "./bot-motion.js";
 import { appearance, portrait, portraitEditor } from "./bot-portrait.js";
@@ -494,6 +495,7 @@ function dayLabel(value) {
 function conversationLinks(m) {
   let links = (m.lookup || []).map((hit) => hit.doc ? button(esc(hit.label), "doc", hit.doc) :
     button(esc(hit.label), "mail.found", hit.channel + ":" + hit.id)).join("");
+  links += chatModelReceipt(m.modelSelections);
   if (m.emote === "image") {
     const image = doc(m.docs?.[0]);
     if (stickerImage(image)) links += button(stickerThumbnail(image, 80), "doc", image.id);
@@ -540,8 +542,33 @@ function emotePicker() {
     }).join("") || "<p>在聊天图片的消息操作里可以收藏表情。</p>"));
 }
 const activityUI = chatActivity({ esc, assistant, doc, button, drafts, writable: () => state.actorRole !== "viewer" });
+const modelCatalog = () => S().modelCatalog || state.modelCatalog || [];
+const chatModels = createChatModelPicker({
+  catalog: modelCatalog,
+  openSettings: async () => {
+    try {
+      if (state.localClient && state.actorRole === "owner" && window.dailyDesktopKeys?.providerSettings)
+        await operations.act("ops.providers");
+      else await operations.settings("模型供应商");
+    } catch (error) { toast(error.message); }
+  },
+});
+function modelContext(r, reply = "", session) {
+  if (!r || state.actorRole === "viewer") return;
+  const root = reply ? roomThreads(r).rootOf.get(reply) || reply : "";
+  const ids = session ? [session.assistant] : r.assistantId ? [r.assistantId] : r.team?.assistants || [];
+  return {
+    scope: modelPickerScope(messageReader(), S().id, r.id, root, session?.id),
+    label: session ? "仅当前工作会话 · 下一轮" : root ? "仅当前话题" : "仅当前对话",
+    bots: ids.map(assistant).filter(Boolean),
+  };
+}
+function chatModelReceipt(selections) {
+  return modelReceipt(modelCatalog(), selections, assistant).map(label =>
+    '<small class="model-picker-receipt">' + esc(label) + '</small>').join("");
+}
 const teamActions = teamPlans({getSpace:S,reader:messageReader,writable:()=>state.actorRole!=="viewer",
-  esc,button,modal,cmd,toast,locationLabel,trace:activityUI.trace});
+  esc,button,modal,cmd,toast,locationLabel,trace:activityUI.trace, stream:activityUI.stream, chatModels, modelContext, chatModelReceipt});
 function renderChatResult(m, delivery, place = "main") {
   const id = place === "main" ? m.id : "thread-" + m.id;
   if (!delivery) return bubble({ ...m, id }) + conversationLinks(m);
@@ -566,7 +593,9 @@ function renderChatResult(m, delivery, place = "main") {
   if (!run?.teamOrigin) return text + deliveryCard(delivery) + conversationLinks(m);
   if (m.teamSummary) {
     return '<div class="team-report">' + text + '<div class="team-controls">' +
-      button("打开完整汇总", "doc", delivery.id) + conversationLinks(m) + "</div></div>";
+      button("打开完整汇总", "doc", delivery.id) +
+      (place === "main" && m.reply ? button("回原话题", "thread", m.reply, "textbtn") : "") +
+      conversationLinks(m) + "</div></div>";
   }
   const excerpt = delivery.body.replace(/^#+\s*/, "").replace(/\s+/g, " ").trim();
   const label = excerpt.slice(0, 46) + (excerpt.length > 46 ? "…" : "");
@@ -728,7 +757,9 @@ function chatView() {
     head(
       r.name,
       r.team ? r.team.assistants.length + " 位助手 · " + (assistant(r.team.lead)?.name || "总控") + "负责汇总" :
-        a ? "私信 · " + (a.engine === "local" ? "本地归档" : engineNames[a.engine] || "助手") : "频道 · 直接发送给成员，@ 助手请它回答",
+        a ? a.engine === "local" ? "私信 · 本地归档" :
+          (a.modelSelection || modelCatalog().length ? "私信" : "私信 · " + (engineNames[a.engine] || "助手")) :
+          "频道 · 直接发送给成员，@ 助手请它回答",
       (r.team ? ib("members", "群成员", "crew-edit") : "") +
       (returnChannel ? button("返回原频道", "assistant-return", returnChannel.id, "textbtn") : "") +
         (v.unreadStart ? button("跳到未读", "jump", v.unreadStart, "textbtn") : "") +
@@ -801,6 +832,7 @@ function chatView() {
     ib("smile", "表情", "emoji-pick") +
     ib("image", "图片或视频", "mailUpload") +
     ib("plus", "引用资料", "attach") +
+    '<span id="messageModelPicker"></span>' +
     (!a && state.actorRole !== "viewer"
       ? button("@ 助手", "mention.start", "", "textbtn") + button("投票", "poll.create", "", "textbtn")
       : "") +
@@ -1169,6 +1201,7 @@ function sessionQueue(t) {
           '<li><p class="prose">' +
           esc(item.text) +
           "</p>" +
+          (item.modelSelection ? chatModelReceipt({ [t.assistant]: item.modelSelection }) : "") +
           (item.sourceMessage ? sessionSource(item.sourceMessage) : "") +
           '<div class="actions">' + actions(item, i) +
           "</div></li>",
@@ -1176,6 +1209,14 @@ function sessionQueue(t) {
       .join("") +
     "</ol></section>"
   );
+}
+function assistantEngineField(value) {
+  // A hosted route is selected separately. The assistant's legacy engine is used only without a model reference.
+  const options = Object.entries(engineNames).filter(([id]) => id !== "openai");
+  const legacy = select("执行引擎", "engine", discovery.engineOptions(options),
+    options.some(([id]) => id === value?.engine) ? value.engine : "codex");
+  return modelCatalog().length || value?.modelSelection
+    ? "<details><summary>未选模型时的本机引擎</summary>" + legacy + "</details>" : legacy;
 }
 function modelFields(engine, value = {}) {
   const options = [
@@ -1324,7 +1365,7 @@ function taskView() {
       t.title,
       assistant(t.assistant)?.name +
         " · " +
-        (t.model || engineNames[t.engine]) +
+        (t.modelSelection ? modelDisplay(modelCatalog(), t.modelSelection).label : t.model || engineNames[t.engine]) +
         (t.effort ? " · " + t.effort : ""),
       button("回原消息", "origin", t.id) +
         ib("settings", "会话操作", "session-menu", t.id),
@@ -1362,7 +1403,7 @@ function taskView() {
       esc(t.budgetStop) + "</p></div>" : "") +
     '<div class="actionrow">' +
     controls +
-    (!t.diagnostic && t.engine !== "local" && !["archived", "accepted"].includes(t.status)
+    (!t.diagnostic && !t.modelSelection && !modelCatalog().length && t.engine !== "local" && !["archived", "accepted"].includes(t.status)
       ? button("模型设置", "session-model", t.id)
       : "") +
     button("派生任务", "fork", t.id) +
@@ -1391,7 +1432,7 @@ function taskView() {
             ? "插入当前轮次，已结束则优先跟进"
             : "保留当前轮次，优先跟进"
           : "本轮结束后按顺序执行") +
-        '</small><button class="send" aria-label="提交补充"' +
+        '</small><span id="sessionModelPicker"></span><button class="send" aria-label="提交补充"' +
         (licenseUI.blocked() ? " disabled" : "") + ">" +
         icon("send") +
         "</button></div></form>"
@@ -1514,6 +1555,11 @@ function render() {
     $("#inspect").append(section);
   }
   renderThreadDock();
+  chatModels.mount($("#messageModelPicker"), modelContext(room(), replyId));
+  if (task() && !task().diagnostic && !task().teamOrigin)
+    chatModels.mount($("#sessionModelPicker"),
+      modelContext(S().channels.find(channel => channel.id === task().channel), "", task()));
+  chatModels.finishRender();
   toolsUI.refresh();
   paintAnswers();
   bubbleObserver.disconnect();
@@ -2617,6 +2663,7 @@ async function act(name, id) {
       roomId = "";
       localStorage.space = id;
       changeTab("chat");
+      void receiveAnswer();
       return;
     case "crew-create":
     case "crew-edit":
@@ -2630,20 +2677,31 @@ async function act(name, id) {
     case "agent": {
       const a = assistant(id);
       const look = appearance(a || { id: crypto.randomUUID() });
+      let selectedDefault = a?.modelSelection || null, defaultChanged = false, resetLegacyModel = false;
+      const defaultBot = { id: a?.id || "new", name: a?.name || "新助手", engine: a?.engine || "codex" };
+      const legacyFields = (engine, value) => engine === "local" || modelCatalog().length ? "" : modelFields(engine, value);
+      const bindDefaultModel = () => chatModels.mount($("#assistantDefaultModel"), {
+        scope: modelPickerScope(messageReader(), S().id, "assistant", defaultBot.id),
+        label: "助手默认模型 · 保存配置后生效", title: "选择助手默认模型",
+        resetLabel: "恢复引擎默认", bots: [defaultBot],
+        get: () => selectedDefault,
+        set: (_, value) => {
+          selectedDefault = value;
+          defaultChanged = true;
+          resetLegacyModel = value === null;
+          if (resetLegacyModel)
+            for (const input of $("#assistantModelFields").querySelectorAll('[name="model"],[name="effort"]')) input.value = "";
+          $("#modalForm [data-dirty]").textContent = "改动还没保存";
+        },
+      });
       (a ? settingsModal : modal)(
         a ? "编辑助手" : "新建助手",
         portraitEditor(look) + field("名字", "name", a?.name) +
           field("职责", "role", a?.role, true) +
-          select(
-            "执行引擎",
-            "engine",
-            discovery.engineOptions(Object.entries(engineNames)),
-            a?.engine || "codex",
-          ) +
+          assistantEngineField(a) +
+          '<span id="assistantDefaultModel"></span>' +
           '<div id="assistantModelFields">' +
-          ((a?.engine || "codex") === "local"
-            ? ""
-            : modelFields(a?.engine || "codex", a)) +
+          legacyFields(a?.engine || "codex", a) +
           "</div>" +
           '<fieldset><legend>现场操作权限</legend>' + Object.entries(fieldPermissions).map(([key, label]) =>
             '<label class="mk-permission"><input type="checkbox" name="fieldAction" value="' + key + '"' +
@@ -2662,12 +2720,15 @@ async function act(name, id) {
             id,
             ...Object.fromEntries(f),
             expectedRevision: a?.profileRevision || 0,
+            ...(defaultChanged && { modelSelection: selectedDefault }),
+            ...(resetLegacyModel && !f.has("model") && { model: "", effort: "" }),
             fieldActions: f.getAll("fieldAction"),
             skillIds: f.getAll("selectedSkill"),
           });
           if (tab === "members") await marketPages.act("market.assistant", saved);
         },
       );
+      bindDefaultModel();
       $("#modalForm").addEventListener("input", () => { $("#modalForm [data-dirty]").textContent = "改动还没保存"; }, { once: true });
       $("#modalForm").addEventListener("change", (event) => {
         if (!["shape", "tone"].includes(event.target.name)) return;
@@ -2679,11 +2740,21 @@ async function act(name, id) {
         const form = $("#modalForm");
         for (const input of form.querySelectorAll('[name="fieldAction"]')) input.checked = true;
         for (const input of form.querySelectorAll('[name="model"],[name="effort"]')) input.value = "";
+        selectedDefault = null;
+        defaultChanged = true;
+        resetLegacyModel = true;
+        bindDefaultModel();
         form.querySelector("[data-dirty]").textContent = "已恢复默认值，保存后生效";
       };
       $('#modalForm select[name="engine"]').onchange = (e) => {
+        defaultBot.engine = e.target.value;
+        if (defaultBot.engine === "local") {
+          selectedDefault = null;
+          defaultChanged = true;
+          $("#assistantDefaultModel").replaceChildren();
+        } else bindDefaultModel();
         $("#assistantModelFields").innerHTML =
-          e.target.value === "local" ? "" : modelFields(e.target.value);
+          legacyFields(e.target.value);
       };
       return;
     }
@@ -3497,7 +3568,8 @@ function renderThreadDock() {
       "引用的消息已不可用，请取消引用") + ib("close", "取消引用", "thread.unquote") + "</div>" : "") +
     '<label>回复话题<textarea id="threadReply" rows="2" required>' +
     esc(drafts.get(draftKey) || "") +
-    '</textarea></label><div id="threadReplyMentions" class="checks" aria-label="提及助手" hidden></div><button class="btn primary">回复</button></form>';
+    '</textarea></label><div id="threadReplyMentions" class="checks" aria-label="提及助手" hidden></div><span id="threadModelPicker"></span><button class="btn primary">回复</button></form>';
+  chatModels.mount($("#threadModelPicker"), modelContext(r, key));
   const el = $("#threadReply");
   el.oninput = () => drafts.set(draftKey, el.value);
   $("#threadForm").onsubmit = async (e) => {
@@ -3507,7 +3579,8 @@ function renderThreadDock() {
     el.disabled = true;
     try {
       if (target && !quote) throw Error("引用的消息已不可用，请取消引用");
-      await cmd("message.post", { channel: r.id, reply: target || key, text: value });
+      await cmd("message.post", { channel: r.id, reply: target || key, text: value,
+        ...chatModels.payload(modelContext(r, key), undefined, !r.assistantId) });
       drafts.delete(targetKey);
       drafts.delete(draftKey);
       render();
@@ -3889,9 +3962,10 @@ document.addEventListener("submit", async (e) => {
   sending = true;
   try {
     if (t) {
-      const op =
-        turnModes.get(t.id) === "steer" ? "task.note" : "session.enqueue";
-      await cmd(op, { id: t.id, text });
+      const selection = t.diagnostic || t.teamOrigin ? {} : chatModels.payload(modelContext(
+        S().channels.find(channel => channel.id === t.channel), "", t));
+      const op = turnModes.get(t.id) === "steer" && !selection.modelSelection ? "task.note" : "session.enqueue";
+      await cmd(op, { id: t.id, text, ...selection });
       drafts.delete(study.draftKey(t.id));
     } else {
       await cmd("message.post", {
@@ -3899,6 +3973,7 @@ document.addEventListener("submit", async (e) => {
         text: text || (r.assistantId ? "整理所附资料" : "分享资料"),
         docs: inputDocs,
         reply: replyId,
+        ...chatModels.payload(modelContext(r, replyId), undefined, !r.assistantId),
       });
       drafts.delete(r.id);
       attachmentDrafts.set(
@@ -4114,7 +4189,10 @@ const pageCtx = {
   face: desk.face,
 };
 const filePages = createFilesPages(pageCtx),
-  marketPages = createMarketPages(pageCtx),
+  marketPages = createMarketPages({ ...pageCtx, modelLabel: ref => {
+    const view = modelDisplay(modelCatalog(), ref);
+    return view.label + (view.invalid ? " · 不可用" : "");
+  } }),
   planPages = createPlanPages(pageCtx);
 const fdePages = loopPages({ ...pageCtx, date, task, openDeliveryPage: desk.openDeliveryPage });
 const study = sessionStudy({ S, state: () => state, task, doc, esc, modal, button, select, goTask, render, status, cmd,
@@ -4252,7 +4330,7 @@ function paintAnswers() {
       while (el.children.length > index) el.lastElementChild.remove();
       el.append(...Array.from(article.children).slice(index));
     } else el.replaceChildren();
-    const status = el.closest(".chat-run")?.querySelector(".trace-label");
+    const status = el.closest(".chat-run,.team-step")?.querySelector(".trace-label");
     if (status && row?.text) status.textContent = "正在撰写 · " + row.text.replace(/\s/g,"").length + " 字";
     if (tail) list.scrollTop = list.scrollHeight;
   }
@@ -4308,7 +4386,10 @@ async function connectWorkspace() {
   try {
     await load();
     restoreReader();
-    if (state.localClient) discovery.preload();
+    if (state.localClient) {
+      discovery.preload();
+      void receiveAnswer();
+    }
   } catch (error) {
     workspaceReadFailed(error);
   }

@@ -1,4 +1,5 @@
 import { responseTimeEvidence } from "./response-time.mjs";
+import { bindTurnModel, freezeModel } from "./model-selection.mjs";
 import { canPlanTeam, teamSignature, grantRevision } from "./public/team-plans.js";
 
 function ensure(ok, text) {
@@ -31,8 +32,9 @@ function validGrant(s, room, entry, step) {
   );
 }
 
-function prepare(s, room, entry, p) {
+function prepare(s, room, entry, p, models) {
   const team = room.team;
+  ensure(p.modelSelection === undefined, "请按助手发送群聊模型选择。");
   ensure(
     canPlanTeam(room, entry, p.actorId) &&
       !s.tasks.some((t) => t.origin === entry.id) &&
@@ -96,6 +98,12 @@ function prepare(s, room, entry, p) {
     steps.every((row) => validGrant(s, room, entry, row)),
     "助手或附件不属于本次授权，或版本有更新，请重新确认",
   );
+  const refs = new Map();
+  for (const step of steps) {
+    if (!refs.has(step.assistant))
+      refs.set(step.assistant, freezeModel(s, assistant(s, step.assistant), p, models));
+    Object.assign(step, bindTurnModel(refs.get(step.assistant), p.actorId));
+  }
   return {
     lead: team.lead,
     actor: p.actorId,
@@ -129,13 +137,13 @@ function terminate(s, run, status, reason) {
   }
 }
 
-export function teamCommand(s, op, p, makeTask, pending) {
+export function teamCommand(s, op, p, makeTask, pending, models) {
   const room = s.channels.find((c) => c.id === p.channel);
   const entry = pending || room?.messages.find((m) => m.id === p.id);
   const actor = p.actorId || "owner";
   ensure(room?.team && entry && writer(s, room, actor), "需要本群的操作权限");
   if (op === "team.confirm") {
-    entry.teamRun = prepare(s, room, entry, { ...p, actorId: actor });
+    entry.teamRun = prepare(s, room, entry, { ...p, actorId: actor }, models);
     if (pending) room.messages.push(entry);
     advance(s, room, entry, makeTask);
     return entry.id;
@@ -213,7 +221,7 @@ function advance(s, room, entry, makeTask) {
       step.title,
       inputs,
       entry,
-      {},
+      { modelSelection: step.modelSelection, actorId: run.actor },
       { linkOrigin: false },
     );
     Object.assign(t, {

@@ -41,7 +41,8 @@ const labels = {
   stopped: "已停止",
 };
 export const teamStatus = status => labels[status] || status;
-export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd, toast, locationLabel, trace }) {
+export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd, toast, locationLabel, trace, stream,
+  chatModels, modelContext, chatModelReceipt }) {
   const bot = (id) => getSpace().assistants.find((a) => a.id === id);
   const file = (id) => getSpace().docs.find((d) => d.id === id);
   function sourceLinks(room, m) {
@@ -94,10 +95,12 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
         const subject = step.key === "summary" ? "汇总" : run.primary === step.key ? "主责" : "参与";
         const name = bot(step.assistant)?.name;
         const task = !step.result && step.task && getSpace().tasks.find(t => t.id === step.task && t.teamOrigin === entry.id);
+        const model = step.modelSelection || entry.modelSelections?.[step.assistant] ||
+          task?.modelSelection || run.providerBindings?.[step.assistant] || run.providerDefault;
         const retry =
           writable() && run.actor === reader() && active && step.status === "failed" && run.used < run.budget;
         return (
-          '<div class="team-row"><b>' +
+          '<div class="team-step" data-team-step="' + esc(step.key) + '"><div class="team-row"><b>' +
           (bot(step.assistant) ? portrait(bot(step.assistant)) : "") +
           subject +
           " · " +
@@ -108,7 +111,9 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
             : esc(labels[step.status] || step.status)) +
           (retry ? button("重试" + esc(name), "team.retry", entry.id + ":" + step.key) : "") +
           "</span></div>" +
-          (task && trace && active ? trace(task, place) : "")
+          (model ? chatModelReceipt?.({ [step.assistant]: model }) || "" : "") +
+          (task && active ? (trace?.(task, place) || "") + (stream?.(task) || "") : "") +
+          "</div>"
         );
       })
       .join("");
@@ -134,7 +139,7 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
           ? "<p>已停止新增调用。可按已完成稿件核对结果。</p>"
           : "") +
       (manage
-        ? button("取消协作", "team.cancel", entry.id, "textbtn") +
+        ? button("停止协作", "team.cancel", entry.id, "textbtn") +
           button("撤回授权", "team.revoke", entry.id, "textbtn")
         : "") +
       "</section>"
@@ -145,6 +150,13 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
       team = room.team;
     const lead = bot(team.lead);
     const people = team.assistants.map(bot).filter(Boolean);
+    const baseContext = modelContext?.(room, entry.id), choices = new Map();
+    const context = baseContext && {
+      ...baseContext, label: "仅本次分工",
+      get: person => choices.has(person.id) ? choices.get(person.id) ?? person.modelSelection :
+        chatModels.selection(baseContext, person),
+      set: (person, ref) => choices.set(person.id, ref),
+    };
     if (people.length < 2 || !lead) return toast("请先在群里添加两位助手并指定总控");
     const files = (entry.docs || [])
       .map(file)
@@ -170,10 +182,10 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
           '<fieldset data-participant="' + esc(a.id) +
           '"><legend><input id="team-join-'+i+'" type="checkbox" name="join" ' +
           (selected ? "checked" : "") +
-          '><label for="team-join-'+i+'">'+portrait(a)+esc(a.name)+'<small>'+esc(a.engine==="local"?"本地归档":a.engine)+'</small></label></legend>'+
+          '><label for="team-join-'+i+'">'+portrait(a)+esc(a.name)+(a.engine==="local"?"<small>本地归档</small>":"")+'</label></legend>'+
           "<div" +
           (selected ? "" : " hidden") +
-          '><label>分工要求<textarea name="instruction" maxlength="1000" rows="2">' +
+          '><span id="teamModel-' + i + '"></span><label>分工要求<textarea name="instruction" maxlength="1000" rows="2">' +
           esc(instruction) +
           "</textarea></label>" +
           '<details><summary>执行顺序</summary><label>先等谁交稿<select name="after"><option value="">并行开工</option>' +
@@ -209,7 +221,7 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
       '<div class="team-plan"><p class="handoff-preview">' +
         esc(entry.body) +
         "</p>" +
-        '<div class="team-chief">'+portrait(lead)+'<div><b>总控 · '+esc(lead.name)+'</b><small>负责收齐交稿，在群里给出一份汇总。</small></div></div>'+
+        '<div class="team-chief">'+portrait(lead)+'<div><b>总控 · '+esc(lead.name)+'</b><small>负责收齐交稿，在群里给出一份汇总。</small></div><span id="teamLeadModel"></span></div>'+
         '<label>谁来主笔<select name="primary">'+options+'</select></label><div class="team-people">'+members+'</div>'+
         '<p class="team-estimate" role="status"></p>'+
         '<p class="team-missing" role="status" hidden></p>' +
@@ -248,6 +260,7 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
           steps,
           budget: Number(f.get("budget")),
           stop: f.get("stop"),
+          ...chatModels?.payload(context, [lead, ...steps.map(step => bot(step.assistant))], true),
         });
         onSent?.();
       },
@@ -255,6 +268,13 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
     );
     const rows = [...document.querySelectorAll("#modalForm [data-participant]")];
     const form=document.getElementById("modalForm");
+    if (context) {
+      chatModels.mount(form.querySelector("#teamLeadModel"), { ...context, bots: [lead], title: "汇总模型 · " + lead.name });
+      rows.forEach((row, index) => {
+        const assistant = bot(row.dataset.participant);
+        chatModels.mount(row.querySelector("#teamModel-" + index), { ...context, bots: [assistant] });
+      });
+    }
     const primary=form.elements.primary;
     function refresh(){
       const selected=rows.filter(row=>row.querySelector("[name=join]").checked);
@@ -305,7 +325,7 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
       await cmd(op, { channel: room.id, id, step, expectedAttempts: row.attempts });
       return;
     }
-    const title = op === "team.revoke" ? "撤回授权" : "取消协作";
+    const title = op === "team.revoke" ? "撤回授权" : "停止协作";
     modal(
       title,
       "<p>停止本轮未完成的步骤和后续汇总。已发出的请求无法收回，已交稿件保留在本话题。</p>",

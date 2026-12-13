@@ -45,6 +45,7 @@ import {
   now,
 } from "./model.mjs";
 import { execute, availability } from "./engines.mjs";
+import { projectModelCatalog, runSelectedModel } from "./model-selection.mjs";
 import { pumpReviewWrites, reviewWriteCommand, reviewWriteItem, reviewWriteOperations } from "./review-write.mjs";
 import { budgetUsed, DiagnosticBudgetStop, reserveDiagnostic, runDiagnostic } from "./diagnostic-provider.mjs";
 import { failureNotice, originalReplyFailed } from "./public/agent-turn.js";
@@ -302,7 +303,10 @@ async function run(sid, tid, pendingItem, reviewId) {
         (reading) => metering((current) => {
           Object.assign(current.diagnosticRuns.find((r) => r.epoch === epoch), reading);
           updateMeasurement(current, epoch, { ...reading, fromResponse: true }, rates);
-        })) : await execute(
+        })) : t.modelSelection ? await runSelectedModel(modelSelectionService, find(state.spaces, sid), t, {
+          previous, signal: controller.signal, onText,
+          measure: reading => metering(current => updateMeasurement(current, epoch, reading, rates)),
+        }) : await execute(
         t,
         previous,
         freshDirectory || cwd,
@@ -584,6 +588,8 @@ const assets = new Map([
     "chat-activity.js",
     "message-tools.js",
     "conversation.css",
+    "chat-model-picker.css",
+    "chat-model-picker.js",
     "document-reader.css",
     "document-reader.js",
     "document-target.js",
@@ -902,7 +908,7 @@ function applyHostCommand(currentActor, op, params, requestId, guard) {
       ["member.save", "member.remove", "space.profile"].includes(op)
     ) {
       key = manageSpace(find(next.spaces, params.space), op, params);
-    } else key = runCommand(next, op, params, () => license.requireExecution());
+    } else key = runCommand(next, op, params, () => license.requireExecution(), modelSelectionService);
     rememberRequest(next, requestId, signature, key);
     return key;
   });
@@ -1362,6 +1368,9 @@ async function handle(req, res, paired = false) {
           return {
             ...shared,
             network: network.overview(s, actor),
+            ...(modelSelectionService && {
+              modelCatalog: projectModelCatalog(modelSelectionService.catalog(s, actor)),
+            }),
             ...(paired ? { tasks: shared.tasks.map(sessionReferenceForPeer) } : {}),
             connectors: actor.local ? s.connectors || [] : [],
             docs: libraryCatalog(s),
@@ -1503,7 +1512,9 @@ async function readJson(req, maxSize) {
   return JSON.parse(await readBody(req, maxSize) || "{}");
 }
 const server = http.createServer((req, res) => handle(req, res, false));
-export async function startHost({ publicKey, clock } = {}) {
+let modelSelectionService;
+export async function startHost({ publicKey, clock, models } = {}) {
+  modelSelectionService = models;
   const lockName =
     "daily-workbench-" +
     createHash("sha256")
