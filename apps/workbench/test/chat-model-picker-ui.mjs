@@ -505,8 +505,20 @@ try {
   await trace.locator(".trace-button").click();
   await trace.locator(".trace-log").getByText(/开始处理/).waitFor();
   await configure({ streamPhase: 2 });
-  await story.writing.locator(".answer-stream").getByText("接着记录了一周的变化。", { exact: true }).waitFor();
-  await story.reviewing.locator(".answer-stream").getByText("再区分观察事实与猜想。", { exact: true }).waitFor();
+  const writingDelta = story.writing.locator(".answer-stream").getByText("接着记录了一周的变化。", { exact: true });
+  const reviewingDelta = story.reviewing.locator(".answer-stream").getByText("再区分观察事实与猜想。", { exact: true });
+  await writingDelta.waitFor();
+  await reviewingDelta.waitFor();
+  await shot("07a-science-process");
+  await story.card.locator(".team-status details > summary").click();
+  const latest = byName(main(), "回到最新");
+  if (await latest.isVisible()) await latest.click();
+  for (const delta of [writingDelta, reviewingDelta]) {
+    assert.equal(await delta.evaluate(node => {
+      const text = node.getBoundingClientRect(), viewport = node.closest(".timeline").getBoundingClientRect();
+      return text.top >= viewport.top && text.bottom <= viewport.bottom;
+    }), true);
+  }
   await shot("07-science-streaming");
   await configure({ streamPhase: 3 });
   const summary = await until(async () => (await snapshot()).channels.find(row => row.id === group)
