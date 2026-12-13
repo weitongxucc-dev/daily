@@ -1,4 +1,5 @@
 import { readChanges } from "./writing.mjs";
+import { runningPreviewCommand } from "./running-preview.mjs";
 import { annotationCommand, annotationInput, finishAnnotation } from "./annotations.mjs";
 import { fileDeskCommand, workspaceSnapshot } from "./file-desk.mjs";
 import http from "node:http";
@@ -739,6 +740,7 @@ const assets = new Map([
     "trace-panel.css",
     "chat-scroll.js",
     "web-read-task-ui.js",
+    "running-preview-ui.js",
     "pinned-export.js",
     "web-source-pane.js",
     "web-source-pane.css",
@@ -941,6 +943,8 @@ function applyHostCommand(currentActor, op, params, requestId, guard) {
     "命令格式无效",
   );
   authorize(currentActor, op, params);
+  if (op.startsWith("runningPreview.") && !currentActor.local)
+    throw Object.assign(Error("运行服务仅在宿主电脑的 Daily 桌面预览。"), { httpStatus: 403 });
   if (["doc.transcribe", "doc.cancelTranscription"].includes(op) && !currentActor.local)
     throw Object.assign(Error("请在宿主电脑上启动本地转写"), { httpStatus: 403 });
   if (op === "item.inviteReviewer" && params.mcpBinding && !currentActor.local)
@@ -980,6 +984,9 @@ function applyHostCommand(currentActor, op, params, requestId, guard) {
     return { id: cached.result, revision: state.revision };
   }
   guard?.();
+  if (op.startsWith("runningPreview."))
+    return runningPreviewCommand({ getState: () => state, change, rememberRequest, actor: currentActor, op,
+      p: params, requestId, signature, hostPort: server.address()?.port, folder });
   if (params.modelSelection !== undefined || params.modelSelections !== undefined) {
     check(["assistant.save", "message.post", "task.create", "message.handoff", "team.confirm", "session.enqueue",
       "task.note", "annotation.dispatch"].includes(op), "请在新消息或派单中选择模型");
@@ -1597,6 +1604,7 @@ async function handle(req, res, paired = false) {
       return json(res, 200, {
         ...state,
         networkLinks: undefined,
+        runningPreviews: undefined,
         spaces: visibleSpaces.map((s) => {
           const shared = publicSpace(s, actor);
           const canReviewPublications = ["owner", "admin"].includes(actor.role);

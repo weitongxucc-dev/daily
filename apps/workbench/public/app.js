@@ -9,6 +9,7 @@ import { plainReceipt } from "./messages.js";
 import { chatActivity } from "./chat-activity.js";
 import { notepadCheck } from "./notepad-check.js";
 import { webSourceUI } from "./web-source-ui.js";
+import { runningPreviewUI } from "./running-preview-ui.js";
 import { refreshTraceWaits, traceKey, traceSelection } from "./chat-trace.js";
 import { captureReading, restoreReading, returnToLatest, paintLiveReplies } from "./chat-scroll.js";
 import { createChatModelPicker, modelDisplay, modelPickerScope, modelReceipt } from "./chat-model-picker.js";
@@ -299,6 +300,23 @@ const webSources = webSourceUI({
   },
   render, toast, esc, button,
 });
+
+const runningPreview = runningPreviewUI({
+  bridge: window.dailyDesktopKeys?.runningPreview,
+  active() {
+    const context = activeWebDraft();
+    return window.dailyDesktopKeys?.runningPreview && state?.actorRole === "owner" && context?.thread ? {
+      key: JSON.stringify([S().id, state.actorId, context.channel, context.thread]),
+      label: S().name + " · " + context.label,
+      scope: { space: S().id, channel: context.channel, thread: context.thread },
+    } : null;
+  },
+  modal, toast, esc, button,
+  command: (op, params) => cmd("runningPreview." + op, params),
+  dismiss(form) { if (!form || $("#modalForm") === form) $("#dialog").close(); },
+});
+const runningControl = () => window.dailyDesktopKeys?.runningPreview && state.localClient && state.actorRole === "owner"
+  ? button("运行服务预览", "runningPreview.list", "", "textbtn") : "";
 
 function toast(message) {
   $("#toast").textContent = message;
@@ -1674,6 +1692,7 @@ const reviewDock = createReview({ modal, toast, openDoc, getSpace: S });
 function render() {
   if (!state) return;
   webSources.contextChanged();
+  runningPreview.contextChanged();
   queueMicrotask(noteCheck.mount);
   render.rememberScroll?.();
 
@@ -2413,6 +2432,7 @@ async function sourceRecordAction(name, key) {
 }
 
 async function act(name, id) {
+  if (name.startsWith("runningPreview.")) return runningPreview.act(name.slice("runningPreview.".length), id);
   if (name === "note.check") {
     if ($("#dialog").open) $("#dialog").close();
     return noteCheck.start();
@@ -3885,7 +3905,7 @@ function renderThreadDock() {
     webSources.chips(webDraft, r.assistantId) +
     '<label>回复话题<textarea id="threadReply" rows="2">' +
     '\n' + esc(drafts.get(draftKey) || "") +
-    '</textarea></label><div id="threadReplyMentions" class="checks" aria-label="提及助手" hidden></div><span id="threadModelPicker"></span>' + noteControl() + '<button class="btn primary">回复</button></form>';
+    '</textarea></label><div id="threadReplyMentions" class="checks" aria-label="提及助手" hidden></div><span id="threadModelPicker"></span>' + noteControl() + runningControl() + '<button class="btn primary">回复</button></form>';
   webSources.mountReview();
   const threadModel = modelContext(r, key);
   if (threadModel) chatModels.mount($("#threadModelPicker"), { ...threadModel, compact: true });
