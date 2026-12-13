@@ -15,7 +15,7 @@ const scope = (tasks, extra = {}) => ({
 });
 
 test("按任务和尝试使用已上报计量，重放同序号以及正文事件不增加模型调用", () => {
-  const model = event("model", 1, 1, "model", { counts: { input: 75, output: 30, cacheRead: 20 } });
+  const model = event("model", 1, 1, "model", { responseCount: 2, counts: { input: 75, output: 30, cacheRead: 20 } });
   const author = task("draft", "author", [
     model, { ...model, status: "running" }, model,
     event("model", 2, 3, "model", { counts: { input: 30, output: 10 } }),
@@ -27,7 +27,8 @@ test("按任务和尝试使用已上报计量，重放同序号以及正文事�
   ]);
   const { entries, related } = traceSnapshot(scope([author, reviewer]), { origin: "topic" });
   const totals = traceTotals(entries, related);
-  assert.equal(totals.requests, 3);
+  assert.equal(totals.requests, 4);
+  assert.equal(totals.engineTurns, 2);
   assert.equal(totals.tools, 1);
   assert.equal(totals.fields.input.value, 130);
   assert.equal(totals.fields.output.value, 70);

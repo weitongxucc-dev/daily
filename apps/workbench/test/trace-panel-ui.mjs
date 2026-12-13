@@ -25,6 +25,7 @@ const measure = (epoch, input, output) => ({ epoch, counts: { input, output, cac
 const model = { requestedModel: "合成请求模型", reportedModel: "合成实际模型" };
 const writer = { ...baseTask, id: "draft", assistant: "author", teamStep: "author",
   trace: [
+    event("wait", 1, 0, "wait", "等待执行写作", 0, 1),
     event("call", 1, 1, "model", "首次撰写", 1, 6, { status: "failed", ...model, counts: { input: 100, output: 20 } }),
     event("read", 1, 2, "tool", "读取日记失败", 2, 5, { parentId: "call", status: "failed", tool: "notes.read",
       summary: "隔离样本未返回结果。" }),
@@ -32,11 +33,21 @@ const writer = { ...baseTask, id: "draft", assistant: "author", teamStep: "autho
     event("done", 2, 2, "output", "交付春天作文", 16, 16, { parentId: "again", docId: "spring", result: "已保存 2 份同名稿。" }),
   ], usage: [measure(1, 100, 20), measure(2, 120, 40)] };
 const reviewer = { ...baseTask, id: "reviewer", assistant: "research", teamStep: "research",
-  trace: [event("review", 1, 1, "model", "核对原始观察", 3, 12, { ...model,
-    counts: { input: 80, output: 30 }, summary: "另有证据缺口。" })],
+  trace: [
+    event("wait", 1, 0, "wait", "等待执行复核", 0, 3),
+    event("review", 1, 1, "model", "核对原始观察", 3, 12, { ...model,
+      counts: { input: 80, output: 30 }, summary: "另有证据缺口。" }),
+    event("done", 1, 2, "output", "复核交付", 12, 12, { parentId: "review" }),
+  ],
   usage: [measure(1, 80, 30)] };
+const coordinator = { ...baseTask, id: "summary-task", assistant: "author", teamStep: "summary",
+  trace: [
+    event("wait", 1, 0, "wait", "等待执行汇总", 12, 16),
+    event("combine", 1, 1, "model", "汇总两份原稿", 16, 23, { ...model, responseCount: 2, firstTextAt: time(17) }),
+    event("done", 1, 2, "output", "汇总交付", 23, 23, { parentId: "combine" }),
+  ], usage: [measure(1, 50, 25)] };
 const space = { id: "trace-test", assistants: [{ id: "author", name: "写作助手" }, { id: "research", name: "研究助手" }],
-  tasks: [writer, reviewer],
+  tasks: [writer, reviewer, coordinator],
   channels: [{ id: "group", messages: [{ id: "topic", teamRun: { primary: "author" } }] }],
   docs: [{ id: "spring", title: "春天交付", task: "draft", version: 2, runEpoch: 2,
     files: [{ path: "甲组/科学的春天.md", text: "甲组原件" }, { path: "乙组/课堂/科学的春天.md", text: "乙组原件" }],
@@ -48,6 +59,21 @@ const button = (scope, name) => scope.getByRole("button", { name, exact: true })
 const panel = () => page.locator("#dailyTrace");
 const detail = () => panel().getByRole("region", { name: "事件详情" });
 const list = () => panel().getByRole("region", { name: "事件树" });
+const chart = () => panel().getByRole("region", { name: "并行时间线" });
+async function checkLanes() {
+  assert.deepEqual(await chart().locator(".trace-phase strong").allTextContents(), ["写作", "复核", "汇总"]);
+  assert.deepEqual(await chart().locator(".trace-phase span").allTextContents(), ["写作助手", "研究助手", "写作助手"]);
+  assert.deepEqual(await chart().locator(".trace-elapsed").allTextContents(), ["16 秒", "12 秒", "11 秒"]);
+}
+async function pressMarker(pattern, expected) {
+  const marker = chart().getByRole("button", { name: pattern });
+  assert.match(await marker.getAttribute("title"), pattern);
+  assert.equal(await marker.textContent(), "");
+  await marker.focus();
+  await page.keyboard.press("Enter");
+  await detail().getByRole("heading", { name: expected, exact: true }).waitFor();
+  assert.equal(await marker.evaluate(node => node === document.activeElement), true);
+}
 const shot = async (name) => {
   if (page && shots) await page.screenshot({ path: join(shots, name + ".png"), animations: "disabled" });
 };
@@ -84,17 +110,26 @@ try {
   }, space);
   await detail().getByRole("heading", { name: "交付春天作文" }).waitFor();
   const stats = panel().getByLabel("本轮用量");
-  assert.match(await stats.innerText(), /模型请求\s*3/);
+  assert.match(await stats.innerText(), /模型计数\s*5/);
   assert.match(await stats.innerText(), /工具尝试\s*1/);
-  assert.match(await stats.innerText(), /输入\s*300/);
-  assert.match(await stats.innerText(), /输出\s*90/);
+  assert.match(await stats.innerText(), /输入\s*350/);
+  assert.match(await stats.innerText(), /输出\s*115/);
   await update(space);
-  assert.match(await stats.innerText(), /输入\s*300/);
+  assert.match(await stats.innerText(), /输入\s*350/);
   assert.equal(await draft.inputValue(), "未发出的合成草稿");
+  await checkLanes();
+  await chart().getByRole("button", { name: /复核 · 研究助手 · 等待执行复核/ }).click();
+  await detail().getByRole("heading", { name: "等待执行复核", exact: true }).waitFor();
+  await pressMarker(/写作 · 写作助手 · 等待执行写作/, "等待执行写作");
+  await pressMarker(/写作 · 写作助手 · 交付春天作文/, "交付春天作文");
   await shot("01-trace-side");
 
   stage = "全屏、过滤、父子折叠、从失败到后续尝试";
   await button(panel(), "详细轨迹").click();
+  await checkLanes();
+  await pressMarker(/汇总 · 写作助手 · 首字 · 汇总两份原稿 · 延迟 1 秒/, "汇总两份原稿");
+  await detail().getByText("响应次数", { exact: true }).waitFor();
+  await shot("04-trace-team-full");
   await panel().getByLabel("助手", { exact: true }).selectOption("research");
   assert.equal(await list().getByText("首次撰写", { exact: true }).count(), 0);
   await list().getByText("核对原始观察", { exact: true }).waitFor();
@@ -156,7 +191,11 @@ try {
   await detail().getByText("保存或退出当前文档编辑后可打开此稿。", { exact: true }).waitFor();
   const editor = page.locator("#readerDock .reader-draft-edit");
   assert.equal(await editor.innerText(), "未存原稿选段");
+  await checkLanes();
+  await shot("05-trace-reader-side");
   await page.setViewportSize({ width: 720, height: 800 });
+  await checkLanes();
+  await pressMarker(/写作 · 写作助手 · 交付春天作文/, "交付春天作文");
   await shot("03-trace-narrow");
   await page.keyboard.press("Escape");
   assert.equal(await editor.evaluate(node => document.activeElement === node), true);
