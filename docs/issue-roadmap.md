@@ -1,5 +1,9 @@
 # Daily 路线图与 GitHub Issue 全量复核
 
+## 2026-12-13 · Windows 0.4.18
+
+[#71 限时取材](https://github.com/weitongxucc-dev/daily/issues/71)、[#8 来源回查](https://github.com/weitongxucc-dev/daily/issues/8)、[#12 指定稿次导出](https://github.com/weitongxucc-dev/daily/issues/12) 已通过[同包技术验收](acceptance/windows-source-018.md)。范围为 Windows 网页与记事本只读、本地授权知识库、Markdown 和 Office 导出。#70 真人试用、#28 项目运行另行验收。
+
 ## 2026-12-13 · Windows 0.4.17
 
 [#94 网页取材](https://github.com/weitongxucc-dev/daily/issues/94) 与 [#8 来源回查](https://github.com/weitongxucc-dev/daily/issues/8) 的网页部分已通过[Windows 便携包联验](acceptance/windows-web-017.md)。下一步先把 #8 的文件和网页引用统一，再接 #12 固定版本导出。#71 页面操作、#28 项目运行独立跟进。#70 真人试用可与技术迭代并行。
@@ -104,10 +108,6 @@
 | [#75](https://github.com/weitongxucc-dev/daily/issues/75) | P1 | 第二轮 | 会话并行、插话和故障恢复按实际引擎显示 | 见 [0.4.15 验收](acceptance/windows-trace-015.md)。两种实际入口与受控协议分开验证。 |
 | [#7](https://github.com/weitongxucc-dev/daily/issues/7) | P1 | 第二轮 | 让普通助手与专业助手共用可控的 MCP 工具 | 承接 #16。普通助手和专业审查各真实调用，停用后旧授权失效，断连与取消有回执。 |
 | [#73](https://github.com/weitongxucc-dev/daily/issues/73) | P1 | 第二轮 | 自建 Bot 的能力、工具授权和可纠正记忆 | 承接 #31。依托 #10 和 #7 验证角色权限、工具与可纠正记忆。 |
-| [#94](https://github.com/weitongxucc-dev/daily/issues/94) | P1 | 第三轮 | 网页材料回到当前对话 | 依托 #91 右栏与 #10 隔离，选段带回原话题，确认前不发送。操作权限另见 #71。 |
-| [#8](https://github.com/weitongxucc-dev/daily/issues/8) | P1 | 第三轮 | 统一研究资料、网页与知识库的导入和来源回查 | 和 #94 共用原始版本、位置与覆盖范围。核对重复导入、分页、离线和失效授权。 |
-| [#12](https://github.com/weitongxucc-dev/daily/issues/12) | P1 | 第三轮 | 导出指定版本的文档和表格，保留来源与审核状态 | 在 #91–93 之后分别导出日常稿与已签收稿，离线重开，核对使用范围、来源和版本。 |
-| [#71](https://github.com/weitongxucc-dev/daily/issues/71) | P1 | 第四轮 | 浏览器与桌面工具按任务授权、暂停接管并回到话题 | 沿用 #94 页面与授权边界。登录交还用户，批准前不提交，撤权立即停止。 |
 | [#72](https://github.com/weitongxucc-dev/daily/issues/72) | P1 | 第四轮 | 自然语言定时任务预览、停用和错过执行的恢复 | 沿用 #75 的执行恢复。确认执行者、时区、下次运行及目标话题。错过执行和重启不重派。 |
 | [#28](https://github.com/weitongxucc-dev/daily/issues/28) | P1 | 第四轮 | 从会话验证工作区内运行的网页并回传观察 | 接 #27。仅验工作区运行服务，覆盖断连、端口变化和回传前确认。 |
 | [#74](https://github.com/weitongxucc-dev/daily/issues/74) | P1 | 专业线 | FDE 台账支持列映射和含日期的跨日核算 | 两种台账，核对列映射、日期、时区与原单元格。23:51 到次日 00:03 是 12 分钟。 |
@@ -126,6 +126,10 @@
 
 | 编号 | 原任务 | 本次判断 |
 | --- | --- | --- |
+| [#71](https://github.com/weitongxucc-dev/daily/issues/71) | 浏览器与桌面工具按任务授权、暂停接管并回到话题 | 见 [0.4.18](acceptance/windows-source-018.md) |
+| [#8](https://github.com/weitongxucc-dev/daily/issues/8) | 统一研究资料、网页与知识库的导入和来源回查 | 见 [0.4.18](acceptance/windows-source-018.md) |
+| [#12](https://github.com/weitongxucc-dev/daily/issues/12) | 导出指定版本的文档和表格，保留来源与审核状态 | 见 [0.4.18](acceptance/windows-source-018.md) |
+| [#94](https://github.com/weitongxucc-dev/daily/issues/94) | 网页材料回到当前对话 | 见 [0.4.17](acceptance/windows-web-017.md) |
 | [#1](https://github.com/weitongxucc-dev/daily/issues/1) | DAILY-001 隔离 Plane 兼容代码 | 继续隔离 Plane，个人使用无第三方项目系统前提。 |
 | [#2](https://github.com/weitongxucc-dev/daily/issues/2) | DAILY-002 接入真实 Agent Provider | 保留模型回执和故障恢复。并行中的能力差异见 #75。 |
 | [#3](https://github.com/weitongxucc-dev/daily/issues/3) | DAILY-003 用本地 Workspace 数据替代硬编码演示数据 | 延续空白启动和重启回归，默认角色改由 #66 验证。 |
