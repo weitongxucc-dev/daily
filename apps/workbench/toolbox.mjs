@@ -92,6 +92,7 @@ export async function invokeTool(id, text, signal) {
       name: tool.method,
       arguments: { text },
     });
+    signal?.throwIfAborted();
     if (result.isError || result.content?.[0]?.type !== "text")
       throw Error("工具未产生文本结果");
     return result.content[0].text;
@@ -103,7 +104,7 @@ export async function invokeTool(id, text, signal) {
     stop();
   }
 }
-export async function augmentTask(task, signal) {
+export async function augmentTask(task, signal, runTool = (_, invoke) => invoke()) {
   if (!task.tools?.length || !task.inputs.length) return;
   const text = task.inputs
     .map((d) => d.body)
@@ -112,7 +113,7 @@ export async function augmentTask(task, signal) {
   for (const id of task.tools) {
     const tool = toolCatalog.find((t) => t.id === id);
     if (!tool) throw Error("任务引用了不可用的工具");
-    const body = await invokeTool(id, text, signal);
+    const body = await runTool(tool, () => invokeTool(id, text, signal));
     task.inputs.push({ title: tool.name + " · MCP", body });
   }
 }

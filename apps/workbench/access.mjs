@@ -1,3 +1,4 @@
+import { publicTrace } from "./task-trace.mjs";
 import { randomUUID } from "node:crypto";
 import { projectPoll } from "./polls.mjs";
 import { scopedSpace } from "./privacy.mjs";
@@ -123,7 +124,16 @@ export function publicSpace(space, actor) {
     now = Date.now();
   return {
     ...shared,
-    tasks: space.tasks.map(projectTaskEvents),
+    tasks: space.tasks.map(task => ({
+      ...projectTaskEvents(task),
+      trace: publicTrace(task, { space, actor, providerVisible: (id, generation) => {
+        // Injected protocol fixtures have no persisted provider generation.
+        if (generation == null) return true;
+        const provider = modelProviders?.find?.(entry => entry.id === id);
+        return Boolean(provider?.enabled && provider.generation === generation &&
+          ((actor.local && actor.role === "owner") || provider.access === "members"));
+      } }),
+    })),
     items: space.items.map((item) => ({ ...item, mayDecideReview: mayDecideReview(space, item, actor.id) })),
     itemViews: itemViews.filter((view) => view.author === actor.id),
     channels: space.channels.map((room) => ({

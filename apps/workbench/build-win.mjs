@@ -37,6 +37,7 @@ const files = [
   "kimi.mjs",
   "privacy.mjs",
   "usage.mjs",
+  "task-trace.mjs",
   "bridges.mjs",
   "space-network.mjs",
   "site-listener.mjs",

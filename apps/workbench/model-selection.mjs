@@ -94,5 +94,6 @@ export function runSelectedModel(models, space, task, inputs) {
     throw Error("群成员权限已变化。");
   validateReference(models, space, actor, ref, task.assistant);
   inputs.signal.throwIfAborted();
+  inputs.onRequest?.();
   return models.execute({ space, task, actorId: actor, selection: ref, ...inputs });
 }

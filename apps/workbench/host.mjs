@@ -6,7 +6,8 @@ import net from "node:net";
 import defaults from "./local-defaults.cjs";
 import { recoverNetworkJobs, spaceNetwork } from "./space-network.mjs";
 import { bridgeCommand } from "./bridges.mjs";
-import { augmentTask, invokeTool, manageTool } from "./toolbox.mjs";
+import { finishTrace, recoverTrace, traceEvent, traceFirstText, tracePoint, traceTaskChange } from "./task-trace.mjs";
+import { augmentTask, invokeTool, manageTool, taskTools } from "./toolbox.mjs";
 import { callReviewTool, connectorCommand, useConnector } from "./mcp-http.mjs";
 import { clientCopy, copyPage, deliverFinal, manageClientLink, recordDecision } from "./client-receipts.mjs";
 import { allowSiteVersion, siteListener } from "./site-listener.mjs";
@@ -149,6 +150,8 @@ function change(fn) {
   for (const s of next.spaces) {
     advanceTeams(s, makeTask);
     synchronizePrivacy(s);
+    const previous = new Map(state.spaces.find(space => space.id === s.id)?.tasks.map(task => [task.id, task]));
+    for (const task of s.tasks) traceTaskChange(task, previous.get(task.id));
   }
   persist(next);
   return result;
@@ -239,7 +242,41 @@ async function run(sid, tid, pendingItem, reviewId) {
     const permitted = effectiveFieldActions(s, t);
     t.collectionAllowed = !t.privateOwner && !t.comparisonOf && permitted.includes("collect");
     t.graphProposalsAllowed = !t.privateOwner && !t.comparisonOf && permitted.includes("propose");
-    if (!t.modelSelection && !t.diagnostic && !originalsOnly && !t.writing && !annotation) await augmentTask(t, controller.signal);
+    async function withTool(label, details, invoke) {
+      controller.signal.throwIfAborted();
+      let step;
+      finishRun(sid, tid, epoch, (_, current) => { step = traceEvent(current, "tool", label, details); });
+      controller.signal.throwIfAborted();
+      if (!step) throw Error("本轮执行已结束");
+      try {
+        const result = await invoke();
+        controller.signal.throwIfAborted();
+        finishRun(sid, tid, epoch, (_, current) => {
+          finishTrace(current, step, "completed", { result: "已收到工具结果并用于本轮输入" });
+        });
+        return result;
+      } catch (error) {
+        finishRun(sid, tid, epoch, (_, current) => {
+          finishTrace(current, step, controller.signal.aborted ? "canceled" : "failed",
+            { result: "工具结果未用于本轮" });
+        });
+        throw error;
+      }
+    }
+    if (!t.diagnostic && !originalsOnly && !t.writing && !annotation) {
+      await augmentTask(t, controller.signal, (tool, invoke) => {
+        const allowed = () => taskTools(find(state.spaces, sid), t.assistant).includes(tool.id);
+        if (!allowed()) throw Error("资料工具授权已撤回");
+        return withTool("宿主预读 · " + tool.name, {
+          tool: tool.method, summary: "宿主使用本轮已授权的附件文本，先读取再发送给执行引擎。",
+          ...(t.inputs.length === 1 && { docId: t.inputs[0].id }),
+        }, async () => {
+          const result = await invoke();
+          if (!allowed()) throw Error("资料工具授权已撤回");
+          return result;
+        });
+      });
+    }
     const evidenceBot = s.assistants.some((a) => a.id === t.assistant && a.marketRole === "fde-evidence");
     if ((originalsOnly || loop || evidenceBot || t.delegatedItem) && t.engine !== "local")
       await hydrateEvidenceInputs(folder, s, t, controller.signal);
@@ -280,8 +317,13 @@ async function run(sid, tid, pendingItem, reviewId) {
     const freshDirectory = restricted ? mkdtempSync(join(tmpdir(), "daily-reauthorized-")) : null;
     if (restricted) t.repository = null;
     // Ephemeral preview for local readers only. Durable state contains final deliveries only.
-    let previewTimer, firstTextAt, partial = "";
+    let previewTimer, firstTextAt, modelTraceId, observedText = false, partial = "";
     function onText(chunk, reset) {
+      if (!observedText && modelTraceId && !controller.signal.aborted && chunk?.trim()) {
+        observedText = true;
+        const received = new Date().toISOString();
+        finishRun(sid, tid, epoch, (_, current) => traceFirstText(current, modelTraceId, received));
+      }
       if (controller.signal.aborted || t.writing || annotation || originalsOnly || t.diagnostic || t.fde || t.delegatedItem || t.revokedInputs?.length) return;
       if (reset) { partial = ""; firstTextAt = undefined; }
       if (partial.length < 200000) partial += chunk;
@@ -303,16 +345,26 @@ async function run(sid, tid, pendingItem, reviewId) {
     function metering(f) {
       return change((next) => f(find(find(next.spaces, sid).tasks, tid)));
     }
-    try {
-      if (t.engine !== "local") {
-        metering((current) => startMeasurement(current, rates));
+    function onRequest() {
+      if (measured || t.engine === "local") return;
+      finishRun(sid, tid, epoch, (_, current) => {
+        startMeasurement(current, rates);
         measured = true;
-      }
+        const retry = current.trace?.findLast(row => row.epoch === epoch && row.kind === "wait" && row.parentId);
+        modelTraceId = traceEvent(current, "model", t.modelSelection ? "模型请求" : "引擎开始本轮", {
+          metered: true,
+          ...(retry && { parentId: retry.parentId }),
+          ...(t.modelBinding && { providerId: t.modelBinding.providerId, providerGeneration: t.modelBinding.generation }),
+        });
+      });
+    }
+    try {
       if (t.diagnostic && budgetUsed(t) >= t.diagnostic.maxTokens)
         throw new DiagnosticBudgetStop("预算停止 · 本次审查累计 token 已用完或已预留。");
       if (annotation) annotationInput(find(state.spaces, sid), current);
       if (!originalsOnly && t.mcpBinding) {
-        const receipt = await callReviewTool(t, () => find(state.spaces, sid), controller.signal);
+        const receipt = await withTool("宿主预读 · 审查 MCP", { summary: "宿主按审查授权执行已注册的只读工具。" },
+          () => callReviewTool(t, () => find(state.spaces, sid), controller.signal));
         controller.signal.throwIfAborted();
         finishRun(sid, tid, epoch, (_, current) => {
           (current.mcpReceipts ??= []).push(receipt);
@@ -324,21 +376,25 @@ async function run(sid, tid, pendingItem, reviewId) {
         const record = receipt => {
           actualModel = receipt.actualModel;
           metering(current => updateMeasurement(current, epoch, {
-            model: actualModel || "", input: receipt.input, output: receipt.output, cacheRead: receipt.cacheRead,
+            model: actualModel || "", input: receipt.input, output: receipt.output,
+            cacheRead: receipt.cacheRead, cacheWrite: receipt.cacheWrite,
             fromResponse: Boolean(actualModel),
           }, rates));
         };
         const receipt = await providers.run(sid, t.modelBinding, promptFor(t, previous), controller.signal,
-          { onText, onReceipt: record });
+          { onText, onReceipt: record, onRequest });
         record(receipt);
         body = receipt.answer;
       } else body = t.diagnostic ? await runDiagnostic(t, previous, controller.signal,
-        (input) => metering((current) => reserveDiagnostic(current, epoch, input)),
+        (input) => {
+          metering(current => reserveDiagnostic(current, epoch, input));
+          onRequest();
+        },
         (reading) => metering((current) => {
           Object.assign(current.diagnosticRuns.find((r) => r.epoch === epoch), reading);
           updateMeasurement(current, epoch, { ...reading, fromResponse: true }, rates);
         })) : t.modelSelection ? await runSelectedModel(modelSelectionService, find(state.spaces, sid), t, {
-          previous, signal: controller.signal, onText,
+          previous, signal: controller.signal, onText, onRequest,
           measure: reading => metering(current => updateMeasurement(current, epoch, reading, rates)),
         }) : await execute(
         t,
@@ -355,7 +411,7 @@ async function run(sid, tid, pendingItem, reviewId) {
             updateMeasurement(current, epoch, reading, rates),
           ),
         t.delegatedItem || t.channelRole || restricted ? null : graphSnapshot(s),
-        onText,
+        onText, onRequest,
       );
       controller.signal.throwIfAborted();
       if (originalsOnly && t.engine !== "local" && containsModelAction(readDelivery(body).body)) throw Error(originalReplyFailed);
@@ -372,18 +428,11 @@ async function run(sid, tid, pendingItem, reviewId) {
     } finally {
       clearTimeout(previewTimer);
       delete controller.answer;
-      if (measured)
-        metering((current) =>
-          endMeasurement(
-            current,
-            epoch,
-            engineCompleted
-              ? "completed"
-              : budgetStopped || controller.signal.aborted
-                ? "interrupted"
-                : "failed",
-          ),
-        );
+      if (measured) metering(current => {
+        const interrupted = budgetStopped || controller.signal.aborted;
+        endMeasurement(current, epoch, engineCompleted ? "completed" : interrupted ? "interrupted" : "failed");
+        finishTrace(current, modelTraceId, engineCompleted ? "completed" : interrupted ? "paused" : "failed");
+      });
       if (freshDirectory) rmSync(freshDirectory, { recursive: true, force: true, maxRetries: 3 });
       clearTimeout(flushTimer);
       flush();
@@ -391,7 +440,10 @@ async function run(sid, tid, pendingItem, reviewId) {
     if (!executionAvailable()) return;
     controller.signal.throwIfAborted();
     if (annotation) {
-      finishRun(sid, tid, epoch, (space, task) => finishAnnotation(space, task, body));
+      finishRun(sid, tid, epoch, (space, task) => {
+        finishAnnotation(space, task, body);
+        tracePoint(task, "output", "批注反馈已记录", { parentId: modelTraceId });
+      });
       return;
     }
     const usedModel = { model: t.modelBinding ? actualModel || "" : t.modelSelection?.modelId || t.model || "", effort: t.effort || "",
@@ -431,6 +483,7 @@ async function run(sid, tid, pendingItem, reviewId) {
       if (!actionText && outcome.kind === "answer" && !t.teamOrigin) {
         conversationReply(s, t, outcome.text, "answer");
         t.status = "ready";
+        tracePoint(t, "output", "已在原消息回复", { parentId: modelTraceId });
         log(t, "已回复");
         advanceFollowup(t);
         return;
@@ -458,6 +511,7 @@ async function run(sid, tid, pendingItem, reviewId) {
         delivery.files,
       );
       complete(s, t, delivery.body, delivery.files, readings);
+      tracePoint(t, "output", "交付版本已保存", { docId: t.versions.at(-1), parentId: modelTraceId });
       Object.assign(find(s.docs, t.versions.at(-1)), { commit, runEpoch: epoch, ...usedModel,
         ...(delivery.primaryFile && { primaryFile: delivery.primaryFile }),
         ...(firstTextAt && { firstTextAt }),
@@ -489,6 +543,9 @@ async function run(sid, tid, pendingItem, reviewId) {
         notice = t.annotationStale ? "原文或授权已变化，批注未执行。" : "批注未收到可定位的反馈，可回原文重试。";
       }
       t.status = stopped ? "paused" : "failed";
+      tracePoint(t, "error", stopped ? "达到审查预算" : "本轮未完成", {
+        status: stopped ? "paused" : "failed",
+      });
       if (stopped) t.budgetStop = notice;
       if (!t.delegatedItem && t.origin && !t.diagnostic) {
         if (t.conversationWork || t.teamOrigin) conversationReply(s, t, notice, "failed");
@@ -551,6 +608,7 @@ function pump() {
                   current.notes.push(row.text);
                   log(current, row.text, "user");
                   log(current, "Codex 已在同一轮接收补充要求");
+                  tracePoint(current, "control", "Codex 已接收本轮引导");
                 });
               },
               () => {
@@ -558,6 +616,7 @@ function pump() {
                   delete row.sendingEpoch;
                   delete row.steerEpoch;
                   log(current, "本轮未接收插话，已保留在优先跟进队列");
+                  tracePoint(current, "control", "引擎未接收引导，已保留至队列");
                 });
               },
             )
@@ -1669,6 +1728,7 @@ export async function startHost({ publicKey, clock, models } = {}) {
         if (t.chatAttachments === undefined && !t.delegatedItem && chatOrigins.get(t.id) === t.origin && t.origin)
           t.chatAttachments = true;
         recoverMeasurements(t);
+        recoverTrace(t);
         if (t.status === "running") {
           t.status = "paused";
           t.epoch++;
