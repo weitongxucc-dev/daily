@@ -90,10 +90,10 @@ export function chatActivity({ esc, assistant, doc, button, writable, drafts, re
   function reply(t, place) {
     if (t.status === "waiting") return question(t, place);
     if (t.status === "running") return '<div class="live-reply">' + trace(t, place) + stream(t) +
-      (writable() ? button("停止", "pause", t.id, "textbtn") : "") + "</div>";
+      (writable() && !t.teamOrigin ? button("停止", "pause", t.id, "textbtn") : "") + "</div>";
     return '<div class="live-reply"><span role="status">' +
       esc(t.status === "queued" ? "已排队" : t.status === "paused" ? "已停止" : "未完成") + '</span>' +
-      (writable() && (t.status === "queued" ? button("取消排队", "pause", t.id, "textbtn") :
+      (writable() && !t.teamOrigin && (t.status === "queued" ? button("取消排队", "pause", t.id, "textbtn") :
         ["failed", "paused"].includes(t.status) ? button("继续执行", "resume", t.id, "textbtn") : "") || "") +
       "</div>";
   }

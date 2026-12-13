@@ -1382,12 +1382,12 @@ function sessionTurns(t, activity) {
       "</time></header>" +
       activityDetails(id, "本轮执行", activity.turns.get(id)) +
       bubble({ id, body: delivery.body }) +
-      (measurement ? '<p class="turn-meter">' + esc(measurement) + '</p>' : "") +
+      (measurement && !t.conversationWork ? '<p class="turn-meter">' + esc(measurement) + '</p>' : "") +
       deliveryCard(delivery) +
       '<div class="desk-turn-actions">' +
       button("复制", "turn-copy", id, "textbtn") +
-      button("从此稿派生", "branch", id, "textbtn") +
-      (state.actorRole !== "viewer" ? button("记为事项", "plan.fromDelivery", id, "textbtn") : "") +
+      (!t.conversationWork ? button("从此稿派生", "branch", id, "textbtn") : "") +
+      (!t.conversationWork && state.actorRole !== "viewer" ? button("记为事项", "plan.fromDelivery", id, "textbtn") : "") +
       (state.actorRole !== "viewer" ? button("分享本轮", "study.share", id, "textbtn") : "") +
       "</div></section>"
     );
@@ -1503,7 +1503,7 @@ function taskView() {
     (!["accepted", "archived"].includes(t.status)
       ? '<form id="noteform" class="composer">' + licenseUI.banner() +
         '<textarea id="note" aria-label="补充要求" rows="2" placeholder="' +
-        (t.externalSession ? "继续这段对话…" : "给这个任务补充要求…") + '">' +
+        (t.externalSession || t.conversationWork ? "继续这段对话…" : "补充要求…") + '">' +
         esc(drafts.get(study.draftKey(t.id)) || "") +
         '</textarea>' +
         '<div class="composefoot"><select id="turnMode" aria-label="发送方式"><option value="queue">排队发送</option><option value="steer" ' +

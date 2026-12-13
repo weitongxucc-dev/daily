@@ -116,7 +116,9 @@ test("原件问答中的模型工具指令不进入交付，Markdown 代码示�
     const origin = await h.command("message.post", { channel: dm.id, text: "核对原件", docs: [fixture.workbook.doc] });
     const s = await until(h.snapshot, s => s.tasks.some(t => t.origin === origin && t.status === "failed"));
     const task = s.tasks.find(t => t.origin === origin);
-    const reply = s.channels.find(c => c.id === dm.id).messages.find(m => m.reply === origin && m.author === "Daily");
+    const reply = s.channels.find(c => c.id === dm.id).messages.find(m => m.id === task.replyMessage);
+    assert.equal(reply.reply, origin);
+    assert.equal(reply.turnState, "failed");
     assert.deepEqual(task.versions, []);
     assert.equal(reply.body, originalReplyFailed);
     assert.equal(reply.artifact, undefined);
@@ -133,6 +135,14 @@ test("原件问答中的模型工具指令不进入交付，Markdown 代码示�
     assert.match(draft.body, /重新核对结果/);
     assert.equal(draft.citations[0].doc, fixture.workbook.doc);
     assert.ok(resumed.channels.find(c => c.id === dm.id).messages.some(m => m.reply === origin && m.artifact === draft.id));
+    writeFileSync(response, JSON.stringify({ kind: "clarification", question: "应核对台账的哪一行？" }));
+    const follow = await h.command("message.post", { channel: dm.id, text: "核对另一个范围", docs: [fixture.workbook.doc] });
+    const waiting = await until(h.snapshot, s => s.tasks.some(t => t.origin === follow && t.status === "waiting"));
+    const clarified = waiting.tasks.find(t => t.origin === follow);
+    assert.deepEqual(clarified.versions, []);
+    const question = waiting.channels.find(c => c.id === dm.id).messages.find(m => m.id === clarified.replyMessage);
+    assert.equal(question.turnState, "clarification");
+    assert.equal(question.artifact, undefined);
   } finally {
     process.env.PATH = oldPath;
     if (h) await h.close();

@@ -103,7 +103,7 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
           task?.modelSelection || run.providerBindings?.[step.assistant] || run.providerDefault;
         const retry =
           writable() && run.actor === reader() && active && step.status === "failed" && run.used < run.budget;
-        if (task && active && (task.status === "running" || task.status === "waiting" && ownsInput))
+        if (task && !task.replyMessage && active && (task.status === "running" || task.status === "waiting" && ownsInput))
           live.push('<div class="team-step team-live-reply"><b>' + esc(name) + '</b>' +
             (task.status === "waiting" ? question?.(task, place) || "" : stream?.(task) || "") + "</div>");
         return (
@@ -119,7 +119,7 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
           (retry ? button("重试" + esc(name), "team.retry", entry.id + ":" + step.key) : "") +
           "</span></div>" + (issue ? "<small class=\"team-review-notice\">" + esc(issue.trim().slice(0, 180)) + "</small>" : "") +
           (model ? chatModelReceipt?.({ [step.assistant]: model }) || "" : "") +
-          (task && active ? trace?.(task, place) || "" : "") +
+          (task && active ? trace?.(task, "team-" + place) || "" : "") +
           "</div>"
         );
       })

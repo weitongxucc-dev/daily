@@ -427,6 +427,7 @@ try {
       { [writer.id]: choiceA, [research.id]: choiceB });
     const issued = await ownMessage(group, teamText);
     const progress = () => main().locator("#msg-" + issued.id).getByRole("region", { name: "协作进度" });
+    await progress().locator("details > summary").click();
     await progress().getByRole("button", { name: "重试" + research.name }).waitFor();
     const getRun = async () => (await ownMessage(group, teamText)).teamRun;
     const partial = await getRun();
@@ -463,23 +464,34 @@ try {
     await byName(dialog(), "发送并开始协作").click();
     const origin = await ownMessage(group, text);
     const card = main().locator("#msg-" + origin.id);
-    const writing = card.locator('[data-team-step="' + writer.id + '"]');
-    const reviewing = card.locator('[data-team-step="' + research.id + '"]');
+    const tasks = await until(async () => (await snapshot()).tasks.filter(task =>
+      task.teamOrigin === origin.id && task.teamStep !== "summary" && task.replyMessage),
+      rows => rows.some(task => task.assistant === writer.id) && rows.some(task => task.assistant === research.id));
+    const reply = assistant => main().locator("#msg-" + tasks.find(task => task.assistant === assistant).replyMessage);
+    const writing = reply(writer.id);
+    const reviewing = reply(research.id);
     await writing.locator(".answer-stream").getByText("写作助手看见了窗边的嫩叶。", { exact: true }).waitFor();
     await reviewing.locator(".answer-stream").getByText("研究助手核对了原始记录。", { exact: true }).waitFor();
     return { origin, card, writing, reviewing };
   }
   const rehearsal = await writingRun("先试写《科学的春天》，写作与研究各给一段。");
+  assert.equal(await byName(rehearsal.card, "停止协作").isVisible(), false);
+  await rehearsal.card.locator(".team-status details > summary").click();
   await byName(rehearsal.card, "停止协作").click();
   await byName(dialog(), "确认停止协作").click();
   await rehearsal.card.getByText("已取消", { exact: true }).waitFor();
-  assert.equal(await rehearsal.card.locator(".answer-stream").count(), 0);
+  for (const reply of [rehearsal.writing, rehearsal.reviewing]) {
+    await reply.getByText("已停止", { exact: true }).waitFor();
+    assert.equal(await reply.locator(".answer-stream").count(), 0);
+  }
   const canceled = await ownMessage(group, rehearsal.origin.body);
   assert.ok(canceled.teamRun.steps.every(step => !step.result));
 
   const story = await writingRun("完成《科学的春天》，写作助手成文，研究助手核对观察。");
-  await story.writing.locator(".trace-button").click();
-  await story.writing.locator(".trace-log").getByText(/开始处理/).waitFor();
+  await story.card.locator(".team-status details > summary").click();
+  const trace = story.card.locator('[data-team-step="' + writer.id + '"]');
+  await trace.locator(".trace-button").click();
+  await trace.locator(".trace-log").getByText(/开始处理/).waitFor();
   configure({ streamPhase: 2 });
   await story.writing.locator(".answer-stream").getByText("接着记录了一周的变化。", { exact: true }).waitFor();
   await story.reviewing.locator(".answer-stream").getByText("再区分观察事实与猜想。", { exact: true }).waitFor();
@@ -487,6 +499,10 @@ try {
   configure({ streamPhase: 3 });
   const summary = await until(async () => (await snapshot()).channels.find(row => row.id === group)
     .messages.find(row => row.teamSummary && row.reply === story.origin.id), Boolean);
+  for (const reply of [story.writing, story.reviewing]) {
+    await reply.locator(".team-draft > summary").waitFor();
+    assert.equal(await reply.locator(".answer-stream").count(), 0);
+  }
   const report = main().locator("#msg-" + summary.id);
   await byName(report, "回原话题").click();
   const topic = page.locator('.threadpane[data-root="' + story.origin.id + '"]');

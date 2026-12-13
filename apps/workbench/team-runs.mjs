@@ -135,6 +135,8 @@ function terminate(s, run, status, reason) {
       t.epoch++;
       t.status = "archived";
       step.status = "stopped";
+      const reply = s.channels.find(room => room.id === t.channel)?.messages.find(row => row.id === t.replyMessage);
+      if (reply && !reply.artifact) Object.assign(reply, { body: status === "revoked" ? "授权已撤销" : "已停止", turnState: "paused" });
     }
     if (status === "revoked") {
       t.revokedInputs = t.inputs.map((d) => d.id);
