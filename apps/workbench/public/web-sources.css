@@ -16,3 +16,10 @@
 .desktop-check { grid-column:1/-1; flex:1 0 100%; min-width:0; overflow-wrap:anywhere; }
 .desktop-check select { max-width:100%; }
 .web-source-review label input[type=checkbox] { width:14px; height:14px; margin-right:6px; }
+
+.document-source-snapshot { margin:5px 0; font-size:var(--type-secondary,13px); }
+.document-source-snapshot summary { cursor:pointer; }
+.source-excerpts { list-style:none; margin:4px 0; padding:0; }
+.source-excerpts li { border-top:1px solid var(--border); padding:4px 0; }
+.source-excerpts blockquote { margin:2px 0; white-space:pre-wrap; overflow-wrap:anywhere; }
+.document-source-pages { display:flex; align-items:center; gap:8px; }

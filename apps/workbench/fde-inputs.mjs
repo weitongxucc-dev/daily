@@ -243,7 +243,7 @@ async function attachmentText(doc, file, signal) {
   return "Excel 台账 · 以工作表和单元格地址标注。公式只读取文件中保存的值。\n" + stdout;
 }
 
-export async function hydrateEvidenceInputs(data, space, task, signal) {
+export async function hydrateEvidenceInputs(data, space, task, signal, onRead) {
   const docs = new Map(space.docs.map((doc) => [doc.id, doc]));
   let remaining = outputLimit;
   for (const input of task.inputs) {
@@ -257,22 +257,29 @@ export async function hydrateEvidenceInputs(data, space, task, signal) {
     if (input.sha && input.sha !== blob.sha) throw Error("附件原件已更换，请重新授权");
     if (remaining <= 0) {
       input.body += "\n本轮附件文本额度已用完，请分批核验原件。";
+      onRead?.({ ...input, readContent: { text: "", missing: ["本轮文本额度已用完，请分批核验"] } });
       continue;
     }
+    let readContent;
     try {
       const text = await attachmentText(doc, join(data, "blobs", blob.sha), signal);
-      input.body += "\n" + text.slice(0, remaining);
+      const clipped = text.slice(0, remaining);
+      input.body += "\n" + clipped;
+      const headerEnd = clipped.indexOf("\n");
+      const originalBody = headerEnd < 0 ? "" : clipped.slice(headerEnd + 1);
+      const note = headerEnd < 0 ? clipped : clipped.slice(0, headerEnd);
+      readContent = { text: originalBody, truncated: text.length > remaining, missing: note ? [note] : [] };
       if (text.length > remaining) input.body += "\n本轮文本已截取，请补充需要核验的原文片段。";
       remaining -= text.length;
     } catch (error) {
       signal?.throwIfAborted();
-      if (/\.(docx|pptx)$/i.test(doc.title)) {
-        input.body += "\n" + error.message;
-        continue;
-      }
-      input.body += "\n" + (error.code === "ENOENT"
-        ? pdf ? "缺少 pdftotext。请将 PDF 原文片段存入资料库。" : "缺少 Python 3。请在资料库提供台账的文本导出。"
-        : "附件未能提取文本。请核对原件并提供带页码或行号的摘录。");
+      const description = /\.(docx|pptx)$/i.test(doc.title) ? error.message :
+        error.code === "ENOENT"
+          ? pdf ? "缺少 pdftotext。请将 PDF 原文片段存入资料库。" : "缺少 Python 3。请在资料库提供台账的文本导出。"
+          : "附件未能提取文本。请核对原件并提供带页码或行号的摘录。";
+      input.body += "\n" + description;
+      readContent = { text: "", missing: [description] };
     }
+    onRead?.({ ...input, readContent });
   }
 }
