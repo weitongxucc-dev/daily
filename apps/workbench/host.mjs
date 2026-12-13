@@ -34,7 +34,7 @@ import {
   initial,
   runCommand,
   complete,
-  conversationReply,
+  conversationReply, suspendSteering,
   advanceFollowup,
   log,
   find,
@@ -405,6 +405,7 @@ async function run(sid, tid, pendingItem, reviewId) {
       ? classified : { kind: "delivery", text: body };
     const issuedInputs = t.inputs;
     finishRun(sid, tid, epoch, (s, t) => {
+      suspendSteering(t);
       if (outcome.kind === "handoff") {
         requestHandoff(s, t, outcome.text);
         return;
@@ -488,6 +489,7 @@ async function run(sid, tid, pendingItem, reviewId) {
         catch { t.annotationStale = true; }
         notice = t.annotationStale ? "原文或授权已变化，批注未执行。" : "批注未收到可定位的反馈，可回原文重试。";
       }
+      suspendSteering(t);
       t.status = stopped ? "paused" : "failed";
       if (stopped) t.budgetStop = notice;
       if (!t.delegatedItem && t.origin && !t.diagnostic) {
@@ -518,6 +520,11 @@ function executionAvailable() {
   }
   for (const runner of running.values()) runner.abort();
   return false;
+}
+function steeringEpoch(task) {
+  const runner = running.get(task.id);
+  return task.status === "running" && !task.teamOrigin && !task.annotationReview && !runner?.signal.aborted &&
+    !runner?.sending && typeof runner?.steer === "function" ? task.epoch : undefined;
 }
 function pump() {
   const canExecute = executionAvailable();
@@ -550,14 +557,18 @@ function pump() {
                   );
                   current.notes.push(row.text);
                   log(current, row.text, "user");
+                  current.steerReceipt = { epoch, id: row.id, status: "accepted" };
                   log(current, "Codex 已在同一轮接收补充要求");
                 });
               },
-              () => {
+              (error) => {
                 update((current, row) => {
                   delete row.sendingEpoch;
                   delete row.steerEpoch;
-                  log(current, "本轮未接收插话，已保留在优先跟进队列");
+                  if (!error.rejectedByEngine) row.steerUncertain = true;
+                  current.steerReceipt = { epoch, id: row.id, status: row.steerUncertain ? "unknown" : "queued" };
+                  log(current, row.steerUncertain ? "本轮引导接收情况未知，等待你决定" :
+                    "引擎未接收引导，已排在下一轮");
                 });
               },
             )
@@ -618,6 +629,7 @@ const assets = new Map([
     "session-study.js",
     "agent-turn.js",
     "chat-activity.js",
+    "chat-trace.js",
     "chat-scroll.js",
     "message-tools.js",
     "conversation.css",
@@ -701,6 +713,8 @@ const executionCommands = new Set([
   "task.note",
   "task.answer",
   "session.enqueue",
+  "session.steer",
+  "session.requeueSteer",
   "session.useTranscript",
   "session.jump",
   "item.dispatch",
@@ -857,7 +871,12 @@ function applyHostCommand(currentActor, op, params, requestId, guard) {
     validate() {},
     bind: (space, _actor, ref) => providers.bind(space, currentActor, ref),
   };
-  if (["task.resume", "task.revise", "session.enqueue", "session.jump", "session.useTranscript",
+  if (op === "session.steer") {
+    const task = find(find(state.spaces, params.space).tasks, params.id);
+    const epoch = steeringEpoch(task);
+    check(epoch !== undefined && epoch === params.expectedEpoch, "本轮暂不能接收引导，请改为排队发送");
+  }
+  if (["task.resume", "task.revise", "session.enqueue", "session.requeueSteer", "session.jump", "session.useTranscript",
     "session.holdQueue", "task.note", "task.answer", "task.handback", "team.retry", "annotation.resume"].includes(op)) {
     const space = find(state.spaces, params.space);
     const run = op === "team.retry" && space.channels.find(room => room.id === params.channel)
@@ -1445,7 +1464,10 @@ async function handle(req, res, paired = false) {
             ...shared,
             modelCatalog: projectModelCatalog(modelSelectionService ? modelSelectionService.catalog(s, actor) : providers.catalog(s, actor)),
             network: network.overview(s, actor),
-            ...(paired ? { tasks: shared.tasks.map(sessionReferenceForPeer) } : {}),
+            tasks: shared.tasks.map(task => ({
+              ...(paired ? sessionReferenceForPeer(task) : task),
+              ...(actor.role !== "viewer" && { steerEpoch: steeringEpoch(task) }),
+            })),
             connectors: actor.local ? s.connectors || [] : [],
             docs: libraryCatalog(s),
             publications: (s.publications || [])
@@ -1668,6 +1690,7 @@ export async function startHost({ publicKey, clock, models } = {}) {
         if (t.chatAttachments === undefined && !t.delegatedItem && chatOrigins.get(t.id) === t.origin && t.origin)
           t.chatAttachments = true;
         recoverMeasurements(t);
+        suspendSteering(t);
         if (t.status === "running") {
           t.status = "paused";
           t.epoch++;

@@ -33,8 +33,11 @@ export function taskTraceSummary(task, { epoch = task.epoch, completed = false, 
   const usage = task.usage?.find(row => row.epoch === epoch);
   const starts = events.map(event => timestamp(event.started)).filter(Number.isFinite);
   const finishes = events.map(event => timestamp(event.finished)).filter(Number.isFinite);
-  const from = starts.length ? Math.min(...starts) : timestamp(usage?.started);
-  const to = finishes.length ? Math.max(...finishes) : timestamp(usage?.finished);
+  const measuredStart = timestamp(usage?.started), measuredEnd = timestamp(usage?.finished);
+  if (Number.isFinite(measuredStart)) starts.push(measuredStart);
+  if (Number.isFinite(measuredEnd)) finishes.push(measuredEnd);
+  const from = starts.length ? Math.min(...starts) : NaN;
+  const to = finishes.length ? Math.max(...finishes) : NaN;
   const duration = to - from;
   const calls = events.filter(event => event.kind === "model").length;
   const tools = events.filter(event => event.kind === "tool").sort((a, b) => b.seq - a.seq);
