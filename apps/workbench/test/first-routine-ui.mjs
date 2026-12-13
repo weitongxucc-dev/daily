@@ -183,7 +183,8 @@ try {
   const lead = initial.assistants.find(bot => bot.engine === "local").id;
   const reviewer = await cmd("assistant.save", { name: "集市核对助手", role: "核对集市通知", engine: "local" });
   const group = await cmd("team.create", { name: "周末活动筹备群", assistants: [lead, reviewer], lead, members: [] });
-  const groupSource = await upload("摊位安排.txt", Buffer.from("图书角集市有六个摊位。雨天转到阅览厅。"));
+  const groupSource = await cmd("doc.save", { channel: group, title: "摊位安排.txt",
+    body: "图书角集市有六个摊位。雨天转到阅览厅。" });
   await room("周末活动筹备群").click();
   await chooseFiles("摊位安排.txt");
   await send("请整理周末活动安排，并复核雨天方案。");
@@ -205,9 +206,12 @@ try {
   assert.equal(summary.reply, groupOrigin.id);
   assert.equal(groupOrigin.teamRun.steps.length, 3);
   assert.deepEqual(groupOrigin.docs, [groupSource]);
+  const groupTasks = groupOrigin.teamRun.steps.map(step => groupDone.tasks.find(task => task.id === step.task));
+  assert.equal(groupTasks[0].inputs[0].id, groupSource);
+  assert.equal(groupTasks[1].inputs[0].id, groupOrigin.teamRun.steps[0].result);
   assert.equal(groupDone.items.length, 0);
   await b(locate(summary.id), "打开本轮稿件 · 第 1 稿").click();
-  await reader.locator("#documentPreview").getByText(/各方贡献|雨天/).first().waitFor();
+  await reader.locator("#documentPreview").getByText(/雨天转到阅览厅/).first().waitFor();
   await shot("group-result");
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({ evidence: "automation", result: "passed", packaged: Boolean(binary), scenarioDenominator: 1,

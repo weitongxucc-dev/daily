@@ -3,19 +3,21 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { _electron } from "playwright-core";
 import { workbenchWindow } from "./main-window.mjs";
 
 const cwd = fileURLToPath(new URL("..", import.meta.url));
+const binary = process.env.MIRADESK_TEST_EXE && resolve(process.env.MIRADESK_TEST_EXE);
 const data = mkdtempSync(join(tmpdir(), "daily-first-assistant-"));
 const env = {
   ...process.env, DAILY_WORKBENCH_DATA: data, DAILY_WORKBENCH_PORT: "0",
   DAILY_WORKBENCH_LAN_IP: "", DAILY_WORKBENCH_SITE_PORT: "",
 };
 delete env.ELECTRON_RUN_AS_NODE;
-const host = spawn(process.execPath, ["test/host-fixture.mjs", "--regression-license"], {
+const host = spawn(process.execPath, ["test/host-fixture.mjs", "--regression-license",
+  ...(binary ? [join(dirname(binary), "resources", "app", "host.mjs")] : [])], {
   cwd, env, windowsHide: true, stdio: ["ignore", "pipe", "inherit"],
 });
 let app;
@@ -34,9 +36,9 @@ try {
       reject(Error("宿主退出 " + code));
     });
   });
-  app = await _electron.launch({ cwd, executablePath: process.env.DAILY_TEST_ELECTRON,
+  app = await _electron.launch({ cwd, executablePath: binary || process.env.DAILY_TEST_ELECTRON,
     env: { ...env, DAILY_WORKBENCH_PORT: new URL(base).port },
-    args: [".", "--disable-gpu", "--user-data-dir=" + join(data, "profile")] });
+    args: [...(binary ? [] : ["."]), "--disable-gpu", "--user-data-dir=" + join(data, "profile")] });
   const page = await workbenchWindow(app, base);
   page.setDefaultTimeout(15000);
   await page.setViewportSize({ width: 1480, height: 930 });
@@ -91,7 +93,7 @@ try {
   const request = "请帮我归档这段合成笔记：W-17 在 09:00 提交，09:12 首次人工响应。";
   await draft.fill(request);
   await main.getByRole("button", { name: "发送", exact: true }).click();
-  await main.getByRole("button", { name: /本轮交付 · 第 1 稿/ }).waitFor();
+  await main.getByRole("button", { name: "打开本轮稿件 · 第 1 稿", exact: true }).waitFor();
   const state = await snapshot();
   assert.equal(state.tasks.length, 1);
   assert.equal((state.items || []).length, 0);
