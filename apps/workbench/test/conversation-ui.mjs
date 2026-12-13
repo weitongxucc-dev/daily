@@ -49,7 +49,7 @@ try {
   await shot("chat-about");
   await side.locator(".desk-room").filter({hasText:name}).click();
   await talk("的");
-  await main.getByText(/发一句完整的要求/).first().waitFor();
+  await main.getByText("你想接着改哪一句？", { exact: true }).first().waitFor();
   assert.equal((await h.snapshot()).tasks.length,0);
   await talk("写一封周末读书会的邀请邮件，语气轻松一点。");
   await main.getByText("活动在哪儿，几点开始？",{exact:true}).waitFor();
@@ -62,9 +62,9 @@ try {
   const trace = (scope, task, epoch) =>
     scope.locator('[data-act="trace.open"][data-id="task:' + task + ':' + epoch + '"]').first();
   await trace(main, before.id, before.epoch).waitFor();
-  await main.locator(".chat-trace .trace-label").getByText("等你确认", { exact: true }).first().waitFor();
+  await main.locator(".chat-trace").getByText("等你确认", { exact: true }).first().waitFor();
   await shot("chat-ask");
-  await main.locator("#msg-"+before.origin+" .open-topic").click();
+  await main.locator("#msg-" + before.origin).getByRole("button", { name: "在话题中回复", exact: true }).click();
   await thread.locator(".chat-question textarea").fill("周六下午两点，二楼阅览室。");
   await thread.getByRole("button",{name:"答复并继续"}).click();
   const live = thread.locator(".answer-stream");
