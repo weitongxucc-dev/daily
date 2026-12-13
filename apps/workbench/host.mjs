@@ -238,7 +238,8 @@ async function run(sid, tid, pendingItem, reviewId) {
     t.graphProposalsAllowed = !t.privateOwner && !t.comparisonOf && permitted.includes("propose");
     if (!t.modelSelection && !t.diagnostic && !originalsOnly && !t.writing && !annotation) await augmentTask(t, controller.signal);
     const evidenceBot = s.assistants.some((a) => a.id === t.assistant && a.marketRole === "fde-evidence");
-    if ((originalsOnly || loop || evidenceBot || t.delegatedItem) && t.engine !== "local")
+    const officeInputs = t.chatAttachments && t.inputs.some(input => /\.(docx|pptx)$/i.test(input.title));
+    if ((officeInputs || originalsOnly || loop || evidenceBot || t.delegatedItem) && t.engine !== "local")
       await hydrateEvidenceInputs(folder, s, t, controller.signal);
     if (!executionAvailable()) return;
     const current = find(find(state.spaces, sid).tasks, tid);

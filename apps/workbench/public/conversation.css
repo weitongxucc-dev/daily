@@ -2,7 +2,7 @@
 #shell[data-place="chat"] {
   --type-reading: .8125rem;
   --type-input: .8125rem;
-  --leading-reading: 1.6;
+  --leading-reading: 1.3125rem;
   --desk-canvas-radius: 10px;
 }
 #shell[data-place="chat"] .desk-sidehead h2 { font-size:1rem; }
@@ -76,7 +76,13 @@
 .chat-question :is(select,textarea) { flex:1 1 14rem; min-inline-size:0; padding:7px; font-size:var(--type-input); max-width:100%; }
 .chat-question button { font-size:var(--type-secondary); }
 #main #composer { padding:8px 11px; margin:6px 14px 12px; border-radius:10px; }
-#main #composer textarea { min-height:30px; }
+#main #composer textarea, #main #note, #main .timeline .message .bubble, .threadpane .threadmsg .bubble {
+  font-size:.8125rem; line-height:1.3125rem; font-weight:400;
+}
+#main:has(#composer) .panehead h1 { font-size:1rem; line-height:1.375rem; font-weight:600; }
+#main:has(#composer) .panehead small, .timeline .byline time, #side .desk-room small, .chat-trace {
+  font-size:.75rem; line-height:1.125rem;
+}
 #main #composer .iconbtn { width:28px; height:28px; }
 #inspect:has(.threadpane) { display:flex; flex-direction:column; overflow:hidden; }
 #inspect .threadpane { overflow:auto; min-height:0; flex:1; padding:10px 14px; }

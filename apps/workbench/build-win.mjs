@@ -82,7 +82,7 @@ const files = [
   "local-asr.py",
   "fde-xlsx.py",
   "upload-preview.mjs",
-  "docx-text.py",
+  "office-text.py",
   "enterprise-graph.mjs",
   "polls.mjs",
   "publications.mjs",

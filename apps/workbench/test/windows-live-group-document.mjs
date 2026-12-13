@@ -161,6 +161,11 @@ try {
   page = await workbenchWindow(app, base);
   page.setDefaultTimeout(mode === "deepseek" ? 90000 : 15000);
   await page.setViewportSize({ width: 1560, height: 980 });
+  if (live && process.env.DAILY_OFFICE_SAMPLES) {
+    stage = "Word、PowerPoint、Excel 正文预览与私信核对";
+    const { verifyOffice } = await import("./windows-office-flow.mjs");
+    await verifyOffice({ folder: process.env.DAILY_OFFICE_SAMPLES, page, writer, snapshot, pick, usage, shot });
+  }
   await page.locator('#rail [data-id="chat"]').click();
   await page.locator('#side [data-id="' + group + '"]').first().click();
   await page.evaluate(() => {

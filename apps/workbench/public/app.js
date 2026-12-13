@@ -1865,7 +1865,7 @@ function openDoc(id, options = "") {
   if (d.blob) {
     const src = "/media/" + encodeURIComponent(d.id),
       mime = d.blob.mime;
-    const format = ({docx:"Word 文档",xlsx:"Excel 工作簿",pdf:"PDF 文档",md:"Markdown",txt:"文本文件",
+    const format = ({docx:"Word 文档",pptx:"PowerPoint 演示文稿",xlsx:"Excel 工作簿",pdf:"PDF 文档",md:"Markdown",txt:"文本文件",
       markdown:"Markdown",tsv:"表格文本",csv:"表格文本"})[d.title.split(".").pop().toLowerCase()] || mime;
     const recordingSource = recordingTask && findTask(recordingTask);
     const tag = mime.startsWith("image/")
