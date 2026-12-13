@@ -63,7 +63,7 @@ try {
   const bad = origin + "/unexpected";
   const cssEscapedUrl = "u" + String.fromCharCode(92) + "72l";
   const source = `<!doctype html>
-    <!-- 页头注释 --><html class="root-layout" lang="zh" style="--ink: rgb(8, 22, 74)">
+    <!-- 页头注释 --><html class="root-layout" lang="zh" @synthetic="invalid DOM attribute" style="--ink: rgb(8, 22, 74)">
     <head><title>科学的春天</title><link rel="stylesheet" href="./theme.css">
     <link rel="stylesheet" href="${bad}/remote.css"><link rel="preload" href="${bad}/preload" as="image">
     <link rel="stylesheet" href="../../global.css"><link rel="stylesheet" href="%2fglobal.css">
@@ -80,7 +80,7 @@ try {
       <article><h1>科学的春天</h1>
       <p id="first">同一句<script src="${bad}/script" type="module">危险脚本</script>之后</p>
       <p hidden id="hidden">原来隐藏的内容</p>
-      <p id="second">同一句</p>
+      <p id="second">同一句</p><custom-card @click="parent.__unexpected=1">自定义标签</custom-card>
       <a id="blocked-link" class="link-extra" href="${bad}/navigate" target="_top" ping="${bad}/ping">查看现场</a>
       <form action="${bad}/submit"><label>表单标题</label><input name="secret" autofocus value="hidden">
         <button formaction="${bad}/submit2">提交文字</button><textarea>保留序号的旧输入框内容</textarea></form>
@@ -93,7 +93,9 @@ try {
         <img id="remote" src="${bad}/raw-image">
         <img id="escape" src="../../pixel.png">
         <img id="native" src="file:///C:/daily-html-fixture-unreadable.png">
-        <svg viewBox="0 0 32 32"><rect id="shape" width="28" height="28" fill="#ef953e"></rect>
+        <svg viewBox="0 0 32 32">
+          <style>#shape::after { content: "&lt;img id=foreign-ghost src=${bad}/foreign onload=parent.__unexpected=1>"; }</style>
+          <rect id="shape" width="28" height="28" fill="#ef953e"></rect>
           <image id="svg-remote" href="${bad}/svg-image"></image>
           <animate attributeName="href" to="${bad}/animation"></animate>
         </svg>
@@ -189,7 +191,7 @@ try {
       injected: window.__unexpected, sandbox: frame.getAttribute("sandbox"),
       href: doc.querySelector("#blocked-link").getAttribute("href"),
       unsafeImages: ["remote", "escape", "native"].map(name => doc.getElementById(name).getAttribute("src")),
-      forbidden: doc.querySelectorAll("script,iframe,form,textarea,input,object,base,animate,[onclick],[onload],[srcset],[autofocus]").length,
+      forbidden: doc.querySelectorAll("script,iframe,form,textarea,input,object,base,animate,#foreign-ghost,[onclick],[onload],[srcset],[autofocus]").length,
       hidden: doc.querySelector("#hidden").getClientRects().length,
       placeholders: doc.querySelectorAll("[data-daily-html-suppressed]").length,
       policy: doc.querySelector("meta[http-equiv]").content,
@@ -209,6 +211,20 @@ try {
   assert.equal(await page.frameLocator("#html").locator("h1").innerText(), "科学的春天");
   assert.deepEqual(attempted, []);
   assert.deepEqual(unexpectedRequests, []);
+
+  const fallback = await page.evaluate(() => {
+    const source = '<frameset><frame src="file:///C:/daily-html-fixture-unreadable.png"></frameset>';
+    const snapshot = { id: "legacy", title: "legacy.htm", body: source };
+    const parse = input => new DOMParser().parseFromString(input, "text/html");
+    const unknown = parse(window.previewSource(snapshot, -1));
+    const removed = parse(window.previewSource({ ...snapshot, deletedAt: "now" }, -1));
+    return {
+      unavailable: unknown.documentElement.hasAttribute("data-daily-html-unavailable"),
+      safe: unknown.body.textContent === source && !unknown.querySelector("frameset,frame"),
+      removed: removed.body.textContent,
+    };
+  });
+  assert.deepEqual(fallback, { unavailable: true, safe: true, removed: "" });
 
   const screenshot = process.env.DAILY_HTML_PREVIEW_SCREENSHOT;
   if (screenshot) {

@@ -140,6 +140,10 @@ function sanitizeCss(source, base, loadImage, loadStyle, visited = new Set()) {
       const image = loadImage(base, cssValue(token));
       result.push(image ? 'url("' + image + '")' : 'url("data:,")');
       index++;
+    } else if (quoted(token) && /^(?:data|blob|file):.+/is.test(cssValue(token).trim())) {
+      // Prevent an authored string from becoming an image URL through a custom property.
+      result.push('""');
+      index++;
     } else {
       if (token === "(") functions.push(cssName(tokens[index - 1] || "").toLowerCase());
       if (token === ")") functions.pop();
@@ -149,6 +153,17 @@ function sanitizeCss(source, base, loadImage, loadStyle, visited = new Set()) {
   }
   // Style raw text is serialized into srcdoc. A CSS string cannot end the HTML element.
   return result.join("").replace(/<\/style/gi, "\\3c /style");
+}
+
+function allowedAttribute(name, isSvg) {
+  return sharedAttrs.has(name) || layoutAttrs.has(name) || (isSvg && svgAttrs.has(name)) ||
+    /^aria-[\w-]+$/.test(name) || /^data-(?!daily-)[\w-]+$/.test(name);
+}
+
+function copySafeAttributes(from, to) {
+  const isSvg = to.namespaceURI === svgNamespace;
+  for (const { name, value } of from.attributes)
+    if (allowedAttribute(name, isSvg)) to.setAttribute(name, value);
 }
 
 function copyRootAttributes(root, source, owner) {
@@ -163,7 +178,7 @@ function copyRootAttributes(root, source, owner) {
   if (!match) return;
   const attributes = owner.createElement("template");
   attributes.innerHTML = "<span" + match[1] + "></span>";
-  for (const attr of attributes.content.firstElementChild.attributes) root.setAttribute(attr.name, attr.value);
+  if (attributes.content.firstElementChild) copySafeAttributes(attributes.content.firstElementChild, root);
 }
 
 function safeHead(owner) {
@@ -184,13 +199,21 @@ export function htmlPreviewSource(doc, fileIndex) {
   // Parse in the template owner's inert document, outside any browsing context.
   const owner = document.createElement("template").content.ownerDocument;
   const root = owner.createElement("html");
-  if (!target || !htmlFile.test(target.path) || typeof target.text !== "string" || target.text.length > maxSource) {
+  const plainFallback = () => {
     const head = owner.createElement("head"), body = owner.createElement("body");
     head.append(...safeHead(owner));
+    if (typeof target?.text === "string") {
+      const pre = owner.createElement("pre");
+      pre.style.whiteSpace = "pre-wrap";
+      pre.textContent = target.text.slice(0, maxSource);
+      body.append(pre);
+    }
     root.setAttribute("data-daily-html-unavailable", "");
-    root.append(head, body);
+    root.replaceChildren(head, body);
     return "<!doctype html>" + root.outerHTML;
-  }
+  };
+  if (!target || !htmlFile.test(target.path) || typeof target.text !== "string" || target.text.length > maxSource)
+    return plainFallback();
 
   const files = packageFiles(doc.files);
   const base = pathParts(target.path);
@@ -222,9 +245,7 @@ export function htmlPreviewSource(doc, fileIndex) {
       if (name === "style") node.setAttribute(name, css(value));
       else if (isSvg && svgAttrs.has(name) && /^(?:fill|stroke|clip-path|mask|marker-)/.test(name))
         node.setAttribute(name, css(value));
-      else if (!sharedAttrs.has(name) && !layoutAttrs.has(name) && !(isSvg && svgAttrs.has(name)) &&
-               !/^aria-[\w-]+$/.test(name) && !/^data-(?!daily-)[\w-]+$/.test(name))
-        node.removeAttribute(name);
+      else if (!allowedAttribute(name, isSvg)) node.removeAttribute(name);
     }
     if (source && (tag === "img" || tag === "image")) {
       const image = loadImage(base, source);
@@ -252,14 +273,16 @@ export function htmlPreviewSource(doc, fileIndex) {
     if (node.nodeType !== 1) return;
     const { localName: tag, namespaceURI } = node;
     if (tag === "style") {
-      const style = owner.createElement("style");
+      // Keep SVG style text in its own namespace. The HTML serializer must escape
+      // foreign text before srcdoc parses it again.
+      const style = owner.createElementNS(namespaceURI, "style");
       style.textContent = css(node.textContent);
-      if (node.hasAttribute("media")) style.media = node.getAttribute("media");
+      if (node.hasAttribute("media")) style.setAttribute("media", node.getAttribute("media"));
       node.replaceWith(style);
     } else if (tag === "link") {
       const relation = (node.getAttribute("rel") || "").toLowerCase().split(/\s+/);
       const href = node.getAttribute("href");
-      const content = href && relation.length === 1 && relation[0] === "stylesheet" && loadStyle(base, href);
+      const content = href && !node.hasAttribute("disabled") && relation.length === 1 && relation[0] === "stylesheet" && loadStyle(base, href);
       if (content) {
         const style = owner.createElement("style");
         style.textContent = content;
@@ -275,8 +298,8 @@ export function htmlPreviewSource(doc, fileIndex) {
       if (namespaceURI === svgNamespace ? tag === "a" : !safeHtml.has(tag)) {
         const replacement = namespaceURI === svgNamespace ? owner.createElementNS(svgNamespace, "g") :
           owner.createElement(structural.get(tag) || "span");
-        for (const attr of [...node.attributes]) replacement.setAttribute(attr.name, attr.value);
-        replacement.append(...node.childNodes);
+        copySafeAttributes(node, replacement);
+        while (node.firstChild) replacement.append(node.firstChild);
         node.replaceWith(replacement);
         node = replacement;
       }
@@ -288,7 +311,7 @@ export function htmlPreviewSource(doc, fileIndex) {
   root.innerHTML = target.text;
   copyRootAttributes(root, target.text, owner);
   const head = root.querySelector("head"), body = root.querySelector("body");
-  if (!head || !body) throw Error("HTML 预览未能重建正文");
+  if (!head || !body) return plainFallback();
   for (const node of [root, head, body]) cleanAttrs(node);
   for (const child of [...head.childNodes, ...body.childNodes]) clean(child);
   head.prepend(...safeHead(owner));
