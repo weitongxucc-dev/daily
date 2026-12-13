@@ -93,6 +93,12 @@ try {
   assert.deepEqual(models.map(row => row.status), ["failed", "paused", "completed"]);
   assert.equal(models[1].parentId, models[0].id);
   assert.equal(models[2].parentId, models[1].id);
+  if (!liveModel) {
+    assert.deepEqual(models.map(row => row.responseCount), [undefined, undefined, 2]);
+    assert.ok(task.usage.every(row => !Object.hasOwn(row, "responseCount")));
+    assert.doesNotMatch(JSON.stringify(task), /private-response-fixture-/);
+    assert.doesNotMatch(readFileSync(join(h.folder, "workspace.json"), "utf8"), /private-response-fixture-/);
+  }
   assert.equal(task.versions.length, 1);
   const draft = space.docs.find(doc => doc.id === task.versions[0]);
   assert.equal(task.origin, origin);

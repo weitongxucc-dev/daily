@@ -80,3 +80,30 @@ test("Claude 只记录已授权工具的请求和完成回执，按工具 ID 去
     { id: "call-1", name: toolName, phase: "completed" },
   ]);
 });
+
+test("Claude 响应仅按本轮可见的唯一 message.id 计数，整轮用量仍只使用 result", () => {
+  const readings = [];
+  const parser = engineEvents("claude", () => {}, row => readings.push(row));
+  const start = id => ({ type: "stream_event", event: { type: "message_start", message: { id } } });
+  const assistant = (id, type) => ({ type: "assistant", message: { id, content: [{ type, text: "fixture hidden" }] } });
+  for (const row of [
+    start("private-fixture-a"),
+    assistant("private-fixture-a", "tool_use"),
+    assistant("private-fixture-a", "tool_use"),
+    { ...assistant("private-fixture-subagent", "text"), parent_tool_use_id: "tool" },
+    { ...start("private-fixture-subagent"), parent_tool_use_id: "tool" },
+    { ...assistant("private-fixture-error", "text"), isApiErrorMessage: true },
+    assistant(undefined, "text"),
+    start("private-fixture-b"),
+    assistant("private-fixture-b", "text"),
+    { type: "result", subtype: "success", result: "完成", usage: { input_tokens: 31, output_tokens: 87 } },
+  ]) parser.push(JSON.stringify(row) + "\n");
+  parser.finish();
+  assert.deepEqual(readings, [{ responseCount: 1 }, { responseCount: 2 }, { input: 31, output: 87 }]);
+
+  const legacy = [];
+  const old = engineEvents("claude", () => {}, row => legacy.push(row));
+  old.push(JSON.stringify(assistant(undefined, "text")) + "\n");
+  old.finish();
+  assert.deepEqual(legacy, []);
+});

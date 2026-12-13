@@ -29,6 +29,12 @@ export function traceFirstText(task, id, at) {
   if (row?.status === "running") row.firstTextAt ??= at;
 }
 
+export function traceResponseCount(task, id, count) {
+  if (!Number.isSafeInteger(count) || count <= 0) return;
+  const row = task.trace?.find(entry => entry.id === id && entry.kind === "model");
+  if (row?.status === "running" && count > (row.responseCount || 0)) row.responseCount = count;
+}
+
 export function traceTaskChange(task, previous, revoked = false) {
   const oldEpoch = previous?.epoch;
   if (previous && previous.status === task.status && oldEpoch === task.epoch) {
@@ -147,6 +153,8 @@ export function publicTrace(task, { visibleDocs, approvedWrites, actor, provider
       if (typeof row[key] === "string") event[key] = row[key];
     if (visibleDocs.has(row.docId)) event.docId = row.docId;
     if (safeDate(row.firstTextAt)) event.firstTextAt = row.firstTextAt;
+    if (kind === "model" && safeCount(row.responseCount) && row.responseCount !== 0)
+      event.responseCount = row.responseCount;
     // A model event can reference the canonical measured attempt. It never creates a second meter.
     const usage = row.metered ? measurements.get(epoch) : null;
     if (safeModel(usage?.requestedModel)) event.requestedModel = usage.requestedModel;
