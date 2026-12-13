@@ -6,7 +6,6 @@ import { fileURLToPath } from "node:url";
 import { _electron } from "playwright-core";
 import { host } from "./network-fixture.mjs";
 import { workbenchWindow } from "./main-window.mjs";
-import { sourceHtmlFrame } from "./html-reader-test-fixture.mjs";
 
 const binary = process.env.MIRADESK_TEST_EXE && resolve(process.env.MIRADESK_TEST_EXE);
 const executablePath = binary || process.env.DAILY_TEST_SOURCE_ELECTRON;
@@ -34,10 +33,7 @@ try {
     env: { ...process.env, DAILY_WORKBENCH_DATA: h.folder, DAILY_WORKBENCH_PORT: new URL(h.base).port },
   });
   page = await workbenchWindow(app, h.base);
-  if (!binary) await sourceHtmlFrame(page, h.base);
   page.setDefaultTimeout(9000);
-  if (!binary) await page.route("**/html-reader-selection.js", route =>
-    route.fulfill({ path: join(cwd, "public/html-reader-selection.js"), contentType: "text/javascript" }));
   await page.setViewportSize({ width: 1450, height: 900 });
   await page.locator('#rail [data-id="chat"]').click();
   const draft = page.locator("#draft");

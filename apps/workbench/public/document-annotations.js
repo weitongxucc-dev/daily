@@ -96,6 +96,7 @@ export function mountDocumentAnnotations({ panel, target, liveDoc, task, bots, c
   let pending, draft = "", selection, last, error = "", busy = false;
   panel.classList.add("document-annotations");
   panel.setAttribute("aria-label", "文档批注");
+  panel.toggleAttribute("data-html-review", html);
 
   function related() {
     const doc = liveDoc();
@@ -227,6 +228,13 @@ export function mountDocumentAnnotations({ panel, target, liveDoc, task, bots, c
   function choose(range) {
     if (readOnly || busy || pending || related().outdated || (html && !range?.htmlAnchor)) return false;
     error = "";
+    if (html && selection && draft.trim()) {
+      error = "请先保存或取消正在编辑的意见，再圈选下一处。";
+      locate?.({ ...selection, target });
+      render();
+      panel.querySelector("textarea")?.focus();
+      return false;
+    }
     selection = { ...range, scope: range.scope || "selection" };
     render();
     panel.querySelector("textarea")?.focus();
@@ -318,7 +326,7 @@ export function mountDocumentAnnotations({ panel, target, liveDoc, task, bots, c
     }
     for (const row of current) panel.append(noteCard(row, data));
     if (!outdated && current.some((row) => !row.assignment)) {
-      if (!eligible.length) panel.append(element("p", "", "当前范围没有支持批注改稿的 Codex 或 Claude 助手。"));
+      if (!eligible.length) panel.append(element("p", "", "当前范围没有可处理批注的助手。"));
       else {
         const prepare = button("核对收件人与引文", () => {
           pending = { assignments: currentAssignments(), teamRevision: team?.revision ?? null };

@@ -38,7 +38,7 @@ function textBoxes(entry, doc, win, clampToScroll = true) {
   const clip = [];
   for (let element = entry.node.parentElement; element; element = element.parentElement) {
     const style = win.getComputedStyle(element);
-    if (element.hidden || style.visibility !== "visible" || style.opacity === "0" || style.display === "none") return [];
+    if (element.hasAttribute("data-daily-html-suppressed") || element.hidden || style.visibility !== "visible" || style.opacity === "0" || style.display === "none") return [];
     if (!clampToScroll || element === doc.body || element === doc.documentElement) continue;
     const clipX = /^(auto|scroll|hidden|clip)$/.test(style.overflowX);
     const clipY = /^(auto|scroll|hidden|clip)$/.test(style.overflowY);
@@ -75,7 +75,7 @@ function partsMatch(first, second) {
 
 function fillFrame(doc, source) {
   const full = /^\s*<!doctype\s+html\s*>\s*<html\b((?:[^>"']|"[^"]*"|'[^']*')*)>([\s\S]*)<\/html>\s*$/i.exec(source);
-  if (!full) return false;
+  if (!full || full[1].includes("data-daily-html-unavailable")) return false;
   const attrs = doc.createElement("template");
   attrs.innerHTML = "<span" + full[1] + "></span>";
   const html = doc.documentElement;

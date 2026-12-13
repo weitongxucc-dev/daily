@@ -57,3 +57,39 @@
 .annotation-change button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 .document-annotations[aria-busy="true"] { opacity: .7; pointer-events: none; }
 .annotation-error { color: var(--red, #a32929); }
+
+/* Keep enough of the page in view to mark the next element. */
+#readerDock .document-annotations[data-html-review] {
+  font-size: 13px;
+  max-block-size: min(38dvh, 370px);
+  gap: 8px;
+  padding: 10px;
+  margin-block: 6px;
+  scrollbar-gutter: stable;
+}
+[data-html-review] .annotation-card { gap: 6px; padding: 9px 10px; }
+[data-html-review] .annotation-recipient {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+}
+[data-html-review] .annotation-recipient select {
+  width: min(100%, 13rem);
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 8px;
+}
+[data-html-review] .annotation-recipient input[type="checkbox"] {
+  margin: 0;
+  width: 15px;
+  height: 15px;
+  accent-color: var(--accent);
+}
+[data-html-review] .annotation-change del, [data-html-review] .annotation-change ins {
+  padding: 3px 6px;
+  border-radius: 4px;
+}

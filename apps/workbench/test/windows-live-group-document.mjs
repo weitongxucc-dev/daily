@@ -75,7 +75,16 @@ const preview = () => dock().locator("#documentPreview");
 const dialog = () => page.locator("#dialog");
 const card = (note) => notes().getByRole("article").filter({ hasText: note });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const snapshot = async () => (await (await fetch(base + "/api/state")).json()).spaces[0];
+async function snapshot() {
+  // Polling is read-only. Never replay a command or a provider request.
+  const get = () => fetch(base + "/api/state", { headers: { connection: "close" } });
+  const response = await get().catch(error => {
+    if (error.cause?.code !== "ECONNRESET" || child.exitCode !== null) throw error;
+    return get();
+  });
+  assert.equal(response.status, 200);
+  return (await response.json()).spaces[0];
+}
 const outbound = (op) => page.waitForRequest((request) => request.url().endsWith("/api/command") &&
   request.postDataJSON()?.op === op);
 async function command(op, params) {
@@ -85,7 +94,16 @@ async function command(op, params) {
   return (await response.json()).id;
 }
 async function shot(name) {
-  if (shots && page && !page.isClosed()) await page.screenshot({ path: join(shots, name + ".png"), animations: "disabled" });
+  if (!shots || !page || page.isClosed()) return;
+  const path = join(shots, name + ".png");
+  try {
+    await page.screenshot({ path, animations: "disabled", timeout: 12000 });
+  } catch (err) {
+    if (err.name !== "TimeoutError") throw err;
+    // An occluded Windows renderer may not deliver a compositor frame.
+    await page.bringToFront();
+    await page.screenshot({ path, animations: "disabled", timeout: 20000 });
+  }
 }
 async function boot() {
   const socket = net.createServer();
@@ -231,7 +249,7 @@ try {
   // Setup creates only the group's empty origin. Actual model selection and dispatch below are UI actions.
   const origin = await command("message.post", { channel: group, text: groupText });
   app = await _electron.launch({ cwd, executablePath: binary, env,
-    args: ["--disable-gpu", "--user-data-dir=" + join(root, "desktop")] });
+    args: ["--disable-gpu", "--disable-backgrounding-occluded-windows", "--user-data-dir=" + join(root, "desktop")] });
   page = await workbenchWindow(app, base);
   page.setDefaultTimeout(mode === "deepseek" ? 90000 : 15000);
   await page.setViewportSize({ width: 1560, height: 980 });
@@ -319,9 +337,14 @@ try {
       await ended;
       await boot();
       app = await _electron.launch({ cwd, executablePath: binary, env,
-        args: ["--disable-gpu", "--user-data-dir=" + join(root, "desktop")] });
+        args: ["--disable-gpu", "--disable-backgrounding-occluded-windows", "--user-data-dir=" + join(root, "desktop")] });
       page = await workbenchWindow(app, base);
       await page.locator("#rail").waitFor();
+      await until(async () => app.windows().some(win => win.url() === base + "/island.html"), Boolean);
+      await app.windows().find(win => win.url() === base + "/island.html").waitForLoadState("load");
+      await page.locator('#side [data-id="' + group + '"]').first().click();
+      await page.locator("#msg-" + origin).waitFor();
+      await shot("08-restarted");
     };
     const reviewed = await html.reviewHtml({ page, source, button, dock, notes, card, shot, snapshot,
       writer, researcher, usage, restart });

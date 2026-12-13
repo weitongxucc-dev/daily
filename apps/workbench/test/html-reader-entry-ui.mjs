@@ -6,13 +6,11 @@ import { fileURLToPath } from "node:url";
 import { _electron } from "playwright-core";
 import { host, until } from "./network-fixture.mjs";
 import { workbenchWindow } from "./main-window.mjs";
-import { sourceHtmlFrame } from "./html-reader-test-fixture.mjs";
 
 const binary = process.env.MIRADESK_TEST_EXE && resolve(process.env.MIRADESK_TEST_EXE);
 const executablePath = binary || process.env.DAILY_TEST_SOURCE_ELECTRON;
 assert.ok(executablePath, "请指定 MIRADESK_TEST_EXE 或 DAILY_TEST_SOURCE_ELECTRON");
 const cwd = fileURLToPath(new URL("../", import.meta.url));
-const sourcePreview = process.env.DAILY_TEST_HTML_PREVIEW || join(cwd, "public/html-preview.js");
 const shots = process.env.DAILY_HTML_SELECTION_SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
 
@@ -45,13 +43,7 @@ try {
     env: { ...process.env, DAILY_WORKBENCH_DATA: h.folder, DAILY_WORKBENCH_PORT: new URL(h.base).port },
   });
   page = await workbenchWindow(app, h.base);
-  if (!binary) await sourceHtmlFrame(page, h.base);
   page.setDefaultTimeout(10000);
-  if (!binary) {
-    await page.route("**/html-preview.js", route => route.fulfill({ path: sourcePreview, contentType: "text/javascript" }));
-    await page.route("**/html-reader-selection.js", route =>
-      route.fulfill({ path: join(cwd, "public/html-reader-selection.js"), contentType: "text/javascript" }));
-  }
   await page.setViewportSize({ width: 1450, height: 900 });
   await page.locator('#rail [data-id="chat"]').click();
   const room = id => page.locator('#side [data-id="' + id + '"]').first().click();

@@ -82,6 +82,8 @@ export async function reviewHtml({page, source, button, dock, notes, card, shot,
   assert.ok(rows[1].quote.includes(second) && !rows[1].quote.includes(memo));
   for(const [i,bot] of [writer,researcher].entries())
     await card(instructions[i]).getByLabel("收件助手").selectOption(bot.id);
+  for (const note of instructions.slice(0,2)) await card(note).getByRole("checkbox").check();
+  assert.equal(await card(withheld).getByRole("checkbox").isChecked(),false);
   await button(notes(),"核对收件人与引文").click();
   assert.ok(!(await notes().textContent()).includes(withheld));
   await button(notes(),"返回批注").click();
@@ -91,7 +93,10 @@ export async function reviewHtml({page, source, button, dock, notes, card, shot,
   await button(notes(),"确认分发").click();
   for (const [i,action] of ["接受","拒绝"].entries()) {
     const change = card(instructions[i]).locator(".annotation-change");
-    await change.waitFor({timeout:90000});
+    const item = card(instructions[i]);
+    await item.getByText(/^(已提修改|需确认|未改|未收到反馈)$/).first().waitFor({timeout:90000});
+    assert.equal(await item.locator(".annotation-status").innerText(),"已提修改");
+    await change.waitFor({timeout:5000});
     assert.equal(await change.locator("del").innerText(),[first,second][i]);
     assert.equal(await change.locator("ins").innerText(),[firstAfter,secondAfter][i]);
     await button(change,action).click();

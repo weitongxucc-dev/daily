@@ -30,7 +30,9 @@ const originalInstructions = "你负责用已经提供的附件文字核对事�
 function teamInstruction(task) {
   if (!task.teamOrigin) return "";
   return task.teamStep === "summary"
-    ? "你现在是汇总人。按原需求整合两方或多方交稿，保留核实意见和未决项。要求生成 Markdown 文件时，返回一个包含 delivery 和 files 的 JSON 交付对象，每份文件给出 path 和完整 text。"
+    ? "你现在是汇总人。最终交付物以群内用户的原需求为准。整合各助手交稿，保留核实意见和未决项。" +
+      "如用户明确要求生成文件，请直接交付所要求的格式、路径和内容。只返回一个含 delivery 和 files 的 JSON 对象，文件含 path 和完整 text，primaryFile 是主稿完整相对路径。" +
+      "例如要求 HTML 成稿时，交付完整 HTML 与所需的 CSS 等配套文件，保留指定模板和相对引用。贡献、分歧和待决项放在 delivery 中，不要另写 Markdown 汇总替代成稿。"
     : (task.teamDelivery
       ? "你是本次交稿人。按原需求交稿，缺依据的判断继续标为待确认。需要可下载文档时按上述 delivery、files 和 primaryFile 格式交稿。"
       : "你现在只负责所分配的一步。以自己的意见和依据回复，保留分歧和缺失材料。除非本步骤明确要求文件，请直接用普通正文回答。") +
