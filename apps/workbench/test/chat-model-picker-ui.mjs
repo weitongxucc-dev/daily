@@ -77,7 +77,9 @@ const popup = () => page.getByRole("dialog", { name: "模型选择" });
 const main = () => page.locator("#main");
 const dialog = () => page.locator("#dialog");
 const draft = () => page.locator("#draft");
-const shot = (name, target = page) => shots && target.screenshot({ path: join(shots, name + ".png"), animations: "disabled" });
+const shot = async (name, target = page) => {
+  if (shots) await target.screenshot({ path: join(shots, name + ".png"), animations: "disabled" });
+};
 async function start() {
   host = spawn(process.execPath, ["test/chat-model-host-fixture.mjs", join(dirname(binary), "resources/app/host.mjs")],
     { cwd, env, windowsHide: true, stdio: ["ignore", "ignore", "pipe"] });
