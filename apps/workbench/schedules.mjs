@@ -63,8 +63,9 @@ export function previewSchedule(space, p, models, time = Date.now()) {
   const model = selection?.modelId || config.model || "引擎默认模型";
   const source = catalog?.name || selection?.providerId || config.engine;
   const authConfig = digest(config);
+  const prior = space.schedules.find(row => row.id === p.id);
   const review = digest([space.id, p.id || "", actorId, p.providerDevice || null, room.id, assistant.id,
-    plan, prompt, maxRuns, authConfig]);
+    plan, prompt, maxRuns, authConfig, prior?.authorization?.id, prior?.revoked, prior?.paused, prior?.blocked]);
   return { ...plan, review, maxRuns, authConfig, assistant: assistant.name, destination: room.name,
     scope: room.assistantId ? "本人私信" : room.team ? "仅群聊成员" : "空间频道",
     model, source, effort: selection?.effort || config.effort };

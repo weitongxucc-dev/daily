@@ -68,7 +68,8 @@ try {
   await page.getByLabel("执行助手").selectOption({ label: "资料归档员" });
   await page.getByLabel("触发方式").selectOption("cron");
   await page.locator('input[name="cron"]').fill("15 8 * * 1-5");
-  await btn("保存").click();
+  await btn("核对执行计划").click();
+  await btn("确认授权").click();
   await page
     .locator("#main .dp-job")
     .filter({ hasText: "汇总已审材料" })
@@ -96,7 +97,7 @@ try {
   await page.locator("#main .version").filter({ hasText: "第 2 稿" }).waitFor();
   await page.locator('#rail [data-id="automation"]').click();
   await btn("运行记录 (1)").click();
-  await page.getByText("手动触发", { exact: true }).waitFor();
+  await page.getByText(/手动触发 ·/).waitFor();
   await btn("关闭").click();
   await page.locator('#rail [data-id="docs"]').click();
   const chooser = page.waitForEvent("filechooser");
