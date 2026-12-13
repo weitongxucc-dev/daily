@@ -31,6 +31,11 @@ export async function verifyOffice({ folder, page, writer, snapshot, pick, usage
   await page.locator('#rail [data-id="chat"]').click();
   await page.locator('#side [data-id="' + room.id + '"]').first().click();
   await pick(page.locator("#messageModelPicker"));
+  const controls = page.locator("#messageModelPicker");
+  for (const key of ["engine", "model", "effort"]) {
+    const button = controls.locator(".model-picker-" + key);
+    assert.ok(await button.isVisible() && (await button.innerText()).trim());
+  }
   const dialog = page.locator("#dialog");
   await chat.locator('[data-act="attach"]').click();
   for (const [name] of files) await dialog.getByLabel(name, { exact: true }).check();
@@ -48,14 +53,25 @@ export async function verifyOffice({ folder, page, writer, snapshot, pick, usage
     assert.ok(!["failed", "canceled", "budget"].includes(t?.status), "原件任务状态 " + t?.status);
     if (t?.usage?.length && t.status !== "running") {
       assert.equal(t.inputs.length, 3);
+      assert.equal(t.usage.length, 1);
       assert.equal(state.items.length, initial.items.length);
       await page.waitForFunction(facts => facts.every(f => document.querySelector("#main .timeline")?.innerText.replace(/\s/g, "").includes(f)), files.map(f => f[2]), { timeout: 8000 });
       const answer = (await chat.locator(".timeline").innerText()).replace(/\s/g, "");
       for (const [, , fact] of files) assert.ok(answer.includes(fact));
       assert.doesNotMatch(answer, /备注不参与|本轮交付|查看工作会话/);
       assert.ok(!await dock.isVisible(), "纯文字通知不能抢开右栏");
+      const metrics = await page.evaluate(() => {
+        const read = sel => {
+          const css = getComputedStyle(document.querySelector(sel));
+          return [css.fontSize, css.lineHeight, css.fontWeight];
+        };
+        return [read("#draft"), read("#main .panehead h1"), read("#main .timeline .byline time"),
+          read("#main .timeline .bubble .markdownPreview")];
+      });
+      assert.deepEqual(metrics.map(m => m.slice(0, 2)), [["13px","21px"],["16px","22px"],["12px","18px"],["13px","21px"]]);
+      assert.equal(metrics.at(-1)[2], "400");
       await shot("office-result");
-      console.log(JSON.stringify({ office: files.map(f => f[1]), task: t.id, receipt: usage(t), items: state.items.length }));
+      console.log(JSON.stringify({ office: files.map(f => f[1]), task: t.id, receipt: usage(t), metrics, items: state.items.length }));
       return;
     }
     await new Promise(resolve => setTimeout(resolve, 250));

@@ -104,7 +104,7 @@ export function attachmentReadings(space, task) {
 // supply a file path, a quote or an original-file URL.
 export function usesOriginalEvidence(task) {
   return Boolean(task.chatAttachments && (task.revokedInputs?.length ||
-    (!task.fde && task.inputs.some(input => input.pendingAudio || ["audio", "sheet"].includes(input.original?.kind)))));
+    (!task.fde && task.inputs.some(input => input.pendingAudio || (input.sha && /\.(docx|pptx)$/i.test(input.title)) || ["audio", "sheet"].includes(input.original?.kind)))));
 }
 
 // Detect a provider action envelope in prose without interpreting Markdown
