@@ -36,7 +36,7 @@ export function readerVersion(doc, final = doc.libraryFinal?.revision) {
 // Consumers share the selected-file target. Read live permissions again before using a retained target.
 export function openFileReader(doc, {
   show, meta, controls, space, actor, fileIndex, finalRevision, canEdit, canQuote,
-  canComment, onComment, onTarget, currentTarget, attachWriting, toast, exportSpace,
+  canComment, onComment, onTarget, currentTarget, attachWriting, toast, exportSpace, verifyExportSpace, startExport,
 }) {
   const files = doc.files || [];
   const primary = files.length ? files.indexOf(primaryDocumentFile(doc)) : -1;
@@ -216,7 +216,7 @@ export function openFileReader(doc, {
       if (lifetime.aborted || !currentTarget(active)) return;
       if (exportPanel?.panel.isConnected) return;
       exportPanel = mountPinnedExport({ button: exportButton, anchor: preview, opened: active,
-        space: exportSpace, stillOpen: () => !lifetime.aborted && !!currentTarget(active), onStatus: toast });
+        space: exportSpace, verifySpace: verifyExportSpace, stillOpen: () => !lifetime.aborted && !!currentTarget(active), onStatus: toast });
     } catch {
       if (!lifetime.aborted) toast("导出工具暂不可用。");
     }
@@ -359,6 +359,7 @@ export function openFileReader(doc, {
     display(next);
   });
   display(start);
+  if (startExport && exportButton && !exportButton.hidden) exportButton.click();
   return { updateMetadata };
 }
 

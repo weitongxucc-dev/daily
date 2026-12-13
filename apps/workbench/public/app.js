@@ -2053,7 +2053,7 @@ function openReaderDraft(target) {
   });
 }
 function openDoc(id, options = "") {
-  const { recordingTask = "", fileIndex, automatic = false } = typeof options === "string" ? { recordingTask: options } : options;
+  const { recordingTask = "", fileIndex, automatic = false, startExport = false } = typeof options === "string" ? { recordingTask: options } : options;
   const d = doc(id);
   if (!d || d.deletedAt) return toast("资料不存在");
   if (recordingTask && findTask(recordingTask)?.revokedInputs?.includes(id)) return toast("本会话已撤回录音授权");
@@ -2163,10 +2163,19 @@ function openDoc(id, options = "") {
   const editableReader = d.files?.length || d.task || /\.(?:md|markdown|mdown)$/i.test(d.title);
   const canEdit = Boolean(editableReader && state.actorRole !== "viewer");
   const view = openFileReader(d, {
-      show, meta, controls, fileIndex, canEdit, space: S().id, actor: messageReader(), toast,
+      show, meta, controls, fileIndex, canEdit, space: S().id, actor: messageReader(), toast, startExport,
       finalRevision: readerFinalVersion(d),
       currentTarget: currentReaderTarget,
       exportSpace: () => state.localClient || online ? S() : null,
+      verifyExportSpace: async () => {
+        if (state.localClient) return S();
+        const space = S().id, actor = state.actorId, role = state.actorRole;
+        const response = await fetch("/api/state", { cache: "no-store" });
+        if (!response.ok) return null;
+        const latest = await response.json();
+        return latest.actorId === actor && latest.actorRole === role
+          ? latest.spaces.find(row => row.id === space) : null;
+      },
       canComment: (_target, writing) => Boolean(writing?.onComment),
       onComment: target => reading.writing?.onComment(target),
       onTarget: target => {
