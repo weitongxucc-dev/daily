@@ -7,6 +7,7 @@ import { teamCommand } from "./team-runs.mjs";
 import { chatPlan, lookupSources, progressBody } from "./chat-dispatch.mjs";
 import { conversationIntent } from "./turn-outcome.mjs";
 import { markdownExport } from "./chat-markdown.mjs";
+import { maxWebSources, mergeWebSources, webSource } from "./public/web-source.js";
 import { taskTools } from "./toolbox.mjs";
 import { allowedFieldActions, effectiveFieldActions, fieldPermissions, profileFields, recordProfileChange } from "./public/assistant-profile.js";
 import { catalogRoles, installedRole } from "./public/market-catalog.js";
@@ -486,9 +487,21 @@ export function runCommand(state, op, p, requireExecution, models) {
     const actor = p.actorId || "owner";
     const audience = destinationOwner(s, room.id, actor);
     const reply = p.reply ? find(room.messages, p.reply) : null;
-    check(!reply?.withdrawn, "原消息已经撤回");
+    check(!reply?.withdrawn && !reply?.deleted, "原消息已经撤回");
     check(!reply?.privateOwner || reply.privateOwner === audience, "原消息不可用");
     const docs = [...new Set(p.docs || [])].map((key) => find(s.docs, key));
+    if (p.webSources !== undefined) {
+      check(Array.isArray(p.webSources) && p.webSources.length > 0 && p.webSources.length <= maxWebSources,
+        "请选择 1 到 4 份网页引用资料");
+      const sources = p.webSources.map(value => webSource(value));
+      check(sources.every(Boolean), "网页引用资料无效，请重新取材");
+      const body = p.text == null || (typeof p.text === "string" && !p.text.trim()) ? "分享网页引用资料" : p.text;
+      string(body, "消息");
+      // Quoted webpage data is a message snapshot. It is never interpreted by chatPlan.
+      return message(room, body, p.actorName || "我", { authorId: actor, docs: docs.map(doc => doc.id),
+        ...(reply && { reply: reply.id }), webSources: mergeWebSources([], sources).map(source => ({ ...source, id: id() })),
+      }).id;
+    }
     const text = string(p.text || (docs.length ? "整理所附资料" : ""), "消息");
     const { actions, clarify, missingProgress, exportMissing } = chatPlan(s, room, reply, text, docs.length > 0, actor);
     for (const action of actions) {

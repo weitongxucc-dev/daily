@@ -7,6 +7,7 @@ import { documentTarget } from "./document-target.js";
 import { messageTools } from "./message-tools.js";
 import { plainReceipt } from "./messages.js";
 import { chatActivity } from "./chat-activity.js";
+import { webSourceUI } from "./web-source-ui.js";
 import { refreshTraceWaits, traceKey, traceSelection } from "./chat-trace.js";
 import { captureReading, restoreReading, returnToLatest, paintLiveReplies } from "./chat-scroll.js";
 import { createChatModelPicker, modelDisplay, modelPickerScope, modelReceipt } from "./chat-model-picker.js";
@@ -256,6 +257,41 @@ function avatar(name, color = "") {
     '<span class="avatar ' + color + '">' + esc([...name][0] || "M") + "</span>"
   );
 }
+function webRoomDraft(channel, reply = replyId) {
+  return { channel: channel.id, reply };
+}
+function webThreadDraft(channel, thread, quoted = drafts.get("thread-target:" + thread)) {
+  return { channel: channel.id, thread, reply: quoted || thread };
+}
+function activeWebDraft(requestedThread) {
+  if (!state?.localClient || state.actorRole === "viewer" || !online || tab !== "chat" ||
+      messageView().page !== "room" || task()) return null;
+  const channel = room(), opened = messageView().thread;
+  if (!channel || (requestedThread != null && (typeof requestedThread !== "string" || !requestedThread ||
+      (opened && requestedThread !== opened)))) return null;
+  const thread = requestedThread ?? opened;
+  const root = thread && channel.messages.find(row => row.id === thread && !row.withdrawn && !row.deleted);
+  if (thread && (!root || roomThreads(channel).rootOf.get(thread) !== thread)) return null;
+  const scope = thread ? webThreadDraft(channel, thread) : webRoomDraft(channel);
+  if (scope.reply && !channel.messages.some(row => row.id === scope.reply && !row.withdrawn && !row.deleted)) return null;
+  return { ...scope, requestedThread, input: thread ? "threadReply" : "draft",
+    key: JSON.stringify([S().id, messageReader(), state.actorRole, scope.channel, scope.thread, scope.reply]),
+    label: thread ? channel.name + " · 话题 · " + root.body.slice(0, 60) : channel.name + " · 消息草稿" };
+}
+const webSources = webSourceUI({
+  activeDraft: activeWebDraft, draftStore: () => workspaceViews.forCurrent(),
+  currentMessage: id => online && state?.localClient && room()?.messages.find(row => row.id === id),
+  restoreDraft(context) {
+    if (context.thread) {
+      messageView().thread = context.thread;
+      showInspect = true;
+      if (innerWidth <= 1100) document.body.classList.add("inspectopen");
+    }
+    render();
+  },
+  render, toast, esc, button,
+});
+
 function toast(message) {
   $("#toast").textContent = message;
   $("#toast").classList.add("visible");
@@ -279,6 +315,7 @@ async function load({ allowDelivery = true } = {}) {
   ) {
     if (state && !state.localClient) chatModels.clear([messageReader(), sid]);
     publishTraceSpace(null);
+    webSources.cancel();
     location.replace("/pair");
     throw new Error("设备授权已结束");
   }
@@ -764,7 +801,7 @@ function message(m, previous, topics) {
       ' 条消息</summary>' + m.bundle.ids.map((key, index) =>
         button("定位原消息 " + (index + 1), "mail.found", m.bundle.channel + ":" + key)
       ).join("") + '</details>' : "") +
-    renderChatResult(m, delivery) +
+    renderChatResult(m, delivery) + webSources.snapshot(m, "main", state.localClient) +
     polls.card(m) +
     bridges.card(m) +
     (m.docs || [])
@@ -927,6 +964,7 @@ function chatView() {
         ib("close", "移除引用", "unattach") +
         "</div>"
       : "") +
+    webSources.chips(webRoomDraft(r)) +
     '<textarea id="draft" aria-label="消息或任务要求" rows="2" placeholder="' +
     (a
       ? (returnChannel || !visibleMessages.length
@@ -934,7 +972,7 @@ function chatView() {
         : "给" + esc(a.name) + "发消息…")
       : r.team ? "写下需求，点「安排分工」。只发群消息按 Enter…" : "给频道发消息，或 @ 一位助手提问…") +
     '">' +
-    esc(drafts.get(r.id) || "") +
+    '\n' + esc(drafts.get(r.id) || "") +
     '</textarea><div id="draftMentions" class="checks" aria-label="提及助手" hidden></div><div class="composefoot">' +
     ib("smile", "表情", "emoji-pick") +
     ib("image", "图片或视频", "mailUpload") +
@@ -1620,6 +1658,7 @@ const library = createLibrary({
 const reviewDock = createReview({ modal, toast, openDoc, getSpace: S });
 function render() {
   if (!state) return;
+  webSources.contextChanged();
   render.rememberScroll?.();
 
   const active = document.activeElement,
@@ -1748,6 +1787,7 @@ function render() {
     restoreReading(threadPane, sameThread ? priorThreadView :
       Number.isFinite(storedTop) ? { top: storedTop } : null, true);
   }
+  webSources.mountReview();
   const rememberScroll = () => {
     if (shell.hidden) return;
     if (next?.isConnected) viewStorage.set(scrollKey,
@@ -2284,6 +2324,7 @@ function suggestMentions(box) {
   choices.hidden = !matches.length;
 }
 function resetSpaceContext() {
+  webSources.cancel();
   roomId = "";
   tid = "";
   docId = "";
@@ -2321,6 +2362,16 @@ const spaceSwitcher = createSpaceSwitcher({
 });
 
 async function act(name, id) {
+  if (name === "webSource.reopen") {
+    await load({ allowDelivery: false });
+    return webSources.reopen(id);
+  }
+  if (name === "webSource.remove") {
+    const [place, index] = id.split(":");
+    const thread = messageView().thread;
+    const scope = place === "thread" ? thread && webThreadDraft(room(), thread) : webRoomDraft(room());
+    return webSources.remove(scope, Number(index));
+  }
   if (name === "chat.latest") return returnToLatest(id === "thread" ? $(".threadpane") : $("#main .scrollarea"));
   if (name === "chat.export-choice") {
     const [question, index] = id.split(":");
@@ -3747,6 +3798,7 @@ function renderThreadDock() {
   const draftKey = "thread:" + key;
   const targetKey = "thread-target:" + key;
   const target = drafts.get(targetKey);
+  const webDraft = webThreadDraft(r, key, target);
   const quote = rows.find(m => m.id === target && !m.withdrawn && !m.deleted);
   const dock = $("#inspect");
   dock.innerHTML =
@@ -3765,7 +3817,7 @@ function renderThreadDock() {
         toolsUI.actions(m,true) +
         (m.reply && m.reply !== key && rows.some(x => x.id === m.reply && !x.withdrawn && !x.deleted)
           ? button(icon("reply") + esc(visibleMessageBody(rows.find(x => x.id === m.reply)).slice(0,68)), "jump", m.reply, "quote") : "") +
-        renderChatResult(m,delivery,"thread") + toolsUI.chips(m) +
+        renderChatResult(m,delivery,"thread") + webSources.snapshot(m, "thread", state.localClient) + toolsUI.chips(m) +
         (m.docs || []).map(id => button(esc(doc(id)?.title || "资料"), "doc", id)).join("") +
         assignedTo(m).map(t => activityUI.current(t,"thread")).join("") +
         (m.teamRun || m.teamSummary ? teamActions.card(r,m,"thread") : "") +
@@ -3774,30 +3826,39 @@ function renderThreadDock() {
     '</div>' + latest("thread") + '<form id="threadForm">' +
     (target ? '<div class="contextchip">' + (quote ? '回复 ' + esc(quote.author + " · " + visibleMessageBody(quote).slice(0,45)) :
       "引用的消息已不可用，请取消引用") + ib("close", "取消引用", "thread.unquote") + "</div>" : "") +
-    '<label>回复话题<textarea id="threadReply" rows="2" required>' +
-    esc(drafts.get(draftKey) || "") +
+    webSources.chips(webDraft) +
+    '<label>回复话题<textarea id="threadReply" rows="2">' +
+    '\n' + esc(drafts.get(draftKey) || "") +
     '</textarea></label><div id="threadReplyMentions" class="checks" aria-label="提及助手" hidden></div><span id="threadModelPicker"></span><button class="btn primary">回复</button></form>';
+  webSources.mountReview();
   const threadModel = modelContext(r, key);
   if (threadModel) chatModels.mount($("#threadModelPicker"), { ...threadModel, compact: true });
   const el = $("#threadReply");
   const currentDrafts = workspaceViews.forCurrent();
+  const sendKey = JSON.stringify([sid, messageReader(), r.id, key]);
   el.oninput = () => drafts.set(draftKey, el.value);
   $("#threadForm").onsubmit = async (e) => {
     e.preventDefault();
-    const value = el.value.trim();
-    if (!value || el.disabled) return;
+    const raw = el.value, value = raw.trim();
+    const sources = webSources.read(webDraft, currentDrafts);
+    if ((!value && !sources.length) || el.disabled || sending.has(sendKey)) return;
+    sending.add(sendKey);
+    webSources.sending(webDraft);
     el.disabled = true;
     try {
       if (target && !quote) throw Error("引用的消息已不可用，请取消引用");
-      await cmd("message.post", { channel: r.id, reply: target || key, text: value,
-        ...chatModels.payload(modelContext(r, key), undefined, !r.assistantId) });
-      currentDrafts.delete(targetKey);
-      if (currentDrafts.get(draftKey)?.trim() === value) currentDrafts.delete(draftKey);
+      await cmd("message.post", { channel: r.id, reply: target || key, text: sources.length ? raw : value,
+        ...(sources.length ? { webSources: sources } : chatModels.payload(modelContext(r, key), undefined, !r.assistantId)) });
+      webSources.sent(webDraft, sources, currentDrafts);
+      if (currentDrafts.get(targetKey) === target) currentDrafts.delete(targetKey);
+      if (currentDrafts.get(draftKey) === raw) currentDrafts.delete(draftKey);
       render();
       $("#threadReply")?.focus();
     } catch (err) {
       toast(err.message);
       el.disabled = false;
+    } finally {
+      sending.delete(sendKey);
     }
   };
 }
@@ -4169,11 +4230,14 @@ document.addEventListener("submit", async (e) => {
     inputDocs = selectedDocs(key),
     sendKey = t ? sid + ":session:" + t.id : key,
     raw = (t ? $("#note") : $("#draft"))?.value,
-    text = raw?.trim();
+    text = raw?.trim(),
+    webDraft = !t && webRoomDraft(r),
+    sources = webSources.read(webDraft, currentDrafts);
   if (sending.has(sendKey)) return;
-  if (!text && (t || !inputDocs.length)) return;
+  if (!text && (t || (!inputDocs.length && !sources.length))) return;
   if (licenseUI.blocked() && t) return;
   sending.add(sendKey);
+  webSources.sending(webDraft);
   try {
     if (t) {
       const selection = t.diagnostic || t.teamOrigin ? {} : chatModels.payload(modelContext(
@@ -4192,17 +4256,19 @@ document.addEventListener("submit", async (e) => {
     } else {
       await cmd("message.post", {
         channel: r.id,
-        text: text || (r.assistantId ? "整理所附资料" : "分享资料"),
+        text: sources.length ? raw : text || (r.assistantId ? "整理所附资料" : "分享资料"),
         docs: inputDocs,
-        reply: replyId,
-        ...chatModels.payload(modelContext(r, replyId), undefined, !r.assistantId),
+        reply: webDraft.reply,
+        ...(sources.length ? { webSources: sources } :
+          chatModels.payload(modelContext(r, webDraft.reply), undefined, !r.assistantId)),
       });
+      webSources.sent(webDraft, sources, currentDrafts);
       if (currentDrafts.get(r.id) === raw) currentDrafts.delete(r.id);
       attachmentDrafts.set(
         key,
         selectedDocs(key).filter((id) => !inputDocs.includes(id)),
       );
-      if (attachmentKey() === key && !task()) replyId = "";
+      if (attachmentKey() === key && !task() && replyId === webDraft.reply) replyId = "";
     }
     render();
     const timeline = !t && attachmentKey() === key && $("#main .timeline");
@@ -4215,6 +4281,11 @@ document.addEventListener("submit", async (e) => {
 });
 document.addEventListener("keydown", (e) => {
   if (!state) return;
+  if (e.key === "Escape" && webSources.reviewing()) {
+    e.preventDefault();
+    webSources.cancel(true);
+    return;
+  }
   if (task() && !$("#dialog").open && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey &&
       ["f", "t"].includes(e.key.toLowerCase())) {
     e.preventDefault();
@@ -4576,6 +4647,7 @@ stream.onmessage = (e) => {
   else render();
 };
 stream.onerror = () => {
+  webSources.cancel();
   online = false;
   disconnected = true;
   if (state && !state.localClient) {
