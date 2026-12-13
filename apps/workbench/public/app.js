@@ -295,11 +295,12 @@ async function load() {
 }
 async function cmd(op, p = {}) {
   const requestId = crypto.randomUUID();
+  const body = JSON.stringify({ op, params: { space: sid, ...p }, requestId });
   const send = () =>
     fetch("/api/command", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ op, params: { space: sid, ...p }, requestId }),
+      body,
     });
   let res;
   try {
@@ -3948,26 +3949,28 @@ document.addEventListener("submit", async event => {
     answering.delete(key);
   }
 });
-let sending = false;
+const sending = new Set();
 document.addEventListener("submit", async (e) => {
   if (!["composer", "noteform"].includes(e.target.id)) return;
   e.preventDefault();
-  if (sending) return;
   const r = room(),
     t = task(),
     key = attachmentKey(),
     inputDocs = selectedDocs(key),
-    text = (t ? $("#note") : $("#draft"))?.value.trim();
+    sendKey = t ? sid + ":session:" + t.id : key,
+    raw = (t ? $("#note") : $("#draft"))?.value,
+    text = raw?.trim();
+  if (sending.has(sendKey)) return;
   if (!text && (t || !inputDocs.length)) return;
   if (licenseUI.blocked() && t) return;
-  sending = true;
+  sending.add(sendKey);
   try {
     if (t) {
       const selection = t.diagnostic || t.teamOrigin ? {} : chatModels.payload(modelContext(
         S().channels.find(channel => channel.id === t.channel), "", t));
       const op = turnModes.get(t.id) === "steer" && !selection.modelSelection ? "task.note" : "session.enqueue";
       await cmd(op, { id: t.id, text, ...selection });
-      drafts.delete(study.draftKey(t.id));
+      if (drafts.get(study.draftKey(t.id)) === raw) drafts.delete(study.draftKey(t.id));
     } else {
       await cmd("message.post", {
         channel: r.id,
@@ -3976,12 +3979,12 @@ document.addEventListener("submit", async (e) => {
         reply: replyId,
         ...chatModels.payload(modelContext(r, replyId), undefined, !r.assistantId),
       });
-      drafts.delete(r.id);
+      if (drafts.get(r.id) === raw) drafts.delete(r.id);
       attachmentDrafts.set(
         key,
         selectedDocs(key).filter((id) => !inputDocs.includes(id)),
       );
-      replyId = "";
+      if (attachmentKey() === key && !task()) replyId = "";
     }
     render();
     const timeline = !t && room()?.id === r.id && $("#main .timeline");
@@ -3989,7 +3992,7 @@ document.addEventListener("submit", async (e) => {
   } catch (err) {
     toast(err.message);
   } finally {
-    sending = false;
+    sending.delete(sendKey);
   }
 });
 document.addEventListener("keydown", (e) => {

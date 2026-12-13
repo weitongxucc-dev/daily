@@ -33,7 +33,7 @@ export function modelSelectionFixture(control, journal) {
     async execute({ space, task, actorId, selection, signal, measure }) {
       validate(space, actorId, selection);
       const call = { task: task.id, epoch: task.epoch, origin: task.origin, assistant: task.assistant, actorId,
-        ...reference(selection), phase: task.notes.at(-1) || task.prompt };
+        ...reference(selection), phase: task.teamOrigin ? task.prompt : task.notes.at(-1) || task.prompt };
       const record = (event) => appendFileSync(journal, JSON.stringify({ event, ...call }) + "\n");
       record("start");
       try {

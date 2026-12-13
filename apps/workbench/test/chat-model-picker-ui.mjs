@@ -156,8 +156,8 @@ try {
     await byName(popup(), "打开供应商设置").waitFor();
     await shot("01-no-model");
     await byName(popup(), "打开供应商设置").click();
-    await dialog().getByText("工作空间设置", { exact: true }).first().waitFor();
-    assert.equal(await dialog().locator("#settingsQuery").inputValue(), "模型供应商");
+    await dialog().getByRole("heading", { name: "模型供应商", exact: true }).waitFor();
+    await byName(dialog(), "新增供应商").waitFor();
     await page.keyboard.press("Escape");
 
     stage = "助手默认模型与键盘选择";

@@ -44,7 +44,7 @@ for (const modulePath of ["@anthropic-ai/claude-code/cli.js", "@openai/codex/bin
   const cli = join(root, "node_modules", modulePath);
   mkdirSync(dirname(cli), { recursive: true });
   writeFileSync(cli, "if(process.argv.includes('--version'))console.log('1.0.0 isolated');else{" +
-    "require('node:fs').appendFileSync(" + JSON.stringify(cliJournal) + ",'fallback\n');process.exitCode=1;}\n");
+    "require('node:fs').appendFileSync(" + JSON.stringify(cliJournal) + ",'fallback\\n');process.exitCode=1;}\n");
 }
 for (const key of Object.keys(process.env)) {
   if (/^(ANTHROPIC_|CLAUDE_(CODE_|CONFIG_)|CODEX_|OPENAI_|KIMI_|MOONSHOT_|DAILY_LIVE_DEEPSEEK_|DAILY_WORKBENCH_|MIRADESK_)/i.test(key) &&
@@ -63,7 +63,7 @@ const discarded = "W_DISCARD：撤回后不得执行。";
 const delayedGroup = "暂停供撤权验证。";
 const byText = (text) => page.locator("#main").getByText(text, { exact: true }).first();
 const shot = async (name) => {
-  if (shots && page && !page.isClosed()) await page.screenshot({ path: join(shots, name + ".png"), animations: "disabled" });
+  if (shots && page && !page.isClosed()) { await page.bringToFront(); await page.screenshot({ path: join(shots, name + ".png"), animations: "disabled", timeout: 30000 }); }
 };
 const taskBy = (key) => h.snapshot().then((space) => space.tasks.find((task) => task.id === key));
 const fromPrompt = (text) => h.snapshot().then((space) => space.tasks.find((task) => task.prompt === text));
@@ -116,8 +116,8 @@ async function send(channel, text, model, options) {
   await open(channel);
   await choose(page.locator("#messageModelPicker"), model, options);
   await page.locator("#draft").fill(text);
-  const request = outbound("message.send");
-  await button(page.locator("#main"), "发送").click();
+  const request = outbound("message.post");
+  await page.locator("#draft").press("Enter");
   assert.deepEqual((await request).postDataJSON().params.modelSelection, model);
 }
 
@@ -194,7 +194,7 @@ try {
   assert.equal(starts((row) => row.phase === blocked).length, 0);
   assert.equal(stopped.modelSelection.providerId, write.providerId);
   assert.equal((await h.snapshot()).modelCatalog.find((row) => row.providerId === write.providerId).available, false);
-  await assert.rejects(h.command("message.send", { channel: writerRoom, text: "停用后新发送", modelSelection: write }), /停用/);
+  await assert.rejects(h.command("message.post", { channel: writerRoom, text: "停用后新发送", modelSelection: write }), /停用/);
   configure({ disabled: [] });
 
   const group = await h.command("team.create", { name: "合成双助手选模", assistants: [writer.id, scholar.id], lead: writer.id, members: [] });
