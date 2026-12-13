@@ -58,7 +58,7 @@ try {
   await review.waitFor();
   assert.equal(await page.locator("#composer > [data-web-review]").count(), 1);
   assert.equal(await page.locator("dialog:modal").count(), 0);
-  await review.getByText("作为引用资料，仅保存到对话。", { exact: true }).waitFor();
+  await review.getByText("先加入草稿，发送前仍可移除。", { exact: true }).waitFor();
   await draft.fill(preserved + "核对时仍可编辑");
   await shot("review-near-composer");
   await button(review, "取消").click();
