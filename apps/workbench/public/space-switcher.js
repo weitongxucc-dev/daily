@@ -93,14 +93,16 @@ export function createSpaceSwitcher({ snapshot, current, connection, select, run
     summary.replaceChildren(...(currentRow ? [currentRow] : []));
 
     rows.replaceChildren();
+    const shown = new Set([current()]);
     if (!term) {
       const entries = recent.map(id => spaces.find(space => space.id === id))
         .filter(space => space && space.id !== current());
+      for (const entry of entries) shown.add(entry.id);
       if (entries.length) rows.append(element("p", "最近空间", "space-menu-label"),
         ...entries.map(row));
     }
     rows.append(element("p", "所有空间（" + spaces.length + "）", "space-menu-label"),
-      ...matches.map(row));
+      ...matches.filter(space => term || !shown.has(space.id)).map(row));
     if (!matches.length) rows.append(element("p", "没有匹配的空间", "space-menu-label"));
   }
   function open(trigger) {
