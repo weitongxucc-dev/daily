@@ -2382,6 +2382,8 @@ async function sourceRecordAction(name, key) {
   if (name === "sourceRecords.page") return webSources.showPage(message, source, Number(offset));
   const d = doc(source.doc);
   if (!d || d.deletedAt) return toast("原件已不可访问。");
+  if (source.kind === "library" && !d.task && (d.revision || 1) !== source.revision)
+    return library.history(d, source.revision);
   if (source.sha ? d.blob?.sha !== source.sha : (d.task ? d.version : d.revision || 1) !== source.revision)
     return toast("固定原版本已变化，可回看消息中的摘录。");
   if (offset === undefined) return openDoc(d.id);

@@ -99,6 +99,12 @@ try {
   assert.equal(await files.nth(1).getByText(/观察报告的正文/).count(), 0);
   await h.command("doc.edit", { id: library, title: "知识库观察手册.md", body: "只在新版出现。", expectedRevision: 1 });
   assert.doesNotMatch(JSON.stringify(record(await h.snapshot()).sourceRecords), /只在新版出现/);
+  await files.nth(3).getByRole("button", { name: "打开固定原件", exact: true }).click();
+  const history = page.locator("#libraryHistory");
+  await history.getByText("旧版观察手册第 20 行", { exact: false }).waitFor();
+  assert.equal(await history.locator('select[name="version"]').inputValue(), "1");
+  assert.equal(await history.getByText("只在新版出现。", { exact: true }).count(), 0);
+  if (shots) await page.screenshot({ path: join(shots, "fixed-library-version.png") });
   await app.close();
   app = undefined;
   await h.stop();
