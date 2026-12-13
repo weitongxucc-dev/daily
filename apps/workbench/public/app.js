@@ -725,6 +725,8 @@ async function showTrace(control) {
 }
 function renderChatResult(m, delivery, place = "main") {
   const id = place === "main" ? m.id : "thread-" + m.id;
+  if (m.runningObservation && !m.withdrawn && !m.deleted && !state.localClient)
+    return bubble({ ...m, id }) + '<p class="muted">运行地址仅宿主可访问。可在此回看已发送的验收观察。</p>';
   if (!delivery) {
     const related = m.turnState && !m.withdrawn && !m.deleted && findTask(m.relatedTask);
     if (related?.replyMessage === m.id && !m.answered && ["queued", "running", "waiting"].includes(related.status)) {

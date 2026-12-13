@@ -777,6 +777,7 @@ const assets = new Map([
     "chat-scroll.js",
     "web-read-task-ui.js",
     "running-preview-ui.js",
+    "running-preview.css",
     "pinned-export.js",
     "web-source-pane.js",
     "web-source-pane.css",
@@ -981,9 +982,9 @@ function applyHostCommand(currentActor, op, params, requestId, guard) {
       !Array.isArray(params),
     "命令格式无效",
   );
-  authorize(currentActor, op, params);
   if (op.startsWith("runningPreview.") && !currentActor.local)
     throw Object.assign(Error("运行服务仅在宿主电脑的 Daily 桌面预览。"), { httpStatus: 403 });
+  authorize(currentActor, op, params);
   if (["doc.transcribe", "doc.cancelTranscription"].includes(op) && !currentActor.local)
     throw Object.assign(Error("请在宿主电脑上启动本地转写"), { httpStatus: 403 });
   if (op === "item.inviteReviewer" && params.mcpBinding && !currentActor.local)

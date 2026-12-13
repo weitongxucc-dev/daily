@@ -28,6 +28,7 @@ test("only the declared loopback port can be registered and its run stays bound 
   const request = randomUUID();
   const sent = await command("observe", observed, owner, request);
   assert.equal((await command("observe", observed, owner, request)).id, sent.id);
+  assert.equal((await command("observe", observed)).id, sent.id);
   assert.equal(messages.filter(row => row.runningObservation).length, 1);
   const entry = messages.at(-1);
   assert.equal(entry.reply, scope.thread);
@@ -37,7 +38,7 @@ test("only the declared loopback port can be registered and its run stays bound 
 
   await fixture.close();
   assert.equal((await command("status", { id: run })).id.state, "offline");
-  await assert.rejects(command("observe", observed), /原运行服务已变化/);
+  await assert.rejects(command("observe", { ...observed, actual: "迟到的不同观察" }), /原运行服务已变化/);
   const replacement = await previewFixture({ port: fixture.port, version: "v2" });
   t.after(() => replacement.close());
   assert.equal((await command("status", { id: run })).id.state, "changed");

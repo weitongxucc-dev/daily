@@ -59,7 +59,8 @@ export function runningPreviewUI({ bridge, active, modal, command, button, esc, 
     change();
   }
   const label = (run, status) => '<p><b>' + esc(run.name) + '</b> · 运行版本 ' + esc(run.version) + '</p>' +
-    '<p><code>' + esc(run.url) + '</code></p>' + (status ? '<p role="status">' + esc(status) + '</p>' : '');
+    '<p class="running-preview-address"><code>' + esc(run.url) + '</code></p>' +
+    (status ? '<p role="status">' + esc(status) + '</p>' : '');
   const same = context => active()?.key === context.key;
   function contextChanged() {
     const context = active();
@@ -82,7 +83,8 @@ export function runningPreviewUI({ bridge, active, modal, command, button, esc, 
   function confirmation(context, run, expected, actual) {
     pending = { context, run, expected, actual };
     openModal("带回会话 · 确认发送", '<p>' + esc(context.label) + '</p>' + label(run) +
-      '<p><b>预期</b><br>' + esc(expected) + '</p><p><b>实测</b><br>' + esc(actual) + '</p>' +
+      '<p class="running-preview-description"><b>预期</b><br>' + esc(expected) + '</p>' +
+      '<p class="running-preview-description"><b>实测</b><br>' + esc(actual) + '</p>' +
       '<p data-run-shot-status>当前未附截图</p><canvas data-run-shot hidden aria-label="可选运行窗口截图"></canvas><div>' +
       button("附上当前预览截图", "runningPreview.capture", run.id, "textbtn") +
       button("移除截图", "runningPreview.unpin", run.id, "textbtn") + '</div><p data-form-error class="error"></p>',
@@ -188,7 +190,13 @@ export function runningPreviewUI({ bridge, active, modal, command, button, esc, 
     } catch (error) { toast(error.message); }
   }
 
-  bridge?.watch(({ state, id }) => { if (dock?.id === id) detach(); if (state !== "closed") toast(statuses[state] || statuses.unavailable); });
+  if (bridge) {
+    const style = document.createElement("link");
+    style.rel = "stylesheet";
+    style.href = new URL("./running-preview.css", import.meta.url);
+    document.head.append(style);
+    bridge.watch(({ state, id }) => { if (dock?.id === id) detach(); if (state !== "closed") toast(statuses[state] || statuses.unavailable); });
+  }
   document.getElementById("dialog")?.addEventListener("close", event => {
     if (!event.currentTarget.open) shown = pending = undefined;
   });
