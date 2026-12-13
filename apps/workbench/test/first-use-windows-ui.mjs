@@ -181,7 +181,13 @@ try {
   const pane = page.locator("#readerDock");
   await pane.locator("#documentPreview").getByText(/W-17,09:00,09:12/).waitFor();
   assert.equal(await page.locator("dialog[open]").count(),0);
-  assert.ok(await reply.isHidden());
+  // Wide windows keep the original topic beside its document.
+  assert.equal(await reply.isVisible(), await page.evaluate(() => innerWidth > 760));
+  if (await reply.isVisible()) {
+    const topic = await reply.boundingBox(), document = await pane.boundingBox();
+    assert.ok(topic.x + topic.width <= document.x);
+    assert.equal(await reply.inputValue(), "请继续核对提交时间");
+  }
   await page.keyboard.press("Escape");
   await reply.waitFor();
   assert.equal(await reply.inputValue(),"请继续核对提交时间");

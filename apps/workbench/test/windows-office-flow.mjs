@@ -72,7 +72,36 @@ export async function verifyOffice({ folder, page, writer, snapshot, pick, usage
       assert.equal(metrics.at(-1)[2], "400");
       await shot("office-result");
       console.log(JSON.stringify({ office: files.map(f => f[1]), task: t.id, receipt: usage(t), metrics, items: state.items.length }));
-      return;
+      await draft.fill("请写一篇《科学的春天》，从窗台上发芽的豆子写起，约 180 字，以一级标题「科学的春天」开头，直接给我正文。");
+      await click(chat, "发送");
+      const end = Date.now() + 120000;
+      while (Date.now() < end) {
+        const next = await snapshot();
+        const essay = next.docs.find(d => !state.docs.some(o => d.id === o.id) && d.body?.includes("科学的春天"));
+        if (!essay) {
+          await new Promise(resolve => setTimeout(resolve, 200));
+          continue;
+        }
+        assert.equal(essay.files?.length || 0, 0);
+        const receipt = usage(next.tasks.find(task => task.id === essay.task));
+        await chat.locator(".timeline").getByText(/科学的春天/).last().waitFor();
+        assert.ok(!await dock.isVisible());
+        await draft.fill("输出成 .md 文档");
+        await click(chat, "发送");
+        await dock.locator("#documentPreview").getByText(/科学的春天/).first().waitFor({ timeout: 12000 });
+        const exported = await snapshot();
+        const copies = exported.docs.filter(row => row.markdownSource === essay.id);
+        assert.equal(copies.length, 1);
+        assert.equal(copies[0].body, essay.body);
+        const calls = s => s.tasks.reduce((n, task) => n + (task.usage?.length || 0), 0);
+        assert.equal(calls(exported), calls(next));
+        assert.equal(exported.items.length, 0);
+        await shot("office-export");
+        console.log(JSON.stringify({ essay: essay.id, markdown: copies[0].id, receipt, exportCalls: 0 }));
+        await dock.locator('[data-act="reader.close"]').first().click();
+        return;
+      }
+      throw Error("未找到《科学的春天》私信原稿");
     }
     await new Promise(resolve => setTimeout(resolve, 250));
   }

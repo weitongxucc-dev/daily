@@ -66,12 +66,12 @@ try {
     assert.equal(state.items.length, 0);
     assert.deepEqual(state.loops, []);
     const msg = main.locator("#msg-" + reply.id);
-    await msg.locator('[data-act="doc"][data-id="' + doc.id + '"]').first().click();
-    await page.locator("#readerDock").locator(".docmeta").getByText("第 " + version + " 稿", { exact: false }).waitFor();
+    await msg.getByRole("button", {name:"更多", exact:true}).click();
+    await page.locator("#messageMenu").getByRole("button", {name:"打开正文", exact:true}).click();
+    await page.locator("#readerDock").locator(".reader-version").getByText("第 " + version + " 稿", { exact: true }).waitFor();
     assert.match(await page.locator("#readerDock").locator("#documentPreview").innerText(), /周五读书会笔记/);
     if (version === 2) {
       stage = "从第 2 稿下载 Markdown";
-      await page.locator("#readerDock .reader-controls > summary").click();
       const path = join(h.folder, "accepted-v2.md");
       await app.evaluate(({ session }, target) => {
         globalThis.journeyDownload = new Promise(resolve => {

@@ -46,7 +46,7 @@ export function incomingDelivery({ previous, current, room, previousRoom, roots,
         target = primaryDelivery(docs.get(final)) || target;
       continue;
     }
-    if (message.forward || !message.artifact || oldMessages.has(message.id) || oldDocs.has(message.artifact)) continue;
+    if (message.forward || !message.artifact || oldMessages.get(message.id)?.artifact || oldDocs.has(message.artifact)) continue;
     const doc = docs.get(message.artifact);
     const task = tasks.get(doc?.task);
     if (message.teamSummary || task?.teamOrigin || task?.channelRole === "reviewer" ||

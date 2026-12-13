@@ -103,7 +103,27 @@
 :is(.threadpane,.timeline) .delivery-link > span { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
 :is(.threadpane,.timeline) .delivery-link strong { font-size:var(--type-caption); font-weight:400; }
 :is(.threadpane,.timeline) .chat-file-row > span { display:grid; gap:0; text-align:left; }
-:is(.timeline,.threadpane) .team-status { max-width:38rem; padding:6px 10px; margin:6px 0; border-radius:6px; }
+:is(.timeline,.threadpane) .team-status {
+  max-width:38rem; padding:0; border:0; margin:3px 0; background:transparent;
+}
+:is(.team-status,.team-finished,.team-draft) summary {
+  display:flex; align-items:center; gap:5px; width:fit-content; max-width:100%;
+  list-style:none; font:400 .75rem/1.125rem var(--font-ui); color:var(--mute);
+  cursor:pointer; padding-block:3px;
+}
+:is(.team-status,.team-finished,.team-draft) summary:hover { color:var(--ink); }
+:is(.team-status,.team-finished,.team-draft) summary::after {
+  content:""; width:5px; height:5px; margin-inline:3px;
+  border-right:1px solid; border-bottom:1px solid; transform:rotate(-45deg);
+}
+:is(.team-status,.team-finished,.team-draft) details[open] > summary::after,
+.team-draft[open] > summary::after { transform:rotate(45deg); }
+.team-status details:not([open]) > summary::before {
+  content:""; width:6px; height:6px; border-radius:50%; background:var(--accent);
+}
+:is(.team-status,.team-finished) .team-step {
+  border-inline-start:1px solid var(--border); padding-inline-start:12px;
+}
 :is(.timeline,.threadpane) .team-row { min-height:24px; gap:5px; font-size:var(--type-secondary); }
 :is(.timeline,.threadpane) .team-row .botface { width:18px; }
 :is(.timeline,.threadpane) .team-row b { font-weight:400; }

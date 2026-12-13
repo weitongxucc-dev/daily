@@ -30,6 +30,8 @@ test("只接收前台可见话题中的新版本并拒绝重放", () => {
   const input = { current, room: visible, roots, topic: "topic",
     previous: { docs: [] }, previousRoom: { messages: [] } };
   assert.equal(incomingDelivery(input).docId, draft.id);
+  const running = { id: message(draft).id, turnState: "running" };
+  assert.equal(incomingDelivery({ ...input, previousRoom: { messages: [running] } }).docId, draft.id);
   assert.equal(incomingDelivery({ ...input, topic: "other" }), undefined);
   assert.equal(incomingDelivery({ ...input, previousRoom: visible }), undefined);
   assert.equal(incomingDelivery({ ...input, previous: current }), undefined);

@@ -104,6 +104,7 @@ try {
     await one("答复并继续", form).click();
     const draft = await turn(request, "review");
     assert.equal(draft.versions.length, 1);
+    await page.locator("form[data-answer]").waitFor({ state: "detached" });
     assert.equal(await page.locator("form[data-answer]").count(), 0);
     assert.equal((await messages()).filter(row => row.turnState === "clarification").length, 1);
     await post(channel, "输出成 .md 文档");
@@ -111,6 +112,10 @@ try {
     const original = stored.docs.find(doc => doc.id === draft.versions[0]);
     const copy = stored.docs.find(doc => doc.markdownSource === original.id);
     assert.equal(copy.body, original.body);
+    const preview = page.locator("#readerDock #documentPreview");
+    const closeDoc = () => page.locator('#readerDock [data-act="reader.close"]').first().click();
+    await preview.getByText(/清晨，第一片叶子/).waitFor();
+    await closeDoc();
     assert.match(copy.title, /\.md$/);
     assert.equal(stored.items.length, 0);
     await page.locator('#rail [data-id="tasks"]').click();
@@ -153,6 +158,8 @@ try {
     const file = (await space()).docs.find(doc => doc.id === fileTask.versions[0]);
     assert.equal(file.files[0].path, "观察/科学的春天.md");
     assert.equal((await messages()).find(row => row.id === fileTask.replyMessage).artifact, file.id);
+    await preview.getByText(/新叶向光/).waitFor();
+    await closeDoc();
     const multi = await post(channel, "请生成双文件并落盘");
     const multiTask = await turn(multi, "review");
     const ambiguous = await post(channel, "输出成 .md 文档");
@@ -182,7 +189,12 @@ try {
     const room = result.channels.find(row => row.id === group);
     const runs = result.tasks.filter(row => row.teamOrigin === groupOrigin);
     assert.equal(runs.length, 3);
-    assert.ok(runs.every(row => room.messages.some(m => m.id === row.replyMessage && m.artifact === row.versions[0])));
+    for (const row of runs) {
+      const reply = room.messages.find(m => m.id === row.replyMessage);
+      assert.ok(reply, "协作回复须保留原消息 ID");
+      assert.ok(row.versions[0]);
+      assert.equal(reply.artifact, row.versions[0], JSON.stringify({step:row.teamStep, state:reply.turnState, status:row.status}));
+    }
     assert.ok(room.messages.some(row => row.teamSummary && row.artifact));
     assert.equal(result.items.length, 0);
     console.log("Windows 试点包通过普通答复、澄清零稿、重启续答、精确导出、Tab、同槽增量、上滚及真实文件。");

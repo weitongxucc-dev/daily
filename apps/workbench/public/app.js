@@ -542,7 +542,8 @@ function dayLabel(value) {
 function conversationLinks(m) {
   let links = (m.lookup || []).map((hit) => hit.doc ? button(esc(hit.label), "doc", hit.doc) :
     button(esc(hit.label), "mail.found", hit.channel + ":" + hit.id)).join("");
-  links += chatModelReceipt(m.modelSelections);
+  // Show model receipts in the task or team details instead of repeating them below the prompt.
+  if (!m.teamRun && !m.task) links += chatModelReceipt(m.modelSelections);
   if (m.emote === "image") {
     const image = doc(m.docs?.[0]);
     if (stickerImage(image)) links += button(stickerThumbnail(image, 80), "doc", image.id);
@@ -3247,6 +3248,8 @@ function showMessageMenu(anchor, id) {
   const prefs = readerPrefs(r, reader);
   const writable = state.actorRole !== "viewer";
   const sourceRun = findTask(m.relatedTask || messageDelivery(m)?.task || m.task);
+  const content = !m.withdrawn && !m.deleted && messageDelivery(m);
+  const bodyDoc = content && !deliveryFiles(content).length ? content.id : undefined;
   const extra = (m.docs || []).map(doc).filter(stickerImage).map(image => {
     const saved = readerPrefs(s, reader).stickers?.includes(image.id);
     return button((saved ? "移出个人表情" : "收藏为表情") + " · " + esc(image.title),
@@ -3262,7 +3265,7 @@ function showMessageMenu(anchor, id) {
     mesh.dispatch(m) + bridges.shareButton(m) +
     "<hr>" + button("以此创建问题", "mail.newLoop", id) + button("发给问题闭环", "mail.toLoop", id) +
     button(m.resolved ? "重新打开" : "标为已解决", "mail.resolve", id) : "");
-  toolsUI.show(anchor,m,{saved:prefs.saved?.includes(id),owned:writable && isOwn(m,reader),source:sourceRun?.id,extra});
+  toolsUI.show(anchor,m,{saved:prefs.saved?.includes(id),owned:writable && isOwn(m,reader),source:sourceRun?.id, bodyDoc, extra});
 }
 
 async function mailAction(name, id) {

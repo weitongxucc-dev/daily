@@ -67,6 +67,7 @@ export function messageTools({ esc, icon, ib, button, reader, getSpace, getRoom,
     panel.innerHTML = second ? row("reply","返回","tools.back") + '<hr>' + work.extra :
       reactions + (hoverOnly ? "" :
       row("copy","复制正文","mail.copy") +
+      (work.bodyDoc ? row("docs", "打开正文", "doc", work.bodyDoc) : "") +
       (work.source ? row("clock", "打开来源会话", "task", work.source) : "") +
       row("star",work.saved ? "取消收藏" : "收藏消息","mail.save") +
       (canWrite() ? row("pin",m.pinned ? "取消置顶" : "置顶","pin") : "") +

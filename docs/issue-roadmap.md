@@ -2,7 +2,7 @@
 
 ## 2026-12-13 · Windows 个人试点反馈优先处理
 
-[体验总验收 #108](https://github.com/weitongxucc-dev/daily/issues/108) · [工作台设计规范](../apps/workbench/DESIGN.md) · [61 条逐项用例](design/mira-61.md)。本节覆盖下方历史排期的下一步安排。立项不代表已实现。
+[体验总验收 #108](https://github.com/weitongxucc-dev/daily/issues/108) · [工作台设计规范](../apps/workbench/DESIGN.md) · [61 条逐项用例](design/mira-61.md)。[Windows 0.4.14 技术验收与截图](acceptance/windows-office-014.md)已覆盖 #105、#106、#107 和 #108 的技术范围。#70 五人初试和次周回访保留开放。下表记录本轮验收标准。
 
 | 顺序 | 问题与负责人建议 | 总控收件标准 |
 |---|---|---|

@@ -258,7 +258,8 @@ try {
   assert.equal(await command("item.prepareReviewedDelivery", { id:item, decision:verdict.id }), savedDelivery.item);
   if (screenshots) await dialog().screenshot({ path: join(screenshots, "reviewed-solution.png") });
   await dialog().getByRole("button", { name:"打开交付稿" }).click();
-  assert.match(await dialog().innerText(), /记录!B2.*09:00/);
+  await page.locator("#readerDock #documentPreview").waitFor();
+  assert.match(await page.locator("#readerDock #documentPreview").innerText(), /记录!B2.*09:00/);
   await stopHost();
   await startHost();
   const reopened = await snapshot();
@@ -284,7 +285,8 @@ try {
   await dialog().getByRole("button", { name:/查看诊断对照/ }).click();
   await dialog().getByRole("button", { name:"查看方案交付" }).click();
   await dialog().getByRole("button", { name:"打开交付稿" }).click();
-  await dialog().getByRole("button", { name:/查看客户交付与签收/ }).click();
+  await page.locator("#readerDock .reader-controls > summary").click();
+  await page.locator("#readerDock").getByRole("button", { name:/查看客户交付与签收/ }).click();
   await dialog().getByText("已签收", {exact:true}).waitFor();
   assert.match(await dialog().innerText(), /内部资料当前 v3/);
   await dialog().getByRole("button", { name:"关闭", exact:true }).first().click();
