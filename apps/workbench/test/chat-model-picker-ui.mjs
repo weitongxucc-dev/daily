@@ -141,6 +141,15 @@ async function select(scope, provider, keyboard = false, bot) {
   await byName(popup(), "确认选择").click();
   await popup().waitFor({ state: "hidden" });
 }
+async function openSource(id) {
+  const link = main().locator('[data-act="task"][data-id="' + id + '"]');
+  await link.first().waitFor({ state: "attached" });
+  if (!await link.filter({ visible: true }).count()) {
+    await main().locator(".chat-trace").filter({ has: page.locator('[data-act="task"][data-id="' + id + '"]') })
+      .first().locator(".trace-button").click();
+  }
+  await link.filter({ visible: true }).first().click();
+}
 const composerPicker = () => page.locator("#messageModelPicker .model-picker-model");
 const requestFor = op => page.waitForRequest(req => req.url().endsWith("/api/command") && req.postDataJSON()?.op === op);
 const ownMessage = async (channel, value) => until(async () =>
@@ -211,7 +220,7 @@ try {
     const task = await taskFor(initialMessage.id);
     await until(calls, entries => entries.some(entry => entry.task === task.id));
     assert.deepEqual((await taskFor(initialMessage.id)).modelSelection, choiceB);
-    await main().locator('[data-act="task"][data-id="' + task.id + '"]').first().click();
+    await openSource(task.id);
     const session = () => page.locator("#sessionModelPicker button");
     await select(session(), atlasA.providerName);
     const queued = requestFor("session.enqueue");
@@ -241,7 +250,7 @@ try {
     assert.match(await composerPicker().innerText(), /示例乙/);
     assert.deepEqual((await taskFor(initialMessage.id)).followups[0].modelSelection, choiceA);
     const resumed = requestFor("task.resume");
-    await main().locator('[data-act="task"][data-id="' + task.id + '"]').first().click();
+    await openSource(task.id);
     await byName(main(), "继续执行").click();
     await resumed;
     await until(async () => (await taskFor(initialMessage.id)).versions, versions => versions.length === 2);
@@ -251,7 +260,7 @@ try {
     await cmd("session.holdQueue", { id: task.id, hold: true });
     await page.reload();
     await room(privateWriter);
-    await main().locator('[data-act="task"][data-id="' + task.id + '"]').first().click();
+    await openSource(task.id);
     await main().locator("#note").fill("供应商停用前先排队。");
     await byName(main(), "提交补充").click();
     const pendingRevoke = await until(async () => (await taskFor(initialMessage.id)).followups[0], Boolean);
