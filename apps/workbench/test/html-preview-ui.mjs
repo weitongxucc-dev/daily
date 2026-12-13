@@ -71,7 +71,7 @@ try {
     <meta http-equiv="Content-Security-Policy" content="default-src *">
     <style>
       .figure { background-image: url("./图.png"); }
-      .external { background-image: ${cssEscapedUrl}("${bad}/obfuscated"); }
+      .external { background-image: ${cssEscapedUrl}("${bad}/obfuscated"); --inline-asset: "data:image/png;base64,unsupported"; }
       .wrong { background-image: url("%2e%2e/%2e%2e/pixel.png"); }
       .link-extra::after { content: "可读样式"; }
     </style></head>
@@ -195,6 +195,7 @@ try {
       hidden: doc.querySelector("#hidden").getClientRects().length,
       placeholders: doc.querySelectorAll("[data-daily-html-suppressed]").length,
       policy: doc.querySelector("meta[http-equiv]").content,
+      inlineAsset: frame.contentWindow.getComputedStyle(doc.querySelector(".external")).getPropertyValue("--inline-asset"),
     };
   }, {source, bad});
   assert.deepEqual(result.current, result.old);
@@ -207,20 +208,22 @@ try {
   assert.ok(result.placeholders >= 2);
   assert.deepEqual(result.unsafeImages, [null, null, null]);
   assert.match(result.policy, /default-src 'none'.*form-action 'none'/);
+  assert.equal(result.inlineAsset, '""');
   await page.frameLocator("#html").locator("#blocked-link").click();
   assert.equal(await page.frameLocator("#html").locator("h1").innerText(), "科学的春天");
   assert.deepEqual(attempted, []);
   assert.deepEqual(unexpectedRequests, []);
 
   const fallback = await page.evaluate(() => {
-    const source = '<frameset><frame src="file:///C:/daily-html-fixture-unreadable.png"></frameset>';
+    const source = '<html style="display:none"><frameset><frame src="file:///C:/daily-html-fixture-unreadable.png"></frameset>';
     const snapshot = { id: "legacy", title: "legacy.htm", body: source };
     const parse = input => new DOMParser().parseFromString(input, "text/html");
     const unknown = parse(window.previewSource(snapshot, -1));
     const removed = parse(window.previewSource({ ...snapshot, deletedAt: "now" }, -1));
     return {
       unavailable: unknown.documentElement.hasAttribute("data-daily-html-unavailable"),
-      safe: unknown.body.textContent === source && !unknown.querySelector("frameset,frame"),
+      safe: unknown.body.textContent === source && !unknown.querySelector("frameset,frame") &&
+        !unknown.documentElement.hasAttribute("style"),
       removed: removed.body.textContent,
     };
   });

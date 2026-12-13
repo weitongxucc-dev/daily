@@ -200,7 +200,7 @@ export function htmlPreviewSource(doc, fileIndex) {
   const owner = document.createElement("template").content.ownerDocument;
   const root = owner.createElement("html");
   const plainFallback = () => {
-    const head = owner.createElement("head"), body = owner.createElement("body");
+    const plain = owner.createElement("html"), head = owner.createElement("head"), body = owner.createElement("body");
     head.append(...safeHead(owner));
     if (typeof target?.text === "string") {
       const pre = owner.createElement("pre");
@@ -208,9 +208,9 @@ export function htmlPreviewSource(doc, fileIndex) {
       pre.textContent = target.text.slice(0, maxSource);
       body.append(pre);
     }
-    root.setAttribute("data-daily-html-unavailable", "");
-    root.replaceChildren(head, body);
-    return "<!doctype html>" + root.outerHTML;
+    plain.setAttribute("data-daily-html-unavailable", "");
+    plain.append(head, body);
+    return "<!doctype html>" + plain.outerHTML;
   };
   if (!target || !htmlFile.test(target.path) || typeof target.text !== "string" || target.text.length > maxSource)
     return plainFallback();
