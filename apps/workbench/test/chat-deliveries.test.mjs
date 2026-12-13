@@ -15,7 +15,7 @@ test("文件列表保留同名路径和稿次，无主稿不选第一项", () =>
   assert.equal(primaryDelivery(draft), undefined);
   assert.equal(primaryDelivery({ ...draft, primaryFile: files[1].path }).fileIndex, 1);
   assert.equal(primaryDelivery(doc("summary", [])), undefined);
-  assert.equal(primaryDelivery(doc("bad", [file("筛选器.html")])), undefined);
+  assert.equal(primaryDelivery(doc("bad", [file("筛选器.css")])), undefined);
   assert.equal(primaryDelivery(doc("empty", [file("稿子.md", "")])), undefined);
   assert.equal(primaryDelivery({ id: "export", title: "导出.md", markdownSource: "answer", body: "原文" }).fileIndex, -1);
   assert.equal(readDelivery(JSON.stringify({ delivery: "说明", files, primaryFile: files[1].path })).primaryFile, files[1].path);
@@ -57,4 +57,21 @@ test("分稿回传不触发，新完成的群分工只选汇总或指定交稿�
   const completed = [plan.steps[0], { key: "review", result: review.id }];
   assert.equal(finish(completed).docId, draft.id);
   assert.equal(finish([...completed, { key: "summary", result: summary.id }]).docId, summary.id);
+});
+
+
+test("前台群主稿按完整 HTML 路径选定同名文件，CSS 留作同稿资源", () => {
+  const first = "甲组/科学的春天.html", second = "乙组/科学的春天.html";
+  const draft = doc("group-html", [file(first), file(second), file("乙组/spring.css")], { primaryFile: second });
+  const root = { id: "topic", teamRun: { status: "active", primary: "lead", steps: [{ key: "lead" }] } };
+  const input = {
+    previous: { docs: [] }, previousRoom: { messages: [root] },
+    current: { docs: [draft], tasks: [] },
+    room: { messages: [{ ...root, teamRun: { ...root.teamRun, status: "completed",
+      steps: [{ key: "lead", result: draft.id }] } }] },
+    roots: new Map(), topic: "topic",
+  };
+  assert.equal(incomingDelivery(input).fileIndex, 1);
+  assert.equal(incomingDelivery(input).path, second);
+  assert.equal(primaryDelivery({ ...draft, primaryFile: "科学的春天.html" }), undefined);
 });

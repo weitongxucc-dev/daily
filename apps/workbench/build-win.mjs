@@ -48,6 +48,7 @@ const files = [
   "host.mjs",
   "writing.mjs",
   "annotations.mjs",
+  "html-annotation.mjs",
   "license.mjs",
   "license-public-key.pem",
   "cli.mjs",
@@ -101,6 +102,21 @@ for (const f of ["http-session.mjs", "registered-tool.ts", "mcp.ts", "contracts.
   cpSync(join(root, "../..", connectorSources, f), join(dest, connectorSources, f));
 for (const f of files)
   cpSync(join(root, f), join(appDir, f), { recursive: true });
+// HTML review resolves selected text against the original markup in the host.
+// Copy only the parser and its runtime dependency (including their licenses).
+for (const name of ["parse5", "entities"]) {
+  let folder = dirname(require.resolve(name));
+  while (dirname(folder) !== folder) {
+    const manifest = join(folder, "package.json");
+    if (existsSync(manifest) && JSON.parse(readFileSync(manifest, "utf8")).name === name) break;
+    folder = dirname(folder);
+  }
+  if (dirname(folder) === folder) throw new Error("Missing package " + name);
+  const output = join(appDir, "node_modules", name);
+  mkdirSync(output, { recursive: true });
+  for (const file of ["package.json", "LICENSE", "dist"])
+    cpSync(join(folder, file), join(output, file), { recursive: true });
+}
 writeFileSync(
   join(appDir, "package.json"),
   JSON.stringify({ name, version, type, main, productName }, null, 2),

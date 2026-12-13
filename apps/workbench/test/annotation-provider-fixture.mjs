@@ -18,7 +18,16 @@ export const missingNote = "受控失败：助手没有返回批注";
 async function reply(folder, engine, prompt, relay, requestedModel) {
   const input = JSON.parse(prompt.split("\n").at(-1));
   appendFileSync(join(folder, "prompt.jsonl"), JSON.stringify({ engine, input }) + "\n");
-  assert.deepEqual(Object.keys(input), ["note", "quote"]);
+  if (input.parts) {
+    assert.deepEqual(Object.keys(input), ["note", "parts"]);
+    assert.ok(input.parts.length && input.parts.every(part =>
+      Number.isSafeInteger(part.nodeIndex) && typeof part.text === "string"));
+    if (!relay) {
+      const { nodeIndex, text } = input.parts[0];
+      return { content: JSON.stringify({ status: "changed", reason: "核对后建议调整圈内文字",
+        changes: [{ nodeIndex, before: text, after: "新观察 & 结论" }] }) };
+    }
+  } else assert.deepEqual(Object.keys(input), ["note", "quote"]);
   if (input.note === missingNote) return { content: "" };
   if (relay) {
     const response = await fetch(relay, { method: "POST", signal: AbortSignal.timeout(75000),

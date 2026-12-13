@@ -36,7 +36,7 @@ function reply(prompt) {
     return ["summary", JSON.stringify(delivery)];
 }
 
-export async function openDocumentSseFixture() {
+export async function openDocumentSseFixture(extraReply) {
   const calls = [];
   const server = createServer(async (req, res) => {
     if (req.method !== "POST" || req.url !== "/v1/chat/completions" ||
@@ -51,7 +51,7 @@ export async function openDocumentSseFixture() {
         if (text.length > 100000) return res.writeHead(413).end();
       }
       const body = JSON.parse(text);
-      const match = typeof body.messages?.[0]?.content === "string" && reply(body.messages[0].content);
+      const match = typeof body.messages?.[0]?.content === "string" && (reply(body.messages[0].content) || extraReply?.(body.messages[0].content));
       const receipt = { phase: match?.[0] || "unexpected", model: body.model, streamed: body.stream === true };
       calls.push(receipt);
       if (!match || body.model !== model || (["write", "research"].includes(match[0]) && body.stream !== true))

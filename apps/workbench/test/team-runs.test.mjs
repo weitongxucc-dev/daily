@@ -77,6 +77,7 @@ test("编辑提案不派单，显式材料和依赖锁定，汇总有可回查�
   assert.ok(promptFor(first).endsWith("拟定通知"));
   assert.ok(promptFor(second).endsWith("核对时间"));
   assert.match(promptFor(summary), /你现在是汇总人/);
+  assert.match(promptFor(summary), /primaryFile.*HTML.*CSS/);
   const body = summarizeTeam(s, { ...summary, engine: "local" }, "");
   assert.match(body, /时间可能冲突/);
   assert.match(body, /是否提前入场/);

@@ -53,7 +53,8 @@ const writer = space.assistants.find((bot) => bot.engine === "claude");
 const researcher = space.assistants.find((bot) => bot.engine === "codex");
 for (const bot of [writer, researcher]) bot.modelSelection = { ...reference, source: "provider" };
 const live = mode === "deepseek";
-const groupText = live ? [
+const html = process.env.DAILY_HTML_REVIEW === "1" ? await import("./windows-html-review.mjs") : null;
+const groupText = html ? html.htmlRequest : live ? [
   "请一起写一篇《科学的春天》，以窗台上的发芽实验为线索。写作助手先写故事，研究助手独立核对哪些观察需要证据。",
   "总控请结合两人的建议，交付两份 Markdown 文件。第一份是旧稿 " + pathA + "，内容原样保留：" + other,
   "第二份是 " + pathB + "，写成约 400 字的完整作文，标题用一级标题。请以这份课堂作文为主稿，旧稿只作对照。文中把下面两行观察日记作为待核实的原始记录，各自独立成段，前后空行，逐字保留，不加引号、引用符或编号。",
@@ -74,7 +75,16 @@ const preview = () => dock().locator("#documentPreview");
 const dialog = () => page.locator("#dialog");
 const card = (note) => notes().getByRole("article").filter({ hasText: note });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const snapshot = async () => (await (await fetch(base + "/api/state")).json()).spaces[0];
+async function snapshot() {
+  // Polling is read-only. Never replay a command or a provider request.
+  const get = () => fetch(base + "/api/state", { headers: { connection: "close" } });
+  const response = await get().catch(error => {
+    if (error.cause?.code !== "ECONNRESET" || child.exitCode !== null) throw error;
+    return get();
+  });
+  assert.equal(response.status, 200);
+  return (await response.json()).spaces[0];
+}
 const outbound = (op) => page.waitForRequest((request) => request.url().endsWith("/api/command") &&
   request.postDataJSON()?.op === op);
 async function command(op, params) {
@@ -84,7 +94,16 @@ async function command(op, params) {
   return (await response.json()).id;
 }
 async function shot(name) {
-  if (shots && page && !page.isClosed()) await page.screenshot({ path: join(shots, name + ".png"), animations: "disabled" });
+  if (!shots || !page || page.isClosed()) return;
+  const path = join(shots, name + ".png");
+  try {
+    await page.screenshot({ path, animations: "disabled", timeout: 12000 });
+  } catch (err) {
+    if (err.name !== "TimeoutError") throw err;
+    // An occluded Windows renderer may not deliver a compositor frame.
+    await page.bringToFront();
+    await page.screenshot({ path, animations: "disabled", timeout: 20000 });
+  }
 }
 async function boot() {
   const socket = net.createServer();
@@ -216,7 +235,7 @@ async function waitRun(channel, origin) {
 }
 
 try {
-  server = mode === "sse" ? await openDocumentSseFixture() : undefined;
+  server = mode === "sse" ? await openDocumentSseFixture(html?.fixtureReply) : undefined;
   provider.endpoint = server?.endpoint || "https://api.deepseek.com";
   const cipher = readFileSync(sealed, "ascii");
   assert.ok(/^[a-zA-Z0-9+/]{32,4096}={0,2}$/.test(cipher), "隔离 DPAPI 密文格式不正确");
@@ -230,7 +249,7 @@ try {
   // Setup creates only the group's empty origin. Actual model selection and dispatch below are UI actions.
   const origin = await command("message.post", { channel: group, text: groupText });
   app = await _electron.launch({ cwd, executablePath: binary, env,
-    args: ["--disable-gpu", "--user-data-dir=" + join(root, "desktop")] });
+    args: ["--disable-gpu", "--disable-backgrounding-occluded-windows", "--user-data-dir=" + join(root, "desktop")] });
   page = await workbenchWindow(app, base);
   page.setDefaultTimeout(mode === "deepseek" ? 90000 : 15000);
   await page.setViewportSize({ width: 1560, height: 980 });
@@ -308,6 +327,32 @@ try {
   const groupReceipts = run.steps.map((step) => usage(current.tasks.find((task) => task.id === step.task)));
   const docId = run.steps.find((step) => step.key === "summary").result;
   const source = current.docs.find((doc) => doc.id === docId);
+  if (html) {
+    stage = "HTML 原稿、元素与区域批注、逐条取舍及重启";
+    assert.equal(incompleteStreams.length, 0);
+    const restart = async () => {
+      await app.close();
+      const ended = once(child, "exit");
+      child.kill();
+      await ended;
+      await boot();
+      app = await _electron.launch({ cwd, executablePath: binary, env,
+        args: ["--disable-gpu", "--disable-backgrounding-occluded-windows", "--user-data-dir=" + join(root, "desktop")] });
+      page = await workbenchWindow(app, base);
+      await page.locator("#rail").waitFor();
+      await until(async () => app.windows().some(win => win.url() === base + "/island.html"), Boolean);
+      await app.windows().find(win => win.url() === base + "/island.html").waitForLoadState("load");
+      await page.locator('#side [data-id="' + group + '"]').first().click();
+      await page.locator("#msg-" + origin).waitFor();
+      await shot("08-restarted");
+    };
+    const reviewed = await html.reviewHtml({ app, page, source, button, dock, notes, card, shot, snapshot,
+      writer, researcher, usage, restart });
+    assert.ok(!existsSync(fallbackFile));
+    if (server) assert.deepEqual(server.calls.map(c=>c.phase).sort(),
+      ["research","research-annotation","summary","write","write-annotation"]);
+    console.log(JSON.stringify({ mode, groupReceipts, ...reviewed }));
+  } else {
   assert.ok(source.body && !source.body.includes(first));
   assert.deepEqual(source.files.map(file => file.path), [pathA, pathB]);
   assert.equal(source.files[0].text.trim(), other);
@@ -387,6 +432,7 @@ try {
     docId, fileIndex: 1, path: pathB, revision: source.version, revisedDoc: saved.id,
     increments: contributors.map((step) => liveLengths[step.task].length),
     essayLength: essay.length, groupReceipts, annotationReceipts, withheld: true, items: 0 }));
+  }
 } catch (error) {
   await shot("failed").catch(() => {});
   if (server) console.log(JSON.stringify({ mode, fixtureRequests: server.calls }));

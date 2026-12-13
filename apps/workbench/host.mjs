@@ -230,7 +230,8 @@ async function run(sid, tid, pendingItem, reviewId) {
       Object.assign(t, { engine: t.modelBinding.engine, model: t.modelBinding.modelId, effort: t.modelBinding.effort || "" });
     }
     const annotation = t.annotationReview && annotationInput(s, t);
-    if (annotation) t.annotationInput = { note: annotation.row.note, quote: annotation.quote };
+    if (annotation) t.annotationInput = { note: annotation.row.note, quote: annotation.quote,
+      ...(annotation.row.htmlAnchor && { parts: annotation.row.htmlAnchor.parts }) };
     if (t.reviewId || t.chatAttachments) {
       const indexed = await indexReviewWorkbooks(folder, s, t, controller.signal);
       if (indexed.length) finishRun(sid, tid, epoch, (_, current) => {
@@ -483,7 +484,7 @@ async function run(sid, tid, pendingItem, reviewId) {
     if (annotation) {
       finishRun(sid, tid, epoch, (space, task) => {
         finishAnnotation(space, task, body);
-        tracePoint(task, "output", "批注反馈已记录", { parentId: modelTraceId });
+        if (!task.annotationStale) tracePoint(task, "output", "批注反馈已记录", { parentId: modelTraceId });
       });
       return;
     }
@@ -744,6 +745,8 @@ const assets = new Map([
     "workspace-view-state.js",
     "document-reader.css",
     "document-reader.js",
+    "html-preview.js",
+    "html-reader-selection.js",
     "provider-settings.js",
     "document-target.js",
     "chat-deliveries.js",
@@ -1258,6 +1261,16 @@ async function handle(req, res, paired = false) {
           !timingSafeEqual(Buffer.from(key), Buffer.from(expected)))
         return json(res, 403, { error: "请在宿主电脑的桌面设置管理模型供应商" });
       return json(res, 200, { value: await providers.settings(actor, await readJson(req, 16384)) });
+    }
+    // srcdoc inherits the workbench policy, which deliberately forbids inline CSS.
+    // This same-origin shell never receives user content or a filename from HTTP.
+    if (path === "/html-review-frame" && req.method === "GET" && !paired?.clientLink) {
+      res.writeHead(200, {
+        "Content-Type": "text/html; charset=utf-8",
+        "Referrer-Policy": "no-referrer",
+        "Content-Security-Policy": "default-src 'none'; script-src 'none'; img-src data:; style-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'; sandbox allow-same-origin",
+      });
+      return res.end('<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"></head><body></body></html>');
     }
     if (path === "/client-copy.css" && req.method === "GET") {
       res.writeHead(200, { "Content-Type": "text/css" });
