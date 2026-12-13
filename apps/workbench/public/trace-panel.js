@@ -63,6 +63,7 @@ function eventsFor(task, name, plan) {
     requestedModel: event.requestedModel,
     reportedModel: event.reportedModel,
     counts: event.counts,
+    responseCount: event.responseCount,
     legacy: Boolean(event.legacy),
   }));
 }
@@ -127,7 +128,9 @@ export function traceTotals(entries, related) {
       }
     }
   }
-  return { fields, requests: entries.filter(row => row.kind === "model" && !row.legacy).length,
+  const models = entries.filter(row => row.kind === "model" && !row.legacy);
+  return { fields, requests: models.reduce((sum, row) => sum + (count(row.responseCount) ? row.responseCount : 1), 0),
+    engineTurns: models.filter(row => !count(row.responseCount)).length,
     tools: entries.filter(row => row.kind === "tool").length, hasLegacy: slots.some(slot => slot.events.some(row => row.legacy)) };
 }
 
@@ -240,10 +243,14 @@ function meterView(view) {
   const totals = traceTotals(view.entries, view.related);
   const hasStructured = view.entries.some(row => !row.legacy);
   const requests = totals.hasLegacy ? countText(totals.requests) + "（结构化记录）" : countText(totals.requests);
+  const countingNote = totals.engineTurns ? "未报告响应次数的记录按引擎轮次计" : "按已报告的响应次数计";
   return [
-    ["模型请求", hasStructured ? requests : "未报告"], ["工具尝试", hasStructured ? countText(totals.tools) : "未报告"],
+    ["模型计数", hasStructured ? requests : "未报告", countingNote],
+    ["工具尝试", hasStructured ? countText(totals.tools) : "未报告"],
     ...Object.keys(metrics).slice(0, 2).map(name => [metrics[name], stat(totals.fields[name])]),
-  ].map(([name, value]) => '<div><span>' + text(name) + '</span><strong>' + text(value) + '</strong></div>').join("");
+  ].map(([name, value, note]) => '<div' + (note ? ' title="' + text(note) + '"' : "") + '><span>' +
+    text(name) + '</span><strong>' + text(value) + '</strong>' + (note && totals.engineTurns ? '<small>含引擎轮次</small>' : '') +
+    '</div>').join("");
 }
 
 function breakdown(view) {
@@ -255,32 +262,77 @@ function breakdown(view) {
     return '<tr><th scope="row">' + text(name) + '</th>' + [results.requests, results.tools,
       stat(results.fields.input), stat(results.fields.output)].map(value => '<td>' + text(value) + '</td>').join("") + '</tr>';
   }).join("");
-  return '<table><thead><tr><th>助手</th><th>模型请求</th><th>工具尝试</th><th>输入</th><th>输出</th></tr></thead><tbody>' +
+  return '<table><thead><tr><th>助手</th><th>模型计数</th><th>工具尝试</th><th>输入</th><th>输出</th></tr></thead><tbody>' +
     perPerson + '</tbody></table><p>已报告缓存读取 ' + text(stat(totals.fields.cacheRead)) + ' · 缓存写入 ' +
     text(stat(totals.fields.cacheWrite)) + '。缓存属于输入，用量以轮次计量为准。' +
-    (totals.hasLegacy ? '历史用量不补算请求或工具明细。' : '') + '</p>';
+    (totals.engineTurns ? '未报告响应次数的记录按引擎轮次计。' : '') +
+    (totals.hasLegacy ? '历史用量不补算模型或工具明细。' : '') + '</p>';
 }
 
 function timeline(rows, wholeRun, selected, now) {
   const timed = rows.filter(row => Number.isFinite(row.started));
   if (!timed.length) return '<p class="trace-empty">当前没有可定位的起止时间。</p>';
   const recorded = wholeRun.filter(row => Number.isFinite(row.started));
-  const start = Math.min(...recorded.map(row => row.started));
-  const endOf = row => Number.isFinite(row.finished) ? Math.max(row.started, row.finished) : active.has(row.status) ? Math.max(now, row.started) : row.started;
+  const endOf = row => Number.isFinite(row.finished) ? Math.max(row.started, row.finished) :
+    active.has(row.status) ? Math.max(now, row.started) : row.started;
+  const origin = Math.min(...recorded.map(row => row.started));
   const end = Math.max(...recorded.map(endOf));
-  const span = Math.max(end - start, 1);
-  const axis = '<div class="trace-axis"><span>执行者</span><div><span>0</span><span>' + text(duration((end - start) / 2)) +
-    '</span><span>' + text(duration(end - start)) + '</span></div></div>';
-  const lanes = timed.map((row, index) => {
-    const x = (row.started - start) / span * 100;
-    const width = (endOf(row) - row.started) / span * 100;
-    return '<div class="trace-lane" data-lane="' + index + '"><span title="' + text(performer(row)) + '">' + text(performer(row)) +
-      '</span><div class="trace-track"><button type="button" data-event="' + text(row.id) + '" data-series="' + text(row.kind) +
-      '" data-failed="' + failed(row) + '" data-x="' + x + '" data-width="' + width + '" aria-pressed="' +
-      (row.id === selected) + '" title="' + text(label(row)) + ' · ' + text(statusLabel(row)) + '">' + text(label(row)) +
-      '</button></div></div>';
+  const span = Math.max(end - origin, 1);
+  const percent = at => Math.max(0, Math.min(100, (at - origin) / span * 100));
+  const phaseKeys = { 交稿: "写作", 复核: "复核", 汇总: "汇总" };
+  const phaseRank = { 写作: 0, 复核: 1, 汇总: 2 };
+  const phaseKey = row => key(row.assistantId, row.step || row.role || "");
+  const phases = new Map();
+  for (const row of timed) {
+    const id = phaseKey(row);
+    if (!phases.has(id)) phases.set(id, { assistant: row.assistant, role: phaseKeys[row.role], rows: [] });
+    phases.get(id).rows.push(row);
+  }
+  const lanes = [...phases.entries()].sort(([, a], [, b]) => (phaseRank[a.role] ?? 3) - (phaseRank[b.role] ?? 3));
+  const ranges = new Map();
+  for (const row of recorded) {
+    const id = phaseKey(row);
+    const range = ranges.get(id);
+    ranges.set(id, [Math.min(range?.[0] ?? Infinity, row.started), Math.max(range?.[1] ?? -Infinity, endOf(row))]);
+  }
+  const legend = new Map([["model", "模型"], ["wait", "等待"], ["first-text", "首字"], ["output", "交付"], ["other", "其它事件"]]);
+  const usedKinds = new Set();
+
+  function plot(row, kind, at, width = 0) {
+    const category = legend.has(kind) ? kind : "other";
+    usedKinds.add(category);
+    const actor = (phaseKeys[row.role] ? phaseKeys[row.role] + " · " : "") + row.assistant;
+    const what = kind === "first-text" ? "首字 · " + label(row) + " · 延迟 " + duration(at - row.started) :
+      label(row) + " · " + statusLabel(row) + (kind === "model" ? " · " + duration(row.finished - row.started) : "");
+    const caption = actor + " · " + what + " · +" + duration(at - origin);
+    return '<button type="button" class="trace-plot" data-chart-action="' + text(key(row.id, kind)) + '" data-event="' +
+      text(row.id) + '" data-series="' + category + '" data-failed="' + failed(row) + '" data-x="' + percent(at) +
+      '" data-width="' + width + '" aria-pressed="' + (row.id === selected) + '" title="' + text(caption) +
+      '" aria-label="' + text(caption) + '"></button>';
+  }
+
+  const axis = '<div class="trace-axis"><span>阶段</span><div class="trace-ticks"><span>0</span><span>' + text(duration((end - origin) / 2)) +
+    '</span><span>' + text(duration(end - origin)) + '</span></div><span>耗时</span></div>';
+  const tracks = lanes.map(([id, lane]) => {
+    const firstTexts = new Map();
+    const buttons = lane.rows.map(row => {
+      if (Number.isFinite(row.firstTextAt)) {
+        const id = key(row.taskId, row.epoch, row.firstTextAt);
+        if (!firstTexts.has(id) || row.kind === "model") firstTexts.set(id, row);
+      }
+      return plot(row, row.kind, row.started, (endOf(row) - row.started) / span * 100);
+    });
+    for (const row of firstTexts.values()) buttons.push(plot(row, "first-text", row.firstTextAt));
+    const [from, to] = ranges.get(id);
+    const elapsed = duration(to - from);
+    return '<div class="trace-lane"><div class="trace-phase"><strong>' + text(lane.role || lane.assistant) +
+      '</strong>' + (lane.role ? '<span>' + text(lane.assistant) + '</span>' : '') +
+      '</div><div class="trace-track">' + buttons.join("") + '</div><span class="trace-elapsed" aria-label="' +
+      text((lane.role || lane.assistant) + "耗时 " + elapsed) + '">' + text(elapsed) + '</span></div>';
   }).join("");
-  return axis + lanes;
+  const legendRows = [...legend].filter(([kind]) => usedKinds.has(kind)).map(([kind, name]) =>
+    '<span><i data-series="' + kind + '"></i>' + text(name) + '</span>').join("");
+  return axis + tracks + '<div class="trace-legend" aria-label="时间轴图例">' + legendRows + '</div>';
 }
 
 function eventRows(tree, selected, start, collapsed) {
@@ -316,6 +368,7 @@ function eventDetails(view, row) {
     model && summary("实际模型", reportedModel || "未报告"),
     (model || Number.isFinite(row.firstTextAt)) && summary("首字延迟", duration(row.firstTextAt - row.started)),
     model && summary("用量来源", source),
+    model && summary("响应次数", count(row.responseCount) ? countText(row.responseCount) : "未报告（按引擎轮次计）"),
     model && summary("费用估算", cost),
     model && Object.entries(metrics).map(([name, caption]) => summary(caption, countText(counts?.[name]))).join("")];
   return '<div class="trace-detail-head"><h3>' + text(label(row)) + '</h3><span class="trace-tag' +
@@ -448,7 +501,7 @@ export function openTrace({ space, taskId, epoch, origin, focus, openDoc, docId 
     const chart = $(".trace-chart");
     if (setHTML(chart, timeline(tree.map(node => node.row), view.entries, selected, Date.now()))) {
       for (const bar of chart.querySelectorAll("[data-x]")) {
-        bar.style.setProperty("--trace-x", Math.min(Number(bar.dataset.x), 99) + "%");
+        bar.style.setProperty("--trace-x", Number(bar.dataset.x) + "%");
         bar.style.setProperty("--trace-width", Math.max(Number(bar.dataset.width), 1) + "%");
       }
     }
@@ -457,7 +510,7 @@ export function openTrace({ space, taskId, epoch, origin, focus, openDoc, docId 
     setHTML($(".trace-detail"), row ? eventDetails(view, row) :
       '<p class="trace-empty">' + (view.entries.length ? '所选尝试暂无事件，可核对同一话题的其他尝试。' : '这一轮暂无结构化轨迹或已报告用量。') + '</p>');
     if (focused && !focused.isConnected) {
-      const data = ["event", "fold", "attempt", "traceFile"].find(name => focusData?.[name] != null);
+      const data = ["chartAction", "event", "fold", "attempt", "traceFile"].find(name => focusData?.[name] != null);
       const target = data && [...panel.querySelectorAll("button")].find(node => node.dataset[data] === focusData[data]);
       (target || $("#dailyTraceTitle")).focus({ preventScroll: true });
     }
