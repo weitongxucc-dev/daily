@@ -105,8 +105,9 @@ try {
     if (message.type() !== "error") return;
     const text = message.text();
     const url = message.location().url;
+    const resource = url && new URL(url, base);
     const expectedTransportLoss = /^Failed to load resource: net::ERR_CONNECTION_(?:RESET|REFUSED)$/.test(text) &&
-      (!url || url === base + "/api/events" || url === base + "/api/state" || url === base + "/api/answer");
+      (!resource || resource.origin === base && ["/api/events", "/api/state", "/api/live-answers"].includes(resource.pathname));
     if (restartingHost && expectedTransportLoss) return;
     errors.push(text + (url ? " · " + url : ""));
   });
