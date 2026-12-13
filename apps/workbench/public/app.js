@@ -269,6 +269,7 @@ async function load() {
     (res.status === 401 || res.status === 403) &&
     location.protocol === "https:"
   ) {
+    if (state && !state.localClient) chatModels.clear([messageReader(), sid]);
     location.replace("/pair");
     throw new Error("设备授权已结束");
   }
@@ -283,10 +284,11 @@ async function load() {
   let reopenNetwork = false;
   if (identityChanged || spaceLost) {
     resetSpaceContext();
+    render.rememberScroll = undefined;
     messageViews.clear();
     workspaceViews.clearMemory();
     attachmentDrafts.clear();
-    chatModels.clear();
+    chatModels.clear(!state.localClient ? [messageReader(), sid] : undefined);
     spaceSwitcher.close();
     if (!spaceLost && state.actorId === next.actorId && $("#dialog").open) {
       settingsQuery = $("#settingsQuery")?.value;
@@ -295,6 +297,8 @@ async function load() {
     $("#dialog").close();
     $("#dialogContent").replaceChildren();
   }
+  if (!state && !next.localClient && next.actorRole === "viewer")
+    chatModels.clear([next.actorId, next.spaces[0]?.id]);
   appliedStateRequest = request;
   state = next;
   $("#shell").hidden = false;
@@ -587,7 +591,6 @@ function modelContext(r, reply = "", session) {
     scope: modelPickerScope(messageReader(), S().id, r.id, root, session?.id),
     inherit: root || session ? [modelPickerScope(messageReader(), S().id, r.id)] : [],
     resetLabel: root || session ? "恢复对话默认" : undefined,
-    paired: !state.localClient,
     label: session ? "仅当前工作会话 · 下一轮" : root ? "仅当前话题" : "仅当前对话",
     bots: ids.map(assistant).filter(Boolean),
   };
@@ -1513,6 +1516,7 @@ const library = createLibrary({
 const reviewDock = createReview({ modal, toast, openDoc, getSpace: S });
 function render() {
   if (!state) return;
+  render.rememberScroll?.();
 
   const active = document.activeElement,
     focus = active?.id,
@@ -1530,7 +1534,7 @@ function render() {
   const focusedLog = active?.closest(".turn-activity")?.dataset.logView;
   const priorThread = $(".threadpane");
   const priorThreadView = captureReading(priorThread);
-  const area = $(".scrollarea"), priorView = captureReading(area);
+  const area = $("#main .scrollarea"), priorView = captureReading(area);
   const key = JSON.stringify([messageReader(), state.actorRole, sid, tab, roomId, tid, messageView().page]),
     same = render.last === key;
   render.last = key;
@@ -1608,7 +1612,7 @@ function render() {
   $("#rail .railitem.on")?.setAttribute("aria-current", "page");
   $("#side .room.selected")?.setAttribute("aria-current", "page");
   shell.classList.toggle("hiddenInspect", !panel && !threadVisible);
-  const next = $(".scrollarea");
+  const next = $("#main .scrollarea");
   const viewStorage = workspaceViews.forCurrent();
   const isTimeline = next?.classList.contains("timeline");
   const scrollKey = "scroll:" + key;
@@ -1616,9 +1620,6 @@ function render() {
     const last = same ? undefined : viewStorage.get(scrollKey);
     const saved = last === "end" ? { follow: true } : Number.isFinite(last) ? { top: last } : null;
     restoreReading(next, same ? priorView : saved, isTimeline);
-    next.addEventListener("scroll", () => viewStorage.set(scrollKey,
-      isTimeline && next.scrollHeight - next.scrollTop - next.clientHeight < 30 ? "end" : next.scrollTop),
-    { passive: true });
   }
   if (same) {
     for (const el of document.querySelectorAll("#main .turn-activity, #inspect .turn-activity")) {
@@ -1638,11 +1639,21 @@ function render() {
       pane.scrollTop = fdeScroll.get(pane.dataset.fdeScroll) || 0;
   }
   const threadPane = $(".threadpane");
+  const threadKey = threadPane && "thread-scroll:" + JSON.stringify([roomId, threadPane.dataset.root]);
   if (threadPane) {
-    const threadKey = "thread-scroll:" + JSON.stringify([roomId, threadPane.dataset.root]);
-    if (!same) threadPane.scrollTop = viewStorage.get(threadKey) ?? threadPane.scrollHeight;
-    threadPane.addEventListener("scroll", () => viewStorage.set(threadKey, threadPane.scrollTop), { passive: true });
+    const sameThread = same && priorThread?.dataset.root === threadPane.dataset.root;
+    threadPane.scrollTop = sameThread ? (threadAtEnd ? threadPane.scrollHeight : priorOffset) :
+      viewStorage.get(threadKey) ?? threadPane.scrollHeight;
   }
+  const rememberScroll = () => {
+    if (shell.hidden) return;
+    if (next?.isConnected) viewStorage.set(scrollKey,
+      isTimeline && next.scrollHeight - next.scrollTop - next.clientHeight < 30 ? "end" : next.scrollTop);
+    if (threadPane?.isConnected) viewStorage.set(threadKey, threadPane.scrollTop);
+  };
+  render.rememberScroll = rememberScroll;
+  next?.addEventListener("scroll", rememberScroll, { passive: true });
+  threadPane?.addEventListener("scroll", rememberScroll, { passive: true });
   reading?.writing?.refresh();
   if (isTimeline)
     next.addEventListener("scroll", queueVisibleRead, { passive: true });
@@ -2185,7 +2196,11 @@ function enterSpace(id) {
 const spaceSwitcher = createSpaceSwitcher({
   snapshot: () => state, current: () => sid,
   connection: () => online ? "已连接" : disconnected ? "连接中断" : "",
-  select: async id => { await load(); return enterSpace(id); },
+  select: async id => {
+    try { await load(); }
+    catch { throw Error("宿主连接中断，已留在当前空间。"); }
+    enterSpace(id);
+  },
   run: act, toast,
 });
 
@@ -3601,6 +3616,7 @@ async function mailAction(name, id) {
     }
   }
 }
+window.addEventListener("pagehide", () => render.rememberScroll?.());
 window.addEventListener("focus", queueVisibleRead);
 document.addEventListener("visibilitychange", queueVisibleRead);
 function renderThreadDock() {

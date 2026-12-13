@@ -1,5 +1,6 @@
 const modelKey = row => JSON.stringify([row?.providerId, row?.engine, row?.modelId]);
-const preferenceKey = (context, bot) => "daily.chat-model:" + JSON.stringify([...context.scope, bot.id]);
+const preferencePrefix = "daily.chat-model:";
+const preferenceKey = (context, bot) => preferencePrefix + JSON.stringify([...context.scope, bot.id]);
 const effortNames = { low: "低", medium: "中", high: "高", xhigh: "很高", max: "最高", none: "关闭" };
 const sourceNames = { provider: "供应商计费" };
 const engineNames = { openai: "直连 API", codex: "Codex", claude: "Claude Code", kimi: "Kimi Code", local: "本地归档" };
@@ -41,7 +42,7 @@ function button(text, click, cls = "btn") {
 
 export function createChatModelPicker({ catalog, openSettings, engines = () => ({}),
   canManage = () => true, store = () => localStorage }) {
-  const bindings = new Map(), focusBots = new Map(), pairedPreferences = new Map();
+  const bindings = new Map(), focusBots = new Map();
   let active;
 
   function get(context, bot) {
@@ -51,7 +52,7 @@ export function createChatModelPicker({ catalog, openSettings, engines = () => (
     for (const scope of scopes) {
       const key = preferenceKey({ scope }, bot);
       try {
-        const value = context.paired ? pairedPreferences.get(key) : JSON.parse(store().getItem(key));
+        const value = JSON.parse(store().getItem(key));
         if (value) return value;
       } catch { /* Continue to the eligible default. */ }
     }
@@ -60,11 +61,6 @@ export function createChatModelPicker({ catalog, openSettings, engines = () => (
   function save(context, bot, ref) {
     if (context.set) return context.set(bot, ref);
     const key = preferenceKey(context, bot);
-    if (context.paired) {
-      if (ref) pairedPreferences.set(key, ref);
-      else pairedPreferences.delete(key);
-      return;
-    }
     try {
       if (ref) store().setItem(key, JSON.stringify(ref));
       else store().removeItem(key);
@@ -293,7 +289,7 @@ export function createChatModelPicker({ catalog, openSettings, engines = () => (
         check.setAttribute("aria-hidden", "true");
         option.append(make("span", row.displayName), check,
           make("small", [row.providerName, labelOption(row.engine, engineNames),
-            ...row.sources.map(source => labelOption(source, sourceNames)),
+            ...(row.sources || []).map(source => labelOption(source, sourceNames)),
             !row.available && (row.unavailableReason || "不可用")].filter(Boolean).join(" · ")));
         results.append(option);
       }
@@ -320,7 +316,7 @@ export function createChatModelPicker({ catalog, openSettings, engines = () => (
       search.hidden = !eligible(bot);
       reset.hidden = !eligible(bot);
       engineDetail.textContent = "助手默认引擎 · " + labelOption(bot.engine, engineNames) + " · " + engineStatus(bot.engine) +
-        "。选择已授权的直连模型可覆盖此引擎，费用由所选供应商计费。";
+        "。选择已授权的直连模型可覆盖此引擎。费用来源见模型条目。";
       current.textContent = "当前使用 · " + (eligible(bot) ? view.label : "本地归档") +
         (picked?.effort ? " · " + labelOption(picked.effort, effortNames) : "") +
         (picked?.source ? " · " + labelOption(picked.source, sourceNames) : "");
@@ -362,11 +358,20 @@ export function createChatModelPicker({ catalog, openSettings, engines = () => (
     if (active && !active.popup.contains(event.target) && !active.anchor.contains(event.target)) close();
   }, true);
   window.addEventListener("resize", position);
-  return { mount, finishRender, payload, selection: get, close, clear() {
+  function clear(pairedScope) {
     close();
     focusBots.clear();
-    pairedPreferences.clear();
-  } };
+    if (!pairedScope) return;
+    try {
+      const storage = store();
+      const prefix = preferencePrefix + JSON.stringify(pairedScope).slice(0, -1) + ",";
+      for (let index = storage.length - 1; index >= 0; index--) {
+        const key = storage.key(index);
+        if (key?.startsWith(prefix)) storage.removeItem(key);
+      }
+    } catch { /* The next snapshot still controls access to the selector and its catalog. */ }
+  }
+  return { mount, finishRender, payload, selection: get, close, clear };
 }
 
 export function modelReceipt(catalog, selections, bot) {
