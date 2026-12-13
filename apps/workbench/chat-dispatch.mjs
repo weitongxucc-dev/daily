@@ -1,4 +1,5 @@
 import { publicEventText } from "./public/agent-turn.js";
+import { markdownCandidates, markdownRequest } from "./chat-markdown.mjs";
 
 // Match installed display names literally. Punctuation or whitespace separates
 // mentions from prose; an email address or a longer name isn't a recipient.
@@ -127,7 +128,8 @@ function quickReply(assistant, prompt, profile) {
       /研究|取证/.test(assistant.name) ? "对照这两份记录，列出矛盾的地方并标明出处" : "根据这份材料，列出能确定的事和还需要我补充的内容";
     return assistant.role + "\n\n可以直接告诉我想拿到什么，例如「" + example + "」。有材料可以点「＋」一起发给我。";
   }
-  if (/^(?:的|了|呃|额|嗯|啊|在吗|你好|您好|嗨|hi|hello)[！!，,。.？?…\s]*$/iu.test(prompt))
+  if (/^的[！!，,。.？?…\s]*$/u.test(prompt)) return "你想接着改哪一句？";
+  if (/^(?:了|呃|额|嗯|啊|在吗|你好|您好|嗨|hi|hello|nihao)[！!，,。.？?…\s]*$/iu.test(prompt))
     return assistant.engine === "local" ? "想整理哪份材料？点「＋」选好资料，再告诉我要保留哪些内容。" :
       "我在。想让我帮你做什么？发一句完整的要求就行。";
   return "";
@@ -149,15 +151,6 @@ function precedingDraft(space, room, actor, reply, assistant) {
   const origin = room.messages.find(m => m.id === task.origin);
   if (!origin || origin.withdrawn || origin.deleted || origin.authorId !== actor) return;
   return {task,doc};
-}
-
-function markdownName(prompt, source) {
-  const match = /^(?:请|麻烦)?(?:你)?(?:帮我)?(?:把|将)?(?:刚才|刚刚|上面|上一条|这篇|这份|它|这个)?(?:的|这篇|这份|这个)?(?:文章|作文|回答|回复|文稿|内容|正文|原稿|文字)?(?:原文|原样|不改字)?[，, ]*(?:直接)?(?:输出|保存|导出|转|另存|生成|整理)(?:成|为)?\s*(?:《([^《》\n]{1,70})\.(?:md|markdown)》|\.?(?:md|markdown))(?:文档|文件)?(?:[，, ]*(?:不要改字|不要修改|原文不变|保留原文))?[。！! ]*$/iu.exec(prompt);
-  if (!match) return;
-  const title = match[1] || source.body.match(/^#{1,3}\s+(.+)$/m)?.[1] ||
-    source.title.match(/《([^》]+)》/)?.[1] || "对话原文";
-  const stem = title.replace(/[<>:"/\\|?*\x00-\x1f]/g,"").replace(/[《》*]/g,"").trim().slice(0,70).replace(/[. ]+$/,"");
-  return (stem && !/^(?:con|aux|prn|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(stem) ? stem : "对话原文") + ".md";
 }
 
 export function chatPlan(space, room, reply, text, hasDocs, actor) {
@@ -203,13 +196,19 @@ export function chatPlan(space, room, reply, text, hasDocs, actor) {
   // Separate explicit clauses when each named role has an assignment. With
   // adjacent names or a shared brief all recipients see the complete request.
   const separate = spans.length > 1 && instructions.every(Boolean) && !text.slice(0, spans[0].start).trim();
+  const standaloneExport = !hasDocs && !recipients.length && markdownRequest(question);
+  if (standaloneExport) return { actions: [], clarify: false, exportMissing: true };
   const actions = recipients.map((assistant) => {
     const own = instructions.filter((_, i) => spans[i].assistant === assistant).join("\n");
     const prompt = separate ? own : (spans.length === 1 && !text.slice(0, spans[0].start).trim() && own ? own : text);
     const profile = !hasDocs && /^(?:请问[，,\s]*)?(?:你能做什么|你能帮我做什么|你会做什么|你负责什么|你的职责是什么|你是谁|介绍一下自己|what can you do)[？?。!！\s]*$/iu.test(prompt);
     const recent = !hasDocs && precedingDraft(space, room, actor, reply, assistant);
-    const filename = recent && markdownName(prompt, recent.doc);
-    if (filename) return {assistant, prompt, markdown: {filename, source:recent.doc}};
+    const request = !hasDocs && markdownRequest(prompt);
+    if (request) {
+      const choices = markdownCandidates(space, room, reply, actor, assistant.id);
+      if (choices.length === 1) return { assistant, prompt, markdown: { ...request, source: choices[0] } };
+      return { assistant, prompt, exportQuestion: { ...request, choices } };
+    }
     const revision = recent && /^(?:请|麻烦)?(?:你)?(?:帮我)?(?:把|将)?(?:刚才这篇|刚才的|上面这篇|这篇|上一稿|第[一二三四五六七八九十\d]+段|开头|结尾|标题|最后一段).{0,24}(?:改|润色|删|缩|扩写|重写|换|加)/u.test(prompt);
     const task = active.find((t) => t.assistant === assistant.id) || (revision ? recent.task : undefined);
     const instant = !hasDocs && (profile || (!task && !reply)) ? quickReply(assistant, prompt, profile) : "";

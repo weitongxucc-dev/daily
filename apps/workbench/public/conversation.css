@@ -61,7 +61,13 @@
 .timeline .bubble .markdownPreview p.work-title, .threadpane .bubble .markdownPreview p.work-title, .answer-stream > :is(h2,h3,h4,.work-title) { font-size:1.12em; line-height:1.5; margin:8px 0; font-weight:600; }
 .answer-stream p { margin:0 0 .75em; }
 .answer-stream .bubble-table,.answer-stream pre { overflow:auto; }
-.answer-stream:not(:empty) { margin:6px 0 8px 29px; white-space:pre-wrap; font-size:var(--type-reading); line-height:1.75; overflow-wrap:anywhere; }
+.answer-stream[data-has-text] { margin:6px 0 8px; white-space:pre-wrap; font-size:inherit; line-height:1.6; overflow-wrap:anywhere; }
+.answer-stream:not([data-has-text]) { display:none; }
+.live-reply { color:var(--mute); }
+.live-reply .answer-stream { color:var(--ink); }
+.team-live-reply { margin-block:5px; }
+.chat-latest { align-self:center; flex:none; margin:3px auto; padding:3px 9px; color:var(--accent); font-size:var(--type-caption); }
+.chat-latest[hidden] { display:none; }
 .answer-stream > :last-child::after { content:""; display:inline-block; height:1em; width:2px; background:var(--accent); vertical-align:text-bottom; margin-left:3px; }
 @media (prefers-reduced-motion:no-preference) {
   .trace-state.working, .answer-stream > :last-child::after { animation:answering 1.2s ease-in-out infinite alternate; }

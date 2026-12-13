@@ -52,6 +52,8 @@ const files = [
   "model.mjs",
   "model-selection.mjs",
   "chat-dispatch.mjs",
+  "chat-markdown.mjs",
+  "turn-outcome.mjs",
   "team-runs.mjs",
   "engines.mjs",
   "scanner.mjs",

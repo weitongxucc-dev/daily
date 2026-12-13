@@ -38,11 +38,12 @@ const labels = {
   running: "执行中",
   done: "已交稿",
   blocked: "等待前序",
+  waiting: "等待答复",
   stopped: "已停止",
 };
 export const teamStatus = status => labels[status] || status;
 export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd, toast, locationLabel, trace, stream,
-  chatModels, modelContext, chatModelReceipt }) {
+  question, chatModels, modelContext, chatModelReceipt }) {
   const bot = (id) => getSpace().assistants.find((a) => a.id === id);
   const file = (id) => getSpace().docs.find((d) => d.id === id);
   function sourceLinks(room, m) {
@@ -80,7 +81,7 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
       "</div>"
     );
   }
-  function card(room, entry, place = "main") {
+  function card(room, entry, place = "main", ownsInput = true) {
     if (!room.team || entry.withdrawn) return "";
     if (entry.teamSummary) return sourceLinks(room, entry);
     const run = entry.teamRun;
@@ -90,6 +91,7 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
         : "";
     const active = ["active", "failed", "budget"].includes(run.status);
     const manage = active && writable() && [run.actor, room.team.creator, "owner"].includes(reader());
+    const live = [];
     const rows = run.steps
       .map((step) => {
         const subject = step.key === "summary" ? "汇总" : run.primary === step.key ? "主责" : "参与";
@@ -99,6 +101,9 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
           task?.modelSelection || run.providerBindings?.[step.assistant] || run.providerDefault;
         const retry =
           writable() && run.actor === reader() && active && step.status === "failed" && run.used < run.budget;
+        if (task && active && (task.status === "running" || task.status === "waiting" && ownsInput))
+          live.push('<div class="team-step team-live-reply"><b>' + esc(name) + '</b>' +
+            (task.status === "waiting" ? question?.(task, place) || "" : stream?.(task) || "") + "</div>");
         return (
           '<div class="team-step" data-team-step="' + esc(step.key) + '"><div class="team-row"><b>' +
           (bot(step.assistant) ? portrait(bot(step.assistant)) : "") +
@@ -112,7 +117,7 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
           (retry ? button("重试" + esc(name), "team.retry", entry.id + ":" + step.key) : "") +
           "</span></div>" +
           (model ? chatModelReceipt?.({ [step.assistant]: model }) || "" : "") +
-          (task && active ? (trace?.(task, place) || "") + (stream?.(task) || "") : "") +
+          (task && active ? trace?.(task, place) || "" : "") +
           "</div>"
         );
       })
@@ -124,24 +129,23 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
         (run.steps.length - 1) + ' 份原稿 · ' + esc(bot(summary?.assistant)?.name || "总控") +
         '汇总</summary>' + rows + '<small>已用 ' + run.used + ' / ' + run.budget + ' 次调用</small></details></section>';
     }
+    const waiting = run.steps.filter(step => step.status === "waiting").length;
+    const working = run.steps.filter(step => step.status === "running").length;
+    const summary = waiting ? waiting + " 位助手等你答复" : working
+      ? working === 1 ? (bot(run.steps.find(step => step.status === "running").assistant)?.name || "助手") + "正在处理"
+        : working + " 位助手正在处理" : labels[run.status];
     return (
-      '<section class="team-status" aria-label="协作进度"><div class="team-row"><strong>' +
-      esc(labels[run.status]) +
-      "</strong><small>调用预算已分配 " +
-      run.used +
-      " / " +
-      run.budget +
-      "</small></div>" +
-      rows +
+      '<section class="team-status" aria-label="协作进度"><details class="turn-activity" data-log-view="' +
+      esc(place + "-team-" + entry.id) + '"><summary>' + esc(summary) + '</summary>' +
+      rows + "<small>已用 " + run.used + " / " + run.budget + " 次调用</small>" +
+      (manage ? '<div class="team-controls">' + button("停止协作", "team.cancel", entry.id, "textbtn") +
+        button("撤回授权", "team.revoke", entry.id, "textbtn") + "</div>" : "") + "</details>" +
+      live.join("") +
       (run.reason
         ? "<p>" + esc(run.reason) + "</p>"
         : run.status === "budget"
           ? "<p>已停止新增调用。可按已完成稿件核对结果。</p>"
           : "") +
-      (manage
-        ? button("停止协作", "team.cancel", entry.id, "textbtn") +
-          button("撤回授权", "team.revoke", entry.id, "textbtn")
-        : "") +
       "</section>"
     );
   }
