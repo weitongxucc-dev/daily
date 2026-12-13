@@ -1,4 +1,4 @@
-const blockers = "dialog[open],#messageMenu:not([hidden]),#readerDock:not([hidden]),#dailyTrace,[data-web-review]";
+const blockers = 'dialog[open],[role="dialog"],#messageMenu:not([hidden]),#readerDock:not([hidden]),#dailyTrace,[data-web-review]';
 
 export function webAddress(value, shorthand = false) {
   if (typeof value !== "string" || !value.trim()) return null;
@@ -20,7 +20,7 @@ function captureSource(payload, kind) {
 
 function pngBlob(value) {
   const prefix = "data:image/png;base64,";
-  if (typeof value !== "string" || !value.startsWith(prefix) || value.length > 24_000_000) return null;
+  if (typeof value !== "string" || !value.startsWith(prefix) || value.length > 3_000_000) return null;
   try {
     const bytes = Uint8Array.from(atob(value.slice(prefix.length)), char => char.charCodeAt(0));
     if (bytes.length < 24 || bytes.slice(0, 8).join(",") !== "137,80,78,71,13,10,26,10") return null;
@@ -59,7 +59,8 @@ export function createWebSourcePane({ bridge, identity, context, reveal, esc }) 
     scope = next;
     generation++;
     engaged = opening = pendingTab = capturing = dispatching = false;
-    draft = screenshot = topic = undefined;
+    discardScreenshot();
+    draft = topic = undefined;
     notice = "";
     state = empty();
     if (destroy) {
@@ -325,8 +326,14 @@ export function createWebSourcePane({ bridge, identity, context, reveal, esc }) 
           }));
         } finally { dispatching = false; }
       }
-    } catch {
-      if (valid()) setNotice(kind === "selection" ? "请先在网页中选中文字，再引用选段。" : "当前网页无法取材，请重新加载后重试。");
+    } catch (problem) {
+      if (valid()) {
+        const reason = String(problem?.message || "");
+        if (reason.includes("4000 字")) setNotice("选段超过 4000 字，请缩小选区后重试。");
+        else if (reason.includes("私人授权信息")) setNotice("这个网址含私人授权信息，请打开可分享的网址。");
+        else if (reason.includes("2 MiB")) setNotice("截图超过 2 MiB，请缩小窗口再试。");
+        else setNotice(kind === "selection" ? "请先在网页中选中文字，再引用选段。" : "当前网页无法取材，请重新加载后重试。");
+      }
     } finally {
       if (pin === generation) {
         capturing = false;
@@ -369,7 +376,8 @@ export function createWebSourcePane({ bridge, identity, context, reveal, esc }) 
     const link = document.createElement("a");
     link.href = url.href;
     link.rel = "noopener noreferrer";
-    link.target = "_blank";
+    link.target = "deskBrowser";
+    link.dataset.external = "true";
     link.click();
   });
 
