@@ -346,7 +346,7 @@ try {
       await page.locator("#msg-" + origin).waitFor();
       await shot("08-restarted");
     };
-    const reviewed = await html.reviewHtml({ page, source, button, dock, notes, card, shot, snapshot,
+    const reviewed = await html.reviewHtml({ app, page, source, button, dock, notes, card, shot, snapshot,
       writer, researcher, usage, restart });
     assert.ok(!existsSync(fallbackFile));
     if (server) assert.deepEqual(server.calls.map(c=>c.phase).sort(),

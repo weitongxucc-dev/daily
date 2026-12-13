@@ -1,5 +1,9 @@
 # Daily 路线图与 GitHub Issue 全量复核
 
+## 2026-12-13 · Windows 0.4.16
+
+[#118](https://github.com/weitongxucc-dev/daily/issues/118) 已通过[HTML 原稿双助手实机验收](acceptance/windows-html-016.md)。右栏按版本预览同包资源，圈选元素、区域后逐条勾选分发、接受或拒绝并另存。#94 外网取材、#28 项目运行与 #71 页面操作独立验收，#70 真人试用仍单列。
+
 ## 2026-12-13 · Windows 0.4.15
 
 [运行轨迹 #113](https://github.com/weitongxucc-dev/daily/issues/113) 与 [并行会话 #75](https://github.com/weitongxucc-dev/daily/issues/75) 的[同包技术验收](acceptance/windows-trace-015.md)记录真实模型和可控故障的边界。早期轮次表保留原排期。#70 的真人走查单独跟进。

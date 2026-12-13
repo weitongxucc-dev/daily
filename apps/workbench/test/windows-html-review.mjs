@@ -29,7 +29,7 @@ export const htmlRequest = [
   JSON.stringify({ delivery:"《科学的春天》课堂展板已整理好，表格数据待核。",primaryFile:pathB,files }),
 ].join("\n");
 
-export async function reviewHtml({page, source, button, dock, notes, card, shot, snapshot, writer, researcher, usage, restart}) {
+export async function reviewHtml({app, page, source, button, dock, notes, card, shot, snapshot, writer, researcher, usage, restart}) {
   const file = source.files?.[1];
   assert.deepEqual(source.files?.map(f=>f.path),files.map(f=>f.path));
   assert.equal(source.primaryFile,pathB);
@@ -51,20 +51,33 @@ export async function reviewHtml({page, source, button, dock, notes, card, shot,
     withheld,
   ];
   const pick = async (selector,i,drag=false) => {
+    await page.bringToFront();
     const toggle = dock().locator("#readerHtmlSelect");
     if (await toggle.getAttribute("aria-pressed") !== "true") await toggle.click({timeout:5000});
     const target = frame().locator(selector);
     await target.scrollIntoViewIfNeeded();
     const box = await target.boundingBox();
     const x=box.x+4, y=box.y+3;
-    await page.mouse.move(x+9,y+6);
     if(drag){
-      await page.mouse.move(x,y);
-      await page.mouse.down();
-      await page.mouse.move(box.x+box.width-4,box.y+box.height-3,{steps:15});
-      await shot("04-region");
-      await page.mouse.up();
+      // Use the native Electron input path for a drag inside an embedded frame.
+      const win = await app.browserWindow(page);
+      const event = async (type, x, y) => win.evaluate((window, input) =>
+        window.webContents.sendInputEvent(input), {
+          type, x: Math.round(x), y: Math.round(y), button: "left", clickCount: 1,
+          modifiers: type === "mouseMove" ? ["leftButtonDown"] : [],
+        });
+      const endX=box.x+box.width-4, endY=box.y+box.height-3;
+      await event("mouseDown",x,y);
+      try {
+        await event("mouseMove",endX,endY);
+        await dock().locator(".reader-html-overlay span").first().waitFor({timeout:5000});
+        await shot("04-region");
+      } finally {
+        await event("mouseUp",endX,endY);
+        await win.dispose();
+      }
     }else{
+      await page.mouse.move(x+9,y+6);
       if(!i)await shot("04-point");
       await page.mouse.click(x+9,y+6);
     }
@@ -140,4 +153,3 @@ export function fixtureReply(prompt) {
       return [label+"-annotation", JSON.stringify({status:"changed",reason:"按批注修改。",changes:[{before,after}]})];
   }
 }
-
