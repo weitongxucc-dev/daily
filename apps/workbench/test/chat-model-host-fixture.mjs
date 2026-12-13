@@ -8,7 +8,9 @@ import { createLicense, signInvite } from "../license.mjs";
 
 const directory = process.env.DAILY_WORKBENCH_DATA;
 if (!directory || !process.argv[2]) throw Error("Model picker fixture requires isolated data and a packaged host");
-const { startHost } = await import(pathToFileURL(resolve(process.argv[2])).href);
+const hostUrl = pathToFileURL(resolve(process.argv[2]));
+const { startHost } = await import(hostUrl.href);
+const { ProviderError } = await import(new URL("./model-providers.mjs", hostUrl));
 const issuer = join(directory, "test-issuer.pem");
 if (!existsSync(issuer)) {
   const { publicKey, privateKey } = generateKeyPairSync("ed25519");
@@ -37,6 +39,7 @@ async function execute({ task, selection, signal, measure, onText }) {
   }) + "\n");
   while (config().hold && task.prompt.startsWith("请写一封")) await setTimeout(25, undefined, { signal });
   signal.throwIfAborted();
+  if (config().quota?.includes(selection.providerId)) throw new ProviderError("quota");
   if (config().fail?.includes(selection.providerId)) throw Error("测试请求未完成。");
   measure({ model: selection.modelId, input: 8, output: 4, fromResponse: true });
   if (config().streamPhase && task.teamStep) {

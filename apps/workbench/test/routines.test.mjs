@@ -86,3 +86,14 @@ test("跳过、暂停、撤权、排队失效及供应商额度均不再启动",
   assert.equal(s.tasks.length, 1);
   assert.equal(input.maxRuns, 1);
 });
+
+test("助手配置变化使原授权失效，重新预览前不使用新模型", () => {
+  const { s, a, confirm, fire } = fixture();
+  confirm();
+  const job = s.schedules[0];
+  a.role = "未在原授权中确认的新职责";
+  assert.equal(fire(s, job, job.at), null);
+  assert.equal(job.active, false);
+  assert.match(job.blocked, /助手执行配置已变化/);
+  assert.equal(s.tasks.length, 0);
+});

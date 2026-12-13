@@ -22,8 +22,8 @@ export function routineEditor({ state, space, esc, btn, field, select, modal, pr
     const zone = job.timeZone || state().timezone || "UTC";
     const mode = job.mode || (job.cron ? "cron" : job.minutes ? "interval" : "once");
     const assistant = job.assistant || s.channels.find(row => row.id === job.channel)?.assistantId;
-    const initial = job.wallAt ?? (job.ambiguous ? "" :
-      localScheduleTime(job.at > Date.now() ? job.at : Date.now() + 300000, zone));
+    const at = Number.isFinite(job.at) && (!existing || job.at > Date.now()) ? job.at : Date.now() + 300000;
+    const initial = job.wallAt ?? (job.ambiguous ? "" : localScheduleTime(at, zone));
     const sameScope = () => space().id === s.id && state().actorId === who;
     const priorRoom = existing && s.channels.find(room => room.id === existing.channel);
     const destinations = s.channels.filter(room => !existing || room.privateOwner === priorRoom?.privateOwner);
@@ -89,7 +89,8 @@ export function routineEditor({ state, space, esc, btn, field, select, modal, pr
         maxRuns.value = trigger.value === "once" ? 1 : 30;
       former = trigger.value;
       for (const el of form.querySelectorAll("[data-when]")) {
-        const visible = el.dataset.when === trigger.value || (el.dataset.when === "at" && trigger.value !== "cron");
+        const visible = el.dataset.when === trigger.value ||
+          (el.dataset.when === "at" && ["once", "interval"].includes(trigger.value));
         el.hidden = !visible;
         for (const control of el.querySelectorAll("input, select")) {
           control.disabled = !visible;
