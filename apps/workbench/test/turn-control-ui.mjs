@@ -38,6 +38,7 @@ Object.assign(env, { HOME: profile, USERPROFILE: profile, APPDATA: join(profile,
   PATH: bin + delimiter + pathValue, DAILY_WORKBENCH_DATA: data, DAILY_WORKBENCH_PORT: String(port) });
 let child, app, page, spaceId;
 const errors = [];
+let restartingHost = false;
 let stage = "启动隔离宿主";
 const shots = process.env.DAILY_TURN_CONTROL_SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
@@ -100,7 +101,15 @@ try {
   page = await workbenchWindow(app, base);
   page.setDefaultTimeout(15000);
   page.on("pageerror", error => errors.push(error.message));
-  page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
+  page.on("console", message => {
+    if (message.type() !== "error") return;
+    const text = message.text();
+    const url = message.location().url;
+    const expectedTransportLoss = /^Failed to load resource: net::ERR_CONNECTION_(?:RESET|REFUSED)$/.test(text) &&
+      (!url || url === base + "/api/events" || url === base + "/api/state" || url === base + "/api/answer");
+    if (restartingHost && expectedTransportLoss) return;
+    errors.push(text + (url ? " · " + url : ""));
+  });
   await page.addInitScript(() => {
     window.turnTestToasts = [];
     new MutationObserver(() => {
@@ -140,6 +149,7 @@ try {
   stage = "断线时未确认的引导保留给用户";
   await supplement("未确认引导");
   await until(() => run(writing), t => t.followups?.[0]?.sendingEpoch === running.epoch);
+  restartingHost = true;
   await stop();
   await start();
   const paused = await until(() => run(writing), t => t.status === "paused");
@@ -148,6 +158,7 @@ try {
   await page.reload();
   await session(writing);
   await page.getByText("接收情况未知，等你决定", { exact: true }).waitFor();
+  restartingHost = false;
   await shot("codex-recovery");
   await button("继续执行").click();
   await until(() => run(writing), t => t.status === "running" && t.epoch > paused.epoch);
@@ -164,7 +175,24 @@ try {
   const accepted = await run(writing);
   assert.deepEqual(accepted.versions, fixed.versions);
   const source = (await snapshot()).channels.find(room => room.id === channel);
-  assert.ok(source.messages.some(message => message.artifact === fixed.versions[0]));
+  const delivery = source.messages.find(message => message.artifact === fixed.versions[0]);
+  assert.ok(delivery);
+  await button("回原消息").click();
+  await page.locator("#msg-" + origin).waitFor();
+  await page.locator("#msg-" + delivery.id + ' [data-act="trace.open"][data-id="task:' + writing + ':' + fixed.epoch + '"]').waitFor();
+
+  stage = "停止产生新稿并丢弃迟到结果";
+  const stoppingOrigin = await command("message.send", { channel, text: "试写观察记录后停止" });
+  const stopping = await command("task.create", { channel, origin: stoppingOrigin, assistant: codex, text: "试写观察记录后停止" });
+  await until(() => run(stopping), t => t?.steerEpoch === t.epoch);
+  await session(stopping);
+  await button("暂停").click();
+  await until(() => run(stopping), t => t.status === "paused");
+  release("release-codex-3");
+  await button("继续执行").waitFor();
+  assert.deepEqual((await run(stopping)).versions, []);
+  assert.deepEqual((await run(writing)).versions, fixed.versions);
+  await shot("codex-stopped");
   assert.deepEqual(errors, []);
   console.log("Windows 源码 Electron：Codex 同轮确认，Claude 排队，宿主重启无自动重发，保留原话题和稿件验收。");
 } catch (error) {
