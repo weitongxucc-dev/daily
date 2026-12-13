@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { _electron } from "playwright-core";
-import { workbenchWindow } from "./main-window.mjs";
+import { openMessageSource, workbenchWindow } from "./main-window.mjs";
 import { host, until } from "./network-fixture.mjs";
 import { captureFailure, checkpoint } from "./journey-receipt.mjs";
 
@@ -97,7 +97,7 @@ try {
     await page.locator("#readerDock").locator('[data-act="reader.close"]').first().click();
     if (version === 1) {
       stage = "在同一会话补充要求";
-      await msg.getByRole("button", { name: "查看工作会话" }).click();
+      await openMessageSource(page, msg);
       await main.getByRole("textbox", { name: "补充要求" }).fill("补充集合时间为下午两点。");
       await main.getByRole("button", { name: "提交补充", exact: true }).click();
       await main.getByRole("button", { name: "回原消息", exact: true }).click();

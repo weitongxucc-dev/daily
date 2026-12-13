@@ -53,5 +53,6 @@ export function readDelivery(text) {
     check(size <= 600000, "交付文件总大小超过限制");
     return { path, text: item.text };
   });
-  return { body: parsed.delivery, files };
+  const primaryFile = typeof parsed.primaryFile === "string" && parsed.primaryFile.normalize("NFC");
+  return { body: parsed.delivery, files, ...(files.some((file) => file.path === primaryFile) && { primaryFile }) };
 }

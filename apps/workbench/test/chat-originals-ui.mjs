@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { _electron } from "playwright-core";
 import { host, seedEvidence } from "./network-fixture.mjs";
-import { workbenchWindow } from "./main-window.mjs";
+import { openMessageSource, workbenchWindow } from "./main-window.mjs";
 import { captureFailure, checkpoint } from "./journey-receipt.mjs";
 
 const model = process.env.DAILY_TEST_MODEL;
@@ -79,7 +79,7 @@ try {
     console.log(JSON.stringify({ mode, run: task.id, draft: draft.id, reply: answer.id, usage: task.usage.at(-1),
       result: draft.body, citations: draft.citations.map(c => [c.title, c.revision, c.cell || c.stamp]) }));
     stage = mode + " 撤回表格授权后复核第二稿";
-    await msg.getByRole("button", { name: "查看工作会话" }).click();
+    await openMessageSource(page, msg);
     const revoke = main.getByRole("button", { name: "撤回 W-17.xlsx 的会话授权", exact: true });
     await revoke.click();
     await revoke.waitFor({ state: "detached" });

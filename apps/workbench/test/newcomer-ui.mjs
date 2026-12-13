@@ -3,7 +3,7 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { _electron } from "playwright-core";
 import { host, until } from "./network-fixture.mjs";
-import { workbenchWindow } from "./main-window.mjs";
+import { openMessageSource, workbenchWindow } from "./main-window.mjs";
 
 const binary = process.env.MIRADESK_TEST_EXE;
 const kit = process.env.DAILY_NEWCOMER_KIT;
@@ -54,7 +54,7 @@ try {
     assert.equal(await dialog.locator("[data-selected-cell]:focus").innerText(), expected);
     await page.keyboard.press("Escape");
   }
-  await button(answer, "查看工作会话").click();
+  await openMessageSource(page, answer);
   await main.getByRole("textbox", { name: "补充要求" }).fill("补充提前二十分钟到场的提醒。");
   await button(main, "提交补充").click();
   await button(main, "回原消息").click();

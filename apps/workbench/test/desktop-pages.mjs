@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { _electron } from "playwright-core";
-import { workbenchWindow } from "./main-window.mjs";
+import { openMessageSource, workbenchWindow } from "./main-window.mjs";
 import { baseline, hypothesis, corrected, rationale, reviewQuestions } from "./response-time-case.mjs";
 import { excelWorkbook } from "../public/office-export.js";
 
@@ -247,7 +247,7 @@ try {
   const shortReply = page.locator("#msg-" + response.id);
   await shortReply.getByText(/最新交付是第 2 稿/).waitFor();
   assert.equal(await shortReply.locator(".turn-activity,.delivery-link,.taskcard").count(), 0);
-  await shortReply.getByRole("button", { name: "查看工作会话" }).click();
+  await openMessageSource(page, shortReply);
   await page.locator("#main .desk-turn").nth(1).waitFor();
   stage = "未安装的引擎提供具体恢复操作";
   const offline = await command("assistant.save", { name: "离线测试员", role: "验证离线提示", engine: "kimi" });
