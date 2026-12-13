@@ -412,7 +412,7 @@ export function runCommand(state, op, p, requireExecution, models) {
       { authorId: actor, docs });
     return teamCommand(s, op, p, makeTask, pending, models);
   }
-  if (["team.confirm","team.retry","team.cancel","team.revoke"].includes(op))
+  if (["team.confirm","team.retry","team.cancel","team.revoke","team.stopStep"].includes(op))
     return teamCommand(s,op,p,makeTask,undefined,models);
   if (op === "team.create" || op === "team.update") return editTeam(s, p, op === "team.create");
   if (op === "message.emote") {

@@ -104,6 +104,7 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
           task?.modelSelection || run.providerBindings?.[step.assistant] || run.providerDefault;
         const retry =
           writable() && run.actor === reader() && active && step.status === "failed" && run.used < run.budget;
+        const stop = manage && task && !step.result && ["queued", "ready", "running"].includes(task.status);
         if (task && !step.result && !task.replyMessage && active && (task.status === "running" || task.status === "waiting" && ownsInput))
           live.push('<div class="team-step team-live-reply"><b>' + esc(name) + '</b>' +
             (task.status === "waiting" ? question?.(task, place) || "" : stream?.(task) || "") + "</div>");
@@ -116,8 +117,9 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
           "</b><span>" +
           (step.result
             ? button("查看交稿", "doc", step.result, "textbtn")
-            : esc(labels[step.status] || step.status)) +
+            : esc(step.stoppedByUser ? "已停止" : labels[step.status] || step.status)) +
           (retry ? button("重试" + esc(name), "team.retry", entry.id + ":" + step.key) : "") +
+          (stop ? button("停止" + esc(name) + "的" + subject, "team.stopStep", entry.id + ":" + step.key, "textbtn") : "") +
           "</span></div>" + (issue ? "<small class=\"team-review-notice\">" + esc(issue.trim().slice(0, 180)) + "</small>" : "") +
           (model ? chatModelReceipt?.({ [step.assistant]: model }) || "" : "") +
           (task ? trace?.(task, "team-" + place, step.result ? file(step.result) : null, { force: true }) || "" : "") +
@@ -348,6 +350,21 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
     if (op === "team.retry") {
       const row = entry.teamRun.steps.find((r) => r.key === step);
       await cmd(op, { channel: room.id, id, step, expectedAttempts: row.attempts });
+      return;
+    }
+    if (op === "team.stopStep") {
+      const run = entry.teamRun;
+      const target = run.steps.find(row => row.key === step);
+      const name = bot(target?.assistant)?.name;
+      if (!target || !name) return;
+      const others = run.steps.filter(row => row !== target && !row.result);
+      const continuing = others.filter(row => row.status === "running" ||
+        (run.stop === "continue" && row.status === "queued")).map(row => bot(row.assistant)?.name).filter(Boolean);
+      const next = continuing.length ? continuing.join("、") + "可继续当前分工。" : "当前没有其他可继续的步骤。";
+      const waiting = others.some(row => ["blocked", "ready"].includes(row.status)) ?
+        "下游步骤继续等待必要稿件。" : "";
+      modal("停止" + name + "的这一步", "<p>" + esc(next + waiting) + "</p>",
+        () => cmd(op, { channel: room.id, id, step, expectedAttempts: target.attempts }), "确认停止这一步");
       return;
     }
     const title = op === "team.revoke" ? "撤回授权" : "停止协作";

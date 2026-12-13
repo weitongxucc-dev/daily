@@ -163,6 +163,18 @@ export function teamCommand(s, op, p, makeTask, pending, models) {
     ensure(actor === run.actor || actor === "owner" || actor === room.team.creator, "请由发起人或群主处理");
     if (op === "team.revoke") terminate(s, run, "revoked", "已撤回本轮授权，不再执行和汇总");
     else terminate(s, run, "canceled", "已取消本轮协作，已完成稿件保留在话题里");
+  } else if (op === "team.stopStep") {
+    ensure(actor === run.actor || actor === "owner" || actor === room.team.creator, "请由发起人或群主处理");
+    const step = run.steps.find(row => row.key === p.step);
+    const current = step?.task && task(s, step.task);
+    ensure(step && step.attempts === p.expectedAttempts && !step.result && current &&
+      ["running", "queued", "ready"].includes(current.status), "这一步已变化，请刷新协作进度");
+    current.epoch++;
+    current.status = "paused";
+    step.stoppedByUser = true;
+    const reply = room.messages.find(row => row.id === current.replyMessage && !row.artifact);
+    if (reply) Object.assign(reply, { body: "此步骤已停止", turnState: "paused" });
+    advance(s, room, entry, makeTask);
   } else {
     ensure(op === "team.retry" && run.actor === actor, "仅发起人可重试");
     const step = run.steps.find((row) => row.key === p.step);
@@ -170,6 +182,7 @@ export function teamCommand(s, op, p, makeTask, pending, models) {
     ensure(run.used < run.budget, "本次调用预算已用完");
     const prior = task(s, step.task);
     ensure(["failed", "paused"].includes(prior?.status), "请刷新群内进度");
+    delete step.stoppedByUser;
     step.attempts++;
     run.used++;
     prior.status = "queued";

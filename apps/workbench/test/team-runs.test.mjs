@@ -255,3 +255,27 @@ test("仅归档的助手必须拿到材料或前序稿，不能空跑后汇总",
   assert.equal(room.messages[0].teamRun, undefined);
   assert.equal(s.tasks.length, 0);
 });
+
+test("单独停止群步骤，保留其他正在执行的步骤并等待所需稿件", () => {
+  const { s, cmd, plan, entry, lead, other, channel, id, sync, deliver } = setup();
+  plan.steps[1].after = "";
+  plan.stop = "continue";
+  cmd("team.confirm", plan);
+  const first = s.tasks.find(task => task.assistant === lead);
+  const second = s.tasks.find(task => task.assistant === other);
+  first.status = "running";
+  second.status = "running";
+  sync();
+  assert.throws(() => cmd("team.stopStep", { channel, id, step: lead, expectedAttempts: 2 }), /变化/);
+  cmd("team.stopStep", { channel, id, step: lead, expectedAttempts: 1 });
+  assert.equal(first.status, "paused");
+  assert.equal(first.epoch, 1);
+  assert.equal(second.status, "running");
+  assert.equal(entry.teamRun.steps[0].stoppedByUser, true);
+  deliver(second, "独立复核完成");
+  assert.equal(entry.teamRun.steps.find(row => row.key === "summary").status, "blocked");
+  cmd("team.retry", { channel, id, step: lead, expectedAttempts: 1 });
+  assert.equal(first.status, "queued");
+  assert.equal(entry.teamRun.steps[0].stoppedByUser, undefined);
+  assert.equal(entry.teamRun.steps.find(row => row.key === other).result, second.versions[0]);
+});
