@@ -1,5 +1,5 @@
 import { get } from "node:http";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { destinationOwner } from "./privacy.mjs";
 import { message } from "./model.mjs";
 import { saveMedia } from "./media.mjs";
@@ -105,7 +105,7 @@ export async function runningPreviewCommand({ getState, change, rememberRequest,
     run.id === id && sameScope(run, currentScope)), "这条运行服务不属于当前话题。");
   function commit(apply) {
     const result = change(next => {
-      const existing = next.requests[requestId];
+      const existing = Object.hasOwn(next.requests, requestId) && next.requests[requestId];
       if (existing) {
         requireValue(existing.signature === signature, "请求编号已用于其他操作。");
         return existing.result;
@@ -148,9 +148,24 @@ export async function runningPreviewCommand({ getState, change, rememberRequest,
   requireValue(op === "runningPreview.observe", "未知运行预览操作。");
   const expected = text(p.expected, "预期", 2000), actual = text(p.actual, "实测", 4000);
   const bytes = snapshotImage(p.screenshot);
+  const sha = bytes && createHash("sha256").update(bytes).digest("hex");
+  function previous({ space, room, root }) {
+    return room.messages.find(row => {
+      const evidence = row.runningObservation;
+      if (row.withdrawn || row.deleted || row.authorId !== actor.id || evidence?.runId !== prior.id ||
+          evidence.source !== root.id || evidence.expected !== expected || evidence.actual !== actual) return false;
+      const media = evidence.screenshot && space.docs.find(doc => doc.id === evidence.screenshot);
+      return sha ? media?.blob?.sha === sha : !evidence.screenshot;
+    })?.id;
+  }
+  const duplicate = previous(scope);
+  if (duplicate) return commit((_next, currentScope) => previous(currentScope));
   requireValue(await status(prior, hostPort) === "available", "原运行服务已变化，请重新登记并核对。");
-  return commit((next, { space, room, root, audience }) => {
-    const run = findRun(next, p.id, { space, room, root });
+  return commit((next, currentScope) => {
+    const existing = previous(currentScope);
+    if (existing) return existing;
+    const { space, room, root, audience } = currentScope;
+    const run = findRun(next, p.id, currentScope);
     requireValue(!run.stoppedAt, "宿主已停止此预览。");
     const recordedAt = new Date().toISOString();
     const evidence = { runId: run.id, serviceRun: run.serviceRun, version: run.version, address: run.url,
