@@ -19,4 +19,6 @@ node apps/workbench/test/chat-delivery-ui.mjs
 & apps/workbench/test/windows-live-group-document.ps1 -Mode sse -DailyExe $env:MIRADESK_TEST_EXE -Shots (Join-Path $PWD 'apps/workbench/.local/issue106-team')
 ```
 
+选模兼容回归 `chat-model-picker-ui.mjs` 也用同一便携包通过，覆盖来源会话新入口、重启后队列、部分失败重试、可选汇总及配对降权。模型调用均由本地夹具执行。
+
 自动打开覆盖 Markdown 和纯文本。UI 实测覆盖单窗口内的会话切换、刷新、窄窗口和已有编辑。空间切换、在线撤权、实际断线恢复、Windows 125%／150% 缩放、Office 和真实 DeepSeek 由集成候选复验。自动打开策略单测核对无可见文件、撤回输入、旧事件、分稿及汇总的选择边界。
