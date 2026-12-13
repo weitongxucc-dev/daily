@@ -577,6 +577,7 @@ async function run(sid, tid, pendingItem, reviewId) {
       t.status = stopped ? "paused" : "failed";
       tracePoint(t, "error", stopped ? "达到审查预算" : "本轮未完成", {
         status: stopped ? "paused" : "failed",
+        result: stopped ? "已达到审查预算上限。" : failureNotice(e.message),
       });
       if (stopped) t.budgetStop = notice;
       if (!t.delegatedItem && t.origin && !t.diagnostic) {

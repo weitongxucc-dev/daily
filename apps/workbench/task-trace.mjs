@@ -112,11 +112,16 @@ export function traceReviewWrite(task, write, status) {
 }
 
 export function recoverTrace(task) {
+  const unresolved = task.status === "running" && task.trace?.findLast(row =>
+    row.epoch === task.epoch && row.kind === "model" && row.status === "running");
   for (const row of task.trace || [])
     if (open(row) && !row.approvalRef && row.kind !== "approval" &&
         (row.kind !== "wait" || task.status === "running")) finishTrace(task, row.id, "paused");
-  if (task.trace?.length && task.status === "running")
-    tracePoint(task, "control", "宿主重启，执行已暂停");
+  if (task.trace?.length && task.status === "running") {
+    tracePoint(task, "control", "宿主重启，执行已暂停", unresolved ? {
+      parentId: unresolved.id, result: "未收到模型完成回执。重新执行将发起新的模型请求。",
+    } : {});
+  }
 }
 
 const safeModel = value => typeof value === "string" && /^[a-z0-9][\w./:-]{0,119}$/i.test(value) &&
