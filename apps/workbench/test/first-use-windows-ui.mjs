@@ -81,6 +81,12 @@ function assertEmpty(space) {
 const button = (parent, name) => parent.getByRole("button", { name, exact: true });
 const dialog = () => page.getByRole("dialog");
 const spaces = () => page.locator('#rail [data-act="spaces"]').click();
+const spaceMenu = () => page.getByRole("dialog", { name: "工作空间", exact: true });
+async function selectSpace(id) {
+  await spaces();
+  await spaceMenu().locator('.space-menu-results [data-space-id="' + id + '"]').last().click();
+  await spaceMenu().waitFor({ state: "hidden" });
+}
 const request = "请归档 W-17 首次响应记录";
 const file = "W-17.csv";
 const csv = "工单,提交,首次响应\nW-17,09:00,09:12";
@@ -98,6 +104,7 @@ try {
   await open(true);
   assert.equal((await snapshot())[0].id, initial.id);
   await spaces();
+  await button(spaceMenu(), "＋ 新建空间").click();
   await dialog().getByLabel("新空间名称").fill("W-17 现场");
   await button(dialog(), "创建空间").click();
   await dialog().waitFor({ state: "hidden" });
@@ -136,13 +143,11 @@ try {
   assert.equal(item.message, origin.id);
   assert.equal(item.channel, direct.id);
   stage = "跨空间切回同一私信";
-  await spaces();
-  await button(dialog(), initial.name).click();
+  await selectSpace(initial.id);
   await page.getByText("要请哪位助手帮忙？", { exact: true }).waitFor();
   assert.equal(await source().count(), 0);
   assertEmpty((await snapshot()).find((space) => space.id === initial.id));
-  await spaces();
-  await button(dialog(), workspace.name).click();
+  await selectSpace(workspace.id);
   await source().waitFor();
   await close();
 
@@ -176,7 +181,13 @@ try {
   const pane = page.locator("#readerDock");
   await pane.locator("#documentPreview").getByText(/W-17,09:00,09:12/).waitFor();
   assert.equal(await page.locator("dialog[open]").count(),0);
-  assert.ok(await reply.isHidden());
+  // Wide windows keep the original topic beside its document.
+  assert.equal(await reply.isVisible(), await page.evaluate(() => innerWidth > 760));
+  if (await reply.isVisible()) {
+    const topic = await reply.boundingBox(), document = await pane.boundingBox();
+    assert.ok(topic.x + topic.width <= document.x);
+    assert.equal(await reply.inputValue(), "请继续核对提交时间");
+  }
   await page.keyboard.press("Escape");
   await reply.waitFor();
   assert.equal(await reply.inputValue(),"请继续核对提交时间");

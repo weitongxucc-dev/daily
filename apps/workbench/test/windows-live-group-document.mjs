@@ -56,7 +56,7 @@ const live = mode === "deepseek";
 const groupText = live ? [
   "请一起写一篇《科学的春天》，以窗台上的发芽实验为线索。写作助手先写故事，研究助手独立核对哪些观察需要证据。",
   "总控请结合两人的建议，交付两份 Markdown 文件。第一份是旧稿 " + pathA + "，内容原样保留：" + other,
-  "第二份是 " + pathB + "，写成约 400 字的完整作文，标题用一级标题。文中把下面两行观察日记作为待核实的原始记录，各自独立成段，前后空行，逐字保留，不加引号、引用符或编号。",
+  "第二份是 " + pathB + "，写成约 400 字的完整作文，标题用一级标题。请以这份课堂作文为主稿，旧稿只作对照。文中把下面两行观察日记作为待核实的原始记录，各自独立成段，前后空行，逐字保留，不加引号、引用符或编号。",
   first, second, "要说明没有逐日的测量数据，不能把日记里的数字当作已经证实的事实。交付说明只写一句摘要。",
 ].join("\n\n") : [
   "这是合成课堂写作，主题《科学的春天》。写作和研究各用约 220 字纯文本独立回复，真实输出正文。",
@@ -102,7 +102,7 @@ async function boot() {
   }, (app) => app === "daily-workbench");
 }
 async function pick(slot) {
-  await slot.locator(".model-picker-trigger").click();
+  await slot.locator(".model-picker-model").click();
   const picker = page.getByRole("dialog", { name: "模型选择" });
   await picker.getByRole("searchbox", { name: "搜索模型" }).fill(model);
   await picker.getByRole("button", { name: /deepseek-flash.*独立验收 DeepSeek/ }).click();
@@ -161,6 +161,11 @@ try {
   page = await workbenchWindow(app, base);
   page.setDefaultTimeout(mode === "deepseek" ? 90000 : 15000);
   await page.setViewportSize({ width: 1560, height: 980 });
+  if (live && process.env.DAILY_OFFICE_SAMPLES) {
+    stage = "Word、PowerPoint、Excel 正文预览与私信核对";
+    const { verifyOffice } = await import("./windows-office-flow.mjs");
+    await verifyOffice({ folder: process.env.DAILY_OFFICE_SAMPLES, page, writer, snapshot, pick, usage, shot });
+  }
   await page.locator('#rail [data-id="chat"]').click();
   await page.locator('#side [data-id="' + group + '"]').first().click();
   await page.evaluate(() => {
@@ -176,6 +181,10 @@ try {
     new MutationObserver(scan).observe(document.querySelector("#main"), {
       subtree: true, childList: true, characterData: true, attributes: true,
     });
+    globalThis.automaticallyOpened = [];
+    document.querySelector("#readerDock").addEventListener("daily:document-target", ({ detail }) => {
+      globalThis.automaticallyOpened.push([detail.target.docId, detail.target.fileIndex]);
+    });
   });
   stage = "群聊选择两位助手及汇总模型";
   await button(page.locator("#msg-" + origin), "分工协作").click();
@@ -190,6 +199,11 @@ try {
       instruction + "。只给纯文本，请按照群需求开展。");
     await pick(slot);
   }
+  assert.equal(await dialog().locator('[name="primary"]').inputValue(), writer.id);
+  await dialog().locator(".team-advanced summary").click();
+  const summaryAssistant = dialog().locator('[name="summaryAssistant"]');
+  assert.equal(await summaryAssistant.inputValue(), "");
+  await summaryAssistant.selectOption(writer.id);
   await pick(dialog().locator("#teamLeadModel"));
   await shot("01-group-model-selection");
   const confirmation = outbound("team.confirm");
@@ -199,6 +213,9 @@ try {
     assert.equal(selections?.[id]?.providerId, provider.id);
     assert.equal(selections[id].modelId, model);
   }
+  await dialog().waitFor({ state: "hidden" });
+  await page.locator("#draft").fill("主稿生成途中仍在编辑这条合成消息");
+  await page.locator("#draft").focus();
 
   stage = "两位助手的流式正文与群汇总";
   const liveShot = page.waitForFunction(() => Object.values(globalThis.verifiedLiveLengths || {}).some((list) => list.length > 1),
@@ -208,8 +225,7 @@ try {
   const liveLengths = await page.evaluate(() => globalThis.verifiedLiveLengths);
   const contributors = run.steps.filter((step) => step.key !== "summary");
   assert.equal(contributors.length, 2);
-  for (const step of contributors)
-    assert.ok((liveLengths[step.task] || []).length > 1, "原群聊必须观测到每位参与者至少两次正文增量");
+  const incompleteStreams = contributors.filter((step) => (liveLengths[step.task] || []).length < 2);
   const groupReceipts = run.steps.map((step) => usage(current.tasks.find((task) => task.id === step.task)));
   const docId = run.steps.find((step) => step.key === "summary").result;
   const source = current.docs.find((doc) => doc.id === docId);
@@ -224,10 +240,14 @@ try {
     assert.ok(source.body.includes(delivery.delivery));
     assert.deepEqual(source.files, delivery.files);
   }
-  await button(page.locator("#main"), "打开完整汇总").click();
-  await dock().getByLabel("切换文件").selectOption("1");
+  assert.equal(source.primaryFile, pathB);
+  await dock().waitFor();
   assert.equal(await dock().getByLabel("切换文件").locator("option:checked").textContent(), pathB);
   await preview().getByText(first, { exact: true }).waitFor();
+  assert.deepEqual(await page.evaluate(() => globalThis.automaticallyOpened), [[docId, 1]]);
+  assert.equal(await page.locator("#draft").inputValue(), "主稿生成途中仍在编辑这条合成消息");
+  assert.equal(await page.locator("#draft").evaluate((field) => field === document.activeElement), true);
+  assert.equal(await page.locator("#dialog[open]").count(), 0);
   await shot("03-same-delivery-reader");
 
   stage = "同一份右栏文档向两个正式供应商任务分发批注";
@@ -278,6 +298,8 @@ try {
     assert.ok(server.calls.filter(({ phase }) => ["write", "research"].includes(phase)).every(({ streamed }) => streamed));
   }
   await shot("05-revised-document");
+  assert.equal(incompleteStreams.length, 0, "至少一位参与者的增量不足两次，实际采样次数 " +
+    contributors.map((step) => (liveLengths[step.task] || []).length).join(", "));
   console.log(JSON.stringify({ mode, upstream: server ? "controlled loopback SSE" : "DeepSeek HTTPS",
     docId, fileIndex: 1, path: pathB, revision: source.version, revisedDoc: saved.id,
     increments: contributors.map((step) => liveLengths[step.task].length),

@@ -21,6 +21,23 @@ export function pdfTextCommand(env = process.env) {
     .find(file => existsSync(file)) || "pdftotext";
 }
 
+const office = fileURLToPath(new URL("./office-text.py", import.meta.url));
+
+export async function readOfficeText(file, title, signal) {
+  const deck = /\.pptx$/i.test(title);
+  try {
+    const { stdout } = await exec(process.platform === "win32" ? "python" : "python3",
+      ["-I", office, file, deck ? "pptx" : "docx"],
+      { signal, timeout: 15000, windowsHide: true, maxBuffer: 4 * 1024 * 1024 });
+    return deck ? { kind: "pptx", pages: JSON.parse(stdout) } : { kind: "docx", text: stdout };
+  } catch (error) {
+    signal?.throwIfAborted();
+    const label = deck ? "PowerPoint" : "Word";
+    throw Error(error.code === "ENOENT" ? "本机未安装 Python 3，无法读取 " + label + " 正文" :
+      "无法读取 " + label + " 正文，请检查文件是否加密、损坏或正文 XML 超过 4 MiB" + (deck ? "、超过 300 页" : ""));
+  }
+}
+
 export async function readWorkbook(folder, doc, signal) {
   if (!/^[a-f0-9]{64}$/.test(doc?.blob?.sha) || !/\.xlsx$/i.test(doc.title)) throw Error("工作簿原件不可用");
   const python = process.platform === "win32" ? "python" : "python3";
@@ -87,7 +104,7 @@ export function attachmentReadings(space, task) {
 // supply a file path, a quote or an original-file URL.
 export function usesOriginalEvidence(task) {
   return Boolean(task.chatAttachments && (task.revokedInputs?.length ||
-    (!task.fde && task.inputs.some(input => input.pendingAudio || ["audio", "sheet"].includes(input.original?.kind)))));
+    (!task.fde && task.inputs.some(input => input.pendingAudio || (input.sha && /\.(docx|pptx)$/i.test(input.title)) || ["audio", "sheet"].includes(input.original?.kind)))));
 }
 
 // Detect a provider action envelope in prose without interpreting Markdown
@@ -209,6 +226,12 @@ function formatPDF(text) {
 
 async function attachmentText(doc, file, signal) {
   const options = { signal, timeout: 15000, windowsHide: true, maxBuffer: 1024 * 1024 };
+  if (/\.(docx|pptx)$/i.test(doc.title)) {
+    const content = await readOfficeText(file, doc.title, signal);
+    if (content.kind === "pptx") return "PowerPoint 可见页文字，不含演讲备注和图片。\n" +
+      content.pages.map((page, i) => "第 " + (i + 1) + " 页\n" + (page || "（无可读文字）")).join("\n");
+    return "Word 正文，不含图片。\n" + (content.text.trim() || "（无可读文字）");
+  }
   if (doc.blob.mime === "application/pdf") {
     const { stdout } = await exec(pdfTextCommand(), ["-f", "1", "-l", "30", "-layout", "-enc", "UTF-8", file, "-"], options);
     if (!stdout.trim()) return "PDF 没有可提取的文本层，请在资料库补充 OCR 文本或人工转录。";
@@ -230,7 +253,8 @@ export async function hydrateEvidenceInputs(data, space, task, signal) {
     if (!blob || !/^[a-f0-9]{64}$/.test(blob.sha)) continue;
     const pdf = blob.mime === "application/pdf";
     const sheet = /\.xlsx$/i.test(doc.title);
-    if (!pdf && !sheet) continue;
+    if (!pdf && !sheet && !/\.(docx|pptx)$/i.test(doc.title)) continue;
+    if (input.sha && input.sha !== blob.sha) throw Error("附件原件已更换，请重新授权");
     if (remaining <= 0) {
       input.body += "\n本轮附件文本额度已用完，请分批核验原件。";
       continue;
@@ -242,6 +266,10 @@ export async function hydrateEvidenceInputs(data, space, task, signal) {
       remaining -= text.length;
     } catch (error) {
       signal?.throwIfAborted();
+      if (/\.(docx|pptx)$/i.test(doc.title)) {
+        input.body += "\n" + error.message;
+        continue;
+      }
       input.body += "\n" + (error.code === "ENOENT"
         ? pdf ? "缺少 pdftotext。请将 PDF 原文片段存入资料库。" : "缺少 Python 3。请在资料库提供台账的文本导出。"
         : "附件未能提取文本。请核对原件并提供带页码或行号的摘录。");

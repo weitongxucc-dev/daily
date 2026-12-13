@@ -100,6 +100,8 @@ try {
   await rows.nth(0).locator("[name=grant]").check();
   assert.ok(await button(dialog,"发送并开始协作").isDisabled());
   await rows.nth(1).locator("[name=grant]").check();
+  await dialog.locator(".team-advanced summary").click();
+  await dialog.locator("[name=summaryAssistant]").selectOption({ index: 1 });
   await shot("compact-preview");
   await button(dialog,"发送并开始协作").click();
   await main.getByText("已汇总",{exact:true}).first().waitFor();

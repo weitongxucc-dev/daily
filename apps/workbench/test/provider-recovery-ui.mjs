@@ -6,7 +6,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { _electron } from "playwright-core";
 import { modelUnavailable } from "../public/agent-turn.js";
-import { workbenchWindow } from "./main-window.mjs";
+import { openMessageSource, workbenchWindow } from "./main-window.mjs";
 import { host, seedEvidence } from "./network-fixture.mjs";
 
 const binary = process.env.MIRADESK_TEST_EXE;
@@ -68,7 +68,7 @@ try {
   assert.ok(failureReply, "可操作的失败说明回到原话题");
   assert.ok(!JSON.stringify(failure.space).includes("daily-private-error-marker"));
   assert.ok(!readFileSync(join(h.folder, "workspace.json"), "utf8").includes("daily-private-error-marker"));
-  await main.locator("#msg-" + failureReply.id).getByRole("button", { name: "查看工作会话" }).click();
+  await openMessageSource(page, main.locator("#msg-" + failureReply.id));
   async function configure(value) {
     await main.getByRole("button", { name: "模型设置" }).click();
     await dialog.getByLabel("模型名称").fill(value);
@@ -83,7 +83,7 @@ try {
   const pauseReply = messages(paused.space).find(m => m.relatedTask === taskId && m.body.includes("本轮已暂停"));
   assert.ok(pauseReply);
   await main.getByRole("button", { name: "回原消息", exact: true }).click();
-  await main.locator("#msg-" + pauseReply.id).getByRole("button", { name: "查看工作会话" }).click();
+  await openMessageSource(page, main.locator("#msg-" + pauseReply.id));
   // Resolution is per attempt. Removing the isolated fixture exposes the installed CLI for the live run.
   if (liveModel) rmSync(cli);
   await configure(model);

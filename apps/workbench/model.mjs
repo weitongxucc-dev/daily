@@ -5,6 +5,8 @@ import { taskFileWorkspace } from "./library.mjs";
 import { applyTurnModel, assistantModelDefault, bindTurnModel, freezeModel, selectionReference } from "./model-selection.mjs";
 import { teamCommand } from "./team-runs.mjs";
 import { chatPlan, lookupSources, progressBody } from "./chat-dispatch.mjs";
+import { conversationIntent } from "./turn-outcome.mjs";
+import { markdownExport } from "./chat-markdown.mjs";
 import { taskTools } from "./toolbox.mjs";
 import { allowedFieldActions, effectiveFieldActions, fieldPermissions, profileFields, recordProfileChange } from "./public/assistant-profile.js";
 import { catalogRoles, installedRole } from "./public/market-catalog.js";
@@ -132,13 +134,16 @@ export function requestHandoff(s, t, step) {
     text: instruction,
     options: [],
     assignee:
-      t.privateOwner ||
-      room.privateOwner ||
+      (!room.team && (t.privateOwner || room.privateOwner)) ||
       (s.members?.some((m) => m.id === author) ? author : "owner"),
   };
   t.epoch++;
   t.status = "waiting";
   log(t, instruction, "question");
+  if (t.conversationWork || t.teamOrigin) {
+    conversationReply(s, t, instruction, "clarification", { handoff: t.question.id });
+    return;
+  }
   message(room, "等待本人操作：" + instruction, "工作台", {
     reply: t.origin,
     relatedTask: t.id,
@@ -217,6 +222,21 @@ export function makeTask(
   s.tasks.unshift(task);
   return task;
 }
+export function conversationReply(s, task, body, state, detail = {}) {
+  const room = find(s.channels, task.channel);
+  let reply = room.messages.find(row => row.id === task.replyMessage);
+  if (!reply || reply.withdrawn || reply.deleted || (state === "running" &&
+      ["answer", "clarification", "draft"].includes(reply.turnState))) {
+    reply = message(room, body, find(s.assistants, task.assistant).name, {
+      reply: task.replyAnchor || task.origin, assistantId: task.assistant, relatedTask: task.id,
+    });
+    task.replyMessage = reply.id;
+  }
+  Object.assign(reply, { body, turnState: state, ...detail });
+  task.turnState = state;
+  return reply;
+}
+
 export function complete(s, t, body, files = [], readings = []) {
   const a = find(s.assistants, t.assistant);
   const workspace = taskFileWorkspace(t, new Map(s.docs.map((d) => [d.id, d.fileWorkspace])));
@@ -238,6 +258,14 @@ export function complete(s, t, body, files = [], readings = []) {
   t.status = "review";
   if (t.reviewId) recordReviewDelivery(s, t, a.name, doc.version);
   log(t, "已交付第 " + doc.version + " 稿，等待验收");
+  if (t.conversationWork || t.teamOrigin) {
+    const receipt = readings.some(row => row.pending) ? "第 " + doc.version + " 稿待补录音转录。" :
+      files.length ? "写好了。" : "正文已写好。";
+    conversationReply(s, t, receipt, "draft", {
+      artifact: doc.id, ...(t.teamStep === "summary" && { teamSummary: true }),
+    });
+    return;
+  }
   message(
     find(s.channels, t.channel),
     t.reviewId ? "审查意见 · 第 " + doc.version + " 稿\n\n" + doc.body.slice(0, 1200) + (doc.body.length > 1200 ? "…" : "") :
@@ -253,9 +281,27 @@ export function advanceFollowup(t) {
     return;
   const item = t.followups.shift();
   applyTurnModel(t, item);
+  if (t.conversationWork) {
+    t.turnIntent = conversationIntent(item.text, t.turnIntent);
+    t.replyAnchor = item.replyAnchor || t.origin;
+    delete t.replyMessage;
+  }
   t.notes.push(item.text);
   log(t, item.text, "user");
   t.status = "queued";
+}
+
+function saveChatMarkdown(state, space, room, actor, reply, assistant, choice, name) {
+  const selected = markdownExport(space, room, actor.actorId || "owner", choice, name);
+  check(selected, "这版原文已变化或无权访问，请重新选一份");
+  const key = runCommand(state, "doc.save", { space: space.id, channel: room.id,
+    actorId: actor.actorId, actorName: actor.actorName, title: selected.filename, body: selected.target.text });
+  const saved = find(space.docs, key);
+  saved.markdownSource = selected.target.docId;
+  saved.markdownSourceFile = { index: selected.target.fileIndex, revision: selected.target.revision };
+  message(room, "已按原文保存，内容未改动。", assistant?.name || "Daily",
+    { reply, assistantId: assistant?.id, artifact: key });
+  return key;
 }
 function prioritizeFollowup(t, item) {
   const queue = (t.followups ??= []);
@@ -411,6 +457,16 @@ export function runCommand(state, op, p, requireExecution, models) {
       assistant.name, { reply: entry.id, relatedTask: created.id });
     return created.id;
   }
+  if (op === "message.exportMarkdown") {
+    const room = find(s.channels, p.channel);
+    const question = find(room.messages, p.id);
+    check(!question.withdrawn && !question.deleted && !question.exportedDoc && question.exportActor === (p.actorId || "owner"),
+      "导出选择已变化，请重新选择");
+    const choice = Number.isSafeInteger(p.index) && question.markdownChoices?.[p.index];
+    check(choice, "请从原消息选择明确的版本");
+    return question.exportedDoc = saveChatMarkdown(state, s, room, p, question.id,
+      s.assistants.find(row => row.id === question.assistantId), choice, question.exportName);
+  }
   if (op === "message.post") {
     const room = find(s.channels, p.channel);
     const actor = p.actorId || "owner";
@@ -420,16 +476,18 @@ export function runCommand(state, op, p, requireExecution, models) {
     check(!reply?.privateOwner || reply.privateOwner === audience, "原消息不可用");
     const docs = [...new Set(p.docs || [])].map((key) => find(s.docs, key));
     const text = string(p.text || (docs.length ? "整理所附资料" : ""), "消息");
-    const { actions, clarify, missingProgress } = chatPlan(s, room, reply, text, docs.length > 0, actor);
+    const { actions, clarify, missingProgress, exportMissing } = chatPlan(s, room, reply, text, docs.length > 0, actor);
     for (const action of actions) {
       const selection = p.modelSelections?.[action.assistant.id] || p.modelSelection;
-      if (selection && !action.lookup && !action.progress && !action.markdown) action.instant = undefined;
+      if (selection && !action.lookup && !action.progress && !action.markdown && !action.exportQuestion &&
+          !/^(?:的|了|呃|额|嗯|啊|在吗|你好|您好|嗨|hi|hello|nihao)[！!，,。.？?…\s]*$/iu.test(action.prompt))
+        action.instant = undefined;
       const bound = action.task?.modelBinding;
-      if (bound && !action.lookup && !action.progress && !action.markdown && !action.instant)
+      if (bound && !action.lookup && !action.progress && !action.markdown && !action.exportQuestion && !action.instant)
         check(bound.actorId === actor && bound.deviceId === (p.providerDevice || null),
           "请在原设备继续，或在新消息中重新选择模型");
     }
-    const pending = actions.filter(a => !a.instant && !a.lookup && !a.progress && !a.markdown);
+    const pending = actions.filter(a => !a.instant && !a.lookup && !a.progress && !a.markdown && !a.exportQuestion);
     const selected = new Map();
     if (pending.length) {
       check(room.assistantId || p.modelSelection === undefined, "请按助手发送群聊模型选择。");
@@ -449,14 +507,16 @@ export function runCommand(state, op, p, requireExecution, models) {
       message(room, "这条话题有多位助手在处理。请 @ 要补充要求的助手。", "工作台", { reply: entry.id });
     }
     if (missingProgress) message(room, progressBody(null), "工作台", { reply: entry.id, progressReply: true });
-    for (const { assistant, instant, prompt, task, lookup, progress, markdown } of actions) {
+    if (exportMissing) message(room, "请选择或补充要导出的原文。", "Daily", { reply: entry.id });
+    for (const { assistant, instant, prompt, task, lookup, progress, markdown, exportQuestion } of actions) {
       if (markdown) {
-        const {filename,source} = markdown;
-        const key = runCommand(state, "doc.save", {space:s.id,doc:source.id,actorId:actor,
-          actorName:p.actorName,title:filename,body:source.body});
-        find(s.docs,key).markdownSource = source.id;
-        message(room, "已按原文保存，内容未改动。", assistant.name,
-          {reply:entry.id,assistantId:assistant.id,artifact:key});
+        saveChatMarkdown(state, s, room, p, entry.id, assistant, markdown.source, markdown.name);
+      } else if (exportQuestion) {
+        const choices = exportQuestion.choices;
+        message(room, choices.length ? "你要导出哪一版？" : "请选择或补充要导出的原文。", assistant.name, {
+          reply: entry.id, assistantId: assistant.id,
+          ...(choices.length && { markdownChoices: choices, exportActor: actor, exportName: exportQuestion.name }),
+        });
       } else if (progress) {
         message(room, progressBody(task), assistant.name, {
           reply: entry.id, assistantId: assistant.id, progressReply: true, ...(task && { relatedTask: task.id }),
@@ -481,7 +541,7 @@ export function runCommand(state, op, p, requireExecution, models) {
         const ref = selected.get(assistant.id);
         const queued = ref || task.modelSelection || (docs.length && task.status === "running");
         const queuedId = runCommand(state, queued ? "session.enqueue" : "task.note", {
-          space: s.id, id: task.id, text: prompt, actorId: actor,
+          space: s.id, id: task.id, text: prompt, actorId: actor, replyAnchor: entry.id,
           ...(queued && { modelSelection: selectionReference(ref) }),
         }, requireExecution, models);
         if (queued) (entry.modelQueueIds ??= {})[assistant.id] = queuedId;
@@ -492,8 +552,10 @@ export function runCommand(state, op, p, requireExecution, models) {
         const created = makeTask(s, room, assistant, input.slice(0, 16000), entry.docs, entry,
           { ...p, modelSelection: selected.get(assistant.id) });
         created.chatAttachments = true;
+        created.conversationWork = true;
+        created.turnIntent = conversationIntent(prompt);
         linkReferencedItem(s, created, prompt, p);
-        message(room, "已接单。", assistant.name, { reply: entry.id, relatedTask: created.id });
+        conversationReply(s, created, "已排队", "queued");
       }
     }
     return entry.id;
@@ -809,7 +871,7 @@ export function runCommand(state, op, p, requireExecution, models) {
   }
   const t = find(s.tasks, p.id);
   check(!t.annotationReview || ["session.pin", "session.rename"].includes(op), "请回到原文管理批注");
-  check(!t.teamOrigin || ["session.pin","session.rename"].includes(op), "请从原话题管理协作步骤");
+  check(!t.teamOrigin || ["session.pin","session.rename","task.answer","task.handback"].includes(op), "请从原话题管理协作步骤");
   if (p.expectedVersion !== undefined)
     check(
       t.versions.at(-1) === p.expectedVersion,
@@ -882,7 +944,8 @@ export function runCommand(state, op, p, requireExecution, models) {
       check(queue.length < 100, "队列已满，请先处理现有消息");
       check(!(t.diagnostic && (p.modelSelection || p.modelSelections)), "本次诊断已固定模型");
       const ref = t.diagnostic ? null : freezeModel(s, s.assistants.find(bot => bot.id === t.assistant), p, models);
-      const item = { id: id(), text, at: now(), ...bindTurnModel(ref, p.actorId) };
+      const item = { id: id(), text, at: now(), ...bindTurnModel(ref, p.actorId),
+        ...(p.replyAnchor && find(s.channels, t.channel).messages.some(row => row.id === p.replyAnchor) && { replyAnchor: p.replyAnchor }) };
       if (p.sourceMessage) {
         item.sourceMessage = p.sourceMessage;
         (t.messageSources ??= []).push({ ...p.sourceMessage, queueId: item.id, at: item.at });
@@ -947,6 +1010,12 @@ export function runCommand(state, op, p, requireExecution, models) {
       t.notes.push(note);
       log(t, note, "user");
       if (["ready", "review"].includes(t.status)) {
+        if (t.conversationWork) {
+          t.turnIntent = conversationIntent(note, t.turnIntent);
+          const room = find(s.channels, t.channel);
+          t.replyAnchor = room.messages.find(row => row.id === p.replyAnchor && !row.withdrawn)?.id || t.origin;
+          delete t.replyMessage;
+        }
         const message = t.status === "ready" ? "已加入执行队列" : "已加入修订队列";
         t.status = "queued";
         log(t, message);
@@ -958,28 +1027,36 @@ export function runCommand(state, op, p, requireExecution, models) {
       t.epoch++;
       t.status = "paused";
       log(t, "已暂停，可从已保存的上下文重新执行");
-      if (t.origin && !t.delegatedItem && !t.diagnostic)
+      if (t.conversationWork) conversationReply(s, t, "已停止", "paused");
+      else if (t.origin && !t.delegatedItem && !t.diagnostic)
         message(find(s.channels, t.channel), "本轮已暂停，可在工作会话中继续执行。", "Daily", { reply: t.origin, relatedTask: t.id });
       break;
     case "task.answer": {
       check(t.status === "waiting" && t.question, "此问题已经处理");
       check(t.question.kind !== "handoff", "请在本人操作卡上确认完成");
       check(!p.question || p.question === t.question.id, "此决策卡已经更新");
+      check(!t.question.assignee || t.question.assignee === (p.actorId || "owner"), "此问题由原发起人答复");
       const choice = string(p.text, "答复", 4000);
       check(
         !t.question.options.length || t.question.options.includes(choice),
         "请选择卡片中的选项",
       );
       // The inline form explicitly replies in the originating conversation.
-      if (p.inChat) {
+      if (p.inChat || t.conversationWork || t.teamOrigin) {
         const room = find(s.channels, t.channel);
         const original = find(room.messages, t.origin);
         const actor = p.actorId || "owner";
         check(p.question === t.question.id && !original.withdrawn &&
           (!room.team || room.team.members.includes(actor)), "原问题已变化，请刷新对话");
-        const ask = message(room, t.question.text, find(s.assistants, t.assistant).name,
-          { assistantId:t.assistant, reply:original.id, answered:true });
-        message(room, choice, p.actorName || "我", { authorId:actor, reply:ask.id });
+        const prior = t.replyMessage && room.messages.find(row => row.id === t.replyMessage && row.turnState === "clarification");
+        const ask = prior || message(room, t.question.text, find(s.assistants, t.assistant).name,
+          { assistantId:t.assistant, reply:original.id });
+        ask.answered = true;
+        const posted = message(room, choice, p.actorName || "我", { authorId:actor, reply:ask.id });
+        if (t.conversationWork || t.teamOrigin) {
+          t.replyAnchor = posted.id;
+          delete t.replyMessage;
+        }
       }
       t.notes.push(t.question.text + " → " + choice);
       log(t, choice, "user");

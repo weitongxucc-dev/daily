@@ -50,7 +50,7 @@ try {
   await page.setViewportSize({width: 1500, height: 900});
   await page.locator('#rail [data-id="chat"]').click();
   await page.locator("#side").getByRole("button", { name: new RegExp(assistant.name) }).first().click();
-  const card = page.locator('#main [data-act="doc"][data-id="' + id + '"]').first();
+  const card = page.locator('#main [data-act="doc"][data-id="' + id + '"][data-file-index="1"]');
   assert.match(await card.innerText(), /科学的春天\.md/);
   await card.click();
   const dialog = page.locator("#readerDock"), preview = dialog.locator("#documentPreview");
@@ -251,7 +251,7 @@ try {
   const sharedMessage = page.locator("#msg-" + shared.origin);
   await sharedMessage.hover();
   await sharedMessage.getByRole("button", { name: "在话题中回复" }).click();
-  await page.locator('.threadpane [data-act="doc"][data-id="' + sharedId + '"]').click();
+  await page.locator('.threadpane [data-act="doc"][data-id="' + sharedId + '"][data-file-index="1"]').click();
   await select.selectOption("2");
   await dialog.locator(".reader-version").getByText("当前稿已定稿", { exact: false }).waitFor();
   assert.equal(await downloadLink.getAttribute("href"), sharedHref);

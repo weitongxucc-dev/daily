@@ -307,7 +307,7 @@ export function createShell({
   }
   function left(view) {
     return (
-      '<button class="mark" data-act="spaces" aria-label="切换工作空间" title="切换工作空间">' +
+      '<button class="mark" data-act="spaces" aria-label="切换工作空间" aria-haspopup="dialog" aria-expanded="false" title="切换工作空间">' +
       icon("monitor") +
       '</button><div class="railitems">' +
       places

@@ -2,7 +2,7 @@
 #shell[data-place="chat"] {
   --type-reading: .8125rem;
   --type-input: .8125rem;
-  --leading-reading: 1.6;
+  --leading-reading: 1.3125rem;
   --desk-canvas-radius: 10px;
 }
 #shell[data-place="chat"] .desk-sidehead h2 { font-size:1rem; }
@@ -61,7 +61,13 @@
 .timeline .bubble .markdownPreview p.work-title, .threadpane .bubble .markdownPreview p.work-title, .answer-stream > :is(h2,h3,h4,.work-title) { font-size:1.12em; line-height:1.5; margin:8px 0; font-weight:600; }
 .answer-stream p { margin:0 0 .75em; }
 .answer-stream .bubble-table,.answer-stream pre { overflow:auto; }
-.answer-stream:not(:empty) { margin:6px 0 8px 29px; white-space:pre-wrap; font-size:var(--type-reading); line-height:1.75; overflow-wrap:anywhere; }
+.answer-stream[data-has-text] { margin:6px 0 8px; white-space:pre-wrap; font-size:inherit; line-height:1.6; overflow-wrap:anywhere; }
+.answer-stream:not([data-has-text]) { display:none; }
+.live-reply { color:var(--mute); }
+.live-reply .answer-stream { color:var(--ink); }
+.team-live-reply { margin-block:5px; }
+.chat-latest { align-self:center; flex:none; margin:3px auto; padding:3px 9px; color:var(--accent); font-size:var(--type-caption); }
+.chat-latest[hidden] { display:none; }
 .answer-stream > :last-child::after { content:""; display:inline-block; height:1em; width:2px; background:var(--accent); vertical-align:text-bottom; margin-left:3px; }
 @media (prefers-reduced-motion:no-preference) {
   .trace-state.working, .answer-stream > :last-child::after { animation:answering 1.2s ease-in-out infinite alternate; }
@@ -76,7 +82,13 @@
 .chat-question :is(select,textarea) { flex:1 1 14rem; min-inline-size:0; padding:7px; font-size:var(--type-input); max-width:100%; }
 .chat-question button { font-size:var(--type-secondary); }
 #main #composer { padding:8px 11px; margin:6px 14px 12px; border-radius:10px; }
-#main #composer textarea { min-height:30px; }
+#main #composer textarea, #main #note, #main .timeline .message .bubble, .threadpane .threadmsg .bubble {
+  font-size:.8125rem; line-height:1.3125rem; font-weight:400;
+}
+#main:has(#composer) .panehead h1 { font-size:1rem; line-height:1.375rem; font-weight:600; }
+#main:has(#composer) .panehead small, .timeline .byline time, #side .desk-room small, .chat-trace {
+  font-size:.75rem; line-height:1.125rem;
+}
 #main #composer .iconbtn { width:28px; height:28px; }
 #inspect:has(.threadpane) { display:flex; flex-direction:column; overflow:hidden; }
 #inspect .threadpane { overflow:auto; min-height:0; flex:1; padding:10px 14px; }
@@ -90,7 +102,28 @@
 :is(.threadpane,.timeline) .delivery-link.version { max-width:100%; width:fit-content; padding:4px 8px; gap:7px; margin:5px 0; }
 :is(.threadpane,.timeline) .delivery-link > span { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
 :is(.threadpane,.timeline) .delivery-link strong { font-size:var(--type-caption); font-weight:400; }
-:is(.timeline,.threadpane) .team-status { max-width:38rem; padding:6px 10px; margin:6px 0; border-radius:6px; }
+:is(.threadpane,.timeline) .chat-file-row > span { display:grid; gap:0; text-align:left; }
+:is(.timeline,.threadpane) .team-status {
+  max-width:38rem; padding:0; border:0; margin:3px 0; background:transparent;
+}
+:is(.team-status,.team-finished,.team-draft) summary {
+  display:flex; align-items:center; gap:5px; width:fit-content; max-width:100%;
+  list-style:none; font:400 .75rem/1.125rem var(--font-ui); color:var(--mute);
+  cursor:pointer; padding-block:3px;
+}
+:is(.team-status,.team-finished,.team-draft) summary:hover { color:var(--ink); }
+:is(.team-status,.team-finished,.team-draft) summary::after {
+  content:""; width:5px; height:5px; margin-inline:3px;
+  border-right:1px solid; border-bottom:1px solid; transform:rotate(-45deg);
+}
+:is(.team-status,.team-finished,.team-draft) details[open] > summary::after,
+.team-draft[open] > summary::after { transform:rotate(45deg); }
+.team-status details:not([open]) > summary::before {
+  content:""; width:6px; height:6px; border-radius:50%; background:var(--accent);
+}
+:is(.team-status,.team-finished) .team-step {
+  border-inline-start:1px solid var(--border); padding-inline-start:12px;
+}
 :is(.timeline,.threadpane) .team-row { min-height:24px; gap:5px; font-size:var(--type-secondary); }
 :is(.timeline,.threadpane) .team-row .botface { width:18px; }
 :is(.timeline,.threadpane) .team-row b { font-weight:400; }
@@ -124,6 +157,7 @@
 .team-finished summary strong { font-weight:500; color:var(--accent); }
 .team-finished .team-row { padding:1px 0; }
 .team-finished .team-row:first-of-type { margin-top:5px; }
+.team-review-notice { display:block; color:var(--mute); overflow-wrap:anywhere; }
 .team-status .chat-trace { margin-inline-start:25px; }
 .team-status .team-step + .team-step { border-top:1px solid var(--border); margin-top:4px; padding-top:4px; }
 .team-status .team-step .answer-stream:not(:empty) { margin-inline-start:25px; }

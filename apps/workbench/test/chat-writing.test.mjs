@@ -44,13 +44,12 @@ test("省略文件名时取标题，明确修订才沿用上一稿",()=>{
   assert.equal(fresh.s.tasks.length,2);
 });
 
-test("没有清晰指代、身份不符、已撤回、带外部材料时不自动取稿",()=>{
+test("没有清晰指代、身份不符、原消息撤回或资料已撤权时不自动取稿",()=>{
   for (const change of [
     ({s})=>s.channels[0], ({room})=>{room.messages.at(-1).withdrawn=true;},
     ({room})=>{room.messages[0].deleted=true;}, ({source})=>{source.deletedAt="today";},
     ({source})=>{source.privateOwner="another";}, ({t})=>{t.revokedInputs=["old"];},
-    ({t})=>{t.inputs=[{id:"source"}];}, ({room})=>{room.messages.push({body:"别的事"});},
-    ({source})=>{source.files=[{path:"file.md",text:"另一篇"}];},
+    ({room})=>{room.messages.push({body:"别的事"});},
   ]) {
     const o=example(), room=change(o)||o.room;
     assert.ok(!chatPlan(o.s,room,null,"把刚才的作文原样保存成 Markdown",false,"owner").actions.some(a=>a.markdown));
@@ -59,4 +58,15 @@ test("没有清晰指代、身份不符、已撤回、带外部材料时不自�
   for(const [prompt,hasDocs,actor] of [["输出成.md",true,"owner"],["输出成.md",false,"other"],
     ["修改第一段再输出成.md",false,"owner"],["不要输出成.md",false,"owner"]])
     assert.ok(!chatPlan(s,room,null,prompt,hasDocs,actor).actions.some(a=>a.markdown));
+});
+
+test("同话题内的同名文件先请用户选定固定版本，再复制准确的文件正文", () => {
+  const {s,room,post,source} = example();
+  source.files = [{ path: "alpha/山茶.md", text: "第一篇" }, { path: "beta/山茶.md", text: "第二篇" }];
+  post("输出成 .md 文档");
+  const ask = room.messages.at(-1);
+  assert.equal(ask.body, "你要导出哪一版？");
+  assert.equal(s.tasks.length, 1);
+  assert.equal(s.docs.length, 1);
+  assert.deepEqual(ask.markdownChoices.map(row => row.path), ["alpha/山茶.md", "beta/山茶.md"]);
 });

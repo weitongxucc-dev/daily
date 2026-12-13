@@ -1,11 +1,9 @@
 import { execFile } from "node:child_process";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { pdfTextCommand, readWorkbook } from "./fde-inputs.mjs";
+import { pdfTextCommand, readOfficeText, readWorkbook } from "./fde-inputs.mjs";
 
 const run = promisify(execFile);
-const word = fileURLToPath(new URL("./docx-text.py", import.meta.url));
 const options = { timeout: 15000, maxBuffer: 4 * 1024 * 1024, windowsHide: true };
 
 export async function readUploadPreview(folder, doc) {
@@ -22,15 +20,6 @@ export async function readUploadPreview(folder, doc) {
     }
   }
   if (/\.xlsx$/i.test(doc.title)) return { kind: "xlsx", ...await readWorkbook(folder, doc) };
-  if (/\.docx$/i.test(doc.title)) {
-    try {
-      const python = process.platform === "win32" ? "python" : "python3";
-      const { stdout } = await run(python, ["-I", word, file], options);
-      return { kind: "docx", text: stdout };
-    } catch (e) {
-      throw Error(e.code === "ENOENT" ? "本机未安装 Python 3，无法读取 Word 正文" :
-        "无法读取 Word 正文，请检查文件是否加密、损坏或正文 XML 超过 4 MiB");
-    }
-  }
+  if (/\.(docx|pptx)$/i.test(doc.title)) return readOfficeText(file, doc.title);
   throw Error("暂不支持此格式的预览");
 }

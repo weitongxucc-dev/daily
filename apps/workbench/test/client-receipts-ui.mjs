@@ -30,9 +30,19 @@ export async function verifyReceiptBrowser({ base, space, cmd, data, reviewed })
     owner.setDefaultTimeout(15000);
     const act = (name, id) => owner.locator('[data-act="' + name + '"]' + (id ? '[data-id="' + id + '"]' : ''));
     await owner.getByRole("button", { name: "切换工作空间" }).click();
-    await act("space", space).click();
+    const menu = owner.getByRole("dialog", { name: "工作空间", exact: true });
+    await menu.locator('[data-space-id="' + space + '"]').last().click();
+    await menu.waitFor({ state: "hidden" });
     const dialog = owner.locator("#dialog");
     const btn = (name) => dialog.getByRole("button", { name, exact: true });
+    const reader = owner.locator("#readerDock");
+    const tools = async () => {
+      await dialog.waitFor({ state: "hidden" });
+      await reader.locator("#documentPreview").waitFor();
+      const more = reader.locator(".reader-controls:not([open]) > summary");
+      if (await more.count()) await more.click();
+    };
+    const readerButton = name => reader.getByRole("button", { name, exact: true });
     const results = owner.locator("#dfResults");
     const docs = owner.locator('#rail [data-id="docs"]');
     const filter = async (finalOnly) => {
@@ -42,18 +52,21 @@ export async function verifyReceiptBrowser({ base, space, cmd, data, reviewed })
     };
     await docs.click();
     await results.getByRole("button", { name: title, exact: true }).click();
+    await tools();
     if (reviewed) {
-      await btn("编辑 Markdown").click();
+      await readerButton("编辑 Markdown").click();
       const body = await dialog.getByLabel("Markdown 正文").inputValue();
       assert.ok(body.includes(evidence) && body.includes("记录!B2") && body.includes("记录!C2"));
       await dialog.getByLabel("Markdown 正文").fill(body + "\n\n客户确认范围：单笔工单。");
       await btn("保存版本").click();
-      await dialog.getByText(/草稿 v2/).waitFor();
+      await tools();
+      await reader.getByText(/草稿 v2/).waitFor();
     }
-    await btn("标为定稿").click();
+    await readerButton("标为定稿").click();
     await btn("确认定稿").click();
-    await dialog.getByText(/定稿 v2 · 我/).waitFor();
-    await btn("关闭").click();
+    await tools();
+    await reader.getByText(/定稿 v2 · 我/).waitFor();
+    await readerButton("关闭预览").click();
     await filter(true);
     const match = results.getByRole("button", { name: title, exact: true });
     assert.equal(await match.getAttribute("data-id"), docId + ":2");
@@ -97,10 +110,12 @@ export async function verifyReceiptBrowser({ base, space, cmd, data, reviewed })
     await docs.click();
     await filter(false);
     await results.getByRole("button", { name: title, exact: true }).click();
-    await btn("编辑 Markdown").click();
+    await tools();
+    await readerButton("编辑 Markdown").click();
     await dialog.getByLabel("Markdown 正文").fill("内部 v3：核对全量工单");
     await btn("保存版本").click();
-    await dialog.getByText(/草稿 v3 · 已定稿 v2/).waitFor();
+    await tools();
+    await reader.getByText(/草稿 v3 · 已定稿 v2/).waitFor();
     const edited = (await snapshot()).docs.find((d) => d.id === docId);
     assert.equal(edited.revision, 3);
     assert.equal(edited.libraryFinal.revision, 2);
@@ -119,7 +134,7 @@ export async function verifyReceiptBrowser({ base, space, cmd, data, reviewed })
     const { receipt } = (await publication()).clientLinks.find((r) => r.id === grant.id);
     assert.deepEqual({ doc: receipt.doc, version: receipt.version, sourceRevision: receipt.sourceRevision,
       actor: receipt.actorId, quote: receipt.quote }, { doc: docId, version: 2, sourceRevision: 2, actor: customer, quote: evidence });
-    await btn("关闭").click();
+    await readerButton("关闭预览").click();
     await act("desk.more").click();
     await act("tab", "globe").click();
     await act("pub-history", pub.id).click();

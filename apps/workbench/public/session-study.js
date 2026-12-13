@@ -20,38 +20,9 @@ export function sessionStudy({ S, state, task, doc, esc, modal, button, select, 
   const pairs = new Map();
   const scope = () => S().id + ":" + (state().actorId || "owner");
   const get = (id) => S().tasks.find((row) => row.id === id);
-  const omittedHints = new Set();
   const draftKey = (id) => scope() + ":session:" + id;
   const logKey = (t) => "daily.foldExecution." + scope() + ":" + t.assistant;
   function foldExecution(t) { return localStorage.getItem(logKey(t)) === "1"; }
-  function suggestion(t) {
-    if (state().actorRole === "viewer" || omittedHints.has(draftKey(t.id))) return null;
-    return nextSessionPrompt(t, t.fde && S().loops.find((l) => l.id === t.fde.loopId), doc(t.versions.at(-1)));
-  }
-  function hint(t, draft) {
-    const candidate = suggestion(t);
-    if (!candidate) return "";
-    return '<div class="session-hint" id="sessionHint"' + (draft ? " hidden" : "") +
-      '><small>本地建议 · ' + esc(candidate.source) + '</small> ' +
-      button(esc(candidate.text), "study.useHint", t.id, "recordlink") +
-      ' <kbd>Tab</kbd></div>';
-  }
-  function acceptHint(t) {
-    const box = document.getElementById("note"), candidate = suggestion(t);
-    if (!box || box.value || !candidate || document.getElementById("sessionHint")?.hidden !== false) return false;
-    box.value = candidate.text;
-    box.focus();
-    box.setSelectionRange(box.value.length, box.value.length);
-    box.dispatchEvent(new Event("input", { bubbles: true }));
-    return true;
-  }
-  function hintKey(event) {
-    const box = event.target, el = document.getElementById("sessionHint"), t = task();
-    if (!t || box.id !== "note" || !el || el.hidden || box.value || event.isComposing || event.keyCode === 229 ||
-        event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return false;
-    if (event.key === "Escape") { omittedHints.add(draftKey(t.id)); el.remove(); return true; }
-    return event.key === "Tab" && acceptHint(t);
-  }
   const peerOf = (t) => get(pairs.get(scope() + ":" + t.id));
   function pair(first, second) {
     if (!get(first) || !get(second) || first === second) throw Error("请选择两个不同的可见会话");
@@ -137,7 +108,12 @@ export function sessionStudy({ S, state, task, doc, esc, modal, button, select, 
         hide(); render();
         return;
       }
-      case "study.useHint": if (id === t.id) acceptHint(t); return;
+      case "study.check": {
+        if (!t.fde && !t.diagnostic && !t.delegatedItem) return;
+        const candidate = nextSessionPrompt(t, t.fde && S().loops.find(l => l.id === t.fde.loopId), doc(t.versions.at(-1)));
+        if (candidate) modal("核查提示", "<p>" + esc(candidate.text) + "</p>");
+        return;
+      }
       case "study.pair": return chooser(t);
       case "study.save": return chooser(t, true);
       case "study.close": {
@@ -181,5 +157,5 @@ export function sessionStudy({ S, state, task, doc, esc, modal, button, select, 
       }
     }
   }
-  return { act, pair, renderPair, draftKey, hint, hintKey, foldExecution };
+  return { act, pair, renderPair, draftKey, foldExecution };
 }

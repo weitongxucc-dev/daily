@@ -81,6 +81,8 @@ export async function mountUpload(d, spaceId, container) {
   let data;
   try {
     data = await read(d, spaceId);
+    if (data.kind === "pptx" && !data.pages.some(page => page.trim()))
+      throw Error("演示文稿没有可读取的幻灯片文字");
     if (data.kind === "pdf" && !data.pages.some(page => page.trim()))
       throw Error("PDF 没有可提取的文本层，扫描件需要先做文字识别");
     if (data.kind === "xlsx" && !data.entries.length)
@@ -97,6 +99,7 @@ export async function mountUpload(d, spaceId, container) {
   const workbook = data.kind === "xlsx";
   const parts = workbook ? [...new Set(data.entries.map(e => e.sheet))] : data.pages || sections(data.text);
   const note = element("small", {
+    pptx: "PowerPoint · 幻灯片文字，不含图片、版式和备注",
     pdf: "PDF 文本层 · 最多预览前 30 页，不含图片",
     docx: "Word 正文 · 仅显示文字，不含图片和版式",
     text: "UTF-8 原文",
@@ -105,7 +108,7 @@ export async function mountUpload(d, spaceId, container) {
   container.replaceChildren(note);
   function show(index) {
     if (workbook) body.replaceChildren(renderSheet(data.entries.filter(e => e.sheet === parts[index])));
-    else body.textContent = data.kind === "pdf" && !parts[index].trim() ? "本页没有可提取的文字" : parts[index];
+    else body.textContent = data.pages && !parts[index].trim() ? "本页没有可提取的文字" : parts[index];
     body.scrollTop = body.scrollLeft = 0;
   }
   if (parts.length > 1 || workbook) {

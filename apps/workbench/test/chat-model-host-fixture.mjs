@@ -50,7 +50,9 @@ async function execute({ task, selection, signal, measure, onText }) {
     onText(second);
     while (config().streamPhase < 3) await setTimeout(35, undefined, { signal });
     signal.throwIfAborted();
-    return first + second;
+    return task.teamStep === "summary"
+      ? JSON.stringify({ delivery: "作文和复核已汇总。", files: [{ path: "科学的春天.md", text: first + second }] })
+      : first + second;
   }
   return "已完成受控测试，本轮模型为 " + selection.modelId + "。";
 }

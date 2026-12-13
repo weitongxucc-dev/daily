@@ -90,6 +90,23 @@ test("编辑提案不派单，显式材料和依赖锁定，汇总有可回查�
   assert.equal(s.items?.length || 0, 0);
 });
 
+test("新分工默认有一位交稿人和独立复核，不消耗一次额外汇总", () => {
+  const { s, cmd, plan, entry, lead, other, deliver } = setup();
+  cmd("team.confirm", { ...plan, budget: 2, summaryAssistant: "" });
+  assert.equal(entry.teamRun.steps.length, 2);
+  assert.equal(entry.teamRun.primary, lead);
+  const primary = s.tasks.find((task) => task.assistant === lead);
+  assert.equal(primary.teamDelivery, true);
+  deliver(primary, "主稿");
+  const review = s.tasks.find((task) => task.assistant === other);
+  assert.equal(review.teamDelivery, undefined);
+  deliver(review, "独立核对");
+  assert.equal(entry.teamRun.status, "completed");
+  assert.equal(entry.teamRun.used, 2);
+  assert.equal(s.tasks.length, 2);
+  assert.equal(entry.teamRun.unassigned.length, 1);
+});
+
 test("循环、陌生成员、伪造版本、私信和漏选附件均拒绝授权", () => {
   const { s, cmd, plan, room } = setup();
   function bad(change) {

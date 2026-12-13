@@ -7,7 +7,8 @@ const specialties = [
     instruction: "核对数据口径，列明原始数值和计算过程，注明工作表及单元格。缺少样本时不要推断整体。" },
   { work: /访谈|录音|语音|转录|原话/, role: /录音|转录|访谈|纪要/,
     instruction: "摘出与问题相关的原话和时间点，区分亲历事实与回忆。没有转录时说明缺口。" },
-  { work: /通知|文案|邮件|发言稿|公告|邀请函|撰写/, role: /写作|文案|编辑|撰写|内容运营/,
+  { work: /通知|文案|邮件|发言稿|公告|邀请函|撰写|写(?:作|一[篇份]|.*?成稿)|草稿|作品|作文|\.md\b/i,
+    role: /写作|文案|编辑|撰写|内容运营/,
     instruction: "写出收件人可直接阅读的草稿。先写行动和时间，缺失的信息标为待定，不对外发送。" },
   { work: /排期|策划|活动|议程|读书会|安排/, role: /活动|议程|策划|会务|排期/,
     instruction: "列出时间、地点、参加者和准备事项，标出安排冲突与缺少的确认。" },
@@ -26,7 +27,9 @@ export function suggestDivision(text, people, lead, hasFiles = true) {
   });
   // Prefer a complementary specialty, with the coordinator as a tie breaker.
   function pick(except, covered) {
+    const writer = !except && /请写|帮我写|撰写|成稿|写一[篇份]|作文/.test(text);
     const score = row => (!hasFiles && row.person.engine === "local" ? -100 : 0) + row.rank + (row.person.id === lead ? .5 : 0) +
+      (writer && /写作|文案|编辑/.test(row.person.name) ? 8 : 0) +
       (row.focus.some(rule => !covered.includes(rule)) ? 4 : 0);
     return scored.filter(row => row !== except).sort((a,b) => score(b) - score(a))[0];
   }
