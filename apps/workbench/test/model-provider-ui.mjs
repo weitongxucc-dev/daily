@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { _electron } from "playwright-core";
 import { host, until } from "./network-fixture.mjs";
 import { workbenchWindow } from "./main-window.mjs";
+import { teamSignature } from "../public/team-plans.js";
 
 const executablePath = process.env.MIRADESK_TEST_EXE;
 assert.ok(executablePath && process.platform === "win32", "需要 Windows 便携版及 MIRADESK_TEST_EXE");
@@ -20,14 +21,42 @@ const upstream = http.createServer(async (request, response) => {
   const chunks = [];
   for await (const chunk of request) chunks.push(chunk);
   const payload = chunks.length ? JSON.parse(Buffer.concat(chunks)) : null;
-  calls.push({ path: request.url, auth, model: payload?.model });
+  calls.push({ path: request.url, auth, model: payload?.model, stream: payload?.stream });
   const status = !auth ? 401 : condition === "auth" ? 403 : condition === "quota" ? 429 :
     condition === "timeout" ? 504 : condition === "offline" ? 503 :
     request.url.endsWith("/models") && condition === "listing" ? 404 : 200;
   if (delayRun && payload) await new Promise(resolve => setTimeout(resolve, 2000));
+  const annotation = payload?.messages?.[0]?.content?.startsWith("你只负责这一条文档批注。");
+  const answer = annotation ? JSON.stringify({ status: "unchanged", reason: "保留指定事实。", changes: [] }) : "合成供应商回复。";
+  const mode = condition;
+  if (status === 200 && payload?.stream && /^sse/.test(mode)) {
+    const usage = { prompt_tokens: 11, completion_tokens: 3, prompt_tokens_details: { cached_tokens: 2 } };
+    response.writeHead(200, { "content-type": "text/event-stream; charset=utf-8" });
+    const frame = value => Buffer.from("data: " + JSON.stringify(value) + "\r\n\r\n");
+    const delta = content => ({ model: "fixture-reported", choices: [{ index: 0, delta: { content } }] });
+    response.write(": compatible heartbeat\r\n\r\n");
+    response.write(frame({ model: "fixture-reported", choices: [{ index: 0, delta: { reasoning_content: "隔离的思考内容" } }] }));
+    const first = frame(delta(answer.slice(0, 4)));
+    const cut = first.indexOf(Buffer.from(answer.slice(0, 1))) + 1;
+    response.write(first.subarray(0, cut));
+    await new Promise(resolve => setTimeout(resolve, 15));
+    response.write(first.subarray(cut));
+    if (mode === "sse-hold") return;
+    await new Promise(resolve => setTimeout(resolve, mode === "sse-preview" ? 600 : 10));
+    if (response.destroyed) return;
+    if (mode === "sse-error") {
+      response.end(frame({ type: "error", error: { message: secret }, choices: [], usage }));
+      return;
+    }
+    if (mode === "sse-truncated") { response.end(); return; }
+    response.write(frame(delta(answer.slice(4))));
+    response.write(frame({ model: "fixture-reported", choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage }));
+    response.end("data: [DONE]\r\n\r\n");
+    return;
+  }
   response.writeHead(status, { "content-type": "application/json" });
   response.end(JSON.stringify(status !== 200 ? { error: "原始服务响应不应进入工作台 " + secret } :
-    payload ? { model: "fixture-reported", choices: [{ message: { content: "合成供应商回复。" } }],
+    payload ? { model: "fixture-reported", choices: [{ message: { content: answer } }],
       ...(condition !== "unknown" && { usage: { prompt_tokens: 11, completion_tokens: 3 } }) } :
     { data: [{ id: "fixture-chat", name: "合成聊天模型" }, { id: "fixture-other", name: "备用模型" }] }));
 });
@@ -160,6 +189,69 @@ try {
   assert.deepEqual(selections, { [legacy.id]: "fixture-chat", [second.id]: "fixture-other" });
   const groupOrigin = withGroup.channels.find(room => room.id === channel.id).messages.find(row => row.id === group.id);
   assert.equal(groupOrigin.modelSelections[second.id].modelId, "fixture-other");
+
+  stage = "真实 SSE 增量、收尾用量、取消与托管群分工和批注";
+  await h.command("assistant.save", { ...legacy, modelSelection: model });
+  await h.command("assistant.save", { ...second, modelSelection: { ...model, modelId: "fixture-other" } });
+  const live = async () => (await (await fetch(h.base + "/api/live-answers?space=" + space.id)).json());
+  condition = "sse-preview";
+  const streaming = await command("message.post", { channel: direct.id, text: "生成真实流式回执" });
+  assert.equal(streaming.status, 200, streaming.error);
+  const activeStream = await until(() => record(streaming.id), task => task?.status === "running");
+  const partial = await until(live, rows => rows.some(row => row.id === activeStream.id));
+  assert.equal(partial.find(row => row.id === activeStream.id).text, "合成供应");
+  const final = await until(() => record(streaming.id), task => task?.status === "review");
+  assert.deepEqual(final.usage[0].counts, { input: 11, output: 3, cacheRead: 2 });
+  const delivery = (await h.snapshot()).docs.find(doc => doc.id === final.versions[0]);
+  assert.equal(delivery.body, "合成供应商回复。");
+  for (const fault of ["sse-error", "sse-truncated"]) {
+    condition = fault;
+    const started = calls.length;
+    const interrupted = await command("message.post", { channel: direct.id, text: "核对流中断 " + fault });
+    const task = await until(() => record(interrupted.id), task => task?.status === "failed");
+    assert.deepEqual(task.versions, []);
+    assert.equal(calls.length - started, 1);
+    assert.ok(!JSON.stringify(task).includes(secret));
+    if (fault === "sse-error") assert.deepEqual(task.usage[0].counts, { input: 11, output: 3, cacheRead: 2 });
+  }
+  condition = "sse-hold";
+  const cancel = await command("message.post", { channel: direct.id, text: "核对主动停止的流" });
+  const cancelTask = await until(() => record(cancel.id), task => task?.status === "running");
+  await until(live, rows => rows.some(row => row.id === cancelTask.id));
+  await h.command("task.pause", { id: cancelTask.id });
+  assert.deepEqual((await record(cancel.id)).versions, []);
+  assert.ok(!(await live()).some(row => row.id === cancelTask.id));
+
+  condition = "sse";
+  const profiles = (await h.snapshot()).assistants;
+  const teamChannel = await h.command("team.create", { name: "托管执行协作群", assistants: [legacy.id, second.id], lead: legacy.id, members: [] });
+  const team = (await h.snapshot()).channels.find(room => room.id === teamChannel);
+  const teamId = await h.command("team.confirm", {
+    channel: teamChannel, draft: "分头核对再汇总", docs: [], expectedRevision: 0, signature: teamSignature(team),
+    leadRevision: profiles.find(bot => bot.id === legacy.id).profileRevision, primary: legacy.id, budget: 4, stop: "continue",
+    steps: [legacy, second].map(bot => ({ assistant: bot.id, instruction: "用获准资料写一段", docs: [],
+      profileRevision: profiles.find(row => row.id === bot.id).profileRevision })),
+  });
+  const completed = await until(h.snapshot, s => s.channels.find(room => room.id === teamChannel)
+    .messages.find(entry => entry.id === teamId)?.teamRun.status === "completed");
+  const teamTasks = completed.tasks.filter(t => t.teamOrigin === teamId);
+  assert.equal(teamTasks.length, 3);
+  assert.equal(teamTasks.find(t => t.teamStep === "summary").modelSelection.modelId, model.modelId);
+  assert.ok(teamTasks.every(task => task.versions.length === 1 && task.usage[0].engine === "openai"));
+
+  const quote = "观察保留在正文。";
+  const title = "合成批注.md";
+  const docId = await h.command("doc.save", { title, body: quote });
+  const target = { docId, fileIndex: -1, revision: 1, path: title, text: quote };
+  const note = await h.command("annotation.add", { target, scope: "whole", quote, note: "保持观察的原意" });
+  await h.command("annotation.dispatch", { target, assignments: [{ note, assistant: legacy.id }] });
+  const annotated = await until(h.snapshot, s => s.docs.find(doc => doc.id === docId)?.annotationReviews?.[0]?.feedback);
+  const annotationRun = annotated.tasks.find(t => t.annotationReview?.note === note);
+  assert.equal(annotationRun.modelSelection.modelId, model.modelId);
+  assert.equal(annotationRun.usage[0].engine, "openai");
+  assert.equal(annotated.docs.find(doc => doc.id === docId).annotationReviews[0].feedback.status, "unchanged");
+
+  condition = "";
   condition = "quota";
   const limited = await command("message.post", { ...post, text: "发出受控限额测试" });
   const failed = await until(() => record(limited.id), task => task?.status === "failed");

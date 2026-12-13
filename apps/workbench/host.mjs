@@ -318,13 +318,17 @@ async function run(sid, tid, pendingItem, reviewId) {
         t.inputs.push({ title: receipt.name + " · MCP 回执", body: receipt.text });
       }
       if (t.modelBinding) {
-        const receipt = await providers.run(sid, t.modelBinding, promptFor(t, previous), controller.signal);
-        actualModel = receipt.actualModel;
-        metering(current => updateMeasurement(current, epoch, {
-          model: actualModel || "", input: receipt.input, output: receipt.output, fromResponse: Boolean(actualModel),
-        }, rates));
+        const record = receipt => {
+          actualModel = receipt.actualModel;
+          metering(current => updateMeasurement(current, epoch, {
+            model: actualModel || "", input: receipt.input, output: receipt.output, cacheRead: receipt.cacheRead,
+            fromResponse: Boolean(actualModel),
+          }, rates));
+        };
+        const receipt = await providers.run(sid, t.modelBinding, promptFor(t, previous), controller.signal,
+          { onText, onReceipt: record });
+        record(receipt);
         body = receipt.answer;
-        onText(body);
       } else body = t.diagnostic ? await runDiagnostic(t, previous, controller.signal,
         (input) => metering((current) => reserveDiagnostic(current, epoch, input)),
         (reading) => metering((current) => {
@@ -350,6 +354,7 @@ async function run(sid, tid, pendingItem, reviewId) {
         t.delegatedItem || t.channelRole || restricted ? null : graphSnapshot(s),
         onText,
       );
+      controller.signal.throwIfAborted();
       if (originalsOnly && t.engine !== "local" && containsModelAction(readDelivery(body).body)) throw Error(originalReplyFailed);
       engineCompleted = true;
       controller.steer = null;
@@ -381,6 +386,7 @@ async function run(sid, tid, pendingItem, reviewId) {
       flush();
     }
     if (!executionAvailable()) return;
+    controller.signal.throwIfAborted();
     if (annotation) {
       finishRun(sid, tid, epoch, (space, task) => finishAnnotation(space, task, body));
       return;
@@ -849,11 +855,13 @@ function applyHostCommand(currentActor, op, params, requestId, guard) {
     bind: (space, _actor, ref) => providers.bind(space, currentActor, ref),
   };
   if (["task.resume", "task.revise", "session.enqueue", "session.jump", "session.useTranscript",
-    "session.holdQueue", "task.note", "task.answer", "task.handoff", "team.retry"].includes(op)) {
+    "session.holdQueue", "task.note", "task.answer", "task.handback", "team.retry", "annotation.resume"].includes(op)) {
     const space = find(state.spaces, params.space);
     const run = op === "team.retry" && space.channels.find(room => room.id === params.channel)
       ?.messages.find(row => row.id === params.id)?.teamRun;
-    const taskId = run ? run.steps.find(step => step.key === params.step)?.task : params.id;
+    const annotationTask = op === "annotation.resume" && space.docs.find(row => row.id === params.target?.docId)
+      ?.annotationReviews?.find(row => row.id === params.note && row.actor === currentActor.id)?.assignment?.task;
+    const taskId = run ? run.steps.find(step => step.key === params.step)?.task : annotationTask || params.id;
     const task = space.tasks.find(t => t.id === taskId);
     if (task?.modelBinding) {
       if (task.modelBinding.actorId !== currentActor.id ||
@@ -1457,6 +1465,7 @@ async function handle(req, res, paired = false) {
       const space = visibleSpaces.find(s => s.id === url.searchParams.get("space"));
       res.setHeader("Cache-Control", "no-store");
       return json(res, 200, (space?.tasks || []).filter(t => t.status === "running" && running.get(t.id)?.answer &&
+        !running.get(t.id).signal.aborted &&
         !t.revokedInputs?.length).map(t => ({id:t.id, epoch:t.epoch, text:running.get(t.id).answer})));
     }
     if (req.method === "GET" && path === "/api/events") {

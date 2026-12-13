@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { forbidden } from "./access.mjs";
 import { check, find, log, makeTask, message, runCommand } from "./model.mjs";
+import { freezeModel } from "./model-selection.mjs";
 
 const version = (doc) => doc.task ? doc.version : doc.revision || 1;
 const hash = (text) => createHash("sha256").update(text).digest("hex");
@@ -55,7 +56,8 @@ function targetAndNotes(space, p) {
 }
 
 function recipient(space, team, actor, assistant) {
-  const bot = space.assistants.find((profile) => profile.id === assistant && supported.has(profile.engine));
+  const bot = space.assistants.find((profile) => profile.id === assistant &&
+    (supported.has(profile.engine) || (profile.engine !== "local" && profile.modelSelection)));
   const room = team || space.channels.find((room) => room.assistantId === assistant && room.privateOwner === actor);
   check(bot && room && (!team || team.team.assistants.includes(assistant)), "收件助手不在获准范围内");
   return { bot, room };
@@ -66,7 +68,7 @@ function checkedQuote(text, row) {
   return row.quote;
 }
 
-function submit(space, doc, team, notes, p) {
+function submit(space, doc, team, notes, p, models) {
   check(Array.isArray(p.assignments) && p.assignments.length > 0 && p.assignments.length <= 25 &&
     p.assignments.every((entry) => typeof entry?.note === "string" && typeof entry.assistant === "string") &&
     new Set(p.assignments.map((entry) => entry?.note)).size === p.assignments.length, "请选择至多 25 条不同的批注");
@@ -84,7 +86,8 @@ function submit(space, doc, team, notes, p) {
   for (const { row, bot, room } of rows) {
     if (row.assignment) continue;
     const entry = message(room, "处理文档批注 · " + bot.name, p.actorName, { authorId: p.actorId });
-    const task = makeTask(space, room, bot, entry.body, [], entry, p);
+    const task = makeTask(space, room, bot, entry.body, [], entry,
+      { ...p, modelSelection: freezeModel(space, bot, p, models) });
     task.repository = null;
     task.tools = [];
     task.skills = [];
@@ -129,7 +132,7 @@ function save(state, space, doc, team, notes, p, sourceText) {
   return copy;
 }
 
-export function annotationCommand(state, space, op, p) {
+export function annotationCommand(state, space, op, p, models) {
   const { doc, team, notes } = targetAndNotes(space, p);
   const text = checkHead(space, doc, p.target);
   if (op === "annotation.add") {
@@ -146,7 +149,7 @@ export function annotationCommand(state, space, op, p) {
     doc.annotationReviews.push(row);
     return row.id;
   }
-  if (op === "annotation.dispatch") return submit(space, doc, team, notes, p);
+  if (op === "annotation.dispatch") return submit(space, doc, team, notes, p, models);
   if (op === "annotation.save") return save(state, space, doc, team, notes, p, text);
   const row = find(notes, p.note);
   checkHead(space, doc, row.target);

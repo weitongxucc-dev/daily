@@ -38,13 +38,14 @@ function checkReceipt(code = "ok", fields = {}) {
   return { code, ...(errors[code] && { message: errors[code] }), ...fields, at: new Date().toISOString() };
 }
 
-async function send(provider, key, path, { signal, timeout = 12000, body, list = false, connect = false } = {}) {
+async function send(provider, key, path, { signal, timeout = 12000, body, list = false, connect = false, stream } = {}) {
   const deadline = AbortSignal.timeout(timeout);
   const combined = signal ? AbortSignal.any([signal, deadline]) : deadline;
   try {
     const response = await fetch(provider.endpoint + path, {
       redirect: "manual", signal: combined,
-      headers: { ...(key && { authorization: "Bearer " + key }), ...(body && { "content-type": "application/json" }) },
+      headers: { ...(key && { authorization: "Bearer " + key }), ...(body && { "content-type": "application/json" }),
+        ...(stream && { accept: "text/event-stream, application/json" }) },
       ...(body && { method: "POST", body: JSON.stringify(body) }),
     });
     const status = response.status;
@@ -58,6 +59,8 @@ async function send(provider, key, path, { signal, timeout = 12000, body, list =
         [408, 504].includes(status) ? "timeout" :
         list && [404, 405, 501].includes(status) ? "listing" : "unavailable");
     }
+    if (stream && response.headers.get("content-type")?.toLowerCase().startsWith("text/event-stream"))
+      return await stream(response.body);
     const reader = response.body?.getReader();
     if (!reader) throw new ProviderError("invalid");
     const parts = [];
@@ -78,21 +81,99 @@ async function send(provider, key, path, { signal, timeout = 12000, body, list =
   }
 }
 
-async function chat(provider, key, model, prompt, effort, signal, probe = false) {
+const receiptFor = (value, key) => {
+  const actual = value?.model;
+  const cache = value?.usage?.prompt_tokens_details?.cached_tokens ?? value?.usage?.prompt_cache_hit_tokens;
+  return { actualModel: safeModel(actual) && !actual.includes(key) ? actual : null,
+    input: usageCount(value?.usage?.prompt_tokens), output: usageCount(value?.usage?.completion_tokens),
+    ...(usageCount(cache) !== null && { cacheRead: cache }) };
+};
+
+async function readChatStream(body, key, onText, onReceipt) {
+  if (!body) throw new ProviderError("invalid");
+  const reader = body.getReader(), decoder = new TextDecoder();
+  let buffer = "", data = [], answer = "", sent = 0, bytes = 0, complete = false;
+  let finish = null, receipt = receiptFor({}, key);
+  function line(value) {
+    if (value) {
+      if (value.startsWith("data:")) data.push(value.slice(5).trimStart());
+      return;
+    }
+    if (!data.length) return;
+    const payload = data.join("\n");
+    data = [];
+    if (payload === "[DONE]") { complete = true; return; }
+    let event;
+    try { event = JSON.parse(payload); }
+    catch { throw new ProviderError("invalid"); }
+    const reading = receiptFor(event, key);
+    if (reading.actualModel) receipt.actualModel = reading.actualModel;
+    if (reading.input !== null && reading.output !== null) {
+      receipt = { ...reading, actualModel: receipt.actualModel };
+      onReceipt?.(receipt);
+    }
+    if (event?.error || event?.type === "error") throw new ProviderError("unavailable");
+    const choice = event?.choices?.find(row => row.index === 0 || row.index === undefined);
+    finish = choice?.finish_reason || finish;
+    const content = choice?.delta?.content;
+    if (typeof content !== "string" || !content) return;
+    answer += content;
+    if (answer.length > 200000 || answer.includes(key)) throw new ProviderError("invalid");
+    // A protected value can straddle chunks. Reveal only the confirmed-safe prefix.
+    const waiting = answer.slice(sent);
+    let hold = Math.min(waiting.length, key.length - 1);
+    while (hold && !key.startsWith(waiting.slice(-hold))) hold--;
+    const safe = waiting.slice(0, waiting.length - hold);
+    if (safe) { onText?.(safe); sent += safe.length; }
+  }
+  try {
+    while (!complete) {
+      const { done, value } = await reader.read();
+      if (done) {
+        buffer += decoder.decode();
+        if (buffer) line(buffer.replace(/\r$/, ""));
+        line("");
+        break;
+      }
+      bytes += value.byteLength;
+      if (bytes > 4_000_000) throw new ProviderError("invalid");
+      buffer += decoder.decode(value, { stream: true });
+      let end;
+      while (!complete && (end = buffer.indexOf("\n")) >= 0) {
+        const row = buffer.slice(0, end).replace(/\r$/, "");
+        buffer = buffer.slice(end + 1);
+        line(row);
+      }
+    }
+    if (!complete || (finish && !["stop", "length"].includes(finish)) || !answer.trim())
+      throw new ProviderError("unavailable");
+    if (sent < answer.length) onText?.(answer.slice(sent));
+    return { answer, ...receipt };
+  } finally { await reader.cancel().catch(() => {}); }
+}
+
+async function chat(provider, key, model, prompt, effort, signal, probe = false, callbacks = {}) {
   const deepseek = new URL(provider.endpoint).hostname === "api.deepseek.com";
+  let streamed = false;
   const value = await send(provider, key, "/chat/completions", {
     signal, timeout: probe ? 20000 : 120000,
-    body: { model, messages: [{ role: "user", content: prompt }], stream: false,
+    ...(!probe && { stream: body => {
+      streamed = true;
+      return readChatStream(body, key, callbacks.onText, callbacks.onReceipt);
+    } }),
+    body: { model, messages: [{ role: "user", content: prompt }], stream: !probe,
+      ...(!probe && { stream_options: { include_usage: true } }),
       ...(probe && { max_tokens: 80 }),
       ...(deepseek && (effort || probe) && { thinking: { type: effort ? "enabled" : "disabled" } }),
       ...(effort && { reasoning_effort: effort }) },
   });
+  if (streamed) return value;
+  if (value?.error) throw new ProviderError("unavailable");
   const raw = value?.choices?.[0]?.message?.content;
   if (typeof raw !== "string" || !raw.trim() || raw.includes(key) || raw.length > 200000)
     throw new ProviderError("invalid");
-  const actual = value?.model;
-  return { answer: raw, actualModel: safeModel(actual) && !actual.includes(key) ? actual : null,
-    input: usageCount(value?.usage?.prompt_tokens), output: usageCount(value?.usage?.completion_tokens) };
+  if (!probe) callbacks.onText?.(raw);
+  return { answer: raw, ...receiptFor(value, key) };
 }
 
 export function modelProviders({ folder, state, change, devices, canExecute, unseal = vaultBridge.vault }) {
@@ -138,8 +219,8 @@ export function modelProviders({ folder, state, change, devices, canExecute, uns
       row.member === binding.actorId && row.expires > Date.now());
     const role = binding.actorId === "owner" ? "owner" : space?.members?.find(m => m.id === binding.actorId)?.role;
     const room = binding.channel && space?.channels.find(room => room.id === binding.channel);
-    if (binding.channel && (!room || (room.privateOwner && room.privateOwner !== binding.actorId) ||
-        (room.team && binding.actorId !== "owner" && !room.team.members.includes(binding.actorId))))
+    if (binding.channel && (!room || (room.team ? !room.team.members.includes(binding.actorId) :
+        room.privateOwner && room.privateOwner !== binding.actorId)))
       reject("原对话的模型调用授权已撤销", 403);
     const actor = role && (!binding.deviceId || device) && { role, local: !binding.deviceId && role === "owner" };
     const provider = match(space, actor, binding);
@@ -158,13 +239,14 @@ export function modelProviders({ folder, state, change, devices, canExecute, uns
       throw new ProviderError("auth");
     }
   }
-  async function run(space, binding, prompt, signal) {
+  async function run(space, binding, prompt, signal, callbacks) {
     const provider = resolve(space, binding);
     const key = await readKey(provider, signal);
     // Decrypting is asynchronous. Check current authorization again before sending.
     const current = resolve(space, binding);
     signal.throwIfAborted();
-    const receipt = await chat(current, key, binding.modelId, prompt, binding.effort, signal);
+    const receipt = await chat(current, key, binding.modelId, prompt, binding.effort, signal, false, callbacks);
+    signal.throwIfAborted();
     resolve(space, binding);
     return receipt;
   }
