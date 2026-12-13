@@ -122,7 +122,18 @@ try {
   assert.match(reopened.text, /审核状态 · 已签收/);
   assert.doesNotMatch(reopened.text, /内部 v3/);
   assert.match(word.filename, /-v2-签收-[0-9a-f]{8}\.docx$/);
+  const wordAgain = await save("docx", "pinned-second-copy.docx");
+  assert.notEqual(wordAgain.filename, word.filename);
+  assert.deepEqual(readFileSync(wordAgain.path), readFileSync(word.path));
   await shot("02-offline-saved-word");
+  await picker.selectOption({ label: "v3 · 内部当前稿 · " + title });
+  const internal = await save("md", "internal.md");
+  const internalMarkdown = readFileSync(internal.path, "utf8");
+  assert.ok(internalMarkdown.startsWith(current));
+  assert.match(internalMarkdown, /稿次 · v3/);
+  assert.match(internalMarkdown, /审核状态 · 未定稿/);
+  assert.doesNotMatch(internalMarkdown, /冻结交付|乙组新芽在第一日出现/);
+  await picker.selectOption({ label: "v2 · 已签收交付 · " + title });
   await page.context().setOffline(false);
 
   stage = "保存选择器等待时撤权，保护目标文件";
