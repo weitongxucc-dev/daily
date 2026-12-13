@@ -42,6 +42,7 @@ export function changeMessage(space, op, params) {
     for (const key of [
       "docs",
       "webSources",
+      "sourceRecords",
       "artifact",
       "forward",
       "bundle",

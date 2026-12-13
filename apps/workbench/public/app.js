@@ -2368,7 +2368,31 @@ const spaceSwitcher = createSpaceSwitcher({
   run: act, toast,
 });
 
+async function sourceRecordAction(name, key) {
+  const [messageId, sourceId, offset] = key.split(":");
+  const scope = sid + ":" + room().id + ":" + messageReader();
+  if (name === "sourceRecords.original") {
+    if (!online) return toast("原件仍需连接宿主。已保存的摘录可在消息中回看。");
+    await load({ allowDelivery: false });
+    if (scope !== sid + ":" + room().id + ":" + messageReader()) return;
+  }
+  const message = room().messages.find(row => row.id === messageId && !row.withdrawn && !row.deleted);
+  const source = message?.sourceRecords?.find(entry => entry.id === sourceId && !entry.unavailable);
+  if (!source) return toast("来源已失效或不再获授权。");
+  if (name === "sourceRecords.page") return webSources.showPage(message, source, Number(offset));
+  const d = doc(source.doc);
+  if (!d || d.deletedAt) return toast("原件已不可访问。");
+  if (source.sha ? d.blob?.sha !== source.sha : (d.task ? d.version : d.revision || 1) !== source.revision)
+    return toast("固定原版本已变化，可回看消息中的摘录。");
+  if (offset === undefined) return openDoc(d.id);
+  const excerpt = source.excerpts[Number(offset)];
+  if (!excerpt || excerpt.clipped || !["audio", "sheet"].includes(source.kind)) return;
+  return openOriginal({ ...excerpt, quote: excerpt.text, doc: source.doc, title: source.title,
+    revision: source.revision, kind: source.kind, sha: source.sha }, S(), { modal, esc, back: "" });
+}
+
 async function act(name, id) {
+  if (name.startsWith("sourceRecords.")) return sourceRecordAction(name, id);
   if (name === "webSource.reopen") {
     await load({ allowDelivery: false });
     return webSources.reopen(id);

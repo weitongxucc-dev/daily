@@ -1,5 +1,11 @@
 import { maxWebSources, mergeWebSources, readableWebUrl, sameWebSource, webDraftKey, webSource, webSourceLabel } from "./web-source.js";
 
+const sourceNames = { library: "资料库", word: "Word", sheet: "Excel", audio: "录音转录", pdf: "PDF",
+  presentation: "PowerPoint", file: "文件" };
+const pageSize = 8;
+const pageKey = (message, source) => "source-page:" + message.id + ":" + source.id;
+const pageCount = source => Math.max(1, Math.ceil((source.excerpts?.length || 0) / pageSize));
+
 function element(tag, text) {
   const node = document.createElement(tag);
   if (text != null) node.textContent = text;
@@ -130,9 +136,46 @@ export function webSourceUI({ activeDraft, restoreDraft, draftStore, currentMess
         '<div class="web-source-url">' + esc(source.url) + '</div><time datetime="' + esc(source.capturedAt) + '">' +
         esc(new Date(source.capturedAt).toLocaleString("zh-CN")) + '</time>' +
         (source.text ? "<blockquote>" + esc(source.text) + "</blockquote>" : "") +
+        "<small>" + (source.text ? "读取范围 · 所选文字" : "读取范围 · 链接") + "</small> " +
         (canReopen ? button("回到原网页", "webSource.reopen", message.id + ":" + item.id, "textbtn") : "") +
         '</details>';
-    }).join("");
+    }).join("") + (message.sourceRecords || []).map(source => fileSnapshot(message, source, place)).join("");
+  }
+
+  function fileSnapshot(message, source, place) {
+    const key = place + "-document-source-" + message.id + "-" + source.id;
+    const start = '<details class="document-source-snapshot turn-activity" data-log-view="' + esc(key) + '">';
+    if (source.unavailable)
+      return start + '<summary>引用资料 · 已不可用</summary><p>来源已失效或不再获授权。</p></details>';
+    const index = pageKey(message, source);
+    const saved = draftStore().get(index);
+    const current = Number.isSafeInteger(saved) ? Math.max(0, Math.min(saved, pageCount(source) - 1)) : 0;
+    const prefix = message.id + ":" + source.id;
+    const excerpts = (source.excerpts || []).slice(current * pageSize, (current + 1) * pageSize).map((quote, i) =>
+      '<li><strong>' + esc(quote.label) + '</strong><blockquote>' + esc(quote.text) + '</blockquote>' +
+      (quote.clipped ? "<small>已截取</small>" :
+        ["audio", "sheet"].includes(source.kind) ? button("定位原件", "sourceRecords.original", prefix + ":" + (current * pageSize + i), "textbtn") : "") +
+      '</li>').join("");
+    const controls = pageCount(source) > 1 ?
+      '<div class="document-source-pages">' +
+      (current ? button("上一页", "sourceRecords.page", prefix + ":" + (current - 1), "textbtn") : "") +
+      '<small>摘录 ' + (current + 1) + " / " + pageCount(source) + " 页</small>" +
+      (current + 1 < pageCount(source) ? button("下一页", "sourceRecords.page", prefix + ":" + (current + 1), "textbtn") : "") +
+      '</div>' : "";
+    const missing = [...(source.missing || []), ...(source.limited ? ["离线回查保留了部分已读取的摘录"] : [])];
+    return start + '<summary>' + esc("引用资料 · " + (sourceNames[source.kind] || "文件") + " · " + source.title) + '</summary>' +
+      '<div class="web-source-url">' + esc(source.path) + " · v" + Number(source.revision) + (source.final ? " · 定稿" : "") + '</div>' +
+      '<small>' + (source.read ? "读取范围 · " + source.read + (source.kind === "sheet" ? " 个单元格" : source.kind === "audio" ? " 段转录" : " 行文字") :
+        "读取范围 · 正文暂不可查") + '</small> ' +
+      button("打开固定原件", "sourceRecords.original", prefix, "textbtn") +
+      missing.map(note => '<div class="web-source-url">' + esc(note) + '</div>').join("") +
+      (excerpts ? '<ol class="source-excerpts">' + excerpts + '</ol>' : "") + controls + '</details>';
+  }
+
+  function showPage(message, source, page) {
+    if (!message || !source || source.unavailable || !Number.isSafeInteger(page) || page < 0 || page >= pageCount(source)) return;
+    draftStore().set(pageKey(message, source), page);
+    render();
   }
 
   function reopen(key) {
@@ -149,7 +192,7 @@ export function webSourceUI({ activeDraft, restoreDraft, draftStore, currentMess
     replace(scope, pending.filter(source => !posted.some(item =>
       item.capturedAt === source.capturedAt && sameWebSource(item, source))), store);
   }
-  return { cancel, contextChanged, mountReview, sending, read, chips, snapshot, reopen, sent, reviewing: () => Boolean(review),
+  return { cancel, contextChanged, mountReview, sending, read, chips, snapshot, reopen, sent, showPage, reviewing: () => Boolean(review),
     remove(scope, index) {
       if (!scope) return;
       replace(scope, read(scope).filter((_, position) => position !== index));

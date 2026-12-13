@@ -104,6 +104,7 @@ import {
 } from "./fde-inputs.mjs";
 import { transcribeLocally } from "./local-asr.mjs";
 import { readUploadPreview } from "./upload-preview.mjs";
+import { recordSourceReads } from "./source-records.mjs";
 import { advanceTeams, summarizeTeam, checkedResponseTimes } from "./team-runs.mjs";
 import { createLicense } from "./license.mjs";
 import { turnIslandState, validQuickAnswer } from "./turn-island-state.mjs";
@@ -234,8 +235,9 @@ async function run(sid, tid, pendingItem, reviewId) {
       ...(annotation.row.htmlAnchor && { parts: annotation.row.htmlAnchor.parts }) };
     if (t.reviewId || t.chatAttachments) {
       const indexed = await indexReviewWorkbooks(folder, s, t, controller.signal);
-      if (indexed.length) finishRun(sid, tid, epoch, (_, current) => {
+      if (indexed.length) finishRun(sid, tid, epoch, (space, current) => {
         for (const { id, body, original } of indexed) Object.assign(find(current.inputs, id), { body, original });
+        recordSourceReads(space, current, indexed);
       });
     }
     const loop = s.loops?.find((loop) => loop.id === t.fde?.loopId);
@@ -292,7 +294,8 @@ async function run(sid, tid, pendingItem, reviewId) {
     }
     const evidenceBot = s.assistants.some((a) => a.id === t.assistant && a.marketRole === "fde-evidence");
     if ((originalsOnly || loop || evidenceBot || t.delegatedItem) && t.engine !== "local")
-      await hydrateEvidenceInputs(folder, s, t, controller.signal);
+      await hydrateEvidenceInputs(folder, s, t, controller.signal, input =>
+        finishRun(sid, tid, epoch, (space, current) => recordSourceReads(space, current, [input])));
     if (!executionAvailable()) return;
     const current = find(find(state.spaces, sid).tasks, tid);
     if (current.status !== "running" || current.epoch !== epoch) return;

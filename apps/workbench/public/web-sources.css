@@ -13,3 +13,10 @@
 .web-source-review small { color:var(--mute); }
 .web-source-chips .web-ask { display:inline-flex; align-items:center; gap:5px; font-size:var(--type-caption,12px); cursor:pointer; }
 .web-ask input[type=checkbox] { width:14px; height:14px; margin:0; }
+
+.document-source-snapshot { margin:5px 0; font-size:var(--type-secondary,13px); }
+.document-source-snapshot summary { cursor:pointer; }
+.source-excerpts { list-style:none; margin:4px 0; padding:0; }
+.source-excerpts li { border-top:1px solid var(--border); padding:4px 0; }
+.source-excerpts blockquote { margin:2px 0; white-space:pre-wrap; overflow-wrap:anywhere; }
+.document-source-pages { display:flex; align-items:center; gap:8px; }
