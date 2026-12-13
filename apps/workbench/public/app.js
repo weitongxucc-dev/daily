@@ -6,6 +6,7 @@ import { documentTarget } from "./document-target.js";
 import { messageTools } from "./message-tools.js";
 import { plainReceipt } from "./messages.js";
 import { chatActivity } from "./chat-activity.js";
+import { captureReading, restoreReading, returnToLatest, paintLiveReplies } from "./chat-scroll.js";
 import { createChatModelPicker, modelDisplay, modelPickerScope, modelReceipt } from "./chat-model-picker.js";
 import { teamMembers } from "./team-members.js";
 import { createBotMotion } from "./bot-motion.js";
@@ -235,8 +236,9 @@ const status = (t) =>
   '<span class="status ' +
   esc(t.status) +
   '">' +
-  esc(statusName[t.status]) +
+  esc(t.conversationWork && t.status === "review" ? "正文已写好" : statusName[t.status]) +
   "</span>";
+const latest = (id) => '<button type="button" hidden class="chat-latest" data-return-latest data-act="chat.latest" data-id="' + id + '">回到最新</button>';
 function avatar(name, color = "") {
   return (
     '<span class="avatar ' + color + '">' + esc([...name][0] || "M") + "</span>"
@@ -543,7 +545,7 @@ function emotePicker() {
         button("移出收藏", "emoji-remove", image.id) + "</div>";
     }).join("") || "<p>在聊天图片的消息操作里可以收藏表情。</p>"));
 }
-const activityUI = chatActivity({ esc, assistant, doc, button, drafts, writable: () => state.actorRole !== "viewer" });
+const activityUI = chatActivity({ esc, assistant, doc, button, drafts, reader: messageReader, writable: () => state.actorRole !== "viewer" });
 const modelCatalog = () => S().modelCatalog || state.modelCatalog || [];
 const chatModels = createChatModelPicker({
   catalog: modelCatalog,
@@ -570,10 +572,25 @@ function chatModelReceipt(selections) {
     '<small class="model-picker-receipt">' + esc(label) + '</small>').join("");
 }
 const teamActions = teamPlans({getSpace:S,reader:messageReader,writable:()=>state.actorRole!=="viewer",
-  esc,button,modal,cmd,toast,locationLabel,trace:activityUI.trace, stream:activityUI.stream, chatModels, modelContext, chatModelReceipt});
+  esc,button,modal,cmd,toast,locationLabel,trace:activityUI.trace, stream:activityUI.stream, question:activityUI.question,
+  chatModels, modelContext, chatModelReceipt});
 function renderChatResult(m, delivery, place = "main") {
   const id = place === "main" ? m.id : "thread-" + m.id;
-  if (!delivery) return bubble({ ...m, id }) + conversationLinks(m);
+  if (!delivery) {
+    const related = m.turnState && !m.withdrawn && !m.deleted && findTask(m.relatedTask);
+    if (related?.replyMessage === m.id && !m.answered && ["queued", "running", "waiting"].includes(related.status)) {
+      if (related.status === "waiting" && place === "main" &&
+          messageView().thread && roomThreads(room()).rootOf.get(m.id) === messageView().thread)
+        return bubble({ ...m, id });
+      return activityUI.reply(related, place);
+    }
+    const choices = !m.withdrawn && !m.exportedDoc && state.actorRole !== "viewer" && m.exportActor === messageReader()
+      ? (m.markdownChoices || []).map((choice, i) => button(esc(choice.path + " · v" + choice.version + " · " + date(choice.at)),
+        "chat.export-choice", m.id + ":" + i, "btn")).join("") : "";
+    if (m.turnState) return bubble({ ...m, id }) + (related?.replyMessage === m.id &&
+      ["failed", "paused"].includes(related.status) ? activityUI.reply(related, place) : "");
+    return bubble({ ...m, id }) + (choices ? '<div class="actions">' + choices + '</div>' : "") + conversationLinks(m);
+  }
   if (delivery.markdownSource) return deliveryCard(delivery);
   const run = findTask(delivery.task);
   // The full report keeps the export appendix. In chat the same sources are clickable below.
@@ -609,7 +626,7 @@ function runFromSameGroup(parent, m) {
 }
 function assignedTo(m) {
   if (!m.task || m.withdrawn) return [];
-  return S().tasks.filter(t => t.channel === room().id && !t.teamOrigin && (t.origin === m.id || t.id === m.task));
+  return S().tasks.filter(t => t.channel === room().id && !t.teamOrigin && !t.conversationWork && (t.origin === m.id || t.id === m.task));
 }
 const toolsUI = messageTools({esc,icon,ib,button,reader:messageReader,getSpace:S,getRoom:room,
   canWrite:()=>state.actorRole !== "viewer"});
@@ -673,7 +690,7 @@ function message(m, previous, topics) {
       : "") +
     (handoff ? button(icon("agents") + (handoff.draft ? " 邀请另一位助手复核" : " 交给助手"),
       "channel-handoff", m.id, "contextchip") : "") +
-    teamActions.card(r,m) +
+    teamActions.card(r,m,"main",messageView().thread !== m.id) +
     planning.messageLink(r, m, true) +
     toolsUI.chips(m) +
     "</div></article>"
@@ -805,7 +822,7 @@ function chatView() {
           r.team ? r.team.assistants.slice(0,4).map(id => portrait(assistant(id))).join("") :
           a ? portrait(a) : showAssistantEntry ? portrait({ shape: "星环", tone: "墨黑" }) : "",
         )) +
-    "</section>" +
+    "</section>" + latest("main") +
     '<form class="composer" id="composer">' +
     licenseUI.banner() +
     (pending.length === 1 && !parent
@@ -1344,7 +1361,7 @@ function taskView() {
   const origin = s.channels.find((r) => r.id === t.channel);
   const author = origin?.messages.find((m) => m.id === t.origin)?.author;
   let controls = "";
-  if (t.status === "review")
+  if (t.status === "review" && !t.conversationWork)
     controls =
       button("通过验收", "accept", t.id, "btn primary") +
       button("退回修改", "revise", t.id);
@@ -1355,13 +1372,17 @@ function taskView() {
   if (["paused", "failed"].includes(t.status))
     controls = button("继续执行", "resume", t.id, "btn primary");
   if (t.status === "accepted") controls = button("归档", "archive", t.id);
-  if (t.status === "waiting")
+  if (t.status === "waiting" && !t.conversationWork)
     controls = button(
       t.question?.kind === "handoff" ? "查看本人操作" : "答复问题",
       "answer",
       t.id,
       "btn primary",
     );
+  if (t.conversationWork && t.status === "waiting")
+    controls = button("到原消息答复", "origin", t.id, "btn primary");
+  const replies = t.conversationWork ? origin?.messages.filter(row =>
+    row.relatedTask === t.id && !row.withdrawn && !row.deleted && row.turnState === "answer") || [] : [];
   return (
     head(
       t.title,
@@ -1405,17 +1426,14 @@ function taskView() {
       esc(t.budgetStop) + "</p></div>" : "") +
     '<div class="actionrow">' +
     controls +
-    (!t.diagnostic && !t.modelSelection && !modelCatalog().length && t.engine !== "local" && !["archived", "accepted"].includes(t.status)
-      ? button("模型设置", "session-model", t.id)
-      : "") +
-    button("派生任务", "fork", t.id) +
-    (state.actorRole !== "viewer" &&
+    (!t.conversationWork ? button("派生任务", "fork", t.id) : "") +
+    (!t.conversationWork && state.actorRole !== "viewer" &&
     ["running", "queued", "paused", "review", "failed"].includes(t.status)
       ? button("转交本人操作", "human-step", t.id)
       : "") +
     "</div>" +
     sessionQueue(t) +
-    planning.session(t) +
+    (t.conversationWork ? replies.map(row => bubble(row)).join("") + activityUI.stream(t) : planning.session(t)) +
     sessionTurns(t, activity) +
     activityDetails(t.id + "-history-" + t.status + "-" + Number(study.foldExecution(t)),
       "会话动态", activity.history, t.status === "running" && !study.foldExecution(t)) +
@@ -1425,16 +1443,12 @@ function taskView() {
         '<textarea id="note" aria-label="补充要求" rows="2" placeholder="' +
         (t.externalSession ? "继续这段对话…" : "给这个任务补充要求…") + '">' +
         esc(drafts.get(study.draftKey(t.id)) || "") +
-        '</textarea>' + study.hint(t, drafts.get(study.draftKey(t.id))) +
+        '</textarea>' +
         '<div class="composefoot"><select id="turnMode" aria-label="发送方式"><option value="queue">排队发送</option><option value="steer" ' +
         (turnModes.get(t.id) === "steer" ? "selected" : "") +
-        ">现在插话</option></select><small>" +
-        (turnModes.get(t.id) === "steer"
-          ? t.engine === "codex"
-            ? "插入当前轮次，已结束则优先跟进"
-            : "保留当前轮次，优先跟进"
-          : "本轮结束后按顺序执行") +
-        '</small><span id="sessionModelPicker"></span><button class="send" aria-label="提交补充"' +
+        ">现在插话</option></select>" +
+        (!t.modelSelection && !modelCatalog().length && t.engine !== "local" ? button("模型设置", "session-model", t.id, "textbtn") : "") +
+        '<span id="sessionModelPicker"></span><button class="send" aria-label="提交补充"' +
         (licenseUI.blocked() ? " disabled" : "") + ">" +
         icon("send") +
         "</button></div></form>"
@@ -1490,11 +1504,8 @@ function render() {
   const logs = new Map([...document.querySelectorAll("#main .turn-activity, #inspect .turn-activity")].map((el) => [el.dataset.logView, el.open]));
   const focusedLog = active?.closest(".turn-activity")?.dataset.logView;
   const priorThread = $(".threadpane");
-  const priorOffset = priorThread?.scrollTop;
-  const threadAtEnd = priorThread && priorThread.scrollHeight - priorOffset - priorThread.clientHeight < 30;
-  const area = $(".scrollarea"),
-    prevScroll = area?.scrollTop || 0,
-    atEnd = area && area.scrollHeight - area.clientHeight - prevScroll < 50;
+  const priorThreadView = captureReading(priorThread);
+  const area = $(".scrollarea"), priorView = captureReading(area);
   const key = [sid, tab, roomId, tid, messageView().page].join("|"),
     same = render.last === key;
   render.last = key;
@@ -1572,16 +1583,7 @@ function render() {
   $("#side .room.selected")?.setAttribute("aria-current", "page");
   shell.classList.toggle("hiddenInspect", !panel && !threadVisible);
   const next = $(".scrollarea");
-  if (next)
-    next.scrollTop =
-      tab === "chat" &&
-      !task() &&
-      messageView().page === "room" &&
-      (!same || atEnd)
-        ? next.scrollHeight
-        : same
-          ? prevScroll
-          : 0;
+  restoreReading(next, same ? priorView : null, tab === "chat" && !task() && messageView().page === "room");
   if (same) {
     for (const el of document.querySelectorAll("#main .turn-activity, #inspect .turn-activity")) {
       if (logs.has(el.dataset.logView)) {
@@ -1592,8 +1594,7 @@ function render() {
         el.querySelector("summary").focus({ preventScroll: true });
     }
     const pane = $(".threadpane");
-    if (pane) pane.scrollTop = priorThread?.dataset.root === messageView().thread && !threadAtEnd
-      ? priorOffset : pane.scrollHeight;
+    if (pane) restoreReading(pane, priorThread?.dataset.root === messageView().thread ? priorThreadView : null, true);
     const nextReference = $("#main .session-reference");
     if (reference && nextReference?.dataset.peer === reference.dataset.peer)
       nextReference.scrollTop = referenceScroll;
@@ -2117,6 +2118,11 @@ function suggestMentions(box) {
   choices.hidden = !matches.length;
 }
 async function act(name, id) {
+  if (name === "chat.latest") return returnToLatest(id === "thread" ? $(".threadpane") : $("#main .scrollarea"));
+  if (name === "chat.export-choice") {
+    const [question, index] = id.split(":");
+    return cmd("message.exportMarkdown", { channel: room().id, id: question, index: Number(index) });
+  }
   if (name === "trace.toggle") {
     const control = document.getElementById(id);
     if (!control) return;
@@ -2379,6 +2385,9 @@ async function act(name, id) {
           sessionReadingTools() + button("同题模型对照", "compare-model", t.id) +
           button(t.pinned ? "取消置顶" : "置顶会话", "session-pin", t.id) +
           sessionExportTools(t) +
+          (t.conversationWork ? button("派生任务", "fork", t.id) +
+            (["running", "queued", "paused", "review", "failed"].includes(t.status) ? button("转交本人操作", "human-step", t.id) : "") : "") +
+          (t.fde || t.diagnostic || t.delegatedItem ? button("核查提示", "study.check", t.id) : "") +
           "</div>",
         (f) => cmd("session.rename", { id: t.id, title: f.get("title") }),
         "保存名称",
@@ -3565,7 +3574,7 @@ function renderThreadDock() {
         (m.teamRun || m.teamSummary ? teamActions.card(r,m,"thread") : "") +
         '</article>';
     }).join("") +
-    '</div><form id="threadForm">' +
+    '</div>' + latest("thread") + '<form id="threadForm">' +
     (target ? '<div class="contextchip">' + (quote ? '回复 ' + esc(quote.author + " · " + visibleMessageBody(quote).slice(0,45)) :
       "引用的消息已不可用，请取消引用") + ib("close", "取消引用", "thread.unquote") + "</div>" : "") +
     '<label>回复话题<textarea id="threadReply" rows="2" required>' +
@@ -3832,8 +3841,6 @@ document.addEventListener("input", (e) => {
   if (e.target.id === "draft") drafts.set(room().id, e.target.value);
   if (e.target.id === "note" && task()) {
     drafts.set(study.draftKey(task().id), e.target.value);
-    const hint = $("#sessionHint");
-    if (hint) hint.hidden = !!e.target.value;
   }
 });
 async function importMessageFiles(files, space, key) {
@@ -3997,7 +4004,6 @@ document.addEventListener("submit", async (e) => {
 });
 document.addEventListener("keydown", (e) => {
   if (!state) return;
-  if (study.hintKey(e)) { e.preventDefault(); return; }
   if (task() && !$("#dialog").open && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey &&
       ["f", "t"].includes(e.key.toLowerCase())) {
     e.preventDefault();
@@ -4322,22 +4328,7 @@ setInterval(() => {
 refreshLicense();
 
 function paintAnswers() {
-  for (const el of document.querySelectorAll("[data-answer-stream]")) {
-    const row = answers.find(a => a.id === el.dataset.answerStream && a.epoch === Number(el.dataset.epoch));
-    const list = el.closest(".timeline,.threadpane");
-    const tail = list && list.scrollHeight - list.clientHeight - list.scrollTop < 32;
-    if (row?.text) {
-      const article = markdownPreview(row.text, () => ({visibleRows:6}));
-      // Preserve selection in paragraphs already read while the tail grows.
-      let index = 0;
-      while (el.children[index] && el.children[index].isEqualNode(article.children[index] || null)) index++;
-      while (el.children.length > index) el.lastElementChild.remove();
-      el.append(...Array.from(article.children).slice(index));
-    } else el.replaceChildren();
-    const status = el.closest(".chat-run,.team-step")?.querySelector(".trace-label");
-    if (status && row?.text) status.textContent = "正在撰写 · " + row.text.replace(/\s/g,"").length + " 字";
-    if (tail) list.scrollTop = list.scrollHeight;
-  }
+  paintLiveReplies(answers || [], markdownPreview);
 }
 async function receiveAnswer() {
   if (!state?.localClient) return;

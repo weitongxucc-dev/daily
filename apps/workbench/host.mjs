@@ -34,6 +34,7 @@ import {
   initial,
   runCommand,
   complete,
+  conversationReply,
   advanceFollowup,
   log,
   find,
@@ -82,6 +83,7 @@ import {
   destinationOwner,
 } from "./privacy.mjs";
 import { readDelivery } from "./deliveries.mjs";
+import { turnEnvelope, turnOutcome } from "./turn-outcome.mjs";
 import {
   managePublication,
   publicationSummary,
@@ -200,6 +202,7 @@ async function run(sid, tid, pendingItem, reviewId) {
       const t = pendingItem ? beginDelegation(space, find(space.items, pendingItem), makeTask, reviewId) : find(space.tasks, tid);
       epoch = ++t.epoch;
       t.status = "running";
+      if (t.conversationWork) conversationReply(space, t, "正在等待回答", "running");
       if (t.budgetStop) delete t.budgetStop;
       log(t, "宿主已开始执行 · " + (t.modelBinding?.engine || t.engine), "event", epoch);
       return t.id;
@@ -395,21 +398,27 @@ async function run(sid, tid, pendingItem, reviewId) {
       ...(t.modelSelection && { configuredModel: t.modelSelection.modelId, providerId: t.modelSelection.providerId }) };
     const changes = t.writing && readChanges(t.writing,body);
     if (changes) body = changes.length ? "有 "+changes.length+" 条修改建议，原文未变。" : "这一段没有需要改动的句子。";
-    let decision;
-    if (!t.diagnostic && !originalsOnly && t.engine !== "local") {
-      try {
-        decision = JSON.parse(
-          body
-            .trim()
-            .replace(/^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$/g, ""),
-        );
-      } catch {}
-    }
+    const decision = !t.diagnostic && !originalsOnly && t.engine !== "local" ? turnEnvelope(body) : null;
+    const outcome = t.diagnostic || originalsOnly || t.engine === "local"
+      ? { kind: "delivery", text: body } : turnOutcome(t, body, decision);
     const issuedInputs = t.inputs;
     finishRun(sid, tid, epoch, (s, t) => {
-      if (t.teamOrigin && (decision?.ask || decision?.handoff)) {
-        body = "待决项：" + String(decision.ask || decision.handoff).slice(0,900);
-        decision = undefined;
+      if (outcome.kind === "handoff") {
+        requestHandoff(s, t, outcome.text);
+        return;
+      }
+      if (outcome.kind === "clarification") {
+        const original = find(s.channels, t.channel).messages.find(row => row.id === t.origin);
+        t.question = {
+          id: id(),
+          text: outcome.text, options: outcome.options,
+          ...(original?.authorId && { assignee: original.authorId }),
+        };
+        t.status = "waiting";
+        if (t.conversationWork) conversationReply(s, t, outcome.text, "clarification");
+        log(t, t.question.text, "question");
+        reportDelegatedRun(s, t, "需要补充信息 · " + t.question.text);
+        return;
       }
       let actionText = "";
       if (decision && (Object.hasOwn(decision, "collect") || Object.hasOwn(decision, "graphProposals"))) {
@@ -417,26 +426,11 @@ async function run(sid, tid, pendingItem, reviewId) {
         for (const note of notices) log(t, note);
         actionText = notices.join("\n") || "本轮没有新增采集卡或图谱提案。";
       }
-      if (typeof decision?.handoff === "string" && decision.handoff.trim()) {
-        requestHandoff(s, t, decision.handoff.trim().slice(0, 900));
-        return;
-      }
-      if (
-        typeof decision?.ask === "string" &&
-        decision.ask.trim() &&
-        Array.isArray(decision.options)
-      ) {
-        t.question = {
-          id: id(),
-          text: decision.ask.slice(0, 900),
-          options: decision.options
-            .filter((o) => typeof o === "string" && o.trim())
-            .slice(0, 8)
-            .map((o) => o.slice(0, 160)),
-        };
-        t.status = "waiting";
-        log(t, t.question.text, "question");
-        reportDelegatedRun(s, t, "需要补充信息 · " + t.question.text);
+      if (!actionText && outcome.kind === "answer") {
+        conversationReply(s, t, outcome.text, "answer");
+        t.status = "ready";
+        log(t, "已回复");
+        advanceFollowup(t);
         return;
       }
       const delivery =
@@ -444,7 +438,7 @@ async function run(sid, tid, pendingItem, reviewId) {
           : actionText ? readDelivery(JSON.stringify({
               delivery: [decision.delivery, actionText].filter((text) => typeof text === "string" && text).join("\n\n"),
               files: decision.files ?? [],
-            })) : readDelivery(body);
+            })) : readDelivery(outcome.text);
       const sources = t.chatAttachments ? citedDelivery(delivery.body, issuedInputs) : null;
       if (sources) delivery.body = sources.text;
       const responseChecks = t.teamOrigin && sources ? checkedResponseTimes(issuedInputs, sources.citations) : [];
@@ -494,7 +488,8 @@ async function run(sid, tid, pendingItem, reviewId) {
       t.status = stopped ? "paused" : "failed";
       if (stopped) t.budgetStop = notice;
       if (!t.delegatedItem && t.origin && !t.diagnostic) {
-        message(find(s.channels, t.channel), notice, "Daily", { reply: t.origin, relatedTask: t.id });
+        if (t.conversationWork) conversationReply(s, t, notice, "failed");
+        else message(find(s.channels, t.channel), notice, "Daily", { reply: t.origin, relatedTask: t.id });
       }
       reportDelegatedRun(s, t, notice);
       log(t, notice, stopped ? "event" : "error");
@@ -620,6 +615,7 @@ const assets = new Map([
     "session-study.js",
     "agent-turn.js",
     "chat-activity.js",
+    "chat-scroll.js",
     "message-tools.js",
     "conversation.css",
     "chat-model-picker.css",

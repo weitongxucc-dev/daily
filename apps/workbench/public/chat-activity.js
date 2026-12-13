@@ -23,7 +23,7 @@ function lifecycle(task, entry) {
 }
 const seconds = value => new Date(value).toLocaleTimeString("zh-CN", { hour12:false });
 
-export function chatActivity({ esc, assistant, doc, button, writable, drafts }) {
+export function chatActivity({ esc, assistant, doc, button, writable, drafts, reader }) {
   function trace(t, place, delivery) {
     const activity = turnActivity(t, t.versions.map(doc));
     const turn = delivery && activity.turns.get(delivery.id);
@@ -60,15 +60,17 @@ export function chatActivity({ esc, assistant, doc, button, writable, drafts }) 
       '<button type="button" class="trace-button" id="' + label + '" data-act="trace.toggle" data-id="' + label +
       '" aria-expanded="false" aria-controls="' + label + '-log">' +
       '<span class="trace-state' + (active ? " working" : "") + '"></span>' + '<span class="trace-label">' + esc(summary) + '</span>' +
-      '<span class="trace-count">' + steps.length + ' 步</span></button>' +
+      '</button>' +
       '<div id="' + label + '-log" class="trace-log"><ol>' + steps.map(e =>
         '<li><time>' + seconds(e.at) + '</time>' + esc(e.text) + '</li>').join("") +
-      '</ol>' + (measure ? '<small>' + esc(measure) + '</small>' : '') + '</div></div>';
+      '</ol>' + (measure ? '<small>' + esc(measure) + '</small>' : '') +
+      button("查看会话", "task", t.id, "textbtn") + '</div></div>';
   }
   function question(t, place) {
     const q = t.question;
     if (t.status !== "waiting" || !q) return "";
     const handoff = q.kind === "handoff";
+    const mayAnswer = writable() && (!q.assignee || q.assignee === reader());
     const id = esc(place + "-" + q.id);
     const options = q.options || [];
     const saved = drafts.get("answer:" + q.id) || "";
@@ -77,13 +79,23 @@ export function chatActivity({ esc, assistant, doc, button, writable, drafts }) 
         options.map(x => '<option' + (saved === x ? ' selected' : '') + '>' + esc(x) + '</option>').join("") + '</select>'
       : '<textarea required rows="1" maxlength="4000" id="' + id + '" aria-label="答复助手" placeholder="在这里补充，继续这次对话">' + esc(saved) + '</textarea>';
     return '<div class="chat-question"><p>' + esc(q.text) + '</p>' +
-      (handoff ? button("查看本人操作","answer",t.id) : !writable() ? "<small>等协作者答复</small>" :
+      (handoff && mayAnswer ? button("查看本人操作","answer",t.id) : !mayAnswer ? "<small>等发起人答复</small>" :
         '<form data-answer="' + esc(q.id) + '" data-task="' + esc(t.id) + '">' + control +
         '<button type="submit" class="btn primary">答复并继续</button></form>') + '</div>';
   }
   function stream(t) {
     if (t.status !== "running") return "";
-    return '<div class="answer-stream" data-answer-stream="' + esc(t.id) + '" data-epoch="' + t.epoch + '"></div>';
+    return '<div class="answer-stream" aria-live="off" data-answer-stream="' + esc(t.id) + '" data-epoch="' + t.epoch + '"></div>';
+  }
+  function reply(t, place) {
+    if (t.status === "waiting") return question(t, place);
+    if (t.status === "running") return '<div class="live-reply">' + trace(t, place) + stream(t) +
+      (writable() ? button("停止", "pause", t.id, "textbtn") : "") + "</div>";
+    return '<div class="live-reply"><span role="status">' +
+      esc(t.status === "queued" ? "已排队" : t.status === "paused" ? "已停止" : "未完成") + '</span>' +
+      (writable() && (t.status === "queued" ? button("取消排队", "pause", t.id, "textbtn") :
+        ["failed", "paused"].includes(t.status) ? button("继续执行", "resume", t.id, "textbtn") : "") || "") +
+      "</div>";
   }
   function current(t, place) {
     const a = assistant(t.assistant);
@@ -100,5 +112,5 @@ export function chatActivity({ esc, assistant, doc, button, writable, drafts }) 
       stream(t) +
       question(t,place) + '</section>';
   }
-  return { current, trace, stream };
+  return { current, trace, stream, reply, question };
 }
