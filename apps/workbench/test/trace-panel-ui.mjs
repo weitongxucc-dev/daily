@@ -1,19 +1,21 @@
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { _electron } from "playwright-core";
 import { host } from "./network-fixture.mjs";
 import { workbenchWindow } from "./main-window.mjs";
 
-const executablePath = process.env.DAILY_TEST_SOURCE_ELECTRON;
-assert.ok(executablePath, "请通过 DAILY_TEST_SOURCE_ELECTRON 指定已有 Electron 可执行文件");
+const binary = process.env.MIRADESK_TEST_EXE && resolve(process.env.MIRADESK_TEST_EXE);
+const executablePath = binary || process.env.DAILY_TEST_SOURCE_ELECTRON;
+assert.ok(executablePath, "请用 MIRADESK_TEST_EXE 指定正式包，或用 DAILY_TEST_SOURCE_ELECTRON 运行源码");
 const cwd = fileURLToPath(new URL("../", import.meta.url));
 const shots = process.env.DAILY_TRACE_SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
 const profile = mkdtempSync(join(tmpdir(), "daily-trace-electron-"));
-const h = await host("trace-panel");
+const packagedHost = binary && join(dirname(binary), "resources/app/host.mjs");
+const h = await host("trace-panel", "127.0.0.1", packagedHost);
 const time = seconds => new Date(Date.UTC(2026, 11, 13, 11, 5, seconds)).toISOString();
 const event = (id, epoch, seq, kind, label, start, end, more = {}) => ({
   id, epoch, seq, kind, label, started: time(start), finished: time(end), status: "completed", ...more,
@@ -41,7 +43,7 @@ const space = { id: "trace-test", assistants: [{ id: "author", name: "写作助�
     citations: [{ kind: "sheet", doc: "workbook", revision: 1, sha: "fixture-workbook", sheet: "场次", cell: "B2" }],
   }, { id: "workbook", title: "合成安排.xlsx", blob: { sha: "fixture-workbook" } }],
 };
-let app, page, stage = "启动源码 Electron";
+let app, page, stage = binary ? "启动 Windows 正式包" : "启动源码 Electron";
 const button = (scope, name) => scope.getByRole("button", { name, exact: true });
 const panel = () => page.locator("#dailyTrace");
 const detail = () => panel().getByRole("region", { name: "事件详情" });
@@ -54,11 +56,16 @@ const update = next => page.evaluate(space => window.dispatchEvent(new CustomEve
 })), next);
 
 try {
-  app = await _electron.launch({ executablePath, cwd, args: [".", "--disable-gpu", "--user-data-dir=" + profile],
+  app = await _electron.launch({ executablePath, cwd, args: [...(binary ? [] : ["."]), "--disable-gpu", "--user-data-dir=" + profile],
     env: { ...process.env, DAILY_WORKBENCH_PORT: new URL(h.base).port, DAILY_WORKBENCH_DATA: h.folder } });
   page = await workbenchWindow(app, h.base);
   for (const [file, contentType] of [["trace-panel.js", "text/javascript"], ["trace-panel.css", "text/css"]]) {
-    await page.route("**/" + file, route => route.fulfill({ path: join(cwd, "public", file), contentType }));
+    if (binary) {
+      const response = await page.request.get(h.base + "/" + file);
+      assert.ok(response.ok() && response.headers()["content-type"]?.includes(contentType), "正式包缺少资源 " + file);
+    } else {
+      await page.route("**/" + file, route => route.fulfill({ path: join(cwd, "public", file), contentType }));
+    }
   }
   await page.setViewportSize({ width: 1500, height: 880 });
   await page.locator('#rail [data-id="chat"]').click();
@@ -158,7 +165,8 @@ try {
   await update(null);
   await panel().waitFor({ state: "detached" });
   assert.equal(await editor.innerText(), "未存原稿选段");
-  console.log("Windows 源码 Electron：并行轨迹、计量去重、失败定位、同名稿、焦点与权限清除通过。");
+  console.log((binary ? "Windows 正式包" : "Windows 源码 Electron") +
+    "：并行轨迹、计量去重、失败定位、同名稿、焦点与权限清除通过。");
 } catch (error) {
   await shot("failed").catch(() => {});
   throw Error(stage, { cause: error });
