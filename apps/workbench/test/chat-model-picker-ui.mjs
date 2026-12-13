@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { _electron, chromium } from "playwright-core";
-import { initial } from "../model.mjs";
+import { initial, runCommand } from "../model.mjs";
 import { synchronizePrivacy } from "../privacy.mjs";
 import { workbenchWindow } from "./main-window.mjs";
 import { fixtureTLS, until } from "./network-fixture.mjs";
@@ -26,6 +26,8 @@ const state = initial(), space = state.spaces[0], [research, writer] = space.ass
 synchronizePrivacy(space);
 const privateWriter = space.channels.find(r => r.assistantId === writer.id).id;
 const privateResearch = space.channels.find(r => r.assistantId === research.id).id;
+for (let number = 1; number <= 22; number++)
+  runCommand(state, "message.send", { space: space.id, channel: privateWriter, text: "滚动回归 · " + number });
 writeFileSync(join(folder, "workspace.json"), JSON.stringify(state));
 const atlasA = { providerId: "example-a", providerName: "示例甲", engine: "openai", modelId: "atlas-a",
   displayName: "Atlas", efforts: ["high"], sources: ["provider"] };
@@ -145,7 +147,7 @@ const ownMessage = async (channel, value) => until(async () =>
   (await snapshot()).channels.find(row => row.id === channel).messages.find(row => row.body === value && row.authorId === "owner"), Boolean);
 const taskFor = id => until(async () => (await snapshot()).tasks.find(row => row.origin === id && row.assistant === writer.id), Boolean);
 const rowPicker = id => dialog().locator('[data-participant="' + id + '"] .model-picker-trigger');
-let member, group, earlier = {};
+let member, group, earlier = {}, spaceEvidence;
 try {
   if (onlyScience) configure({ rows });
   await start();
@@ -314,37 +316,43 @@ try {
     const otherSpace = allSpaces.find(item => item.id === otherSpaceId);
     const otherWriter = otherSpace.assistants.find(item => item.name === writer.name);
     const otherRoom = otherSpace.channels.find(item => item.assistantId === otherWriter.id).id;
-    const spaceAnchor = byName(page, "切换工作空间");
-    const spaceMenu = page.getByRole("dialog", { name: "工作空间", exact: true });
-    const spaceRow = id => spaceMenu.locator('.space-menu-results [data-space-id="' + id + '"]').last();
+    const spaceAnchor = () => byName(page, "切换工作空间");
+    const spaceMenu = () => page.getByRole("dialog", { name: "工作空间", exact: true });
+    const spaceRow = id => spaceMenu().locator('.space-menu-results [data-space-id="' + id + '"]').last();
     const selectSpace = async id => {
-      await spaceAnchor.click();
+      await spaceAnchor().click();
       await spaceRow(id).click();
-      await spaceMenu.waitFor({ state: "hidden" });
+      await spaceMenu().waitFor({ state: "hidden" });
     };
     await page.reload();
     await room(privateWriter);
     await draft().fill("甲空间留下的草稿");
-    await spaceAnchor.click();
-    await spaceMenu.getByText("所有空间（3）", { exact: true }).waitFor();
+    const timeline = () => main().locator(".timeline");
+    await timeline().evaluate(el => el.scrollTop = 120);
+    await page.waitForFunction(() => Object.keys(localStorage)
+      .some(key => key.startsWith("daily.workspace-view:") && key.includes(":scroll:") && localStorage.getItem(key) === "120"));
+    await spaceAnchor().click();
+    await spaceMenu().getByText("所有空间（3）", { exact: true }).waitFor();
     assert.equal(await page.locator("dialog[open]").count(), 0);
-    await byName(spaceMenu, "＋ 新建空间").click();
+    await byName(spaceMenu(), "＋ 新建空间").click();
     await dialog().getByRole("heading", { name: "新建空间" }).waitFor();
     await page.keyboard.press("Escape");
-    await spaceAnchor.click();
-    await spaceMenu.getByLabel("搜索空间").fill("安装自检");
+    await spaceAnchor().click();
+    await spaceMenu().getByLabel("搜索空间").fill("安装自检");
     assert.match(await spaceRow(otherSpaceId).innerText(), /本机宿主.*协作空间/);
     assert.match(await spaceRow(duplicateSpaceId).innerText(), /本机宿主.*本机空间/);
     await shot("09-space-same-name");
     await page.keyboard.press("ArrowDown");
     assert.equal(await spaceRow(otherSpaceId).evaluate(row => document.activeElement === row), true);
     await page.keyboard.press("Enter");
-    await spaceMenu.waitFor({state: "hidden"});
-    assert.equal(await spaceAnchor.evaluate(btn => document.activeElement === btn), true);
+    await spaceMenu().waitFor({state: "hidden"});
+    assert.equal(await spaceAnchor().evaluate(btn => document.activeElement === btn), true);
     await room(otherRoom);
     assert.equal(await draft().inputValue(), "");
     await draft().fill("乙空间留下的草稿");
-    await page.reload();
+    await app.close();
+    app = undefined;
+    await launch();
     assert.equal(await draft().inputValue(), "乙空间留下的草稿");
     assert.doesNotMatch(await composerPicker().innerText(), /示例甲|示例乙/);
     await composerPicker().click();
@@ -352,17 +360,38 @@ try {
     await page.keyboard.press("Escape");
     await selectSpace(space.id);
     assert.equal(await draft().inputValue(), "甲空间留下的草稿");
+    assert.equal(await timeline().evaluate(el => el.scrollTop), 120);
     assert.match(await composerPicker().innerText(), /示例甲/);
     await page.setViewportSize({ width: 680, height: 740 });
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(win => win.webContents.getURL().startsWith("http://")).webContents.setZoomFactor(1.25));
-    await spaceAnchor.click();
-    const spaceBounds = await spaceMenu.boundingBox();
+    await spaceAnchor().click();
+    const spaceBounds = await spaceMenu().boundingBox();
     assert.ok(spaceBounds.x >= 8 && spaceBounds.x + spaceBounds.width <= 672);
     await shot("10-space-narrow-125");
     await page.keyboard.press("Escape");
-    await spaceMenu.waitFor({ state: "hidden" });
+    await spaceMenu().waitFor({ state: "hidden" });
+    await spaceAnchor().click();
+    await page.locator("#main").click({ position: { x: 430, y: 100 } });
+    await spaceMenu().waitFor({ state: "hidden" });
+    await spaceAnchor().click();
+    await byName(spaceMenu(), "版本信息").click();
+    await dialog().getByText(/Daily 宿主/).waitFor();
+    await page.keyboard.press("Escape");
+    spaceEvidence = { original: space.id, collaboration: otherSpaceId, sameName: duplicateSpaceId };
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(win => win.webContents.getURL().startsWith("http://")).webContents.setZoomFactor(1));
     await page.setViewportSize({ width: 1450, height: 920 });
+    await stop();
+    await spaceAnchor().click();
+    await spaceMenu().getByText(/连接中断/).first().waitFor();
+    await spaceRow(otherSpaceId).click();
+    await page.locator("#toast").filter({ hasText: /fetch|宿主连接/i }).waitFor();
+    assert.equal(await draft().inputValue(), "甲空间留下的草稿");
+    await shot("12-host-offline");
+    await page.keyboard.press("Escape");
+    await start();
+    await spaceAnchor().click();
+    await spaceMenu().getByText(/已连接/).first().waitFor();
+    await page.keyboard.press("Escape");
 
     stage = "两个助手分工、部分失败和取消";
     member = await cmd("member.save", { name: "测试成员", role: "member" });
@@ -482,8 +511,18 @@ try {
   await guest.locator('[name="code"]').fill(invite.data.code);
   await byName(guest, "连接").click();
   await room(group, guest);
-  await guest.locator("#messageModelPicker .model-picker-model").waitFor();
+  const guestPicker = guest.locator("#messageModelPicker .model-picker-model");
+  const guestPopup = guest.getByRole("dialog", { name: "模型选择" });
+  await guestPicker.click();
+  await guestPopup.getByLabel("搜索模型").fill(atlasB.providerName);
+  await guestPopup.getByRole("button", { name: /Atlas.*示例乙/ }).click();
+  await byName(guestPopup, "确认选择").click();
+  await guest.reload();
+  await guest.waitForFunction(() => document.querySelector("#messageModelPicker .model-picker-model")?.textContent.includes("示例乙"));
+  await guestPicker.click();
   await cmd("member.save", { id: member, name: "测试成员", role: "viewer" });
+  await guestPopup.waitFor({ state: "hidden" });
+  assert.equal(await guest.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith("daily.chat-model:")).length), 0);
   await room(group, guest);
   await guest.getByText("当前以访客身份浏览空间。").waitFor();
   await byName(guest, "切换工作空间").click();
@@ -504,7 +543,7 @@ try {
   assert.equal(((await snapshot()).items || []).length, 0);
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({ packaged: true, execution: "local model protocol fixture", ...earlier,
-    scienceTopic: story.origin.id, scienceDocument: summary.artifact, guestWrite: write,
+    spaces: spaceEvidence, scienceTopic: story.origin.id, scienceDocument: summary.artifact, guestWrite: write,
     calls: calls().length, items: 0, shots }));
 } catch (error) {
   if (page && !page.isClosed()) await shot("failed").catch(() => {});

@@ -149,6 +149,7 @@ try {
   assertEmpty((await snapshot()).find((space) => space.id === initial.id));
   await selectSpace(workspace.id);
   await source().waitFor();
+  await close();
 
   stage = "完全退出后从原目录重启宿主与正式桌面";
   await open(true);

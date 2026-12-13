@@ -102,7 +102,7 @@ async function boot() {
   }, (app) => app === "daily-workbench");
 }
 async function pick(slot) {
-  await slot.locator(".model-picker-trigger").click();
+  await slot.locator(".model-picker-model").click();
   const picker = page.getByRole("dialog", { name: "模型选择" });
   await picker.getByRole("searchbox", { name: "搜索模型" }).fill(model);
   await picker.getByRole("button", { name: /deepseek-flash.*独立验收 DeepSeek/ }).click();
