@@ -1,4 +1,5 @@
 import { suggestDivision } from "./team-suggestion.js";
+import { teamTraceSummary, traceKey } from "./chat-trace.js";
 import { portrait } from "./bot-portrait.js";
 // The proposal is deterministic and local. No provider receives a prompt until confirmation.
 export function canPlanTeam(room, entry, actor) {
@@ -96,14 +97,14 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
       .map((step) => {
         const subject = step.key === "summary" ? "汇总" : run.primary === step.key ? "交稿" : "复核";
         const name = bot(step.assistant)?.name;
-        const task = !step.result && step.task && getSpace().tasks.find(t => t.id === step.task && t.teamOrigin === entry.id);
+        const task = step.task && getSpace().tasks.find(t => t.id === step.task && t.teamOrigin === entry.id);
         const issue = subject === "复核" && step.result && file(step.result)?.body.split(/\r?\n/).find(line =>
           /^\s*(?:[-*#]+\s*)?(?:分歧|待核实|待确认|证据缺口)\s*[：:]/.test(line));
         const model = step.modelSelection || entry.modelSelections?.[step.assistant] ||
           task?.modelSelection || run.providerBindings?.[step.assistant] || run.providerDefault;
         const retry =
           writable() && run.actor === reader() && active && step.status === "failed" && run.used < run.budget;
-        if (task && !task.replyMessage && active && (task.status === "running" || task.status === "waiting" && ownsInput))
+        if (task && !step.result && !task.replyMessage && active && (task.status === "running" || task.status === "waiting" && ownsInput))
           live.push('<div class="team-step team-live-reply"><b>' + esc(name) + '</b>' +
             (task.status === "waiting" ? question?.(task, place) || "" : stream?.(task) || "") + "</div>");
         return (
@@ -119,33 +120,30 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
           (retry ? button("重试" + esc(name), "team.retry", entry.id + ":" + step.key) : "") +
           "</span></div>" + (issue ? "<small class=\"team-review-notice\">" + esc(issue.trim().slice(0, 180)) + "</small>" : "") +
           (model ? chatModelReceipt?.({ [step.assistant]: model }) || "" : "") +
-          (task && active ? trace?.(task, "team-" + place) || "" : "") +
+          (task ? trace?.(task, "team-" + place, step.result ? file(step.result) : null, { force: true }) || "" : "") +
           "</div>"
         );
       })
       .join("");
     const unassigned = (run.unassigned || []).map(bot).filter(Boolean).map((person) => person.name);
     const rest = unassigned.length ? "<small>未参与 · " + esc(unassigned.join("、")) + "</small>" : "";
+    const process = button("查看协作过程", "trace.open", traceKey({ origin: entry.id }), "textbtn trace-open");
     if (run.status === "completed") {
       const summary = run.steps.find(step => step.key === "summary");
       const main = summary || run.steps.find(step => step.key === run.primary);
       return '<section class="team-finished" aria-label="协作进度"><details class="turn-activity" data-log-view="' +
         esc(place + "-team-" + entry.id) + '"><summary><strong>' + (summary ? "已汇总" : "已交稿") + '</strong> · ' +
         esc(bot(main?.assistant)?.name || "助手") + '</summary>' + rows + rest +
-        '<small>已用 ' + run.used + ' / ' + run.budget + ' 次调用</small></details></section>';
+        '<small>调用额度 ' + run.used + ' / ' + run.budget + '</small></details>' + process + '</section>';
     }
-    const waiting = run.steps.filter(step => step.status === "waiting").length;
-    const working = run.steps.filter(step => step.status === "running").length;
-    const summary = waiting ? waiting + " 位助手等你答复" : working
-      ? working === 1 ? (bot(run.steps.find(step => step.status === "running").assistant)?.name || "助手") + "正在处理"
-        : working + " 位助手正在处理" : labels[run.status];
+    const summary = teamTraceSummary(run, bot) || labels[run.status];
     return (
       '<section class="team-status" aria-label="协作进度"><details class="turn-activity" data-log-view="' +
       esc(place + "-team-" + entry.id) + '"><summary>' + esc(summary) + '</summary>' +
-      rows + rest + "<small>已用 " + run.used + " / " + run.budget + " 次调用</small>" +
+      rows + rest + "<small>调用额度 " + run.used + " / " + run.budget + "</small>" +
       (manage ? '<div class="team-controls">' + button("停止协作", "team.cancel", entry.id, "textbtn") +
         button("撤回授权", "team.revoke", entry.id, "textbtn") + "</div>" : "") + "</details>" +
-      live.join("") +
+      process + live.join("") +
       (run.reason
         ? "<p>" + esc(run.reason) + "</p>"
         : run.status === "budget"

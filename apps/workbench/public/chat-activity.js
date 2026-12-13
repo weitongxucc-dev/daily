@@ -1,70 +1,20 @@
-import { turnActivity, measuredRun, publicEventText } from "./agent-turn.js";
+import { taskTraceSummary, traceKey } from "./chat-trace.js";
 import { portrait } from "./bot-portrait.js";
 
-// Use the host's public lifecycle events, never raw CLI output or user notes.
-const started = /^宿主已开始执行 · /;
-const delivered = /^已交付第 (\d+) 稿，等待验收$/;
-function lifecycle(task, entry) {
-  const event = task.events[entry.index];
-  if (event.kind === "error") return publicEventText(event);
-  if (event.kind === "engine") {
-    const text = publicEventText(event);
-    return /(?:完成本轮|开始本轮|已建立会话|已生成回复|开始生成回复|ACP 已连接)/.test(text) ? "" : text;
-  }
-  if (event.kind === "question") return "向你提问，等待答复";
-  if (event.kind === "user") return "收到补充";
-  if (entry.text.startsWith("已调用 MCP · ")) return "调用已授权的 MCP 工具";
-  if (started.test(entry.text)) return "开始处理";
-  const end = delivered.exec(entry.text);
-  if (end) return "交回第 " + end[1] + " 稿";
-  if (/^已暂停|^上次宿主/.test(entry.text)) return "暂停处理";
-  if (/^已派给/.test(entry.text)) return "收到请求";
-  return "";
-}
-const seconds = value => new Date(value).toLocaleTimeString("zh-CN", { hour12:false });
-
-export function chatActivity({ esc, assistant, doc, button, writable, drafts, reader }) {
-  function trace(t, place, delivery) {
-    const activity = turnActivity(t, t.versions.map(doc));
-    const turn = delivery && activity.turns.get(delivery.id);
-    if (delivery && !turn) return "";
-    const events = t.events || [];
-    const endIndex = turn?.at(-1)?.index ?? events.length;
-    const prior = events.findLastIndex((event, index) => index < endIndex &&
-      event.kind === "event" && delivered.test(event.body));
-    const history = activity.history.filter(e => e.index > prior && e.index < endIndex);
-    const entries = [...history, ...(turn || [])].sort((a,b) => a.index - b.index);
-    const steps = entries.flatMap(e => {
-      const text = lifecycle(t,e);
-      return text && e.at ? [{ at:e.at, text }] : [];
-    });
-    if (delivery?.firstTextAt && steps.length) {
-      const index = steps.findIndex(step => step.at > delivery.firstTextAt);
-      steps.splice(index < 0 ? steps.length - 1 : index,0,{at:delivery.firstTextAt,text:"开始输出正文"});
-    }
-    if (delivery?.citations?.length && steps.length) {
-      steps.splice(-1,0,{at:steps.at(-1).at,text:"回复中引用 " + delivery.citations.length + " 处原文"});
-    }
-    if (!steps.length) return "";
-    const usage = delivery && t.usage?.find(row => row.epoch === delivery.runEpoch);
-    const duration = usage ? Date.parse(usage.finished) - Date.parse(usage.started)
-      : Date.parse(turn?.at(-1)?.at) - Date.parse(turn?.[0]?.at);
-    const elapsed = delivery && duration >= 0
-      ? duration < 1000 ? "不到 1 秒" : Math.round(duration / 1000) + " 秒" : "";
-    const measure = delivery && measuredRun(t, delivery);
-    const key = place + "-" + (delivery?.id || t.id);
-    const active = !delivery && t.status === "running";
-    const summary = active ? (steps.at(-1).text === "开始处理" ? "等待助手返回正文" : steps.at(-1).text) : delivery ? (elapsed ? "用时 " + elapsed : "已完成") : steps.at(-1).text;
-    const label = "trace-" + esc(key);
-    return '<div class="chat-trace turn-activity" data-log-view="' + esc(key) + '">' +
-      '<button type="button" class="trace-button" id="' + label + '" data-act="trace.toggle" data-id="' + label +
-      '" aria-expanded="false" aria-controls="' + label + '-log">' +
-      '<span class="trace-state' + (active ? " working" : "") + '"></span>' + '<span class="trace-label">' + esc(summary) + '</span>' +
-      '</button>' +
-      '<div id="' + label + '-log" class="trace-log"><ol>' + steps.map(e =>
-        '<li><time>' + seconds(e.at) + '</time>' + esc(e.text) + '</li>').join("") +
-      '</ol>' + (measure ? '<small>' + esc(measure) + '</small>' : '') +
-      button("查看会话", "task", t.id, "textbtn") + '</div></div>';
+export function chatActivity({ esc, assistant, button, writable, drafts, reader }) {
+  function trace(t, place, delivery, options = {}) {
+    const epoch = delivery ? delivery.runEpoch : options.epoch ?? t.epoch;
+    const knownAttempt = !delivery || Number.isSafeInteger(epoch);
+    const completed = Boolean(delivery || options.completed);
+    const summary = knownAttempt ? taskTraceSummary(t, { epoch, completed }) : { show: false };
+    if (!summary.show && !delivery && !options.force) return "";
+    const control = button("查看过程", "trace.open", traceKey({ taskId: t.id, epoch }), "textbtn trace-open");
+    const status = summary.label ? '<span class="trace-label"' +
+      (summary.streamLabel ? ' data-trace-stream-label' : '') + '>' + esc(summary.label) + '</span>' : "";
+    const age = summary.lastAt ? '<small data-trace-wait="' + esc(summary.lastAt) + '" hidden></small>' : "";
+    const tools = summary.tools?.length ? '<ol class="trace-tools">' + summary.tools.map(event =>
+      '<li>' + esc(event.label) + (event.status === "failed" ? " · 失败" : "") + '</li>').join("") + '</ol>' : "";
+    return '<div class="chat-trace"><div class="trace-line">' + status + age + control + '</div>' + tools + '</div>';
   }
   function question(t, place) {
     const q = t.question;
@@ -88,11 +38,12 @@ export function chatActivity({ esc, assistant, doc, button, writable, drafts, re
     return '<div class="answer-stream" aria-live="off" data-answer-stream="' + esc(t.id) + '" data-epoch="' + t.epoch + '"></div>';
   }
   function reply(t, place) {
-    if (t.status === "waiting") return question(t, place);
+    if (t.status === "waiting") return question(t, place) + trace(t, place, null, { force: true });
     if (t.status === "running") return '<div class="live-reply">' + trace(t, place) + stream(t) +
       (writable() && !t.teamOrigin ? button("停止", "pause", t.id, "textbtn") : "") + "</div>";
     return '<div class="live-reply"><span role="status">' +
       esc(t.status === "queued" ? "已排队" : t.status === "paused" ? "已停止" : "未完成") + '</span>' +
+      (t.status !== "queued" ? trace(t, place, null, { force: true }) : "") +
       (writable() && !t.teamOrigin && (t.status === "queued" ? button("取消排队", "pause", t.id, "textbtn") :
         ["failed", "paused"].includes(t.status) ? button("继续执行", "resume", t.id, "textbtn") : "") || "") +
       "</div>";
