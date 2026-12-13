@@ -1630,8 +1630,6 @@ function render() {
       if (el.dataset.logView === focusedLog && active?.tagName === "SUMMARY")
         el.querySelector("summary").focus({ preventScroll: true });
     }
-    const pane = $(".threadpane");
-    if (pane) restoreReading(pane, priorThread?.dataset.root === messageView().thread ? priorThreadView : null, true);
     const nextReference = $("#main .session-reference");
     if (reference && nextReference?.dataset.peer === reference.dataset.peer)
       nextReference.scrollTop = referenceScroll;
@@ -1642,8 +1640,9 @@ function render() {
   const threadKey = threadPane && "thread-scroll:" + JSON.stringify([roomId, threadPane.dataset.root]);
   if (threadPane) {
     const sameThread = same && priorThread?.dataset.root === threadPane.dataset.root;
-    threadPane.scrollTop = sameThread ? (threadAtEnd ? threadPane.scrollHeight : priorOffset) :
-      viewStorage.get(threadKey) ?? threadPane.scrollHeight;
+    const storedTop = viewStorage.get(threadKey);
+    restoreReading(threadPane, sameThread ? priorThreadView :
+      Number.isFinite(storedTop) ? { top: storedTop } : null, true);
   }
   const rememberScroll = () => {
     if (shell.hidden) return;

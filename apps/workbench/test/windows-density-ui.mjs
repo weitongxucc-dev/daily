@@ -28,10 +28,10 @@ for (const scale of [1.25, 1.5]) {
     assert.equal(await draft.inputValue(), "中文输入中");
     assert.equal((await h.snapshot()).tasks.length, 0);
     for (const [width, colorScheme] of [[1260, "light"], [760, "dark"]]) {
-      await app.evaluate(({ BrowserWindow }, w) => {
-        const win = BrowserWindow.getAllWindows().find(win => win.webContents.getURL().startsWith("http://"));
+      const windowHandle = await app.browserWindow(page);
+      await windowHandle.evaluate((win, w) => {
         if (win.isMaximized()) win.unmaximize();
-        win.setBounds({x:4,y:4,width:w,height:735});
+        win.setContentSize(w, 735);
       }, width);
       await page.waitForTimeout(400);
       console.log(await page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio]));
