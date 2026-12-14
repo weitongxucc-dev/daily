@@ -196,9 +196,10 @@ try {
   assert.equal(await page.locator("#threadReply").inputValue(), "保留这个话题的合成草稿");
   await button(page, "关闭话题").click();
   if (!await pane.isVisible()) await openDrawer();
-  assert.equal(await pane.locator("#webTopic").isHidden(), true);
+  await pane.getByText("取材到对话 · " + baseWorkspace.channels.find(row => row.id === base).name, { exact: true }).waitFor();
   await page.locator('#side [data-id="' + otherRoom + '"]').first().click();
-  assert.equal(await pane.locator("#webTopic").isHidden(), true);
+  await pane.getByText("取材到对话 · 另一合成频道", { exact: true }).waitFor();
+  await pane.getByText("外网页面 · 127.0.0.1", { exact: true }).waitFor();
   await button(pane, "引用链接").click();
   await page.locator("#fixtureWebReview").waitFor();
   assert.equal(await page.evaluate(() => sourceEvents.at(-1).threadId), undefined);

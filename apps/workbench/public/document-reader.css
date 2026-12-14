@@ -231,7 +231,7 @@
   #readerDock #readerSource {
     align-self: start;
     position: sticky;
-    top: 44px;
+    top: var(--reader-toolbar-height, 44px);
     display: flex;
     flex-direction: column;
     min-width: 0;

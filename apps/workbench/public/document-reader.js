@@ -114,8 +114,15 @@ export function openFileReader(doc, {
 
   const sourceLines = new WeakMap();
   let target, positionKey, blocks, headings, writing, lineStarts, fileSession, htmlView, exportPanel;
-  let syncedLine, trackedScrollTop, readingBlock;
+  let syncedLine, trackedScrollTop, readingBlock, toolbarHeight;
   const readingTop = () => toolbar.getBoundingClientRect().bottom + 12;
+  function measureToolbar() {
+    const height = toolbar.offsetHeight;
+    if (height === toolbarHeight || !height) return;
+    toolbarHeight = height;
+    scroll.style.setProperty("--reader-toolbar-height", height + "px");
+    if (readingBlock?.isConnected) synchronizeSource(readingBlock, true);
+  }
   const align = (block, delta = 0) => {
     scroll.scrollTop += block.getBoundingClientRect().top - readingTop() + delta;
   };
@@ -217,6 +224,9 @@ export function openFileReader(doc, {
   };
   comments.onpointerdown = event => event.preventDefault();
   const lifetime = readerLifetime(pane);
+  const toolbarResize = new ResizeObserver(measureToolbar);
+  toolbarResize.observe(toolbar);
+  lifetime.addEventListener("abort", () => toolbarResize.disconnect(), { once: true });
   if (exportButton) exportButton.onclick = async () => {
     if (exportPanel?.panel.isConnected) return exportPanel.close();
     const active = target;
@@ -364,13 +374,15 @@ export function openFileReader(doc, {
     }
     contents.hidden = !headings.length;
     updateMetadata(doc);
-    restorePosition();
     onTarget?.(target);
     writing = undefined;
     if (supportedText && typeof target.text === "string" && target.text.length <= 200000)
       writing = attachWriting?.(pane, index === -1 ? null : index, isMarkdown ? bom : 0, target, isMarkdown);
     comments.disabled = !canComment?.(target, writing);
     comments.title = comments.disabled ? "此文件暂不支持评论" : "";
+    // Writing can add actions and wrap the toolbar. Restore against its final height.
+    measureToolbar();
+    restorePosition();
     if (isHtml && target.text) void previewHtml(target, filename(target.path), fileSession);
   }
   select.addEventListener("change", () => {
