@@ -9,6 +9,10 @@ export function allowedFieldActions(profile) {
   return profile?.fieldActions ?? Object.keys(fieldPermissions);
 }
 
+export function addedFieldActions(previous, next) {
+  return Object.keys(fieldPermissions).filter(key => next.includes(key) && !previous.includes(key));
+}
+
 export function effectiveFieldActions(space, task) {
   const assistant = space.assistants.find((a) => a.id === task.assistant);
   if (!assistant) return [];

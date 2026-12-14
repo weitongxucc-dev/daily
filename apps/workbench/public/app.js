@@ -22,7 +22,7 @@ import { places, glyphs, createShell } from "./desk-shell.js";
 import { searchWorkspace } from "./workspace-search.js";
 import { createFilesPages } from "./desk-files.js";
 import { createMarketPages } from "./desk-market.js";
-import { allowedFieldActions, fieldPermissions } from "./assistant-profile.js";
+import { addedFieldActions, allowedFieldActions, fieldPermissions } from "./assistant-profile.js";
 import { createPlanPages, parsePlan } from "./desk-plans.js";
 import { createSpaceSwitcher } from "./space-switcher.js";
 import { createScopedWorkspaceState } from "./workspace-view-state.js";
@@ -3038,6 +3038,8 @@ async function act(name, id) {
     case "agent": {
       const a = assistant(id);
       const look = appearance(a || { id: crypto.randomUUID() });
+      const originalPermissions = a ? allowedFieldActions(a) : [];
+      const profileSpace = S().id, profileActor = messageReader(), profileRole = state.actorRole;
       let selectedDefault = a?.modelSelection || null, defaultChanged = false, resetLegacyModel = false;
       const defaultBot = { id: a?.id || "new", name: a?.name || "新助手", engine: a?.engine || "codex" };
       const legacyFields = (engine, value) => engine === "local" || modelCatalog().length ? "" : modelFields(engine, value);
@@ -3066,30 +3068,54 @@ async function act(name, id) {
           "</div>" +
           '<fieldset><legend>现场操作权限</legend>' + Object.entries(fieldPermissions).map(([key, label]) =>
             '<label class="mk-permission"><input type="checkbox" name="fieldAction" value="' + key + '"' +
-            (allowedFieldActions(a).includes(key) ? " checked" : "") + '>' + label + '</label>').join("") +
-          '<small>新任务按此授权。收回权限后，正在运行的任务也会在写入前重新检查。图谱提案仍需人工确认。</small></fieldset>' +
+            (originalPermissions.includes(key) ? " checked" : "") + '>' + label + '</label>').join("") +
+          '<small>新任务按此授权。收回权限后，已排队和运行中的任务也会在写入前重新检查。</small>' +
+          '<button type="button" class="btn" id="resetFieldActions">关闭全部现场权限</button>' +
+          '<div id="fieldGrant" hidden><p data-added-permissions></p><label><input type="checkbox" name="confirmGrant">' +
+          '确认授予所列新增权限</label></div></fieldset>' +
           '<label>空间背景（长期记忆）<textarea name="memory" maxlength="8000" rows="3">' +
           esc(a?.memory) +
           "</textarea></label>" +
           '<label>工作经验（已确认的纠正）<textarea name="lessons" maxlength="8000" rows="3">' +
           esc(a?.lessons) + '</textarea></label><small>背景和经验对空间成员可见，供新任务使用。</small>' +
           rulesSelection(a) +
-          '<button type="button" class="btn" id="agentDefaults">恢复模型和现场权限默认值</button>' +
+          '<button type="button" class="btn" id="agentDefaults">仅恢复模型默认值</button>' +
           '<p data-dirty role="status"></p><p data-form-error role="alert"></p>',
         async (f) => {
+          if (S().id !== profileSpace || messageReader() !== profileActor || state.actorRole !== profileRole)
+            throw Error("空间或身份已变化，请重新打开助手配置");
+          const fieldActions = f.getAll("fieldAction"), added = addedFieldActions(originalPermissions, fieldActions);
+          if (added.length && f.get("confirmGrant") !== "on") throw Error("请核对新增现场权限并确认授权");
+          const { confirmGrant, fieldAction, ...values } = Object.fromEntries(f);
           const saved = await cmd("assistant.save", {
             id,
-            ...Object.fromEntries(f),
+            ...values,
             expectedRevision: a?.profileRevision || 0,
             ...(defaultChanged && { modelSelection: selectedDefault }),
             ...(resetLegacyModel && !f.has("model") && { model: "", effort: "" }),
-            fieldActions: f.getAll("fieldAction"),
+            fieldActions,
+            ...(added.length && { confirmFieldActions: added }),
             skillIds: f.getAll("selectedSkill"),
           });
           if (tab === "members") await marketPages.act("market.assistant", saved);
         },
       );
       bindDefaultModel();
+      const profileForm = $("#modalForm");
+      function reflectGrant() {
+        const added = addedFieldActions(originalPermissions, new FormData(profileForm).getAll("fieldAction"));
+        const grant = profileForm.querySelector("#fieldGrant");
+        grant.hidden = !added.length;
+        grant.querySelector("input").checked = false;
+        grant.querySelector("[data-added-permissions]").textContent = added.length ?
+          `新增${added.map(key => fieldPermissions[key]).join("、")}。保存后仅本空间此助手的新任务可用，图谱提案仍需人工确认。` : "";
+      }
+      profileForm.addEventListener("change", event => { if (event.target.name === "fieldAction") reflectGrant(); });
+      $("#resetFieldActions").onclick = () => {
+        for (const input of profileForm.querySelectorAll('[name="fieldAction"]')) input.checked = false;
+        reflectGrant();
+        profileForm.querySelector("[data-dirty]").textContent = "现场权限将在保存后关闭";
+      };
       $("#modalForm").addEventListener("input", () => { $("#modalForm [data-dirty]").textContent = "改动还没保存"; }, { once: true });
       $("#modalForm").addEventListener("change", (event) => {
         if (!["shape", "tone"].includes(event.target.name)) return;
@@ -3099,13 +3125,12 @@ async function act(name, id) {
       });
       $("#agentDefaults").onclick = () => {
         const form = $("#modalForm");
-        for (const input of form.querySelectorAll('[name="fieldAction"]')) input.checked = true;
         for (const input of form.querySelectorAll('[name="model"],[name="effort"]')) input.value = "";
         selectedDefault = null;
         defaultChanged = true;
         resetLegacyModel = true;
         bindDefaultModel();
-        form.querySelector("[data-dirty]").textContent = "已恢复默认值，保存后生效";
+        form.querySelector("[data-dirty]").textContent = "模型将在保存后恢复默认值";
       };
       $('#modalForm select[name="engine"]').onchange = (e) => {
         defaultBot.engine = e.target.value;
