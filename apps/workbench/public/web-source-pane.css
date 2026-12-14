@@ -75,7 +75,7 @@ body #shell[data-reading="true"][data-panel="browser"] #inspect:has(#dailyWebPan
   padding: 3px 10px 7px;
   border-bottom: 1px solid var(--border);
 }
-.web-sources #webTopic { flex: 1 0 100%; min-width: 0; margin: 0; color: var(--mute); font-size: 12px; overflow-wrap: anywhere; }
+.web-sources :is(#webSite,#webTopic) { flex: 1 0 100%; min-width: 0; margin: 0; color: var(--mute); font-size: 12px; overflow-wrap: anywhere; }
 .web-sources button, .web-shot button {
   white-space: nowrap;
   border: 1px solid var(--border);

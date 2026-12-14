@@ -79,6 +79,8 @@ try {
   await register(fixture.port);
   const [{ id: run }] = (await command("list")).id;
   await shot(main, "01-registered-run");
+  await dialog.getByText("端口和运行编号", { exact: true }).click();
+  await dialog.getByText("端口 " + fixture.port + " · 运行编号 " + fixture.runId, { exact: true }).waitFor();
   assert.equal((await command("status", { id: run, thread: anotherThread })).status, 400);
   await assert.rejects(paired.command("runningPreview.list", { channel, thread }), /403|宿主电脑/);
 
@@ -86,8 +88,11 @@ try {
   await button(dialog, "在右栏打开").click();
   const dock = main.locator("#runPreviewDock");
   await dock.waitFor();
+  await dock.getByText("本机运行页 · 版本 v1 · 运行中", { exact: true }).waitFor();
+  assert.doesNotMatch(await dock.locator("header").innerText(), /127\.0\.0\.1|\bport\b/);
   const visiblePages = () => win.evaluate(w => w.contentView.children.filter(view => view.webContents && view.getVisible()).length);
   await until(visiblePages, n => n === 1);
+  await shot(main, "01-running-dock");
   await openThread(anotherThread);
   await dock.waitFor({state:"detached"});
   await until(visiblePages, n => n === 0);

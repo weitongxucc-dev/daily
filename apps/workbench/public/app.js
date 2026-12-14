@@ -755,7 +755,7 @@ function renderChatResult(m, delivery, place = "main") {
   }
   if (delivery.markdownSource) return deliveryCard(delivery);
   if (!delivery) return bubble({ ...m, id }) + conversationLinks(m);
-  const fileRows = chatFileRows(delivery);
+  const fileRows = chatFileRows(delivery, m.author);
   if (delivery.markdownSource) return bubble({ id, body: "已保存原文。" }) + fileRows;
   const run = findTask(delivery.task);
   // The full report keeps the export appendix. In chat the same sources are clickable below.
@@ -1488,13 +1488,12 @@ function chatAttachments(m) {
   if (m.withdrawn || m.deleted) return "";
   return (m.docs || []).map(doc).filter(d => d && !d.deletedAt).map(d => {
     const target = documentTarget(d), screenshot = m.runningObservation?.screenshot === d.id;
-    return chatDocumentCard({ name: fileName(d.title), id: d.id, revision: target.revision,
+    return chatDocumentCard({ name: d.blob ? fileName(d.title) : d.title, id: d.id, revision: target.revision,
       format: documentPresentation(d.title, { mime: d.blob?.mime, body: !d.blob, screenshot }),
       source: screenshot ? "本机运行页" : "消息附件", actionIcon: "clip" });
   }).join("");
 }
-function chatFileRows(d) {
-  const source = assistant(findTask(d.task)?.assistant)?.name || "会话交付";
+function chatFileRows(d, source = assistant(findTask(d.task)?.assistant)?.name || "会话交付") {
   return deliveryFiles(d).map(file => chatDocumentCard({
     name: file.name, path: file.showPath ? file.path : "", format: documentPresentation(file.path, {
       body: file.fileIndex === -1, editable: state.actorRole !== "viewer",
@@ -2233,7 +2232,8 @@ function openDoc(id, options = "") {
   const view = openFileReader(d, {
       show, meta, controls, fileIndex, canEdit, space: S().id, actor: messageReader(), toast, startExport,
       finalRevision: readerFinalVersion(d),
-      sourceLabel: t ? (assistant(t.assistant)?.name || "会话交付") : d.editSource || d.annotationDraft ? "私人修订稿" : "资料库",
+      sourceLabel: t ? (S().channels.find(channel => channel.id === t.channel)?.name || "会话交付") :
+        d.editSource || d.annotationDraft ? "私人修订稿" : "资料库",
       versionsFor: target => deliveryVersions(target, (t && findTask(t.id)?.versions || []).map(doc), readerFinalVersion(d)),
       openVersion: variant => openDoc(variant.docId, { fileIndex: variant.fileIndex }),
       currentTarget: currentReaderTarget,

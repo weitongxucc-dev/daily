@@ -13,7 +13,7 @@ const binary = process.env.MIRADESK_TEST_EXE && resolve(process.env.MIRADESK_TES
 const executablePath = binary || process.env.DAILY_TEST_SOURCE_ELECTRON;
 assert.ok(executablePath, "请指定 MIRADESK_TEST_EXE 或 DAILY_TEST_SOURCE_ELECTRON");
 const cwd = fileURLToPath(new URL("../", import.meta.url));
-const sourceApp = process.env.DAILY_TEST_WEB_NATIVE_APP || cwd;
+const sourceApp = resolve(process.env.DAILY_TEST_WEB_NATIVE_APP || cwd);
 const shots = process.env.DAILY_WEB_TABS_SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
 const scratch = mkdtempSync(join(tmpdir(), "daily-web-tabs-ui-"));

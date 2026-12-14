@@ -44,8 +44,8 @@ export function openFileReader(doc, {
   const start = fileIndex ?? primary;
   if (!documentTarget(doc, start) || (start === -1 && files.length)) return null;
   const pane = show(documentTitle(doc),
-    '<p class="reader-object" data-reader-object></p>' +
     '<div id="documentReaderActions">' +
+      '<p class="reader-object" data-reader-object></p>' +
       '<select aria-label="切换文件" id="documentReaderFile"></select>' +
       '<select aria-label="查看同一文件的其他稿次" id="readerVersions" hidden></select>' +
       '<select aria-label="文档目录" id="readerContents" hidden></select>' +
