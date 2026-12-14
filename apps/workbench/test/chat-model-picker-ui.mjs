@@ -2,10 +2,9 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { rename } from "node:fs/promises";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { rename, rm } from "node:fs/promises";
 import net from "node:net";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
@@ -18,7 +17,9 @@ import { fixtureTLS, until } from "./network-fixture.mjs";
 const binary = process.env.MIRADESK_TEST_EXE;
 assert.ok(binary && process.platform === "win32", "请指定 Windows 便携版 Daily.exe");
 const cwd = fileURLToPath(new URL("../", import.meta.url));
-const root = mkdtempSync(join(tmpdir(), "daily-model-picker-"));
+const testProfiles = join(cwd, ".local");
+mkdirSync(testProfiles, { recursive: true });
+const root = mkdtempSync(join(testProfiles, "daily-model-picker-"));
 const folder = join(root, "host");
 const shots = process.env.DAILY_MODEL_PICKER_SHOTS;
 const onlyScience = process.env.DAILY_MODEL_SCIENCE_ONLY === "1";
@@ -789,7 +790,7 @@ try {
   try { await browser?.close(); } finally {
     try { await app?.close(); } finally {
       await stop();
-      rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      await rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
     }
   }
 }
