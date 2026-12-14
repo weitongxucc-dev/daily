@@ -43,6 +43,7 @@
   box-shadow:0 7px 24px #0002;
 }
 .model-picker-popup.model-picker-split { inline-size:min(510px,calc(100vw - 16px)); }
+.model-picker-popup [hidden] { display:none; }
 .model-picker-browse { display:grid; gap:5px; }
 .model-picker-split .model-picker-browse:has(.model-picker-rail:not([hidden])) { grid-template-columns:124px minmax(0,1fr); }
 .model-picker-rail { display:flex; flex-wrap:wrap; gap:3px; }

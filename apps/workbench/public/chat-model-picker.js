@@ -54,10 +54,10 @@ export function createChatModelPicker({ catalog, openSettings, engines = () => (
   const bindings = new Map(), focusBots = new Map(), once = new Map();
   let active;
 
-  function get(context, bot, includeOnce = true) {
+  function get(context, bot) {
     if (!eligible(bot)) return null;
     if (context.get) return context.get(bot) || null;
-    if (includeOnce && once.has(preferenceKey(context, bot))) return once.get(preferenceKey(context, bot));
+    if (once.has(preferenceKey(context, bot))) return once.get(preferenceKey(context, bot));
     const scopes = [context.scope, ...(context.inherit || [])];
     for (const scope of scopes) {
       const key = preferenceKey({ scope }, bot);
@@ -161,7 +161,7 @@ export function createChatModelPicker({ catalog, openSettings, engines = () => (
     const { anchor, popup } = active;
     const container = anchor.closest("form, [data-participant], #main");
     const contentWidth = container?.getBoundingClientRect().width || document.documentElement.clientWidth;
-    popup.classList.toggle("model-picker-split", contentWidth >= 540 && document.documentElement.clientWidth >= 620);
+    popup.classList.toggle("model-picker-split", contentWidth >= 540 && document.documentElement.clientWidth >= 800);
     const bounds = anchor.getBoundingClientRect();
     const width = popup.offsetWidth, height = popup.offsetHeight;
     const viewportWidth = document.documentElement.clientWidth, viewportHeight = document.documentElement.clientHeight;
@@ -218,6 +218,7 @@ export function createChatModelPicker({ catalog, openSettings, engines = () => (
   }
   function finishRender() {
     if (active && !active.anchor.isConnected) close();
+    if (active && active.catalogSnapshot !== JSON.stringify(catalog())) close(true);
     updateBindings();
   }
   function open(key, mode) {
@@ -233,7 +234,7 @@ export function createChatModelPicker({ catalog, openSettings, engines = () => (
     popup.setAttribute("role", "dialog");
     popup.tabIndex = -1;
     popup.setAttribute("aria-label", "模型选择");
-    active = { key, anchor, popup, context, mode };
+    active = { key, anchor, popup, context, mode, catalogSnapshot: JSON.stringify(catalog()) };
     (anchor.closest("dialog") || document.body).append(popup);
     popup.showPopover();
     anchor.setAttribute("aria-expanded", "true");
@@ -274,12 +275,24 @@ export function createChatModelPicker({ catalog, openSettings, engines = () => (
       updateBindings();
       close(true);
     });
-    const scopeChoice = make("select", "", "model-picker-occurrence");
+    const scopeChoice = make("div", "", "model-picker-occurrence");
+    scopeChoice.setAttribute("role", "group");
     scopeChoice.setAttribute("aria-label", "模型选择作用范围");
-    scopeChoice.add(new Option(context.scope[3] ? "固定在此话题" : context.scope[4] ? "固定在此会话" : "固定在此对话", "fixed"));
-    scopeChoice.add(new Option("仅下一条", "once"));
-    scopeChoice.onchange = () => { selectionScope = scopeChoice.value; };
-    actions.append(reset, cancelOnce, use);
+    const fixedLabel = context.scope[3] ? "固定在此话题" : context.scope[4] ? "固定在此会话" : "固定在此对话";
+    const scopeButtons = Object.entries({ fixed: fixedLabel, once: "仅下一条" }).map(([value, text]) => {
+      const control = button(text, () => setScope(value), "btn model-picker-scope-choice");
+      control.dataset.occurrence = value;
+      return control;
+    });
+    scopeChoice.append(...scopeButtons);
+    function setScope(value) {
+      selectionScope = value;
+      for (const control of scopeButtons) {
+        const selected = control.dataset.occurrence === value;
+        control.setAttribute("aria-pressed", String(selected));
+        control.classList.toggle("primary", selected);
+      }
+    }
     if (mode === "engine") popup.append(engineDetail);
     popup.append(current, scopeChoice, search, browse, fields, effortDetail, changeSummary, status, actions);
 
@@ -313,7 +326,7 @@ export function createChatModelPicker({ catalog, openSettings, engines = () => (
         ["effort", chosenRow?.efforts, "推理强度", effortNames],
         ["source", chosenRow?.sources, "费用来源", sourceNames],
       ]) {
-        if (!values?.length) continue;
+        if (!values?.length || (name === "source" && values.length === 1)) continue;
         const field = make("label", label), select = make("select");
         select.add(new Option("供应商默认", ""));
         for (const value of values) select.add(new Option(labelOption(value, labels), value));
@@ -322,7 +335,8 @@ export function createChatModelPicker({ catalog, openSettings, engines = () => (
         fields.append(field);
         options[name] = select;
         select.onchange = () => {
-          picked = modelReferenceFor(chosenRow, options.effort?.value, options.source?.value);
+          picked = modelReferenceFor(chosenRow, options.effort?.value,
+            options.source?.value || (chosenRow.sources?.length === 1 ? chosenRow.sources[0] : ""));
           describeChange();
         };
       }
@@ -355,7 +369,8 @@ export function createChatModelPicker({ catalog, openSettings, engines = () => (
         const option = button("", () => {
           const sameModel = modelKey(row) === modelKey(picked);
           chosenRow = row;
-          picked = modelReferenceFor(row, sameModel ? picked.effort : undefined, sameModel ? picked.source : undefined);
+          picked = modelReferenceFor(row, sameModel ? picked.effort : undefined,
+            (sameModel ? picked.source : "") || (row.sources?.length === 1 ? row.sources[0] : ""));
           updateOptions();
           for (const element of results.querySelectorAll("[data-model]")) {
             element.setAttribute("aria-pressed", String(element === option));
@@ -413,12 +428,14 @@ export function createChatModelPicker({ catalog, openSettings, engines = () => (
       picked = get(active.context, bot);
       const view = modelDisplay(catalog(), picked);
       chosenRow = view.invalid ? undefined : view.row;
+      const available = eligible(bot) && catalog().some(row => row.available);
+      const hasOnce = eligible(bot) && !context.set && once.has(preferenceKey(active.context, bot));
       search.hidden = !eligible(bot) || !catalog().length;
-      reset.hidden = !eligible(bot);
-      cancelOnce.hidden = !once.has(preferenceKey(active.context, bot)) || !!context.set;
-      selectionScope = !cancelOnce.hidden ? "once" : "fixed";
-      scopeChoice.hidden = !eligible(bot) || !!context.set || !catalog().length;
-      scopeChoice.value = selectionScope;
+      actions.replaceChildren(...(eligible(bot) ? [reset] : []), ...(hasOnce ? [cancelOnce] : []), ...(available ? [use] : []));
+      if (available && !context.set) {
+        if (!scopeChoice.isConnected) current.after(scopeChoice);
+        setScope(hasOnce ? "once" : "fixed");
+      } else scopeChoice.remove();
       if (mode === "engine" && !filter && catalog().some(row => row.engine === bot.engine)) filter = bot.engine;
       engineDetail.textContent = "助手默认引擎 · " + engineIdentity(bot.engine).label + " · " + engineStatus(bot.engine) +
         "。选择已授权的直连模型可覆盖此引擎。";

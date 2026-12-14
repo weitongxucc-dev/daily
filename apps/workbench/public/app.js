@@ -3233,7 +3233,7 @@ async function act(name, id) {
             (originalPermissions.includes(key) ? " checked" : "") + '>' + label + '</label>').join("") +
           '<small>新任务按此授权。收回权限后，已排队和运行中的任务也会在写入前重新检查。</small>' +
           '<button type="button" class="btn" id="resetFieldActions">关闭全部现场权限</button>' +
-          '<div id="fieldGrant" hidden><p data-added-permissions></p><label><input type="checkbox" name="confirmGrant">' +
+          '<div id="fieldGrant" hidden><p data-added-permissions></p><label class="mk-permission"><input type="checkbox" name="confirmGrant">' +
           '确认授予所列新增权限</label></div></fieldset>' +
           '<label>空间背景（长期记忆）<textarea name="memory" maxlength="8000" rows="3">' +
           esc(a?.memory) +
@@ -4794,10 +4794,7 @@ const pageCtx = {
   face: desk.face,
 };
 const filePages = createFilesPages(pageCtx),
-  marketPages = createMarketPages({ ...pageCtx, modelLabel: ref => {
-    const view = modelDisplay(modelCatalog(), ref);
-    return view.label + (view.invalid ? " · 不可用" : "");
-  } }),
+  marketPages = createMarketPages({ ...pageCtx, modelInfo: ref => modelDisplay(modelCatalog(), ref) }),
   planPages = createPlanPages(pageCtx);
 const fdePages = loopPages({ ...pageCtx, date, task, openDeliveryPage: desk.openDeliveryPage });
 const study = sessionStudy({ S, state: () => state, task, doc, esc, modal, button, select, goTask, render, status, cmd,

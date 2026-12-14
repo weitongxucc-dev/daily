@@ -3,6 +3,7 @@ import { roles, teams, catalogRoles, installedRole } from "./market-catalog.js";
 import { directoryRows } from "./market-connectors.js";
 import { allowedFieldActions, fieldPermissions } from "./assistant-profile.js";
 import { toolCatalog } from "./tool-catalog.js";
+import { engineIdentity, identityMark, modelIdentity, sourceIdentity } from "./model-identity.js";
 
 const engines = {
   codex: "Codex",
@@ -142,7 +143,7 @@ const skillDefaults = [
 ];
 
 export function createMarketPages(ctx) {
-  const { S, state, esc, icon, button, modal, cmd, render, toast, modelLabel } = ctx;
+  const { S, state, esc, icon, button, modal, cmd, render, toast, modelInfo } = ctx;
   const pages = new Map();
   function viewState() {
     const key = S().id + ":" + state().actorId;
@@ -455,7 +456,11 @@ export function createMarketPages(ctx) {
         const body = v.notebook === "lessons" ? a.lessons : a.memory;
         feed = body ? '<p class="mk-notetext">' + esc(body) + '</p>' : "";
       }
-      const settingRow = (label, value) => '<div><dt>' + esc(label) + '</dt><dd>' + esc(value) + '</dd></div>';
+      const settingRow = (label, value, mark) => '<div><dt>' + esc(label) + '</dt><dd>' +
+        (mark === undefined ? esc(value) : '<span class="model-provider-identity">' + identityMark(mark) + esc(value) + '</span>') + '</dd></div>';
+      const execution = engineIdentity(a.modelSelection?.engine || a.engine);
+      const selected = a.modelSelection && modelInfo?.(a.modelSelection);
+      const origin = sourceIdentity(selected?.row, a.modelSelection);
       const permissions = Object.entries(fieldPermissions).map(([key, name]) =>
         settingRow(name, allowedFieldActions(a).includes(key) ? "允许" : "关闭")).join("");
       const tools = toolCatalog.filter((tool) => S().toolbox?.[tool.id]?.assistants.includes(a.id));
@@ -474,11 +479,11 @@ export function createMarketPages(ctx) {
         '<section role="tabpanel" id="mkProfilePanel" aria-labelledby="mk-tab-' + chosen + '">' +
         (chosen === "settings" ?
           '<h2>职责</h2><p class="mk-notetext">' + esc(a.role) + '</p><div class="mk-bot-settings">' +
-          '<section><h2>模型与能力</h2><dl>' + settingRow("执行引擎", engines[a.engine] || a.engine) +
+          '<section><h2>模型与能力</h2><dl>' + settingRow("执行引擎", execution.label, execution.mark) +
           (a.engine === "local" ? "" : a.modelSelection
-            ? settingRow("默认模型", modelLabel?.(a.modelSelection) || a.modelSelection.modelId) +
+            ? settingRow("默认模型", (selected?.row?.displayName || "已选模型") + (selected?.invalid ? " · 不可用" : ""), modelIdentity(selected?.row).mark) +
               (a.modelSelection.effort ? settingRow("推理强度", a.modelSelection.effort) : "") +
-              (a.modelSelection.source ? settingRow("费用来源", a.modelSelection.source) : "")
+              (origin.label ? settingRow("费用来源", [origin.label, origin.payer].filter(Boolean).join(" · ")) : "")
             : settingRow("模型", a.model || "引擎默认") + settingRow("推理强度", a.effort || "引擎默认")) +
           settingRow("技能", skills.join("、") || "未选择技能") + settingRow("已绑定的资料工具", tools.map((tool) => tool.name).join("、") || "未绑定") +
           '</dl></section><section><h2>现场操作权限</h2><dl>' + permissions + '</dl>' +

@@ -22,9 +22,18 @@ const root = mkdtempSync(join(tmpdir(), "daily-model-picker-"));
 const folder = join(root, "host");
 const shots = process.env.DAILY_MODEL_PICKER_SHOTS;
 const onlyScience = process.env.DAILY_MODEL_SCIENCE_ONLY === "1";
+const uxOnly = process.env.DAILY_MODEL_UX020_ONLY === "1";
 mkdirSync(folder);
 if (shots) mkdirSync(shots, { recursive: true });
 const state = initial(), space = state.spaces[0], [research, writer] = space.assistants;
+let emptyProfile;
+if (uxOnly) {
+  writer.fieldActions = ["collect"];
+  delete research.fieldActions;
+  emptyProfile = runCommand(state, "assistant.save", { space: space.id, name: "课堂记录", role: "整理课堂记录", engine: "claude" });
+  space.modelProviders = [{ id: "official-demo", name: "离线供应商示例", endpoint: "https://api.deepseek.com",
+    protocol: "openai-chat", enabled: false, access: "owner", models: [{ id: "deepseek-chat", name: "课堂模型", efforts: [] }] }];
+}
 synchronizePrivacy(space);
 const privateWriter = space.channels.find(r => r.assistantId === writer.id).id;
 const privateResearch = space.channels.find(r => r.assistantId === research.id).id;
@@ -35,6 +44,10 @@ const atlasA = { providerId: "example-a", providerName: "示例甲", engine: "op
   displayName: "Atlas", efforts: ["high"], sources: ["provider"] };
 const atlasB = { providerId: "example-b", providerName: "示例乙", engine: "openai", modelId: "atlas-b",
   displayName: "Atlas", efforts: [], sources: [] };
+if (uxOnly) {
+  Object.assign(atlasA, { modelId: "deepseek-chat", providerHost: "api.deepseek.com", providerHttps: true, providerAccess: "owner" });
+  Object.assign(atlasB, { modelId: "deepseek-chat", providerHost: "example.invalid", providerHttps: true, providerAccess: "members" });
+}
 const rows = [atlasA, atlasB];
 const choiceA = { providerId: atlasA.providerId, engine: atlasA.engine, modelId: atlasA.modelId,
   effort: "high", source: "provider" };
@@ -132,9 +145,11 @@ async function room(id, target = page) {
   await target.locator('#rail [data-id="chat"]').click();
   await target.locator('#side [data-id="' + id + '"]').first().click();
 }
-async function select(scope, provider, keyboard = false, bot) {
+async function select(scope, provider, keyboard = false, bot, occurrence) {
   await scope.click();
   if (bot) await popup().getByLabel("选择设置模型的助手").selectOption(bot);
+  if (occurrence) await popup().getByRole("group", { name: "模型选择作用范围" })
+    .locator(`[data-occurrence="${occurrence}"]`).click();
   await popup().getByLabel("搜索模型").fill(provider);
   const row = popup().getByRole("button", { name: new RegExp("Atlas.*" + provider) });
   if (keyboard) {
@@ -145,7 +160,7 @@ async function select(scope, provider, keyboard = false, bot) {
   if (provider === atlasA.providerName) {
     assert.deepEqual(await popup().getByLabel("推理强度").locator("option").allTextContents(), ["供应商默认", "高"]);
     await popup().getByLabel("推理强度").selectOption("high");
-    await popup().getByLabel("费用来源").selectOption({ label: "供应商计费" });
+    assert.equal(await popup().getByLabel("费用来源").count(), 0);
   } else {
     assert.equal(await popup().getByLabel("推理强度").count(), 0);
     assert.equal(await popup().getByLabel("费用来源").count(), 0);
@@ -160,10 +175,179 @@ const ownMessage = async (channel, value) => until(async () =>
 const taskFor = id => until(async () => (await snapshot()).tasks.find(row => row.origin === id && row.assistant === writer.id), Boolean);
 const rowPicker = id => dialog().locator('[data-participant="' + id + '"] .model-picker-trigger');
 let member, group, earlier = {}, spaceEvidence;
-try {
-  if (onlyScience) await configure({ rows });
-  await start();
-  await launch();
+
+async function uxReview() {
+  stage = "三类档案恢复及明确授权";
+  async function profile(id) {
+    await page.locator('#rail [data-id="members"]').click();
+    await page.locator('#side [data-act="market.assistant"][data-id="' + id + '"]').first().click();
+    await byName(main(), "编辑助手").click();
+  }
+  const checked = () => dialog().locator('[name="fieldAction"]:checked').evaluateAll(inputs => inputs.map(input => input.value));
+  for (const [id, expected] of [[emptyProfile, []], [writer.id, ["collect"]], [research.id, ["collect", "propose"]]]) {
+    await profile(id);
+    assert.deepEqual(await checked(), expected);
+    await byName(dialog(), "仅恢复模型默认值").click();
+    assert.deepEqual(await checked(), expected);
+    if (id === writer.id) await shot("A01-model-reset-preserves-grant");
+    const sent = requestFor("assistant.save");
+    await byName(dialog(), "保存").click();
+    assert.deepEqual((await sent).postDataJSON().params.fieldActions, expected);
+    await until(snapshot, current => JSON.stringify(current.assistants.find(row => row.id === id).fieldActions) === JSON.stringify(expected));
+    await profile(id);
+    assert.deepEqual(await checked(), expected);
+    await page.keyboard.press("Escape");
+  }
+  await profile(emptyProfile);
+  const initialRevision = (await snapshot()).assistants.find(row => row.id === emptyProfile).profileRevision;
+  await dialog().getByLabel("派发现场采集卡").check();
+  await dialog().getByText(/新增派发现场采集卡.*本空间此助手的新任务/).waitFor();
+  await byName(dialog(), "保存").click();
+  await dialog().getByText("请核对新增现场权限并确认授权").waitFor();
+  await shot("A02-explicit-added-permission");
+  await page.keyboard.press("Escape");
+  assert.equal((await snapshot()).assistants.find(row => row.id === emptyProfile).profileRevision, initialRevision);
+  await profile(emptyProfile);
+  await dialog().getByLabel("派发现场采集卡").check();
+  await dialog().getByLabel("确认授予所列新增权限").check();
+  await byName(dialog(), "保存").click();
+  await until(snapshot, current => current.assistants.find(row => row.id === emptyProfile).fieldActions.includes("collect"));
+
+  stage = "同名模型品牌、收藏及颜色对比";
+  await room(privateWriter);
+  await select(composerPicker(), atlasA.providerName);
+  await composerPicker().click();
+  assert.equal(await popup().evaluate(element => element.classList.contains("model-picker-split")), true);
+  const rows = popup().locator("[data-model]");
+  assert.equal(await rows.filter({ hasText: "示例甲" }).locator('img[src$="deepseek.svg"]').count(), 1);
+  assert.equal(await rows.filter({ hasText: "示例乙" }).locator('img').count(), 0);
+  await popup().getByRole("button", { name: "收藏 · 示例甲 · Atlas", exact: true }).click();
+  await popup().getByRole("button", { name: "收藏 · 示例乙 · Atlas", exact: true }).click();
+  await popup().getByRole("button", { name: "收藏", exact: false }).filter({ hasText: "☆收藏" }).click();
+  assert.equal(await rows.count(), 2);
+  await shot("A03-wide-favorites");
+  await page.keyboard.press("Escape");
+  assert.equal(await composerPicker().evaluate(node => document.activeElement === node), true);
+  const zoom = factor => app.evaluate(({ BrowserWindow }, factor) => {
+    BrowserWindow.getAllWindows().find(win => win.webContents.getURL().startsWith("http://")).webContents.setZoomFactor(factor);
+  }, factor);
+  const rgb = value => value.match(/[\d.]+/g).slice(0, 3).map(Number);
+  const luminance = value => rgb(value).map(channel => channel / 255).map(channel =>
+    channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4)
+    .reduce((sum, channel, index) => sum + channel * [0.2126, 0.7152, 0.0722][index], 0);
+  for (const [factor, width, height] of [[1.25, 1024, 655], [1.5, 760, 655]]) {
+    await zoom(factor);
+    await page.setViewportSize({ width, height });
+    for (const theme of ["light", "dark"]) {
+      await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
+      await composerPicker().click();
+      await popup().getByLabel("搜索模型").waitFor();
+      const values = await popup().evaluate(element => [
+        getComputedStyle(element.querySelector("input"), "::placeholder").color,
+        getComputedStyle(element.querySelector("input")).backgroundColor,
+      ]);
+      const l = values.map(luminance).sort((a, b) => a - b);
+      assert.ok((l[1] + 0.05) / (l[0] + 0.05) >= 4.5, values.join(" / "));
+      const box = await popup().boundingBox();
+      assert.ok(box.x >= 0 && box.x + box.width <= width + 1);
+      if (factor === 1.5) assert.equal(await popup().evaluate(element => element.classList.contains("model-picker-split")), false);
+      await shot(`A04-${Math.round(factor * 100)}-${theme}`);
+      await page.keyboard.press("Escape");
+    }
+  }
+  await zoom(1);
+  await page.setViewportSize({ width: 1450, height: 920 });
+  await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
+
+  stage = "仅下一条拒绝保留，接受恢复";
+  await select(composerPicker(), atlasB.providerName, false, undefined, "once");
+  assert.match(await composerPicker().innerText(), /示例乙.*仅下一条/);
+  await room(privateResearch);
+  assert.doesNotMatch(await composerPicker().innerText(), /示例乙/);
+  await room(privateWriter);
+  assert.match(await composerPicker().innerText(), /示例乙.*仅下一条/);
+  await configure({ disabled: [atlasB.providerId] });
+  const text = "请给隔离课堂拟一段新的观察说明。";
+  await draft().fill(text);
+  const responseFor = status => page.waitForResponse(response => response.url().endsWith("/api/command") &&
+    response.status() === status && response.request().postDataJSON()?.params.text === text);
+  const rejected = responseFor(403);
+  await draft().press("Enter");
+  await rejected;
+  assert.equal(await draft().inputValue(), text);
+  assert.match(await composerPicker().innerText(), /仅下一条/);
+  await configure({ disabled: [] });
+  const accepted = responseFor(200);
+  await draft().press("Enter");
+  assert.deepEqual((await accepted).request().postDataJSON().params.modelSelection, choiceB);
+  const message = await ownMessage(privateWriter, text);
+  assert.deepEqual((await taskFor(message.id)).modelSelection, choiceB);
+  await page.waitForFunction(() => document.querySelector("#messageModelPicker .model-picker-model")?.textContent.includes("示例甲"));
+  assert.doesNotMatch(await composerPicker().innerText(), /仅下一条/);
+  await shot("A05-next-message-restored");
+
+  stage = "群内单助手的下一条、取消与分工冻结";
+  const memberId = await cmd("member.save", { name: "隔离组员", role: "member" });
+  const groupId = await cmd("team.create", { name: "课堂模型核对", assistants: [writer.id, research.id], lead: writer.id, members: [memberId] });
+  await page.reload();
+  await room(groupId);
+  await select(composerPicker(), atlasA.providerName, false, writer.id);
+  await select(composerPicker(), atlasA.providerName, false, research.id);
+  await select(composerPicker(), atlasB.providerName, false, research.id, "once");
+  const note = "这是群频道的普通记录。";
+  await draft().fill(note);
+  await draft().press("Enter");
+  const groupNote = await ownMessage(groupId, note);
+  assert.equal(groupNote.modelSelections, undefined);
+  await page.getByLabel("正在为哪位助手选模型").selectOption(research.id);
+  assert.match(await composerPicker().innerText(), /示例乙.*仅下一条/);
+  const groupText = "请写作助手起草课堂通知，研究助手核对时间，两人分别提交。";
+  await draft().fill(groupText);
+  const inspectTeam = async () => {
+    await byName(main(), "安排分工").click();
+    for (const entry of await dialog().locator("[data-participant]").all()) await entry.locator("[name=join]").check();
+    assert.match(await rowPicker(writer.id).innerText(), /示例甲/);
+    assert.match(await rowPicker(research.id).innerText(), /示例乙/);
+  };
+  await inspectTeam();
+  await shot("A06-distinct-team-sources");
+  await byName(dialog(), "取消").click();
+  assert.match(await composerPicker().innerText(), /示例乙.*仅下一条/);
+  await inspectTeam();
+  const teamRequest = requestFor("team.confirm");
+  await byName(dialog(), "发送并开始协作").click();
+  assert.deepEqual((await teamRequest).postDataJSON().params.modelSelections, { [writer.id]: choiceA, [research.id]: choiceB });
+  const teamMessage = await ownMessage(groupId, groupText);
+  assert.deepEqual(teamMessage.teamRun.steps.slice(0, 2).map(step => step.modelSelection.providerId), [atlasA.providerId, atlasB.providerId]);
+  await page.getByLabel("正在为哪位助手选模型").selectOption(research.id);
+  assert.doesNotMatch(await composerPicker().innerText(), /仅下一条/);
+  assert.match(await composerPicker().innerText(), /示例甲/);
+
+  stage = "供应商目录和资源加载失败回退";
+  await configure({ rows: [] });
+  await page.reload();
+  await room(privateWriter);
+  await composerPicker().click();
+  await byName(popup(), "打开供应商设置").click();
+  await dialog().getByRole("heading", { name: "模型供应商", exact: true }).waitFor();
+  await byName(dialog(), "管理").click();
+  const providerList = dialog().getByRole("list", { name: "已配置模型" });
+  await providerList.locator('img[src$="deepseek.svg"]').waitFor();
+  await providerList.getByText(/离线供应商示例.*供应商计费/).waitFor();
+  await shot("A07-provider-catalog");
+  await page.route("**/model-icons/deepseek.svg", route => route.fulfill({ status: 404, body: "测试：图标不可用" }));
+  await configure({ rows });
+  await page.reload();
+  await room(privateWriter);
+  await composerPicker().locator(".model-identity:not(.has-brand)").waitFor();
+  assert.match(await composerPicker().innerText(), /Atlas.*示例甲/);
+  await shot("A08-icon-fallback");
+  assert.deepEqual(errors, []);
+  console.log(JSON.stringify({ packaged: true, permissions: 3, rejectedPreserved: true, accepted: message.id,
+    team: teamMessage.id, shots }));
+}
+
+async function standardReview() {
   if (!onlyScience) {
     await room(privateWriter);
     await composerPicker().click();
@@ -587,6 +771,14 @@ try {
   console.log(JSON.stringify({ packaged: true, execution: "local model protocol fixture", ...earlier,
     spaces: spaceEvidence, scienceTopic: story.origin.id, scienceDocument: summary.artifact, guestWrite: write,
     calls: calls().length, items: 0, shots }));
+}
+
+try {
+  if (onlyScience || uxOnly) await configure({ rows });
+  await start();
+  await launch();
+  if (uxOnly) await uxReview();
+  else await standardReview();
 } catch (error) {
   if (page && !page.isClosed()) await shot("failed").catch(() => {});
   throw Error(stage, { cause: error });
