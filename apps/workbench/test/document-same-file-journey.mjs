@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { _electron } from "playwright-core";
-import { complete, initial, makeTask } from "../model.mjs";
+import { complete, initial, makeTask, runCommand } from "../model.mjs";
 import { synchronizePrivacy } from "../privacy.mjs";
 import { edits, first, missingNote, privateLine, second } from "./annotation-provider-fixture.mjs";
 import { annotationDeepSeekRelay } from "./annotation-deepseek-relay.mjs";
@@ -17,7 +17,8 @@ import { workbenchWindow } from "./main-window.mjs";
 import { until } from "./network-fixture.mjs";
 
 const binary = process.env.MIRADESK_TEST_EXE;
-assert.ok(process.platform === "win32" && binary, "请将 MIRADESK_TEST_EXE 指向集成构建的 Windows Daily.exe");
+const electron = binary || process.env.DAILY_TEST_SOURCE_ELECTRON;
+assert.ok(process.platform === "win32" && electron, "请指定 Windows Daily.exe 或源码 Electron");
 const mode = process.env.DAILY_DOCUMENT_JOURNEY_MODE || "fixture";
 assert.ok(["fixture", "relay-fixture", "deepseek"].includes(mode), "DAILY_DOCUMENT_JOURNEY_MODE 模式无效");
 const live = mode === "deepseek";
@@ -76,6 +77,15 @@ const sourceFiles = [firstFile, secondFile];
 complete(space, delivery, summary, sourceFiles);
 synchronizePrivacy(space);
 const docId = delivery.versions[0];
+const group = runCommand(state, "team.create", { space: space.id, name: "合成 · 同名稿件回归",
+  assistants: [writer.id, researcher.id], members: [], lead: writer.id });
+const multi = makeTask(space, space.channels.find(row => row.id === group), writer, "分组观察简报");
+const groupSecond = { path: secondPath, text: "# 乙组的固定旧稿\n\n原记录尚待复核。\n" };
+complete(space, multi, "群组第 1 稿说明", [firstFile, groupSecond]);
+const groupLatest = { path: secondPath, text: "# 乙组的内部新稿\n\n新记录已经复核。\n" };
+complete(space, multi, "群组第 2 稿说明", [groupLatest, firstFile]);
+const [groupOldId, groupLatestId] = multi.versions;
+synchronizePrivacy(space);
 writeFileSync(join(data, "workspace.json"), JSON.stringify(state));
 
 // Keep the browser's origin and profile stable across actual host and Electron restarts.
@@ -128,7 +138,8 @@ const command = (op, params) => api("/api/command", { op, params: { space: space
 const snapshot = async () => (await api("/api/state")).spaces[0];
 
 async function start() {
-  child = spawn(process.execPath, ["test/host-fixture.mjs", "--regression-license", join(dirname(binary), "resources/app/host.mjs")],
+  child = spawn(process.execPath, ["test/host-fixture.mjs", "--regression-license",
+    ...(binary ? [join(dirname(binary), "resources/app/host.mjs")] : [])],
     { cwd, env, windowsHide: true, stdio: ["ignore", "ignore", "pipe"] });
   child.stderr.on("data", (chunk) => process.stderr.write(chunk));
   await until(async () => {
@@ -147,8 +158,8 @@ async function stop() {
 }
 
 async function launch() {
-  app = await _electron.launch({ cwd, executablePath: binary, env,
-    args: ["--disable-gpu", "--user-data-dir=" + join(root, "desktop")] });
+  app = await _electron.launch({ cwd, executablePath: electron, env, timeout: 30000,
+    args: [...(binary ? [] : ["."]), "--disable-gpu", "--user-data-dir=" + join(root, "desktop")] });
   page = await workbenchWindow(app, base);
   page.setDefaultTimeout(15000);
   page.on("pageerror", (error) => errors.push(error.message));
@@ -389,9 +400,28 @@ try {
   assert.equal((failed.items || []).length, 0);
   if (throughRelay) assert.equal(relay.receipts.length, 2);
   await shot("06-no-feedback");
-  console.log(JSON.stringify({ packaged: true, model: live ? "DeepSeek HTTPS via test CLI bridges" :
+
+  stage = "从群聊和资料库重开固定版本，切稿依完整文件路径";
+  await page.locator('#side [data-id="' + group + '"]').first().click();
+  await page.locator('#main [data-act="doc"][data-id="' + groupOldId + '"][data-file-index="1"]').first().click();
+  await reader().getByText("原记录尚待复核。", { exact: true }).waitFor();
+  await page.locator("#draft").fill("群聊草稿跨版本保留");
+  const versions = () => dock().getByLabel("查看同一文件的其他稿次");
+  assert.equal(await versions().inputValue(), groupOldId);
+  await versions().selectOption(groupLatestId);
+  await reader().getByText("新记录已经复核。", { exact: true }).waitFor();
+  assert.equal(await selector().inputValue(), "0");
+  assert.equal(await page.locator("#draft").inputValue(), "群聊草稿跨版本保留");
+  await openLibrary(groupLatestId);
+  await versions().selectOption(groupOldId);
+  await reader().getByText("原记录尚待复核。", { exact: true }).waitFor();
+  assert.equal(await selector().inputValue(), "1");
+  await download("group-fixed-v1.md", basename, groupSecond.text);
+  await shot("07-group-old-reopened-from-library");
+  assert.equal((await snapshot()).items?.length || 0, 0);
+  console.log(JSON.stringify({ packaged: Boolean(binary), model: live ? "DeepSeek HTTPS via test CLI bridges" :
     mode === "relay-fixture" ? "simulated DeepSeek HTTP response via local test relay" : "local CLI protocol fixtures",
-    docId, secondPath, privateCopy: copy.id, sourceRevision: 1, savedRevision: 2, downloads: 3, assignments: 2,
+    docId, secondPath, privateCopy: copy.id, sourceRevision: 1, savedRevision: 2, downloads: 4, assignments: 2,
     controlledMissingReply: true, items: 0, shots }));
 } catch (error) {
   await shot("failed").catch(() => {});

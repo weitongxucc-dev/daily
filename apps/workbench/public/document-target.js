@@ -37,6 +37,7 @@ export function documentPresentation(path, { mime, editable = false, body = fals
     return { type: "附件", mode: "仅下载" };
   }
   if (/\.html?$/i.test(path)) return { type: "静态 HTML", mode: "安全预览" };
+  if (textExt.test(path)) return { type: "文本", mode: "仅预览" };
   if (body || markdownExt.test(path))
     return { type: "Markdown", mode: editable ? "可编辑副本" : "仅预览" };
   return { type: "文本", mode: "仅预览" };

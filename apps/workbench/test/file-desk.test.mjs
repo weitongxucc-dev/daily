@@ -5,6 +5,20 @@ import { fileDeskCommand } from "../file-desk.mjs";
 import { editLibrary } from "../library.mjs";
 import { authorize, publicSpace } from "../access.mjs";
 const host = { role: "owner", id: "owner", name: "我", local: true };
+test("群成员从资料库重开固定稿次，非成员和退群成员不能记访问", () => {
+  const s = space("群资料");
+  const member = {id:"member", role:"member"}, outsider = {id:"other", role:"member"};
+  s.members = [member, outsider];
+  const room = {id:"room", privateOwner:"team:room", team:{members:["owner", member.id]}};
+  s.channels.push(room);
+  s.docs.push({id:"v1", privateOwner:room.privateOwner});
+  const open = actor => fileDeskCommand(s, actor, "filedesk.personal", {id:"v1", action:"opened"});
+  assert.equal(open(member), "v1");
+  assert.equal(open(host), "v1");
+  assert.throws(() => open(outsider), /范围/);
+  room.team.members = ["owner"];
+  assert.throws(() => open(member), /范围/);
+});
 test("选段审阅固定原稿版本和位置，改稿后仍保留旧评语，派单防止版本漂移", () => {
   const db = initial(), s = db.spaces[0];
   const d = { id: "draft", title: "现场记录", body: "原文\r\n费用过高\n", privateOwner: "owner" };

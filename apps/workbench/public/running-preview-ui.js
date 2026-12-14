@@ -110,7 +110,7 @@ export function runningPreviewUI({ bridge, active, modal, command, button, esc, 
         button("在独立窗口打开", "runningPreview.open", id, "btn") + " " +
         button("带回会话", "runningPreview.observe", id, "btn") + '</p>' : '';
       const details = '<details><summary>端口和运行编号</summary><p class="running-preview-address">' +
-        esc([new URL(run.url).port && "端口 " + new URL(run.url).port, "运行编号 " + (run.serviceRun || run.id)]
+        esc([run.port && "端口 " + run.port, "运行编号 " + (run.serviceRun || run.id)]
           .filter(Boolean).join(" · ")) + '</p></details>';
       openModal("管理运行服务", '<p>' + esc(context.label) + '</p>' + label(run, statuses[run.state]) + details + link +
         (run.state !== "stopped" ? '<p>' + button("停止预览授权", "runningPreview.stop", id, "btn") + '</p>' : '') +

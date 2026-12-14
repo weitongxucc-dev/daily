@@ -5,6 +5,7 @@
     font-size: 12px;
     overflow-wrap: anywhere;
   }
+  #documentReaderActions .reader-object { flex: 0 0 100%; margin: 0; }
   #shell[data-reading="true"][data-place] {
     --inspect-track: clamp(396px, 38vw, 800px);
     --side-track: min(var(--desk-side), 24vw);

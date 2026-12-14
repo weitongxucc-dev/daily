@@ -39,7 +39,7 @@ try {
   const id = task.versions[0];
   writeFileSync(join(h.folder, "workspace.json"), JSON.stringify(state));
   await h.start();
-  app = await _electron.launch({ cwd, ...(binary && { executablePath: binary }),
+  app = await _electron.launch({ cwd, executablePath: binary || process.env.DAILY_TEST_SOURCE_ELECTRON,
     args: [...(binary ? [] : ["."]), "--disable-gpu", "--user-data-dir=" + join(h.folder, "desktop")],
     env: { ...process.env, DAILY_WORKBENCH_DATA: h.folder, DAILY_WORKBENCH_PORT: new URL(h.base).port } });
   const page = await workbenchWindow(app, h.base);
