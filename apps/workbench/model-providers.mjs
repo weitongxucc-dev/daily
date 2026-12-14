@@ -189,10 +189,15 @@ export function modelProviders({ folder, state, change, devices, canExecute, uns
   const available = p => !p.enabled ? errors.disabled :
     !p.credential || !existsSync(vaultPath(p.credential)) ? "请在宿主设置中录入凭据" : "";
   function catalog(space, actor) {
-    return (space.modelProviders || []).filter(p => canUse(p, actor)).flatMap(p => p.models.map(m => ({
-      providerId: p.id, providerName: p.name, engine, modelId: m.id, displayName: m.name,
-      efforts: m.efforts, sources: [source], available: !available(p), unavailableReason: available(p),
-    })));
+    return (space.modelProviders || []).filter(p => canUse(p, actor)).flatMap(p => {
+      const endpoint = URL.parse(p.endpoint), reason = available(p);
+      return p.models.map(m => ({
+        providerId: p.id, providerName: p.name, engine, modelId: m.id, displayName: m.name,
+        providerHost: endpoint?.host, providerHttps: endpoint?.protocol === "https:", providerAccess: p.access,
+        efforts: m.efforts, ...(m.efforts?.length && { effortCapability: "selectable" }),
+        sources: [source], available: !reason, unavailableReason: reason,
+      }));
+    });
   }
   function projection(space, actor) {
     return owner(actor) ? (space.modelProviders || []).map(({ credential, generation, ...p }) => ({
