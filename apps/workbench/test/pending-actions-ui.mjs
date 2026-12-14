@@ -17,7 +17,18 @@ const shots = process.env.DAILY_UX_B_SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
 const h = await host("ux-pending", "127.0.0.1", binary && join(dirname(binary), "resources", "app", "host.mjs"));
 const store = join(h.folder, "workspace.json");
-const actionList = async () => (await (await fetch(h.base + "/api/island")).json()).items;
+function request(path, options) {
+  return fetch(h.base + path, { ...options, headers: { connection: "close", ...options?.headers } });
+}
+const actionList = async () => (await (await request("/api/island")).json()).items;
+const snapshot = async () => (await (await request("/api/state")).json()).spaces[0];
+async function command(op, params) {
+  const response = await request("/api/command", { method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ op, params, requestId: randomUUID() }) });
+  const result = await response.json();
+  if (!response.ok) throw Error(result.error);
+  return result.id;
+}
 const b = (scope, name) => scope.getByRole("button", { name, exact: true });
 let app, page, stage = "准备隔离档案";
 
@@ -114,18 +125,20 @@ try {
       overlay.webContents.send("island:expanded", true);
     });
     const receipt = island.locator('[data-kind="receipt"]');
+    await b(receipt, "回原话题").waitFor();
+    if (shots) await island.screenshot({ path: join(shots, "after-island.png"), animations: "disabled" });
     await b(receipt, "回原话题").click({ force: true });
     const topic = page.locator('.threadpane[data-root="' + interrupted.origin + '"]');
     await b(topic, "待核对引导回执").click();
     const feedback = page.getByRole("dialog");
     await feedback.getByText(/引擎可能已接收此引导/).waitFor();
     await screenshot("after-receipt");
-    assert.equal((await h.snapshot()).tasks.find(task => task.id === interrupted.id).versions.length, 0);
+    assert.equal((await snapshot()).tasks.find(task => task.id === interrupted.id).versions.length, 0);
     await b(feedback, "撤回至输入框").click();
     await page.waitForFunction(() => document.querySelector("#note")?.value.includes("等记录员确认再写"));
     assert.match(await page.locator("#note").inputValue(), /等记录员确认再写/);
     await until(actionList, rows => !rows.some(row => row.id === followup));
-    assert.equal((await h.snapshot()).tasks.find(task => task.id === interrupted.id).status, "paused");
+    assert.equal((await snapshot()).tasks.find(task => task.id === interrupted.id).status, "paused");
 
     stage = "原问询、审批处理以及权限撤回";
     await page.locator('#rail [data-id="chat"]').click();
@@ -140,15 +153,15 @@ try {
     await b(page.locator("#main"), "返回待我处理").click();
     await b(list().filter({ hasText: "枫叶归档口径" }), "回原话题").click();
     await b(page.locator(".threadpane"), "待审批").waitFor();
-    await h.command("message.withdraw", { channel: room.id, id: approvedTask.origin });
+    await command("message.withdraw", { space: space.id, channel: room.id, id: approvedTask.origin });
     await b(page.locator(".threadpane"), "待审批").waitFor({ state: "hidden" });
     await until(actionList, rows => !rows.some(row => row.id === approval));
-    const blocked = await fetch(h.base + "/api/island/respond", { method: "POST", headers: { "content-type": "application/json" },
+    const blocked = await request("/api/island/respond", { method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ space: space.id, kind: "approval", id: approval, response: "allow", requestId: randomUUID() }) });
     assert.equal(blocked.status, 400);
-    assert.ok(!(await h.snapshot()).pendingProposals.some(row => row.id === approval), "撤权后图谱列表也不可回查");
-    await assert.rejects(h.command("graph.confirm", { id: approval }), /不再可访问/);
-    assert.deepEqual(pendingActions(await h.snapshot(), { id: "viewer", role: "viewer" }), []);
+    assert.ok(!(await snapshot()).pendingProposals.some(row => row.id === approval), "撤权后图谱列表也不可回查");
+    await assert.rejects(command("graph.confirm", { space: space.id, id: approval }), /不再可访问/);
+    assert.deepEqual(pendingActions(await snapshot(), { id: "viewer", role: "viewer" }), []);
   }
   console.log("通过 Windows " + (baseline ? "旧版对照" : "待处理、重启、岛点击回原话题、未知撤回、问询处理及撤权"));
 } catch (error) {
