@@ -312,6 +312,7 @@ export function suspendSteering(task) {
   for (const item of task.followups || []) {
     if (item.steerEpoch === undefined && item.sendingEpoch === undefined) continue;
     const uncertain = item.sendingEpoch !== undefined;
+    if (uncertain) item.receiptEpoch = item.sendingEpoch;
     delete item.steerEpoch;
     delete item.sendingEpoch;
     if (uncertain) item.steerUncertain = true;
@@ -1033,6 +1034,7 @@ export function runCommand(state, op, p, requireExecution, models, routineRuntim
       check(index >= 0, "本次引导已处理");
       const [item] = queue.splice(index, 1);
       delete item.steerUncertain;
+      delete item.receiptEpoch;
       delete item.priority;
       queue.push(item);
       if (t.steerReceipt?.id === item.id) delete t.steerReceipt;

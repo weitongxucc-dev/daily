@@ -5,6 +5,7 @@ import { projectSourceRecords } from "./source-records.mjs";
 import { scopedSpace } from "./privacy.mjs";
 import { projectTaskEvents } from "./public/agent-turn.js";
 import { mayDecideReview } from "./delegation.mjs";
+import { pendingActions } from "./public/pending-actions.js";
 
 const roles = new Set(["admin", "member", "viewer"]);
 const personal = new Set([
@@ -137,8 +138,10 @@ export function publicSpace(space, actor) {
     .flatMap(item => (item.reviewWrites || []).map(write => write.id)));
   const revokedTeams = new Set(space.channels.flatMap(room => room.messages)
     .filter(message => message.teamRun?.status === "revoked").map(message => message.id));
+  const approvals = new Set(pendingActions(space, actor).filter(row => row.kind === "approval").map(row => row.item));
   return {
     ...shared,
+    pendingProposals: (space.pendingProposals || []).filter(proposal => approvals.has(proposal.id)),
     tasks: space.tasks.map(task => ({
       ...projectTaskEvents(task),
       trace: publicTrace(task, { visibleDocs, approvedWrites, actor, teamRevoked: revokedTeams.has(task.teamOrigin), providerVisible: (id, generation) => {

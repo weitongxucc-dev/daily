@@ -122,7 +122,8 @@ function renderPanel() {
   const nextItems = JSON.stringify(visible);
   if (itemSignature !== nextItems) {
     const focused = document.activeElement.closest(".item");
-    const stable = focused && visible.some(item => (item.key || item.id) === focused.dataset.key);
+    const stable = focused && document.activeElement.matches("input, select") &&
+      visible.some(item => (item.key || item.id) === focused.dataset.key);
     if (!stable) {
       itemSignature = nextItems;
       items.replaceChildren(...(visible.length ? visible.map(makeItem) : [node("p", "暂无待处理或运行中的任务", "empty")]));
