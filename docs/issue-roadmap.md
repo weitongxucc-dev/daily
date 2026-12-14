@@ -1,5 +1,62 @@
 # Daily 路线图与 GitHub Issue 全量复核
 
+## 2026-12-14 · 全产品 UI/UX 审计与执行顺序
+
+以本节和[开放票表](#开放票与排期)为当前排期。下方按日记录保留当时状态。版本基线为 Windows 0.4.19。GitHub 共 68 张 issue，开放 29 张，已关闭 39 张，均不含 PR。开放票按标题和路线图口径为 P0 十张、P1 十张、P2 八张，另有一张待决策。此次新增 #136–#143，未关闭旧票。
+
+[26 项设计审计与规范](../apps/workbench/DESIGN.md) · [总控实测与截图](acceptance/ux-audit-1214/README.md) · [真人观察方案](../apps/workbench/tools/newcomer/README.md)
+
+**优先依据**　先防止无意增权、错扣费、误派和恢复时重复执行，再减轻高频操作成本，最后扩展低频能力。优先级表示影响，开发顺序还取决于已有交付和依赖。下表是下一轮建议，本次未启动开发。
+
+| 阶段 | 线程 A · 身份与模型 | 线程 B · 协作 | 线程 C · 资料与扩展 | 总控放行条件 |
+|---|---|---|---|---|
+| 先核风险与复用 | #136 分开恢复，给 #137 定选择数据与来源槽位 | #139 先复现待处理、已读和未知回执三种状态 | #91–#93 核对存档与未验条款，#10 标明切空间的失效条件 | 普通助手和专业助手分别验证；原权限不扩大。先认领公共选择器、通知与右栏代码，禁止三线各造一份 |
+| 先做高频选择 | #137 统一组件与 #100、#101 的实际目录、快照联调 | #138 先做分工摘要与固定操作区，再接 #137；#139 断线恢复 | #142 先锁定稿件身份与预览模式，复用选择器的主次信息层级 | 两个同名来源、两位助手、三份同名稿，先能说清谁用谁的额度、材料发给谁、改哪份，再测失败重启 |
+| 做完一整件事 | #140 搜索、A3 设置范围与 #73 最小创建 | #141 短答、用量与计划来源，#4 显式转事项仅按需 | #143 导航、目录、专业入口与 #7 工具授权，衔接 #10 | 从接入到创建、对话、回传、改稿全程不丢草稿，不新增无意事项。#73 的工具授权依赖 #7 和 #10 |
+| 贯穿各阶段 | #70 新档案首聊与修复 | #70 无提示群协作、切回阻塞定位 | #70 找回旧稿与保留原稿修改 | 技术通过、真人试用与次周回访分列。#18 另招顾问。#135 等产品负责人决定 |
+
+### 审计项归属
+
+| 路径 | 对应任务 |
+|---|---|
+| A1–A7 | A1 → #70；A2、A3 → #140、#10；A4 → #100；A5 → #137、#101；A6 → #73；A7 → #136、#73、#7 |
+| B1–B10 | B1 → #143、#10；B2、B4 → #138；B3、B5、B8 → #139；B6、B7、B10 → #141；B9 → #143、#4 |
+| C1–C9 | C1–C3 → #91、#92、#93、#142；C4、C5 → #142；C6 → #7；C7、C8 → #10、#143；C9 → #143、#18、#74、#76 |
+
+## 开放票与排期
+
+| 编号 | 级别 | 开工顺序 | 用户目标 | 下一步或恢复条件 |
+| --- | --- | --- | --- | --- |
+| [#136](https://github.com/weitongxucc-dev/daily/issues/136) | P0 | 先核风险 | A7 恢复模型不扩大现场权限 | 全关、单项、旧档三组。保存与取消分别验证。 |
+| [#139](https://github.com/weitongxucc-dev/daily/issues/139) | P0 | 先核风险 | B3/B5/B8 待处理与安全恢复 | 已读未处理、重启、降权和未知回执。 |
+| [#137](https://github.com/weitongxucc-dev/daily/issues/137) | P0 | 第一轮 | A5 统一视觉识别与选模组件 | 同名不同源、暗色提示、收藏、窄窗、无图标降级。 |
+| [#138](https://github.com/weitongxucc-dev/daily/issues/138) | P0 | 第一轮 | B4 分工摘要与确认 | 先定角色与资料范围；接 #137 后同包核对。 |
+| [#70](https://github.com/weitongxucc-dev/daily/issues/70) | P0 | 并行试点 | 新用户独立完成日常任务和群协作的 Windows 试点 | [任务和离线记录页](../apps/workbench/tools/newcomer/README.md)可用。观察从首次回答到群分工和找回成稿，次周再访。 |
+| [#91](https://github.com/weitongxucc-dev/daily/issues/91) | P0 | 收尾核验 | 同一文件与来源 | 核对 #91 未验条款及同名、撤权证据，避免与 #142 重做。 |
+| [#92](https://github.com/weitongxucc-dev/daily/issues/92) | P0 | 收尾核验 | 改稿与草稿恢复 | 核对私稿、冲突与重启记录，按原票缺项补测。 |
+| [#93](https://github.com/weitongxucc-dev/daily/issues/93) | P0 | 收尾核验 | 批注分工、逐条核对 | 核对未分发、取舍和回传证据。旧验收与新界面分开。 |
+| [#100](https://github.com/weitongxucc-dev/daily/issues/100) | P0 | 第一轮 | 供应商和型号实测 | 只补接入、计费提示和故障恢复余项，目录交 #137。 |
+| [#101](https://github.com/weitongxucc-dev/daily/issues/101) | P0 | 第一轮 | 私信、群聊选模 | 既有冻结与恢复回归，新增实例识别随 #137 验。 |
+| [#10](https://github.com/weitongxucc-dev/daily/issues/10) | P1 | 先核边界 | 双空间与工作目录 | 先定义切换、降权与恢复。与 #143 联验。 |
+| [#142](https://github.com/weitongxucc-dev/daily/issues/142) | P1 | 第一轮起 | C1–C5 交付卡、右栏与网页边界 | 同名稿、原件提取、静态稿和运行页分开复核。 |
+| [#140](https://github.com/weitongxucc-dev/daily/issues/140) | P1 | 第二轮 | A2/A3 搜索定位和设置范围 | 先复现有目录时旧选择器失效风险，再核对键盘返回。 |
+| [#141](https://github.com/weitongxucc-dev/daily/issues/141) | P1 | 第二轮 | B6/B7/B10 消息和回执 | 正文优先、单次与整组分开、补跑回到原计划。 |
+| [#143](https://github.com/weitongxucc-dev/daily/issues/143) | P1 | 第二轮 | B1/B9/C7–C9 按角色导航 | 通用空间零事项；专业档原深链、设备与目录边界。 |
+| [#7](https://github.com/weitongxucc-dev/daily/issues/7) | P1 | 第二轮 | 让普通助手与专业助手共用可控的 MCP 工具 | 承接 #16。普通助手和专业审查各真实调用，停用后旧授权失效，断连与取消有回执。 |
+| [#73](https://github.com/weitongxucc-dev/daily/issues/73) | P1 | 第二轮 | 自建 Bot 的能力、工具授权和可纠正记忆 | 承接 #31。依托 #10 和 #7 验证角色权限、工具与可纠正记忆。 |
+| [#74](https://github.com/weitongxucc-dev/daily/issues/74) | P1 | 专业线 | FDE 台账支持列映射和含日期的跨日核算 | 两种台账，核对列映射、日期、时区与原单元格。23:51 到次日 00:03 是 12 分钟。 |
+| [#76](https://github.com/weitongxucc-dev/daily/issues/76) | P1 | 专业线 | 企业只读接入模板与采集卡绑定 | 依赖 #7、#8。至少一个真实只读源与采集卡，撤权、越权和跨客户均拒绝。 |
+| [#18](https://github.com/weitongxucc-dev/daily/issues/18) | P1 | 专业线 | 选装 FDE 团队的真人试点与业务效果复盘 | 保留 I-01、W-17 技术回归。新顾问用陌生材料复核签收和观察期效果。 |
+| [#4](https://github.com/weitongxucc-dev/daily/issues/4) | P2 | 按需 | 按需跟踪事项、自定义类型与上下游关系 | 需要自定义跟踪时再做，保留零事项。 |
+| [#9](https://github.com/weitongxucc-dev/daily/issues/9) | P2 | 按需 | 研发助手按需将 GitHub 变更和验证结果带回话题 | 待有研发团队需求后接入受审批 PR。 |
+| [#35](https://github.com/weitongxucc-dev/daily/issues/35) | P2 | 按需 | 可复用小应用的草稿、发布版本与消息引用 | 按真实复用需求恢复，草稿不改变已发布稿。 |
+| [#17](https://github.com/weitongxucc-dev/daily/issues/17) | P2 | 同步 | 定义可选空间同步的数据和授权契约 | 有跨设备需求后先定契约。 |
+| [#24](https://github.com/weitongxucc-dev/daily/issues/24) | P2 | 同步 | 依照 #17 实现自选空间同步和两设备冲突恢复 | 依赖 #17，权限、冲突与撤销双机验证。 |
+| [#20](https://github.com/weitongxucc-dev/daily/issues/20) | P2 | Mac 暂缓 | 暂缓 · macOS 主窗与 Turn Island 真机验收 | 暂缓。保留 #49，恢复后只认 Mac 实测。 |
+| [#21](https://github.com/weitongxucc-dev/daily/issues/21) | P2 | Mac 暂缓 | 暂缓 · macOS 打包、签名、公证与发布密钥 | 待 #20 实机过关后再做发行。 |
+| [#22](https://github.com/weitongxucc-dev/daily/issues/22) | P2 | 商业化 | 限期授权的续期、只读导出与发码运营 | 商业化节奏明确后做续期和台账。 |
+| [#135](https://github.com/weitongxucc-dev/daily/issues/135) | 待定 | 待决策 | Computer Use 自主操作 | 只保留研究结论。#71 与 #28 的能力不等于允许自主操作。 |
+
 ## 2026-12-13 · Windows 0.4.19
 
 [#72 定时执行](https://github.com/weitongxucc-dev/daily/issues/72) 和 [#28 本机运行页验收](https://github.com/weitongxucc-dev/daily/issues/28) 已通过[同包 DeepSeek 联验](acceptance/windows-routines-019.md)。[#70 首次使用](https://github.com/weitongxucc-dev/daily/issues/70) 完成技术回归，真人样本 0，待五位新人初试和次周回访。
@@ -42,7 +99,7 @@
 
 2026-12-12 · [蓝图](product-blueprint-v1.md) · [主 PRD](product-requirements.md) · [专业场景](../consulting-problem-delivery-prd.md) · [上轮验收和历史安排](issue-roadmap-pre-v2.md)
 
-## 2026-12-12 开发顺序
+## 2026-12-12 开发顺序（历史快照）
 
 **先交付能在真实群聊中用起来的文档协作，再让每个助手都能选对模型。** Windows 用户从聊天开始，能找助手、确认分工、核对依据、修改和找回成稿。全程允许零正式事项。需要客户签收时才进入 FDE 流程。
 
@@ -96,36 +153,6 @@
 - [#69](https://github.com/weitongxucc-dev/daily/issues/69) 支持从成员或助手团组群、设置总控、逐人授权和确认分工。日常活动与选装 FDE 在原话题汇总，撤权后停止后续步骤。
 - [#23](https://github.com/weitongxucc-dev/daily/issues/23) 在桌面选取本机依赖并自检。会议和访谈录音可转写、回听及绑定版本。识别仍有同音误差，判断前应核原声。
 
-## 开放票与排期
-
-三条线并行开工，先验收文档，再验收模型。#70 单独记录真人反馈。
-
-| 编号 | 现级别 | 开工顺序 | 用户目标 | 下一步或恢复条件 |
-| --- | --- | --- | --- | --- |
-| [#91](https://github.com/weitongxucc-dev/daily/issues/91) | P0 | 收尾 | 右栏始终指向同一份文件 | 候选包已验同名文件、目录、源码与撤权。与 #93 一起核对真实助手收到的选段。 |
-| [#92](https://github.com/weitongxucc-dev/daily/issues/92) | P0 | 收尾 | 直接编辑正文，改稿可恢复 | 重启恢复、丢回执去重与版本冲突已在候选包验证。发布前保留原定稿与私人新稿回归。 |
-| [#93](https://github.com/weitongxucc-dev/daily/issues/93) | P0 | 收尾 | 多 Bot 按批注分工，逐条核对结果 | 双助手真实批注已验。保留选段授权、未分发及原件不变的回归。 |
-| [#70](https://github.com/weitongxucc-dev/daily/issues/70) | P0 | 并行试点 | 新用户独立完成日常任务和群协作的 Windows 试点 | [任务和离线记录页](../apps/workbench/tools/newcomer/README.md)可用。观察从首次回答到群分工和找回成稿，次周再访。 |
-| [#100](https://github.com/weitongxucc-dev/daily/issues/100) | P0 | 第一轮 | 接入第三方模型，管理可用范围 | 逐项验证连接、模型发现、实际回答和停用后拒绝调用。 |
-| [#101](https://github.com/weitongxucc-dev/daily/issues/101) | P0 | 第一轮 | 私信与群聊按助手选模 | 选模、恢复默认、发送后切换、跨话题隔离与双助手实际回执。 |
-| [#10](https://github.com/weitongxucc-dev/daily/issues/10) | P1 | 第二轮 | 个人与团队空间、多个工作目录的隔离与恢复 | 第一轮先验证模型凭据和身份隔离，第二轮完成双空间、目录切换、降权和恢复。 |
-| [#75](https://github.com/weitongxucc-dev/daily/issues/75) | P1 | 第二轮 | 会话并行、插话和故障恢复按实际引擎显示 | 见 [0.4.15 验收](acceptance/windows-trace-015.md)。两种实际入口与受控协议分开验证。 |
-| [#7](https://github.com/weitongxucc-dev/daily/issues/7) | P1 | 第二轮 | 让普通助手与专业助手共用可控的 MCP 工具 | 承接 #16。普通助手和专业审查各真实调用，停用后旧授权失效，断连与取消有回执。 |
-| [#73](https://github.com/weitongxucc-dev/daily/issues/73) | P1 | 第二轮 | 自建 Bot 的能力、工具授权和可纠正记忆 | 承接 #31。依托 #10 和 #7 验证角色权限、工具与可纠正记忆。 |
-| [#72](https://github.com/weitongxucc-dev/daily/issues/72) | P1 | 第四轮 | 自然语言定时任务预览、停用和错过执行的恢复 | 沿用 #75 的执行恢复。确认执行者、时区、下次运行及目标话题。错过执行和重启不重派。 |
-| [#28](https://github.com/weitongxucc-dev/daily/issues/28) | P1 | 第四轮 | 从会话验证工作区内运行的网页并回传观察 | 接 #27。仅验工作区运行服务，覆盖断连、端口变化和回传前确认。 |
-| [#74](https://github.com/weitongxucc-dev/daily/issues/74) | P1 | 专业线 | FDE 台账支持列映射和含日期的跨日核算 | 两种台账，核对列映射、日期、时区与原单元格。23:51 到次日 00:03 是 12 分钟。 |
-| [#76](https://github.com/weitongxucc-dev/daily/issues/76) | P1 | 专业线 | 企业只读接入模板与采集卡绑定 | 依赖 #7、#8。至少一个真实只读源与采集卡，撤权、越权和跨客户均拒绝。 |
-| [#18](https://github.com/weitongxucc-dev/daily/issues/18) | P1 | 专业线 | 选装 FDE 团队的真人试点与业务效果复盘 | 保留 I-01、W-17 技术回归。新顾问用陌生材料复核签收和观察期效果。 |
-| [#4](https://github.com/weitongxucc-dev/daily/issues/4) | P2 | 按需 | 按需跟踪事项、自定义类型与上下游关系 | 需要自定义跟踪时再做，保留零事项。 |
-| [#9](https://github.com/weitongxucc-dev/daily/issues/9) | P2 | 按需 | 研发助手按需将 GitHub 变更和验证结果带回话题 | 待有研发团队需求后接入受审批 PR。 |
-| [#35](https://github.com/weitongxucc-dev/daily/issues/35) | P2 | 按需 | 可复用小应用的草稿、发布版本与消息引用 | 按真实复用需求恢复，草稿不改变已发布稿。 |
-| [#17](https://github.com/weitongxucc-dev/daily/issues/17) | P2 | 同步 | 定义可选空间同步的数据和授权契约 | 有跨设备需求后先定契约。 |
-| [#24](https://github.com/weitongxucc-dev/daily/issues/24) | P2 | 同步 | 依照 #17 实现自选空间同步和两设备冲突恢复 | 依赖 #17，权限、冲突与撤销双机验证。 |
-| [#20](https://github.com/weitongxucc-dev/daily/issues/20) | P2 | Mac 暂缓 | 暂缓 · macOS 主窗与 Turn Island 真机验收 | 暂缓。保留 #49，恢复后只认 Mac 实测。 |
-| [#21](https://github.com/weitongxucc-dev/daily/issues/21) | P2 | Mac 暂缓 | 暂缓 · macOS 打包、签名、公证与发布密钥 | 待 #20 实机过关后再做发行。 |
-| [#22](https://github.com/weitongxucc-dev/daily/issues/22) | P2 | 商业化 | 限期授权的续期、只读导出与发码运营 | 商业化节奏明确后做续期和台账。 |
-
 ## 已关闭票的保留范围
 
 | 编号 | 原任务 | 本次判断 |
@@ -155,3 +182,17 @@
 | [#34](https://github.com/weitongxucc-dev/daily/issues/34) | 资料库按工作区、来源会话及定稿状态查找可交付版本 | 保留来源及定稿筛选，导出见 #12。 |
 | [#52](https://github.com/weitongxucc-dev/daily/issues/52) | 查看助手会话时区分阅读交付与转为正式事项 | 零事项读稿是所有路径的约束。 |
 | [#54](https://github.com/weitongxucc-dev/daily/issues/54) | P0 · 私信与频道 @助手读取获准原件并从回复定位引文 | 仅限有时间戳转录的样例。原始录音首用单列 #68 和 #23。 |
+| [#118](https://github.com/weitongxucc-dev/daily/issues/118) | P0 · 在右栏按原版审阅 HTML，圈选元素和区域，交给多个助手逐条修改与验收 | 保留[已验范围](acceptance/windows-html-016.md)，界面变化后复测。 |
+| [#113](https://github.com/weitongxucc-dev/daily/issues/113) | P1 · 从聊天回复追到多助手并行时间线、工具调用与实际用量 | 保留[已验范围](acceptance/windows-trace-015.md)，界面变化后复测。 |
+| [#108](https://github.com/weitongxucc-dev/daily/issues/108) | P0 · Daily 工作台体验总验收：选模型、看分工、收成稿、切空间 | 保留[已验范围](acceptance/windows-office-014.md)，界面变化后复测。 |
+| [#107](https://github.com/weitongxucc-dev/daily/issues/107) | P1 · 左上角就地切换空间，分开当前身份、最近空间与创建入口 | 保留[已验范围](acceptance/windows-office-014.md)，界面变化后复测。 |
+| [#106](https://github.com/weitongxucc-dev/daily/issues/106) | P0 · 当前对话生成文档后自动在右栏读稿，移除常驻「查看工作会话」 | 保留[已验范围](acceptance/windows-office-014.md)，界面变化后复测。 |
+| [#105](https://github.com/weitongxucc-dev/daily/issues/105) | P0 · 澄清与交稿分开，移除会话里自动拼出的长建议 | 保留[已验范围](acceptance/windows-office-014.md)，界面变化后复测。 |
+| [#75](https://github.com/weitongxucc-dev/daily/issues/75) | P1 · 会话并行、插话和故障恢复按实际引擎显示 | 保留[已验范围](acceptance/windows-trace-015.md)，界面变化后复测。 |
+| [#72](https://github.com/weitongxucc-dev/daily/issues/72) | P1 · 自然语言定时任务预览、停用和错过执行的恢复 | 保留[已验范围](acceptance/windows-routines-019.md)，界面变化后复测。 |
+| [#69](https://github.com/weitongxucc-dev/daily/issues/69) | P0 · 从助手团拉群，按话题确认分工并汇总多 Bot 成果 | 按原票保留验收范围。 |
+| [#68](https://github.com/weitongxucc-dev/daily/issues/68) | P0 · 直接发送未转写原件时标出缺失内容并在原话题续办 | 按原票保留验收范围。 |
+| [#67](https://github.com/weitongxucc-dev/daily/issues/67) | P0 · 普通群消息经确认交给助手，复核留在原话题 | 按原票保留验收范围。 |
+| [#66](https://github.com/weitongxucc-dev/daily/issues/66) | P0 · 新空间从日常助手开始，FDE 团队按需加入 | 按原票保留验收范围。 |
+| [#28](https://github.com/weitongxucc-dev/daily/issues/28) | P1 · 从会话验证工作区内运行的网页并回传观察 | 保留[已验范围](acceptance/windows-routines-019.md)，界面变化后复测。 |
+| [#23](https://github.com/weitongxucc-dev/daily/issues/23) | P0 · 会议与访谈的本地转写配置、自检和原话题恢复 | 按原票保留验收范围。 |
