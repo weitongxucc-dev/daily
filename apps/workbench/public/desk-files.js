@@ -1,4 +1,6 @@
 import { wordDocument, excelWorkbook } from "./office-export.js";
+import { documentPresentation, fileName } from "./document-target.js";
+import { primaryDocumentFile } from "./document-reader.js";
 
 const baseline = [
   { id: "default", name: "Default-Workspace" },
@@ -398,6 +400,15 @@ export function createFilesPages({
       );
     }
     const ds = libraryDocs();
+    const pathFor = (d, shown = displayed(d, v)) => primaryDocumentFile(d)?.path || d.filePath || shown.title;
+    const titleFor = (d, shown = displayed(d, v)) =>
+      d.blob || d.filePath || primaryDocumentFile(d) ? fileName(pathFor(d, shown)) : shown.title;
+    const pathsByName = new Map();
+    for (const d of ds) {
+      const path = pathFor(d), name = titleFor(d).toLowerCase();
+      if (!pathsByName.has(name)) pathsByName.set(name, new Set());
+      pathsByName.get(name).add(path);
+    }
     const count = '<p class="df-note" role="status">匹配 ' + ds.length + " 项资料</p>";
     return count + (ds.length
       ? '<div class="df-records ' +
@@ -408,28 +419,32 @@ export function createFilesPages({
               const date = new Date(d.updated || d.created);
               const shown = displayed(d, v);
               const rev = v.finalOnly ? d.libraryFinal.revision : version(d);
-              const status = d.libraryFinal?.revision === rev ? "定稿" : "草稿";
+              const status = d.libraryFinal?.revision === rev ? "内部定稿" : d.blob ? "" : "草稿";
               const source = S().tasks.find((t) => t.id === d.task);
+              const path = pathFor(d, shown), part = primaryDocumentFile(d), displayName = titleFor(d, shown);
+              const showPath = pathsByName.get(displayName.toLowerCase()).size > 1 && path !== displayName;
+              const editable = writes() && Boolean(d.task || /\.(?:md|markdown|mdown)$/i.test(path));
+              const format = kind(shown) === "table" ? { type: "工作台表格", mode: writes() ? "可编辑" : "仅预览" } :
+                documentPresentation(path, { mime: d.blob?.mime, editable, body: !part && !d.blob });
+              const mode = d.blob && format.mode.startsWith("提取") ? "可尝试提取" : format.mode;
+              const excerpt = !d.blob && format.type === "Markdown" ?
+                (part?.text || shown.body || "").replace(/^#+[^\n]*(?:\n|$)/, "").replace(/\s+/g, " ").trim().slice(0, 100) : "";
               return (
                 '<article class="df-record">' +
                 b(
                   v.finalOnly && !d.task ? "files.final-text" : "files.open",
                   v.finalOnly && !d.task ? d.id + ":" + rev : d.id,
-                  shown.title,
+                  showPath ? displayName + " · " + path : displayName,
                   '<span class="df-fileicon">' +
                     I(kind(shown) === "table" ? "grid" : d.blob ? "clip" : "docs") +
                     '</span><span class="df-summary"><strong>' +
-                    E(shown.title) +
+                    E(displayName) +
                     "</strong><small>" +
-                    (d.blob ? "" : status + " v" + rev + " · ") +
-                    (source ? E(source.title) + " · " : "") +
-                    E(
-                      (shown.body || "")
-                        .replace(sheetMark, "")
-                        .replace(/\s+/g, " ")
-                        .slice(0, 140),
-                    ) +
-                    "</small></span>",
+                    E([format.type, "v" + rev, status, source?.title || (d.blob ? "上传原件" : "资料库"), mode]
+                      .filter(Boolean).join(" · ")) +
+                    "</small>" +
+                    (showPath ? "<small>" + E(path) + "</small>" : "") +
+                    (excerpt ? "<small>" + E(excerpt) + "</small>" : "") + "</span>",
                   "df-recordopen",
                 ) +
                 '<span class="df-by">' +

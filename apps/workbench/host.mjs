@@ -109,6 +109,7 @@ import { recordSourceReads } from "./source-records.mjs";
 import { advanceTeams, summarizeTeam, checkedResponseTimes } from "./team-runs.mjs";
 import { createLicense } from "./license.mjs";
 import { turnIslandState, validQuickAnswer } from "./turn-island-state.mjs";
+import { pendingActions } from "./public/pending-actions.js";
 
 const root = dirname(fileURLToPath(import.meta.url));
 const build = JSON.parse(
@@ -705,7 +706,10 @@ function pump() {
                 update((current, row) => {
                   delete row.sendingEpoch;
                   delete row.steerEpoch;
-                  if (!error.rejectedByEngine) row.steerUncertain = true;
+                  if (!error.rejectedByEngine) {
+                    row.steerUncertain = true;
+                    row.receiptEpoch = epoch;
+                  }
                   current.steerReceipt = { epoch, id: row.id, status: row.steerUncertain ? "unknown" : "queued" };
                   log(current, row.steerUncertain ? "本轮引导接收情况未知，等待你决定" :
                     "引擎未接收引导，已排在下一轮");
@@ -763,6 +767,10 @@ function tick() {
 const assets = new Map([
   ["/", ["index.html", "text/html"]],
   ["/daily.svg", ["daily.svg", "image/svg+xml"]],
+  ["/model-icons/LICENSE-LobeHub.txt", ["model-icons/LICENSE-LobeHub.txt", "text/plain"]],
+  ...["anthropic", "claude", "claudecode", "codex", "deepseek", "gemini", "geminicli", "google", "kimi",
+    "openai", "openrouter", "opencode", "qwen"].map(name => ["/model-icons/" + name + ".svg",
+    ["model-icons/" + name + ".svg", "image/svg+xml"]]),
   ["/island.html", ["island.html", "text/html"]],
   ...[
     "island.js",
@@ -789,7 +797,9 @@ const assets = new Map([
     "conversation.css",
     "chat-model-picker.css",
     "chat-model-picker.js",
+    "model-identity.js",
     "first-routine.js",
+    "pending-actions.js",
     "space-switcher.css",
     "space-switcher.js",
     "workspace-view-state.js",
@@ -1024,6 +1034,22 @@ function applyHostCommand(currentActor, op, params, requestId, guard) {
     return { id: cached.result, revision: state.revision };
   }
   guard?.();
+  if (op === "graph.confirm" || op === "graph.reject") {
+    const space = scopedSpace(find(state.spaces, params.space), currentActor.id);
+    check(pendingActions(space, currentActor).some(row => row.kind === "approval" && row.item === params.id),
+      "此审批已处理或不再可访问");
+  }
+  if (op === "task.answer" || op === "session.requeueSteer" || op === "session.recall") {
+    const space = scopedSpace(find(state.spaces, params.space), currentActor.id);
+    const task = space.tasks.find(row => row.id === params.id);
+    const uncertain = task?.followups?.some(row => row.id === params.item && row.steerUncertain);
+    if (op === "task.answer" && task?.status === "waiting" && task.question?.kind !== "handoff")
+      check(pendingActions(space, currentActor).some(row => row.kind === "question" && row.task === task.id),
+        "此问题已处理或不再可访问");
+    if (uncertain)
+      check(pendingActions(space, currentActor).some(row => row.kind === "receipt" && row.task === task.id && row.item === params.item),
+        "此引导回执已处理或不再可访问");
+  }
   if (op.startsWith("runningPreview."))
     return runningPreviewCommand({ getState: () => state, change, rememberRequest, actor: currentActor, op,
       p: params, requestId, signature, hostPort: server.address()?.port, folder });
@@ -1188,12 +1214,14 @@ function applyHostCommand(currentActor, op, params, requestId, guard) {
 
 function respondFromIsland(actor, { space, kind, id, taskId, response, requestId }) {
   const current = find(state.spaces, space);
+  const stillPending = () => pendingActions(scopedSpace(current, actor.id), actor)
+    .some(row => row.kind === kind && row.item === id && (kind !== "question" || row.task === taskId));
   if (kind === "question") {
     return applyHostCommand(actor, "task.answer", {
       space, id: taskId, question: id, text: response,
     }, requestId, () => {
       const task = find(current.tasks, taskId);
-      check(task.status === "waiting" && id && task.question?.id === id,
+      check(stillPending() && task.status === "waiting" && id && task.question?.id === id,
         "此决策卡已处理或更新");
       check(validQuickAnswer(task.question, response), "请在主窗口回答，或填写有效的单行答复");
     });
@@ -1370,7 +1398,7 @@ async function handle(req, res, paired = false) {
       if (!actor.local)
         return json(res, 403, { error: "灵动岛仅限本机" });
       if (req.method === "GET" && path === "/api/island")
-        return json(res, 200, turnIslandState(state.spaces, { actorId: actor.id }));
+        return json(res, 200, turnIslandState(state.spaces.map(space => scopedSpace(space, actor.id)), { actorId: actor.id }));
       if (req.method === "POST" && ["/api/island/respond", "/api/island/drop"].includes(path)) {
         check(req.headers["content-type"]?.split(";")[0] === "application/json", "需要 JSON 请求");
         const data = await readJson(req, 65_536);

@@ -84,6 +84,20 @@ test("保留反馈、用户取舍和解决状态，拒绝旧版本写入并校�
   assert.equal(space.tasks[0].annotationStale, true);
   assert.equal(doc.annotationReviews[1].feedback, undefined);
   assert.throws(() => cmd("save", { target, choices }), /版本/);
+  assert.equal(space.docs.filter(row => row.annotationDraft?.doc === doc.id).length, 1);
+});
+
+test("全部拒绝时仅保留审阅决定，不能生成新稿", () => {
+  const { space, bots, cmd, note, document } = fixture();
+  const { doc, target } = document();
+  cmd("dispatch", { target, assignments: [{ note: note(target), assistant: bots[0].id }] });
+  finishAnnotation(space, space.tasks[0], changed);
+  const row = doc.annotationReviews[0], feedback = row.feedback.id;
+  cmd("choose", { target, note: row.id, feedback, revision: row.revision, index: 0, accept: false });
+  const before = space.docs.length;
+  assert.throws(() => cmd("save", { target, choices: [{ id: row.id, feedback, choices: [false] }] }), /接受至少一处/);
+  assert.equal(space.docs.length, before);
+  assert.equal(doc.body, text);
 });
 
 test("封闭群分别校验审阅者、收件助手与成员版本，多文件不接受交付说明", () => {

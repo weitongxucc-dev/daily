@@ -1,3 +1,4 @@
 .running-preview-address, .running-preview-description { overflow-wrap: anywhere; }
 .running-preview-description { white-space: pre-wrap; }
 [data-run-shot] { max-width: 100%; height: auto; }
+#runPreviewDock footer { flex-wrap: wrap; }

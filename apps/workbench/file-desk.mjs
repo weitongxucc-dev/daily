@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { inspectTree } from "./worktrees.mjs";
+import { destinationOwner } from "./privacy.mjs";
 
 export const defaultWorkspaces = [
   { id: "default", name: "Default-Workspace" },
@@ -45,10 +46,12 @@ function personal(space, actor, p) {
     prefs.groups.push({ id, title });
     return id;
   }
-  const doc = space.docs.find(
-    (d) => d.id === p.id && (!d.privateOwner || d.privateOwner === actor.id),
-  );
+  const doc = space.docs.find(d => d.id === p.id);
   if (!doc) throw Error("资料不可用");
+  if (doc.privateOwner?.startsWith("team:")) {
+    if (destinationOwner(space, doc.privateOwner.slice(5), actor.id) !== doc.privateOwner)
+      throw Error("资料不可用");
+  } else if (doc.privateOwner && doc.privateOwner !== actor.id) throw Error("资料不可用");
   const mark = (prefs.marks[doc.id] ??= {});
   if (p.action === "favorite" || p.action === "trash") {
     if (typeof p.enabled !== "boolean") throw Error("状态无效");

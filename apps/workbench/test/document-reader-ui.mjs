@@ -39,7 +39,7 @@ try {
   const id = task.versions[0];
   writeFileSync(join(h.folder, "workspace.json"), JSON.stringify(state));
   await h.start();
-  app = await _electron.launch({ cwd, ...(binary && { executablePath: binary }),
+  app = await _electron.launch({ cwd, executablePath: binary || process.env.DAILY_TEST_SOURCE_ELECTRON,
     args: [...(binary ? [] : ["."]), "--disable-gpu", "--user-data-dir=" + join(h.folder, "desktop")],
     env: { ...process.env, DAILY_WORKBENCH_DATA: h.folder, DAILY_WORKBENCH_PORT: new URL(h.base).port } });
   const page = await workbenchWindow(app, h.base);
@@ -147,7 +147,19 @@ try {
       row.left >= Math.max(bounds.left, clip.left, 0) &&
       row.right <= Math.min(bounds.right, clip.right, innerWidth));
     return visible === expected;
-  }, { name, expected });
+  }, { name, expected }).catch(async error => {
+    if (shots) await page.screenshot({ path: join(shots, "reader-source-failed.png"), animations: "disabled" });
+    const geometry = await sourcePane.evaluate((pane, name) => {
+      const range = document.createRange();
+      const text = pane.firstChild;
+      const start = text.textContent.indexOf("## " + name);
+      range.setStart(text, start);
+      range.setEnd(text, start + name.length + 3);
+      return { scrollTop: pane.scrollTop, viewport: pane.getBoundingClientRect().toJSON(),
+        clip: pane.parentElement.getBoundingClientRect().toJSON(), rectangles: Array.from(range.getClientRects(), r => r.toJSON()) };
+    }, name).catch(() => null);
+    throw Error("源码锚点可见性 " + name + " " + JSON.stringify(geometry), { cause: error });
+  });
 
   await directory.selectOption({ label: section });
   assert.ok(Math.abs(await headingOffset()) < 25);
@@ -192,12 +204,18 @@ try {
   await sourceHeadingInView(otherSection);
   await dialog.getByLabel("本文档缩放").selectOption("100");
   await download(2);
-  for (const index of [0,3]) {
-    await select.selectOption(String(index));
-    assert.equal(await preview.locator("pre").textContent(), files[index].text);
-    assert.equal(await preview.locator("script,img,iframe").count(), 0);
-    assert.ok(await edit.isHidden());
-  }
+  const attempted = [];
+  page.on("request", request => { if (new URL(request.url()).pathname === "/must-not-load") attempted.push(request.url()); });
+  await select.selectOption("0");
+  const frame = preview.locator("iframe");
+  await frame.waitFor();
+  assert.equal(await frame.getAttribute("sandbox"), "allow-same-origin");
+  assert.ok(await edit.isHidden());
+  await select.selectOption("3");
+  assert.equal(await preview.locator("pre").textContent(), files[3].text);
+  assert.equal(await preview.locator("script,img,iframe").count(), 0);
+  assert.ok(await edit.isHidden());
+  assert.deepEqual(attempted, []);
   assert.equal(await select.locator('option[value=""]').count(), 0);
   await select.selectOption("1");
   await more.click();

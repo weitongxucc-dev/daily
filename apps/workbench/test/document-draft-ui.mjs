@@ -87,7 +87,7 @@ async function stop() {
   child = null;
 }
 async function launch() {
-  app = await _electron.launch({ cwd, ...(binary && { executablePath: binary }),
+  app = await _electron.launch({ cwd, executablePath: binary || process.env.DAILY_TEST_SOURCE_ELECTRON,
     args: [...(binary ? [] : ["."]), "--disable-gpu", "--user-data-dir=" + join(root, "desktop")], env });
   page = await workbenchWindow(app, base);
   page.on("pageerror", error => errors.push(error.message));
@@ -268,7 +268,7 @@ try {
   await btn(guest, "连接").click();
   await guest.locator('#rail [data-id="chat"]').click();
   await guest.locator("#side").getByRole("button", { name: new RegExp(channelName) }).first().click();
-  await guest.locator('#main [data-act="doc"][data-id="' + sourceId + '"]').first().click();
+  await guest.locator('#main [data-act="doc"][data-id="' + sourceId + '"][data-file-index="1"]').first().click();
   await guest.locator("#documentPreview").getByText(paragraph).waitFor();
   assert.equal(await guest.locator('#readerDock [data-act="reader.edit"]').count(), 0);
   const guestState = await guest.evaluate(async () => (await (await fetch("/api/state")).json()).spaces[0]);

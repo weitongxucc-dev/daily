@@ -1,9 +1,9 @@
 import { writingReview } from "./writing-review.js";
-import { deliveryFiles, incomingDelivery } from "./chat-deliveries.js";
+import { deliveryFiles, deliveryVersions, incomingDelivery } from "./chat-deliveries.js";
 import { editDraft, readerEditTarget } from "./draft-editor.js";
 import { mountUpload } from "./upload-reader.js";
 import { documentTitle, openFileReader, readerHtml, readerVersion } from "./document-reader.js";
-import { documentTarget } from "./document-target.js";
+import { documentPresentation, documentTarget, fileName } from "./document-target.js";
 import { messageTools } from "./message-tools.js";
 import { plainReceipt } from "./messages.js";
 import { chatActivity } from "./chat-activity.js";
@@ -14,6 +14,7 @@ import { refreshTraceWaits, traceKey, traceSelection } from "./chat-trace.js";
 import { captureReading, restoreReading, returnToLatest, paintLiveReplies } from "./chat-scroll.js";
 import { createChatModelPicker, modelDisplay, modelPickerScope, modelReceipt } from "./chat-model-picker.js";
 import { firstModelState, turnRecovery } from "./first-routine.js";
+import { pendingActions } from "./pending-actions.js";
 import { teamMembers } from "./team-members.js";
 import { createBotMotion } from "./bot-motion.js";
 import { appearance, portrait, portraitEditor } from "./bot-portrait.js";
@@ -22,7 +23,7 @@ import { places, glyphs, createShell } from "./desk-shell.js";
 import { searchWorkspace } from "./workspace-search.js";
 import { createFilesPages } from "./desk-files.js";
 import { createMarketPages } from "./desk-market.js";
-import { allowedFieldActions, fieldPermissions } from "./assistant-profile.js";
+import { addedFieldActions, allowedFieldActions, fieldPermissions } from "./assistant-profile.js";
 import { createPlanPages, parsePlan } from "./desk-plans.js";
 import { createSpaceSwitcher } from "./space-switcher.js";
 import { createScopedWorkspaceState } from "./workspace-view-state.js";
@@ -39,6 +40,7 @@ import {
   inboxEntries,
   isOwn,
   channelHandoff,
+  assistantMentions,
   roomThreads,
   sharedContent,
 } from "./messages.js";
@@ -176,15 +178,36 @@ const managesSkills = () =>
 const messageViews = new Map();
 let answers = [], answerSequence = 0;
 const messageReader = () => state.actorId || "owner";
-function messageView() {
-  if (!messageViews.has(sid))
-    messageViews.set(sid, { filter: "all", page: "room", onlyNew: false });
-  return messageViews.get(sid);
+function messageView(space = sid) {
+  if (!messageViews.has(space))
+    messageViews.set(space, { filter: "all", page: "room", onlyNew: false });
+  return messageViews.get(space);
 }
 function personalInbox() {
   const reader = messageReader();
   const name = S().members?.find?.((m) => m.id === reader)?.name;
   return inboxEntries(S(), reader, name);
+}
+const pendingSnapshots = new WeakMap();
+function pendingFor(space) {
+  const identity = messageReader() + ":" + state.actorRole;
+  const cached = pendingSnapshots.get(space);
+  if (cached?.identity === identity) return cached;
+  const actions = pendingActions(space, { id: messageReader(), role: state.actorRole });
+  const byOrigin = new Map();
+  for (const action of actions) {
+    if (!action.origin) continue;
+    const key = action.channel + ":" + action.origin;
+    if (!byOrigin.has(key)) byOrigin.set(key, []);
+    byOrigin.get(key).push(action);
+  }
+  const result = { identity, actions, byOrigin };
+  pendingSnapshots.set(space, result);
+  return result;
+}
+function pendingButtons(channel, message) {
+  const rows = pendingFor(S()).byOrigin.get(channel + ":" + message);
+  return rows?.map(row => button(row.label, "pending.handle", row.key, "contextchip")).join("") || "";
 }
 function badge(n) {
   return n
@@ -405,6 +428,7 @@ async function load({ allowDelivery = true } = {}) {
   publishTraceSpace(S());
 }
 async function cmd(op, p = {}) {
+  const modelUse = nextModelUse(op, p);
   const requestId = crypto.randomUUID();
   const body = JSON.stringify({ op, params: { space: sid, ...p }, requestId });
   const send = () =>
@@ -424,7 +448,13 @@ async function cmd(op, p = {}) {
     if (result.license) licenseUI.update(result.license);
     throw new Error(result.error);
   }
+  if (modelUse && !modelUse.groupPost) modelUse.accept(modelUse.ids);
   await load();
+  if (modelUse?.groupPost) {
+    const origin = state.spaces.find(space => space.id === modelUse.space)?.channels.find(channel => channel.id === p.channel)
+      ?.messages.find(message => message.id === result.id);
+    modelUse.accept(Object.keys(origin?.modelSelections || {}));
+  }
   return result.id;
 }
 function modal(title, body, submit, label = "保存") {
@@ -690,13 +720,24 @@ function modelContext(r, reply = "", session) {
     bots: ids.map(assistant).filter(Boolean),
   };
 }
+function nextModelUse(op, p) {
+  if (!["message.post", "session.enqueue", "team.confirm"].includes(op) || !(p.modelSelection || p.modelSelections) ||
+      (p.space && p.space !== sid)) return;
+  const session = op === "session.enqueue" ? findTask(p.id) : undefined;
+  const channel = S().channels.find(row => row.id === (session?.channel || p.channel));
+  const context = modelContext(channel, op === "team.confirm" ? p.id : p.reply, session);
+  if (!context?.bots.length) return;
+  const selections = p.modelSelections || { [context.bots[0].id]: p.modelSelection };
+  return { accept: chatModels.capture(context, selections), ids: Object.keys(selections), space: S().id,
+    groupPost: op === "message.post" && !channel.assistantId };
+}
 function chatModelReceipt(selections) {
   return modelReceipt(modelCatalog(), selections, assistant).map(label =>
     '<small class="model-picker-receipt">' + esc(label) + '</small>').join("");
 }
 const teamActions = teamPlans({getSpace:S,reader:messageReader,writable:()=>state.actorRole!=="viewer",
   esc,button,modal,cmd,toast,locationLabel,trace:activityUI.trace, stream:activityUI.stream, question:activityUI.question,
-  chatModels, modelContext, chatModelReceipt});
+  chatModels, modelContext, chatModelReceipt, modelCatalog});
 function messageTraceEpoch(message, task, delivery) {
   return delivery?.runEpoch ?? message.runEpoch ??
     (task.replyMessage === message.id ? task.epoch : undefined);
@@ -755,7 +796,7 @@ function renderChatResult(m, delivery, place = "main") {
   }
   if (delivery.markdownSource) return deliveryCard(delivery);
   if (!delivery) return bubble({ ...m, id }) + conversationLinks(m);
-  const fileRows = chatFileRows(delivery);
+  const fileRows = chatFileRows(delivery, m.author);
   if (delivery.markdownSource) return bubble({ id, body: "已保存原文。" }) + fileRows;
   const run = findTask(delivery.task);
   // The full report keeps the export appendix. In chat the same sources are clickable below.
@@ -845,14 +886,10 @@ function message(m, previous, topics) {
       ' 条消息</summary>' + m.bundle.ids.map((key, index) =>
         button("定位原消息 " + (index + 1), "mail.found", m.bundle.channel + ":" + key)
       ).join("") + '</details>' : "") +
-    renderChatResult(m, delivery) + webSources.snapshot(m, "main", state.localClient) +
+    renderChatResult(m, delivery) + pendingButtons(r.id, m.id) + webSources.snapshot(m, "main", state.localClient) +
     polls.card(m) +
     bridges.card(m) +
-    (m.docs || [])
-      .map((key) =>
-        button(icon("clip") + " " + esc(doc(key)?.title || "资料"), "doc", key),
-      )
-      .join("") +
+    chatAttachments(m) +
     (assigned[0]?.channelRole ? assigned.reverse() : assigned).map(t => activityUI.current(t, "main")).join("") +
     (replies > 1 || assigned.length || m.teamRun
       ? button(icon("chat") + (replies > 0 ? replies + " 条回复" : "打开话题"), "thread", m.id, "textbtn open-topic")
@@ -960,6 +997,8 @@ function chatView() {
       (returnChannel ? button("返回原频道", "assistant-return", returnChannel.id, "textbtn") : "") +
         (v.unreadStart ? button("跳到未读", "jump", v.unreadStart, "textbtn") : "") +
         ib("inbox", "收件箱", "mail.page", "inbox") +
+        (v.returnPending ? button("返回待我处理", "pending.back", v.returnPending, "textbtn") : "") +
+        (!v.returnPending && v.returnInbox ? button("返回收件箱", "mail.page", "inbox", "textbtn") : "") +
         ib("search", "搜索当前对话", "mail.search") +
         ib("docs", "对话资料", "mail.info", r.id + ":files") +
         ib("settings", "对话选项", "mail.room", r.id),
@@ -1034,7 +1073,8 @@ function chatView() {
       ? button("@ 助手", "mention.start", "", "textbtn") + button("投票", "poll.create", "", "textbtn")
       : "") +
     (r.team && !parent && state.actorRole !== "viewer"
-      ? '<small>Enter 发群消息</small>' + button("安排分工", "team.preview", "", "btn primary")
+      ? '<small data-group-send role="status">' + esc(groupSendHint(r, drafts.get(r.id) || "")) +
+        '</small>' + button("安排分工", "team.preview", "", "btn primary")
       : button(icon("tasks") + " 派任务", "assign", "", "textbtn") +
         '<small>Enter 发送 · Shift Enter 换行</small>') +
     '<button class="send" aria-label="发送">' +
@@ -1049,10 +1089,22 @@ function mailboxPage() {
   const inbox = v.page === "inbox",
     topics = v.page === "topics";
   const title = inbox ? "收件箱" : topics ? "话题" : "收藏的消息";
+  const pending = inbox ? state.spaces.flatMap(space => pendingFor(space).actions) : [];
+  const actionList = inbox && v.inboxMode === "pending";
+  const participated = inbox && v.inboxMode === "participated";
   const items = [];
-  if (inbox)
-    items.push(...personalInbox().filter((i) => !v.onlyNew || i.unseen));
-  else
+  if (inbox && !actionList) {
+    const threadIndex = new Map();
+    items.push(...personalInbox().filter(i => {
+      if (v.onlyNew && !i.unseen) return false;
+      if (!participated) return true;
+      if (!threadIndex.has(i.room.id)) threadIndex.set(i.room.id, roomThreads(i.room));
+      const { rootOf, threads } = threadIndex.get(i.room.id);
+      return threads.get(rootOf.get(i.message.id))?.some(message => isOwn(message, reader) &&
+        !message.withdrawn && !message.deleted);
+    }));
+  }
+  else if (!inbox)
     for (const room of s.channels) {
       if (topics) {
         for (const rows of roomThreads(room).threads.values())
@@ -1084,7 +1136,7 @@ function mailboxPage() {
           ? "按原始消息汇总回复"
           : "当前空间中你收藏的消息",
       inbox
-        ? button("关键词", "mail.keywords") + button("全部已读", "mail.seen")
+        ? (actionList ? "" : button("关键词", "mail.keywords") + button("全部已读", "mail.seen"))
         : "",
     ) +
     (inbox
@@ -1093,18 +1145,26 @@ function mailboxPage() {
           "全部",
           "mail.inboxFilter",
           "all",
-          "chip " + (!v.onlyNew ? "active" : ""),
+          "chip " + (!v.onlyNew && !actionList && !participated ? "active" : ""),
         ) +
         button(
           "未读",
           "mail.inboxFilter",
           "new",
-          "chip " + (v.onlyNew ? "active" : ""),
+          "chip " + (v.onlyNew && !actionList ? "active" : ""),
         ) +
+        button("待我处理" + (pending.length ? " · " + pending.length : ""), "mail.inboxFilter", "pending",
+          "chip " + (actionList ? "active" : "")) +
+        button("我参与", "mail.inboxFilter", "participated", "chip " + (participated ? "active" : "")) +
         "</div>"
       : "") +
     '<div class="scrollarea listing">' +
-    (items.length
+    (actionList ? (pending.map(row => '<article class="record mailrecord pending-action"><div><small>' +
+        esc([row.spaceName, row.room, row.assistant, row.label].filter(Boolean).join(" · ")) +
+        '</small><p>' + esc(row.title) + '</p><small>' + esc(row.detail) + '</small></div>' +
+        button(row.origin ? "回原话题" : "查看待处理项", "pending.open", row.key, "btn") + '</article>').join("") ||
+        empty("chat", "没有需要你处理的事项", "待答复、审批和待核对的回执会留在这里，处理后自动移除。")) :
+      items.length
       ? items
           .map(
             (i) =>
@@ -1480,20 +1540,33 @@ function attachmentStatus(d, { place } = {}) {
       return '<div><span>' + esc(row.title) + " · " + esc(row.detail) + "</span>" + actions + "</div>";
     }).join("") + (place ? "</details>" : "</div>");
 }
-function chatFileRows(d) {
-  const revisions = findTask(d.task)?.versions.length > 1;
-  return deliveryFiles(d).map((file) =>
-    button(icon("docs") + '<span><strong>' + esc(file.name) + '</strong>' +
-      (file.showPath || revisions ? '<small>' + esc([file.showPath ? file.path : "", revisions ? "第 " + file.revision + " 稿" : ""]
-        .filter(Boolean).join(" · ")) + '</small>' : "") + '</span>' + icon("arrow"),
-      "doc", file.docId, "version delivery-link chat-file-row")
-      .replace("<button ", '<button data-file-index="' + file.fileIndex + '" data-file-revision="' + file.revision + '" '),
-  ).join("");
+function chatDocumentCard({ name, path, format, revision, source, id, fileIndex, actionIcon = "docs" }) {
+  const meta = [format.type, "v" + revision, source, format.mode].filter(Boolean).join(" · ");
+  const attributes = fileIndex === undefined ? "" :
+    'data-file-index="' + fileIndex + '" data-file-revision="' + revision + '" ';
+  return button(icon(actionIcon) + '<span><strong>' + esc(name) + '</strong><small>' + esc(meta) + '</small>' +
+    (path ? '<small class="chat-file-path">' + esc(path) + '</small>' : "") + '</span>' + icon("arrow"),
+    "doc", id, "version delivery-link chat-file-row").replace("<button ", "<button " + attributes);
+}
+function chatAttachments(m) {
+  if (m.withdrawn || m.deleted) return "";
+  return (m.docs || []).map(doc).filter(d => d && !d.deletedAt).map(d => {
+    const target = documentTarget(d), screenshot = m.runningObservation?.screenshot === d.id;
+    return chatDocumentCard({ name: d.blob ? fileName(d.title) : d.title, id: d.id, revision: target.revision,
+      format: documentPresentation(d.title, { mime: d.blob?.mime, body: !d.blob, screenshot }),
+      source: screenshot ? "本机运行页" : "消息附件", actionIcon: "clip" });
+  }).join("");
+}
+function chatFileRows(d, source = assistant(findTask(d.task)?.assistant)?.name || "会话交付") {
+  return deliveryFiles(d).map(file => chatDocumentCard({
+    name: file.name, path: file.showPath ? file.path : "", format: documentPresentation(file.path, {
+      body: file.fileIndex === -1, editable: state.actorRole !== "viewer",
+    }),
+    revision: file.revision, id: file.docId, fileIndex: file.fileIndex, source,
+  })).join("");
 }
 function deliveryCard(d) {
-  if (d.markdownSource) return button(icon("docs") + '<span><strong>' + esc(d.title) +
-    '</strong><small>原文已保存 · ' + d.body.replace(/\s/g,"").length + ' 字</small></span>' +
-    icon("arrow"), "doc", d.id, "version delivery-link");
+  if (d.markdownSource) return chatFileRows(d);
   return attachmentStatus(d) + button(icon("docs") + '<span><small>本轮交付 · 第 ' + Number(d.version) +
     ' 稿</small><strong>' + esc(documentTitle(d)) + '</strong></span>' +
     (d.files?.length ? '<small>' + d.files.length + ' 个文件</small>' : "") +
@@ -1656,6 +1729,9 @@ function taskView() {
     (["paused", "failed"].includes(t.status) && t.question?.kind !== "handoff" ?
       "<small>继续执行将从已保存的上下文开始一次新尝试。</small>" : "") +
     steerReceipt(t) + runReceipt(t) +
+    pendingFor(S()).actions.filter(row => row.task === t.id).map(row =>
+      button(row.label, "pending.handle", row.key, "contextchip")).join("") +
+    (messageView().returnPending ? button("返回待我处理", "pending.back", messageView().returnPending, "textbtn") : "") +
     (!t.conversationWork && state.actorRole !== "viewer" ? button("派生任务", "fork", t.id) : "") +
     (!t.conversationWork && state.actorRole !== "viewer" &&
     ["running", "queued", "paused", "review", "failed"].includes(t.status)
@@ -2126,8 +2202,10 @@ function openDoc(id, options = "") {
   if (d.blob) {
     const src = "/media/" + encodeURIComponent(d.id),
       mime = d.blob.mime;
-    const format = ({docx:"Word 文档",pptx:"PowerPoint 演示文稿",xlsx:"Excel 工作簿",pdf:"PDF 文档",md:"Markdown",txt:"文本文件",
-      markdown:"Markdown",tsv:"表格文本",csv:"表格文本"})[d.title.split(".").pop().toLowerCase()] || mime;
+    const screenshot = S().channels.some(channel => channel.messages.some(m =>
+      !m.withdrawn && !m.deleted && m.runningObservation?.screenshot === d.id));
+    const format = documentPresentation(d.title, { mime, screenshot });
+    const source = screenshot ? "本机运行页" : "上传原件";
     const recordingSource = recordingTask && findTask(recordingTask);
     const tag = mime.startsWith("image/")
       ? "img"
@@ -2150,7 +2228,8 @@ function openDoc(id, options = "") {
           : "";
     show(
       d.title,
-      (tag ? preview : '<div id="uploadPreview"></div>') +
+      '<p class="reader-object" data-reader-object>' + esc([format.type, format.mode, source].join(" · ")) + '</p>' +
+        (tag ? preview : '<div id="uploadPreview"></div>') +
         (tag === "audio" ? (d.original ? '<details><summary>时间戳转录 · ' +
           (d.original.source === "faster-whisper" ? "本地转写" : "手动转录") + ' v' + d.revision + '</summary><p class="prose">' +
           esc(d.original.entries.map((entry) => entry.stamp + (entry.endStamp ? " – " + entry.endStamp : "") +
@@ -2165,10 +2244,21 @@ function openDoc(id, options = "") {
         '<button type="button" class="reader-tool" disabled title="此原件暂不支持评论">评论</button>' +
         '<button type="button" class="reader-tool" data-act="reader.focus" aria-pressed="false">专注</button>' +
         '<details class="reader-controls"><summary>更多</summary><div class="reader-more">' +
-        '<p class="docmeta">原件 · ' + esc(format) + " · " + (d.blob.size / 1024).toFixed(1) + " KiB</p>" +
+        '<p class="docmeta">原件 · ' + esc(format.type) + " · " + (d.blob.size / 1024).toFixed(1) + " KiB</p>" +
         (recordingSource ? button("打开来源会话", "files.source", recordingSource.id) : "") + "</div></details>",
     );
-    if (!tag) void mountUpload(d, S().id, $("#uploadPreview"));
+    const indicator = readerPane.querySelector("[data-reader-object]");
+    const unavailable = () => {
+      if (indicator.isConnected) indicator.textContent = [format.type, "仅下载", source].join(" · ");
+    };
+    if (!tag) void mountUpload(d, S().id, $("#uploadPreview"), unavailable);
+    else readerPane.querySelector(".op-media").addEventListener("error", event => {
+      if (!indicator.isConnected) return;
+      unavailable();
+      const note = document.createElement("p");
+      note.textContent = "此原件暂无法显示。";
+      event.currentTarget.replaceWith(note);
+    }, { once: true });
     return;
   }
 
@@ -2209,6 +2299,10 @@ function openDoc(id, options = "") {
   const view = openFileReader(d, {
       show, meta, controls, fileIndex, canEdit, space: S().id, actor: messageReader(), toast, startExport,
       finalRevision: readerFinalVersion(d),
+      sourceLabel: t ? (S().channels.find(channel => channel.id === t.channel)?.name || "会话交付") :
+        d.editSource || d.annotationDraft ? "私人修订稿" : "资料库",
+      versionsFor: target => deliveryVersions(target, (t && findTask(t.id)?.versions || []).map(doc), readerFinalVersion(d)),
+      openVersion: variant => openDoc(variant.docId, { fileIndex: variant.fileIndex }),
       currentTarget: currentReaderTarget,
       exportSpace: () => state.localClient || online ? S() : null,
       verifyExportSpace: async () => {
@@ -2384,7 +2478,24 @@ function mentionToken(box) {
   const prefix = box.value.slice(0, box.selectionStart);
   return /(?:^|[\s,，、;；:：!?！？。(（])@([^\s@,，、;；:：!?！？。]*)$/u.exec(prefix);
 }
+function groupSendHint(room, text) {
+  const plain = "Enter 发群消息 · @ 指名请助手答复";
+  if (!room.team || !text.includes("@")) return plain;
+  try {
+    const recipients = [...new Set(assistantMentions(text, S().assistants).map(span => span.assistant))];
+    if (recipients.some(bot => !room.team.assistants.includes(bot.id))) return "只能点名群内助手";
+    if (recipients.length > 1) return "已点名多位助手 · 请点「安排分工」";
+    return recipients[0] ? "Enter 发到群里，并请「" + recipients[0].name + "」答复" : plain;
+  } catch (error) {
+    return error.message;
+  }
+}
 function suggestMentions(box) {
+  const hint = box.id === "draft" && document.querySelector("[data-group-send]");
+  if (hint) {
+    const text = groupSendHint(room(), box.value);
+    if (hint.textContent !== text) hint.textContent = text;
+  }
   const choices = document.getElementById(box.id + "Mentions");
   if (!choices) return;
   const token = mentionToken(box);
@@ -2456,7 +2567,53 @@ async function sourceRecordAction(name, key) {
     revision: source.revision, kind: source.kind, sha: source.sha }, S(), { modal, esc, back: "" });
 }
 
+async function pendingAction(name, key, fromIsland = false) {
+  await load({ allowDelivery: false });
+  if (!online) throw Error("连接宿主后才能核对待处理项。");
+  if (name === "pending.back") {
+    if (key !== sid) enterSpace(key);
+    messageView().returnPending = "";
+    messageView().inboxMode = "pending";
+    return mailAction("mail.page", "inbox");
+  }
+  const target = state.spaces.find(space => pendingFor(space).actions.some(row => row.key === key));
+  const row = target && pendingFor(target).actions.find(action => action.key === key);
+  if (!row) throw Error("这条待处理项已处理或不再可访问。");
+  const back = sid;
+  if (target.id !== sid) enterSpace(target.id);
+  if (name === "pending.open" && row.origin) {
+    goRoom(row.channel);
+    const view = messageView();
+    if (!fromIsland) view.returnPending = back;
+    view.thread = row.topic;
+    render();
+    jump(row.origin);
+    requestAnimationFrame(() => {
+      const origin = document.getElementById("thread-msg-" + row.origin);
+      [...(origin?.querySelectorAll('[data-act="pending.handle"]') || [])]
+        .find(control => control.dataset.id === key)?.focus({ preventScroll: true });
+    });
+    return;
+  }
+  if (name === "pending.approve" || name === "pending.reject") {
+    if (row.kind !== "approval") return;
+    return enterprisePages.act(name === "pending.approve" ? "graph.confirm" : "graph.reject", row.item);
+  }
+  if (row.kind === "approval") return modal("核对企业图谱提案",
+    "<p><strong>" + esc(row.title) + "</strong></p><p>" + esc(row.detail) + "</p><footer>" +
+    button("驳回提案", "pending.reject", key) + button("查看并确认合入", "pending.approve", key, "btn primary") + "</footer>");
+  if (row.kind === "receipt") {
+    goTask(row.task);
+    return modal("核对引导回执", "<p>引擎可能已接收此引导。先查看本轮过程核对，再决定撤回成草稿或确认下一轮重新发送。</p>" +
+      button("查看本轮过程", "trace.open", traceKey({ taskId: row.task, epoch: row.epoch })) + "<footer>" +
+      button("撤回至输入框", "session-recall", row.item) +
+      button("重新排队", "session-requeueSteer", row.item) + "</footer>");
+  }
+  if (row.kind === "question" || row.kind === "handoff") return act("answer", row.task);
+}
+
 async function act(name, id) {
+  if (name.startsWith("pending.")) return pendingAction(name, id);
   if (name === "routine.choose") return $("#messageModelPicker .model-picker-model")?.click();
   if (name === "routine.providers" && state.localClient && state.actorRole === "owner") return openModelSettings();
   if (name === "routine.repair" && state.actorRole !== "viewer") {
@@ -2829,13 +2986,17 @@ async function act(name, id) {
     case "session-recall": {
       const entry = (t.followups || []).find((entry) => entry.id === id);
       if (!entry) return;
+      const targetDrafts = workspaceViews.forCurrent();
+      const draftKey = study.draftKey(t.id);
+      const actor = messageReader(), role = state.actorRole, space = sid;
+      const form = $("#modalForm");
       await cmd("session.recall", { id: t.id, item: id });
-      drafts.set(
-        study.draftKey(t.id),
-        [drafts.get(study.draftKey(t.id)), entry.text].filter(Boolean).join("\n"),
-      );
+      if (actor !== messageReader() || role !== state.actorRole) return;
+      targetDrafts.set(draftKey, [targetDrafts.get(draftKey), entry.text].filter(Boolean).join("\n"));
+      if (space !== sid) return;
+      if ($("#dialog").open && $("#modalForm") === form) $("#dialog").close();
       render();
-      $("#note")?.focus();
+      if (task()?.id === t.id) $("#note")?.focus();
       return;
     }
     case "session-jump":
@@ -2843,7 +3004,7 @@ async function act(name, id) {
         () => cmd("session.jump", { id: t.id, item: id }), "确认排序");
       return;
     case "session-requeueSteer":
-      modal("重新排队此次引导", "<p>引擎此前可能已接收这条引导。确认后将在后续轮次再发送一次。</p>",
+      modal("重新排队此次引导", "<p>引擎此前可能已接收这条引导。核对本轮过程后，如仍需再次发送，确认将它排入后续轮次。</p>",
         () => cmd("session.requeueSteer", { id: t.id, item: id }), "确认重新排队");
       return;
     case "session-model":
@@ -3000,6 +3161,7 @@ async function act(name, id) {
     case "spaces":
       return spaceSwitcher.open($("#rail [data-act=spaces]"));
     case "space.inbox":
+      if (state.spaces.some(space => pendingFor(space).actions.length)) messageView().inboxMode = "pending";
       return act("mail.page", "inbox");
     case "space.version": {
       const res = await fetch("/api/health", { cache: "no-store" });
@@ -3038,8 +3200,10 @@ async function act(name, id) {
     case "agent": {
       const a = assistant(id);
       const look = appearance(a || { id: crypto.randomUUID() });
+      const originalPermissions = a ? allowedFieldActions(a) : [];
+      const profileSpace = S().id, profileActor = messageReader(), profileRole = state.actorRole;
       let selectedDefault = a?.modelSelection || null, defaultChanged = false, resetLegacyModel = false;
-      const defaultBot = { id: a?.id || "new", name: a?.name || "新助手", engine: a?.engine || "codex" };
+      const defaultBot = { ...a, ...look, id: a?.id || "new", name: a?.name || "新助手", engine: a?.engine || "codex" };
       const legacyFields = (engine, value) => engine === "local" || modelCatalog().length ? "" : modelFields(engine, value);
       const bindDefaultModel = () => chatModels.mount($("#assistantDefaultModel"), {
         scope: modelPickerScope(messageReader(), S().id, "assistant", defaultBot.id),
@@ -3066,30 +3230,54 @@ async function act(name, id) {
           "</div>" +
           '<fieldset><legend>现场操作权限</legend>' + Object.entries(fieldPermissions).map(([key, label]) =>
             '<label class="mk-permission"><input type="checkbox" name="fieldAction" value="' + key + '"' +
-            (allowedFieldActions(a).includes(key) ? " checked" : "") + '>' + label + '</label>').join("") +
-          '<small>新任务按此授权。收回权限后，正在运行的任务也会在写入前重新检查。图谱提案仍需人工确认。</small></fieldset>' +
+            (originalPermissions.includes(key) ? " checked" : "") + '>' + label + '</label>').join("") +
+          '<small>新任务按此授权。收回权限后，已排队和运行中的任务也会在写入前重新检查。</small>' +
+          '<button type="button" class="btn" id="resetFieldActions">关闭全部现场权限</button>' +
+          '<div id="fieldGrant" hidden><p data-added-permissions></p><label class="mk-permission"><input type="checkbox" name="confirmGrant">' +
+          '确认授予所列新增权限</label></div></fieldset>' +
           '<label>空间背景（长期记忆）<textarea name="memory" maxlength="8000" rows="3">' +
           esc(a?.memory) +
           "</textarea></label>" +
           '<label>工作经验（已确认的纠正）<textarea name="lessons" maxlength="8000" rows="3">' +
           esc(a?.lessons) + '</textarea></label><small>背景和经验对空间成员可见，供新任务使用。</small>' +
           rulesSelection(a) +
-          '<button type="button" class="btn" id="agentDefaults">恢复模型和现场权限默认值</button>' +
+          '<button type="button" class="btn" id="agentDefaults">仅恢复模型默认值</button>' +
           '<p data-dirty role="status"></p><p data-form-error role="alert"></p>',
         async (f) => {
+          if (S().id !== profileSpace || messageReader() !== profileActor || state.actorRole !== profileRole)
+            throw Error("空间或身份已变化，请重新打开助手配置");
+          const fieldActions = f.getAll("fieldAction"), added = addedFieldActions(originalPermissions, fieldActions);
+          if (added.length && f.get("confirmGrant") !== "on") throw Error("请核对新增现场权限并确认授权");
+          const { confirmGrant, fieldAction, ...values } = Object.fromEntries(f);
           const saved = await cmd("assistant.save", {
             id,
-            ...Object.fromEntries(f),
+            ...values,
             expectedRevision: a?.profileRevision || 0,
             ...(defaultChanged && { modelSelection: selectedDefault }),
             ...(resetLegacyModel && !f.has("model") && { model: "", effort: "" }),
-            fieldActions: f.getAll("fieldAction"),
+            fieldActions,
+            ...(added.length && { confirmFieldActions: added }),
             skillIds: f.getAll("selectedSkill"),
           });
           if (tab === "members") await marketPages.act("market.assistant", saved);
         },
       );
       bindDefaultModel();
+      const profileForm = $("#modalForm");
+      function reflectGrant() {
+        const added = addedFieldActions(originalPermissions, new FormData(profileForm).getAll("fieldAction"));
+        const grant = profileForm.querySelector("#fieldGrant");
+        grant.hidden = !added.length;
+        grant.querySelector("input").checked = false;
+        grant.querySelector("[data-added-permissions]").textContent = added.length ?
+          `新增${added.map(key => fieldPermissions[key]).join("、")}。保存后仅本空间此助手的新任务可用，图谱提案仍需人工确认。` : "";
+      }
+      profileForm.addEventListener("change", event => { if (event.target.name === "fieldAction") reflectGrant(); });
+      $("#resetFieldActions").onclick = () => {
+        for (const input of profileForm.querySelectorAll('[name="fieldAction"]')) input.checked = false;
+        reflectGrant();
+        profileForm.querySelector("[data-dirty]").textContent = "现场权限将在保存后关闭";
+      };
       $("#modalForm").addEventListener("input", () => { $("#modalForm [data-dirty]").textContent = "改动还没保存"; }, { once: true });
       $("#modalForm").addEventListener("change", (event) => {
         if (!["shape", "tone"].includes(event.target.name)) return;
@@ -3099,13 +3287,12 @@ async function act(name, id) {
       });
       $("#agentDefaults").onclick = () => {
         const form = $("#modalForm");
-        for (const input of form.querySelectorAll('[name="fieldAction"]')) input.checked = true;
         for (const input of form.querySelectorAll('[name="model"],[name="effort"]')) input.value = "";
         selectedDefault = null;
         defaultChanged = true;
         resetLegacyModel = true;
         bindDefaultModel();
-        form.querySelector("[data-dirty]").textContent = "已恢复默认值，保存后生效";
+        form.querySelector("[data-dirty]").textContent = "模型将在保存后恢复默认值";
       };
       $('#modalForm select[name="engine"]').onchange = (e) => {
         defaultBot.engine = e.target.value;
@@ -3526,11 +3713,14 @@ async function mailAction(name, id) {
       return;
     case "mail.page":
       view.page = id;
+      view.returnInbox = false;
+      view.returnPending = "";
       holdUnread = "";
       changeTab("chat");
       return;
     case "mail.inboxFilter":
       view.onlyNew = id === "new";
+      view.inboxMode = id;
       render();
       return;
     case "mail.search": {
@@ -3889,12 +4079,15 @@ async function mailAction(name, id) {
     case "mail.found": {
       const [rid, mid] = id.split(":");
       if (!forwardOriginAvailable(rid, mid)) return;
-      if (view.page === "inbox")
+      if (view.page === "inbox") {
         await cmd("mailbox.seen", { channel: rid, id: mid, only: true });
+        view.returnInbox = true;
+      }
       hide();
       goRoom(rid);
+      const root = roomThreads(room()).rootOf.get(mid);
+      if (name === "mail.topic" || root && root !== mid) await act("thread", root || mid);
       jump(mid);
-      if (name === "mail.topic") await act("thread", mid);
       return;
     }
   }
@@ -3916,6 +4109,8 @@ function renderThreadDock() {
   const dock = $("#inspect");
   dock.innerHTML =
     '<div class="inspecthead"><b>消息话题</b>' +
+    (messageView().returnPending ? button("返回待我处理", "pending.back", messageView().returnPending, "textbtn") : "") +
+    (!messageView().returnPending && messageView().returnInbox ? button("返回收件箱", "mail.page", "inbox", "textbtn") : "") +
     ib("close", "关闭话题", "mail.closeThread", key) +
     "</div>" +
     '<div class="threadpane" data-root="' + esc(key) + '"><small>' +
@@ -3930,8 +4125,8 @@ function renderThreadDock() {
         toolsUI.actions(m,true) +
         (m.reply && m.reply !== key && rows.some(x => x.id === m.reply && !x.withdrawn && !x.deleted)
           ? button(icon("reply") + esc(visibleMessageBody(rows.find(x => x.id === m.reply)).slice(0,68)), "jump", m.reply, "quote") : "") +
-        renderChatResult(m,delivery,"thread") + webSources.snapshot(m, "thread", state.localClient) + toolsUI.chips(m) +
-        (m.docs || []).map(id => button(esc(doc(id)?.title || "资料"), "doc", id)).join("") +
+        renderChatResult(m,delivery,"thread") + pendingButtons(r.id, m.id) + webSources.snapshot(m, "thread", state.localClient) + toolsUI.chips(m) +
+        chatAttachments(m) +
         assignedTo(m).map(t => activityUI.current(t,"thread")).join("") +
         (m.teamRun || m.teamSummary ? teamActions.card(r,m,"thread") : "") +
         '</article>';
@@ -4599,10 +4794,7 @@ const pageCtx = {
   face: desk.face,
 };
 const filePages = createFilesPages(pageCtx),
-  marketPages = createMarketPages({ ...pageCtx, modelLabel: ref => {
-    const view = modelDisplay(modelCatalog(), ref);
-    return view.label + (view.invalid ? " · 不可用" : "");
-  } }),
+  marketPages = createMarketPages({ ...pageCtx, modelInfo: ref => modelDisplay(modelCatalog(), ref) }),
   planPages = createPlanPages(pageCtx);
 const fdePages = loopPages({ ...pageCtx, date, task, openDeliveryPage: desk.openDeliveryPage });
 const study = sessionStudy({ S, state: () => state, task, doc, esc, modal, button, select, goTask, render, status, cmd,
@@ -4632,6 +4824,7 @@ window.dailyDesktopKeys?.onCapture(async (bytes) => {
 });
 window.dailyIslandSettings?.onRoute(async (route) => {
   try {
+    if (route.action) return await pendingAction("pending.open", route.action, true);
     await load();
     const target = state.spaces.find((space) => space.id === route.space);
     if (!target) throw Error("灵动岛对应空间已不可用");

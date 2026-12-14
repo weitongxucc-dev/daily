@@ -1,34 +1,6 @@
 import { publicEventText } from "./public/agent-turn.js";
 import { markdownCandidates, markdownRequest } from "./chat-markdown.mjs";
-
-// Match installed display names literally. Punctuation or whitespace separates
-// mentions from prose; an email address or a longer name isn't a recipient.
-const beforeMention = /[\s,，、;；:：!?！？。(@（]/u;
-const afterMention = /[\s,，、;；:：!?！？。)）@]/u;
-
-function mentions(text, assistants) {
-  const byName = new Map();
-  for (const assistant of assistants) {
-    const matches = byName.get(assistant.name) || [];
-    matches.push(assistant);
-    byName.set(assistant.name, matches);
-  }
-  const names = [...byName.keys()].sort((a, b) => b.length - a.length);
-  const spans = [];
-  for (let i = text.indexOf("@"); i !== -1; i = text.indexOf("@", i + 1)) {
-    if (i && !beforeMention.test(text[i - 1])) continue;
-    const name = names.find((n) => {
-      const end = i + 1 + n.length;
-      return text.startsWith(n, i + 1) && (end === text.length || afterMention.test(text[end]));
-    });
-    if (!name) continue;
-    const matches = byName.get(name);
-    if (matches.length !== 1) throw Error("有多个同名助手，请从派任务入口选择具体助手");
-    spans.push({ start: i, end: i + name.length + 1, assistant: matches[0] });
-    i += name.length;
-  }
-  return spans;
-}
+import { assistantMentions } from "./public/messages.js";
 
 function threadTasks(space, room, reply, actor) {
   if (!reply) return [];
@@ -160,7 +132,7 @@ export function chatPlan(space, room, reply, text, hasDocs, actor) {
   const candidates = room.assistantId
     ? space.assistants.filter((a) => a.id === room.assistantId)
     : space.assistants;
-  const spans = mentions(text, candidates);
+  const spans = assistantMentions(text, candidates);
   const named = [...new Set(spans.map((span) => span.assistant))];
   if (room.team && named.some(a => !room.team.assistants.includes(a.id)))
     throw Error("只能点名群内助手，请群主先邀请对方");

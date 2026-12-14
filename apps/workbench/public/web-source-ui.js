@@ -94,7 +94,7 @@ export function webSourceUI({ activeDraft, restoreDraft, draftStore, currentMess
       if (source.text) panel.append(element("blockquote", source.text));
       return selected;
     });
-    panel.append(element("small", "先加入草稿，发送前仍可移除。"));
+    panel.append(element("small", "加入草稿后仍可移除。发送消息时才会附上所选来源。"));
     const actions = element("footer");
     const discard = element("button", "取消");
     const accept = element("button", "加入草稿");
@@ -150,7 +150,7 @@ export function webSourceUI({ activeDraft, restoreDraft, draftStore, currentMess
         '<summary>' + esc("引用资料 · " + webSourceLabel[source.kind] + " · " + source.title) + '</summary>' +
         '<div class="web-source-url">' + esc(source.url) + '</div><time datetime="' + esc(source.capturedAt) + '">' +
         esc(new Date(source.capturedAt).toLocaleString("zh-CN")) + '</time>' +
-        (source.text ? "<blockquote>" + esc(source.text) + "</blockquote>" : "") +
+        (source.text ? "<p>当时摘录</p><blockquote>" + esc(source.text) + "</blockquote>" : "") +
         "<small>" + (source.text ? "读取范围 · 所选文字" : "读取范围 · 链接") + "</small> " +
         (canReopen ? button("回到原网页", "webSource.reopen", message.id + ":" + item.id, "textbtn") : "") +
         '</details>';

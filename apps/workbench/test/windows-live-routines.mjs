@@ -37,6 +37,7 @@ const reference = { providerId: provider.id, engine: "openai", modelId: model };
 async function pick(slot) {
   await slot.locator(".model-picker-model").click();
   const picker = page.getByRole("dialog", { name: "模型选择" });
+  if(stage==="新档案私信") await shot("01-model");
   await picker.getByRole("searchbox", { name: "搜索模型" }).fill(model);
   await picker.getByRole("button", { name: /deepseek-flash.*独立验收 DeepSeek/ }).click();
   await button(picker, "确认选择").click();
@@ -118,6 +119,7 @@ async function privateRun(channel) {
   await openRoom(channel);
   await shot("01-first");
   await pick(page.locator("#messageModelPicker"));
+  await shot("01-selected");
   await page.locator('#main [data-act="attach"]').click();
   await dialog().getByLabel("新叶观察.xlsx",{exact:true}).check();
   await button(dialog(),"确定").click();
@@ -168,10 +170,14 @@ async function groupRun(group) {
     await slot.locator('[name="instruction"]').fill(prompt+"。给一句话，不生成文件。");
     await pick(slot);
   }
+  await dialog().locator(".team-plan").evaluate(el => el.scrollTop = 0);
+  await shot("04-preview");
   await dialog().locator(".team-advanced summary").click();
   await dialog().locator('[name="summaryAssistant"]').selectOption(writer.id);
   await pick(dialog().locator("#teamLeadModel"));
   await shot("04-roles");
+  await dialog().locator(".team-plan").evaluate(el => el.scrollTop = 0);
+  await shot("04-confirm");
   await button(dialog(),"确认分工").click();
   const run=await waitFor(s=>{
     const r=room(s).messages.find(m=>m.id===origin.id).teamRun;
@@ -188,6 +194,9 @@ async function groupRun(group) {
   assert.match(file.text,/5/);
   await page.locator("#readerDock #documentPreview").getByText(/科学的春天/).first().waitFor();
   await shot("05-team");
+  await page.locator("#messageModelPicker .model-picker-model").click();
+  await shot("05-dock-picker");
+  await page.keyboard.press("Escape");
   stage="重启找回交稿";
   await app.close();
   await h.stop();

@@ -216,9 +216,14 @@ export function createWebSourcePane({ bridge, identity, context, reveal, esc }) 
       (opening || (state.loading && !pendingTab) ? "正在打开网页…" : ""));
     assignText(pane.querySelector("#webStatus"), status);
     const destination = pane.querySelector("#webTopic");
-    if (destination.hidden !== !topic) destination.hidden = !topic;
-    assignText(destination, topic ? "取材到话题 · " + topic.label : "");
-    destination.title = topic?.label || "";
+    const roomName = context()?.roomName;
+    const target = topic?.label || roomName;
+    if (destination.hidden !== !target) destination.hidden = !target;
+    assignText(destination, target ? (topic ? "取材到话题 · " : "取材到对话 · ") + target : "");
+    destination.title = target || "";
+    const site = webAddress(state.url)?.hostname;
+    const identity = pane.querySelector("#webSite");
+    assignText(identity, site ? "外网页面 · " + site : "外网页面");
     const current = Boolean(state.activeId && !pendingTab && !opening);
     for (const control of pane.querySelectorAll("[data-web-nav]")) {
       const kind = control.dataset.web;
@@ -260,7 +265,7 @@ export function createWebSourcePane({ bridge, identity, context, reveal, esc }) 
       '<button type="submit" class="web-go">' + (browse ? "打开" : "在系统浏览器打开") + '</button>' +
       (browse ? '<button type="submit" value="system" class="web-external" aria-label="在系统浏览器打开" title="在系统浏览器打开">↗</button>' : "") +
       '</form><p id="webStatus" role="status"></p>' + (browse ?
-        '<div class="web-sources"><p id="webTopic" hidden></p>' +
+        '<div class="web-sources"><p id="webSite"></p><p id="webTopic" hidden></p>' +
         '<button type="button" data-web-capture data-web="selection" disabled>引用选段</button>' +
         '<button type="button" data-web-capture data-web="link" disabled>引用链接</button>' +
         '<button type="button" data-web-capture data-web="screenshot" disabled>截屏</button>' +
