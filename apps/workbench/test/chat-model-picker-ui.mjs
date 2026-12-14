@@ -237,7 +237,7 @@ async function uxReview() {
   const luminance = value => rgb(value).map(channel => channel / 255).map(channel =>
     channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4)
     .reduce((sum, channel, index) => sum + channel * [0.2126, 0.7152, 0.0722][index], 0);
-  for (const [factor, width, height] of [[1.25, 1024, 655], [1.5, 760, 655]]) {
+  for (const [factor, width, height] of [[1, 1360, 768], [1.25, 1024, 655], [1.5, 760, 655]]) {
     await zoom(factor);
     await page.setViewportSize({ width, height });
     for (const theme of ["light", "dark"]) {

@@ -170,11 +170,14 @@ async function groupRun(group) {
     await slot.locator('[name="instruction"]').fill(prompt+"。给一句话，不生成文件。");
     await pick(slot);
   }
+  await dialog().locator(".team-plan").evaluate(el => el.scrollTop = 0);
   await shot("04-preview");
   await dialog().locator(".team-advanced summary").click();
   await dialog().locator('[name="summaryAssistant"]').selectOption(writer.id);
   await pick(dialog().locator("#teamLeadModel"));
   await shot("04-roles");
+  await dialog().locator(".team-plan").evaluate(el => el.scrollTop = 0);
+  await shot("04-confirm");
   await button(dialog(),"确认分工").click();
   const run=await waitFor(s=>{
     const r=room(s).messages.find(m=>m.id===origin.id).teamRun;
@@ -191,6 +194,9 @@ async function groupRun(group) {
   assert.match(file.text,/5/);
   await page.locator("#readerDock #documentPreview").getByText(/科学的春天/).first().waitFor();
   await shot("05-team");
+  await page.locator("#messageModelPicker .model-picker-model").click();
+  await shot("05-dock-picker");
+  await page.keyboard.press("Escape");
   stage="重启找回交稿";
   await app.close();
   await h.stop();

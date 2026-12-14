@@ -2,11 +2,11 @@
 
 ## 2026-12-14 · 全产品 UI/UX 审计与执行顺序
 
-以本节和[开放票表](#开放票与排期)为当前排期。下方按日记录保留当时状态。版本基线为 Windows 0.4.19。GitHub 共 68 张 issue，开放 29 张，已关闭 39 张，均不含 PR。开放票按标题和路线图口径为 P0 十张、P1 十张、P2 八张，另有一张待决策。此次新增 #136–#143，未关闭旧票。
+以本节和[开放票表](#开放票与排期)为当前排期。下方按日记录保留当时状态。Windows 0.4.20 第一阶段通过[技术验收](acceptance/windows-ux-020.md)，含 #136、#137、#138、#139 和 #142。本批合入后共 68 张 issue，开放 24 张，已关闭 44 张，不含 PR。开放票为 P0 六张、P1 九张、P2 八张，另有一张待决策。
 
 [26 项设计审计与规范](../apps/workbench/DESIGN.md) · [总控实测与截图](acceptance/ux-audit-1214/README.md) · [真人观察方案](../apps/workbench/tools/newcomer/README.md)
 
-**优先依据**　先防止无意增权、错扣费、误派和恢复时重复执行，再减轻高频操作成本，最后扩展低频能力。优先级表示影响，开发顺序还取决于已有交付和依赖。下表是下一轮建议，本次未启动开发。
+**优先依据**　先防止无意增权、错扣费、误派和恢复时重复执行，再减轻高频操作成本，最后扩展低频能力。优先级表示影响，开发顺序还取决于已有交付和依赖。前两行已完成本阶段改动。下一轮先复核 #100、#101 和 #91–#93 的剩余条件，接续 #140、#141、#143。
 
 | 阶段 | 线程 A · 身份与模型 | 线程 B · 协作 | 线程 C · 资料与扩展 | 总控放行条件 |
 |---|---|---|---|---|
@@ -27,18 +27,13 @@
 
 | 编号 | 级别 | 开工顺序 | 用户目标 | 下一步或恢复条件 |
 | --- | --- | --- | --- | --- |
-| [#136](https://github.com/weitongxucc-dev/daily/issues/136) | P0 | 先核风险 | A7 恢复模型不扩大现场权限 | 全关、单项、旧档三组。保存与取消分别验证。 |
-| [#139](https://github.com/weitongxucc-dev/daily/issues/139) | P0 | 先核风险 | B3/B5/B8 待处理与安全恢复 | 已读未处理、重启、降权和未知回执。 |
-| [#137](https://github.com/weitongxucc-dev/daily/issues/137) | P0 | 第一轮 | A5 统一视觉识别与选模组件 | 同名不同源、暗色提示、收藏、窄窗、无图标降级。 |
-| [#138](https://github.com/weitongxucc-dev/daily/issues/138) | P0 | 第一轮 | B4 分工摘要与确认 | 先定角色与资料范围；接 #137 后同包核对。 |
 | [#70](https://github.com/weitongxucc-dev/daily/issues/70) | P0 | 并行试点 | 新用户独立完成日常任务和群协作的 Windows 试点 | [任务和离线记录页](../apps/workbench/tools/newcomer/README.md)可用。观察从首次回答到群分工和找回成稿，次周再访。 |
-| [#91](https://github.com/weitongxucc-dev/daily/issues/91) | P0 | 收尾核验 | 同一文件与来源 | 核对 #91 未验条款及同名、撤权证据，避免与 #142 重做。 |
-| [#92](https://github.com/weitongxucc-dev/daily/issues/92) | P0 | 收尾核验 | 改稿与草稿恢复 | 核对私稿、冲突与重启记录，按原票缺项补测。 |
-| [#93](https://github.com/weitongxucc-dev/daily/issues/93) | P0 | 收尾核验 | 批注分工、逐条核对 | 核对未分发、取舍和回传证据。旧验收与新界面分开。 |
+| [#91](https://github.com/weitongxucc-dev/daily/issues/91) | P0 | 收尾核验 | 同一文件与来源 | [同名稿、旧下载和撤权已复核](acceptance/windows-ux-020-c.md)，逐条核销旧票。 |
+| [#92](https://github.com/weitongxucc-dev/daily/issues/92) | P0 | 收尾核验 | 改稿与草稿恢复 | [私稿和冲突复核](acceptance/windows-ux-020-c.md)，按原票缺项补测。 |
+| [#93](https://github.com/weitongxucc-dev/daily/issues/93) | P0 | 收尾核验 | 批注分工、逐条核对 | [批注分工和逐条取舍已复核](acceptance/windows-ux-020-c.md)，旧票单独结项。 |
 | [#100](https://github.com/weitongxucc-dev/daily/issues/100) | P0 | 第一轮 | 供应商和型号实测 | 只补接入、计费提示和故障恢复余项，目录交 #137。 |
 | [#101](https://github.com/weitongxucc-dev/daily/issues/101) | P0 | 第一轮 | 私信、群聊选模 | 既有冻结与恢复回归，新增实例识别随 #137 验。 |
 | [#10](https://github.com/weitongxucc-dev/daily/issues/10) | P1 | 先核边界 | 双空间与工作目录 | 先定义切换、降权与恢复。与 #143 联验。 |
-| [#142](https://github.com/weitongxucc-dev/daily/issues/142) | P1 | 第一轮起 | C1–C5 交付卡、右栏与网页边界 | 同名稿、原件提取、静态稿和运行页分开复核。 |
 | [#140](https://github.com/weitongxucc-dev/daily/issues/140) | P1 | 第二轮 | A2/A3 搜索定位和设置范围 | 先复现有目录时旧选择器失效风险，再核对键盘返回。 |
 | [#141](https://github.com/weitongxucc-dev/daily/issues/141) | P1 | 第二轮 | B6/B7/B10 消息和回执 | 正文优先、单次与整组分开、补跑回到原计划。 |
 | [#143](https://github.com/weitongxucc-dev/daily/issues/143) | P1 | 第二轮 | B1/B9/C7–C9 按角色导航 | 通用空间零事项；专业档原深链、设备与目录边界。 |
@@ -157,6 +152,11 @@
 
 | 编号 | 原任务 | 本次判断 |
 | --- | --- | --- |
+| [#136](https://github.com/weitongxucc-dev/daily/issues/136) | A7 恢复模型不扩大现场权限 | [0.4.20 同包复测及边界](acceptance/windows-ux-020.md) |
+| [#137](https://github.com/weitongxucc-dev/daily/issues/137) | A5 统一视觉识别与选模组件 | [0.4.20 同包复测及边界](acceptance/windows-ux-020.md) |
+| [#138](https://github.com/weitongxucc-dev/daily/issues/138) | B4 分工摘要与确认 | [0.4.20 同包复测及边界](acceptance/windows-ux-020.md) |
+| [#139](https://github.com/weitongxucc-dev/daily/issues/139) | B3/B5/B8 待处理与安全恢复 | [0.4.20 同包复测及边界](acceptance/windows-ux-020.md) |
+| [#142](https://github.com/weitongxucc-dev/daily/issues/142) | C1–C5 交付卡、右栏与网页边界 | [0.4.20 同包复测及边界](acceptance/windows-ux-020.md) |
 | [#71](https://github.com/weitongxucc-dev/daily/issues/71) | 浏览器与桌面工具按任务授权、暂停接管并回到话题 | 见 [0.4.18](acceptance/windows-source-018.md) |
 | [#8](https://github.com/weitongxucc-dev/daily/issues/8) | 统一研究资料、网页与知识库的导入和来源回查 | 见 [0.4.18](acceptance/windows-source-018.md) |
 | [#12](https://github.com/weitongxucc-dev/daily/issues/12) | 导出指定版本的文档和表格，保留来源与审核状态 | 见 [0.4.18](acceptance/windows-source-018.md) |

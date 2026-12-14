@@ -293,7 +293,6 @@ section.model-picker-popup :is(input,select,button):focus-visible {
 }
 section.model-picker-popup :is(.model-picker-current,.model-picker-scope) { font-size:var(--type-secondary); }
 section.model-picker-popup .model-picker-current { font-weight:600; }
-section.model-picker-popup .model-picker-action,
 section.model-picker-popup .model-picker-option { border-radius:8px; }
 section.model-picker-popup .model-picker-option { padding:7px 8px; gap:3px; }
 section.model-picker-popup .model-picker-option[aria-pressed=true],
@@ -311,4 +310,3 @@ section.model-picker-popup .model-picker-actions button:not(.primary):hover { ba
 .team-plan .team-brief { background:var(--panel); }
 .team-plan .team-brief .team-estimate { font-size:var(--type-reading); }
 .team-plan .team-people [data-team-role] { white-space:nowrap; }
-

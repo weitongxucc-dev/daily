@@ -165,13 +165,13 @@ test("实际宿主重启后保留未发送队列，继续当前轮次后逐条�
       });
     });
     const snapshot = async () =>
-      (await (await fetch(base + "/api/state")).json()).spaces[0];
+      (await (await fetch(base + "/api/state", { headers: { connection: "close" } })).json()).spaces[0];
     let s = await snapshot();
     assert.equal(s.tasks[0].status, "paused");
     assert.equal(s.tasks[0].followups[0].id, first);
     const r = await fetch(base + "/api/command", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", connection: "close" },
       body: JSON.stringify({
         requestId: randomUUID(),
         op: "task.resume",
