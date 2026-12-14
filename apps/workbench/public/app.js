@@ -14,6 +14,7 @@ import { refreshTraceWaits, traceKey, traceSelection } from "./chat-trace.js";
 import { captureReading, restoreReading, returnToLatest, paintLiveReplies } from "./chat-scroll.js";
 import { createChatModelPicker, modelDisplay, modelPickerScope, modelReceipt } from "./chat-model-picker.js";
 import { firstModelState, turnRecovery } from "./first-routine.js";
+import { pendingActions } from "./pending-actions.js";
 import { teamMembers } from "./team-members.js";
 import { createBotMotion } from "./bot-motion.js";
 import { appearance, portrait, portraitEditor } from "./bot-portrait.js";
@@ -176,15 +177,36 @@ const managesSkills = () =>
 const messageViews = new Map();
 let answers = [], answerSequence = 0;
 const messageReader = () => state.actorId || "owner";
-function messageView() {
-  if (!messageViews.has(sid))
-    messageViews.set(sid, { filter: "all", page: "room", onlyNew: false });
-  return messageViews.get(sid);
+function messageView(space = sid) {
+  if (!messageViews.has(space))
+    messageViews.set(space, { filter: "all", page: "room", onlyNew: false });
+  return messageViews.get(space);
 }
 function personalInbox() {
   const reader = messageReader();
   const name = S().members?.find?.((m) => m.id === reader)?.name;
   return inboxEntries(S(), reader, name);
+}
+const pendingSnapshots = new WeakMap();
+function pendingFor(space) {
+  const identity = messageReader() + ":" + state.actorRole;
+  const cached = pendingSnapshots.get(space);
+  if (cached?.identity === identity) return cached;
+  const actions = pendingActions(space, { id: messageReader(), role: state.actorRole });
+  const byOrigin = new Map();
+  for (const action of actions) {
+    if (!action.origin) continue;
+    const key = action.channel + ":" + action.origin;
+    if (!byOrigin.has(key)) byOrigin.set(key, []);
+    byOrigin.get(key).push(action);
+  }
+  const result = { identity, actions, byOrigin };
+  pendingSnapshots.set(space, result);
+  return result;
+}
+function pendingButtons(channel, message) {
+  const rows = pendingFor(S()).byOrigin.get(channel + ":" + message);
+  return rows?.map(row => button(row.label, "pending.handle", row.key, "contextchip")).join("") || "";
 }
 function badge(n) {
   return n
@@ -696,7 +718,7 @@ function chatModelReceipt(selections) {
 }
 const teamActions = teamPlans({getSpace:S,reader:messageReader,writable:()=>state.actorRole!=="viewer",
   esc,button,modal,cmd,toast,locationLabel,trace:activityUI.trace, stream:activityUI.stream, question:activityUI.question,
-  chatModels, modelContext, chatModelReceipt});
+  chatModels, modelContext, chatModelReceipt, modelCatalog});
 function messageTraceEpoch(message, task, delivery) {
   return delivery?.runEpoch ?? message.runEpoch ??
     (task.replyMessage === message.id ? task.epoch : undefined);
@@ -845,7 +867,7 @@ function message(m, previous, topics) {
       ' 条消息</summary>' + m.bundle.ids.map((key, index) =>
         button("定位原消息 " + (index + 1), "mail.found", m.bundle.channel + ":" + key)
       ).join("") + '</details>' : "") +
-    renderChatResult(m, delivery) + webSources.snapshot(m, "main", state.localClient) +
+    renderChatResult(m, delivery) + pendingButtons(r.id, m.id) + webSources.snapshot(m, "main", state.localClient) +
     polls.card(m) +
     bridges.card(m) +
     (m.docs || [])
@@ -960,6 +982,7 @@ function chatView() {
       (returnChannel ? button("返回原频道", "assistant-return", returnChannel.id, "textbtn") : "") +
         (v.unreadStart ? button("跳到未读", "jump", v.unreadStart, "textbtn") : "") +
         ib("inbox", "收件箱", "mail.page", "inbox") +
+        (v.returnPending ? button("返回待我处理", "pending.back", v.returnPending, "textbtn") : "") +
         ib("search", "搜索当前对话", "mail.search") +
         ib("docs", "对话资料", "mail.info", r.id + ":files") +
         ib("settings", "对话选项", "mail.room", r.id),
@@ -1034,7 +1057,7 @@ function chatView() {
       ? button("@ 助手", "mention.start", "", "textbtn") + button("投票", "poll.create", "", "textbtn")
       : "") +
     (r.team && !parent && state.actorRole !== "viewer"
-      ? '<small>Enter 发群消息</small>' + button("安排分工", "team.preview", "", "btn primary")
+      ? '<small>Enter 发群消息 · @ 指名请助手答复</small>' + button("安排分工", "team.preview", "", "btn primary")
       : button(icon("tasks") + " 派任务", "assign", "", "textbtn") +
         '<small>Enter 发送 · Shift Enter 换行</small>') +
     '<button class="send" aria-label="发送">' +
@@ -1049,6 +1072,8 @@ function mailboxPage() {
   const inbox = v.page === "inbox",
     topics = v.page === "topics";
   const title = inbox ? "收件箱" : topics ? "话题" : "收藏的消息";
+  const pending = inbox ? state.spaces.flatMap(space => pendingFor(space).actions) : [];
+  const actionList = inbox && v.inboxMode === "pending";
   const items = [];
   if (inbox)
     items.push(...personalInbox().filter((i) => !v.onlyNew || i.unseen));
@@ -1084,7 +1109,7 @@ function mailboxPage() {
           ? "按原始消息汇总回复"
           : "当前空间中你收藏的消息",
       inbox
-        ? button("关键词", "mail.keywords") + button("全部已读", "mail.seen")
+        ? (actionList ? "" : button("关键词", "mail.keywords") + button("全部已读", "mail.seen"))
         : "",
     ) +
     (inbox
@@ -1093,18 +1118,25 @@ function mailboxPage() {
           "全部",
           "mail.inboxFilter",
           "all",
-          "chip " + (!v.onlyNew ? "active" : ""),
+          "chip " + (!v.onlyNew && !actionList ? "active" : ""),
         ) +
         button(
           "未读",
           "mail.inboxFilter",
           "new",
-          "chip " + (v.onlyNew ? "active" : ""),
+          "chip " + (v.onlyNew && !actionList ? "active" : ""),
         ) +
+        button("待我处理" + (pending.length ? " · " + pending.length : ""), "mail.inboxFilter", "pending",
+          "chip " + (actionList ? "active" : "")) +
         "</div>"
       : "") +
     '<div class="scrollarea listing">' +
-    (items.length
+    (actionList ? (pending.map(row => '<article class="record mailrecord pending-action"><div><small>' +
+        esc([row.spaceName, row.room, row.assistant, row.label].filter(Boolean).join(" · ")) +
+        '</small><p>' + esc(row.title) + '</p><small>' + esc(row.detail) + '</small></div>' +
+        button(row.origin ? "回原话题" : "查看待处理项", "pending.open", row.key, "btn") + '</article>').join("") ||
+        empty("chat", "没有需要你处理的事项", "待答复、审批和待核对的回执会留在这里，处理后自动移除。")) :
+      items.length
       ? items
           .map(
             (i) =>
@@ -1656,6 +1688,9 @@ function taskView() {
     (["paused", "failed"].includes(t.status) && t.question?.kind !== "handoff" ?
       "<small>继续执行将从已保存的上下文开始一次新尝试。</small>" : "") +
     steerReceipt(t) + runReceipt(t) +
+    pendingFor(S()).actions.filter(row => row.task === t.id).map(row =>
+      button(row.label, "pending.handle", row.key, "contextchip")).join("") +
+    (messageView().returnPending ? button("返回待我处理", "pending.back", messageView().returnPending, "textbtn") : "") +
     (!t.conversationWork && state.actorRole !== "viewer" ? button("派生任务", "fork", t.id) : "") +
     (!t.conversationWork && state.actorRole !== "viewer" &&
     ["running", "queued", "paused", "review", "failed"].includes(t.status)
@@ -2456,7 +2491,53 @@ async function sourceRecordAction(name, key) {
     revision: source.revision, kind: source.kind, sha: source.sha }, S(), { modal, esc, back: "" });
 }
 
+async function pendingAction(name, key, fromIsland = false) {
+  await load({ allowDelivery: false });
+  if (!online) throw Error("连接宿主后才能核对待处理项。");
+  if (name === "pending.back") {
+    if (key !== sid) enterSpace(key);
+    messageView().returnPending = "";
+    messageView().inboxMode = "pending";
+    return mailAction("mail.page", "inbox");
+  }
+  const target = state.spaces.find(space => pendingFor(space).actions.some(row => row.key === key));
+  const row = target && pendingFor(target).actions.find(action => action.key === key);
+  if (!row) throw Error("这条待处理项已处理或不再可访问。");
+  const back = sid;
+  if (target.id !== sid) enterSpace(target.id);
+  if (name === "pending.open" && row.origin) {
+    goRoom(row.channel);
+    const view = messageView();
+    if (!fromIsland) view.returnPending = back;
+    view.thread = row.topic;
+    render();
+    jump(row.origin);
+    requestAnimationFrame(() => {
+      const origin = document.getElementById("thread-msg-" + row.origin);
+      [...(origin?.querySelectorAll('[data-act="pending.handle"]') || [])]
+        .find(control => control.dataset.id === key)?.focus({ preventScroll: true });
+    });
+    return;
+  }
+  if (name === "pending.approve" || name === "pending.reject") {
+    if (row.kind !== "approval") return;
+    return enterprisePages.act(name === "pending.approve" ? "graph.confirm" : "graph.reject", row.item);
+  }
+  if (row.kind === "approval") return modal("核对企业图谱提案",
+    "<p><strong>" + esc(row.title) + "</strong></p><p>" + esc(row.detail) + "</p><footer>" +
+    button("驳回提案", "pending.reject", key) + button("查看并确认合入", "pending.approve", key, "btn primary") + "</footer>");
+  if (row.kind === "receipt") {
+    goTask(row.task);
+    return modal("核对引导回执", "<p>引擎可能已接收此引导。先查看本轮过程核对，再决定撤回成草稿或确认下一轮重新发送。</p>" +
+      button("查看本轮过程", "trace.open", traceKey({ taskId: row.task })) + "<footer>" +
+      button("撤回至输入框", "session-recall", row.item) +
+      button("重新排队", "session-requeueSteer", row.item) + "</footer>");
+  }
+  if (row.kind === "question" || row.kind === "handoff") return act("answer", row.task);
+}
+
 async function act(name, id) {
+  if (name.startsWith("pending.")) return pendingAction(name, id);
   if (name === "routine.choose") return $("#messageModelPicker .model-picker-model")?.click();
   if (name === "routine.providers" && state.localClient && state.actorRole === "owner") return openModelSettings();
   if (name === "routine.repair" && state.actorRole !== "viewer") {
@@ -2830,6 +2911,7 @@ async function act(name, id) {
       const entry = (t.followups || []).find((entry) => entry.id === id);
       if (!entry) return;
       await cmd("session.recall", { id: t.id, item: id });
+      if ($("#dialog").open) $("#dialog").close();
       drafts.set(
         study.draftKey(t.id),
         [drafts.get(study.draftKey(t.id)), entry.text].filter(Boolean).join("\n"),
@@ -2843,7 +2925,7 @@ async function act(name, id) {
         () => cmd("session.jump", { id: t.id, item: id }), "确认排序");
       return;
     case "session-requeueSteer":
-      modal("重新排队此次引导", "<p>引擎此前可能已接收这条引导。确认后将在后续轮次再发送一次。</p>",
+      modal("重新排队此次引导", "<p>引擎此前可能已接收这条引导。核对本轮过程后，如仍需再次发送，确认将它排入后续轮次。</p>",
         () => cmd("session.requeueSteer", { id: t.id, item: id }), "确认重新排队");
       return;
     case "session-model":
@@ -3531,6 +3613,7 @@ async function mailAction(name, id) {
       return;
     case "mail.inboxFilter":
       view.onlyNew = id === "new";
+      view.inboxMode = id;
       render();
       return;
     case "mail.search": {
@@ -3893,8 +3976,9 @@ async function mailAction(name, id) {
         await cmd("mailbox.seen", { channel: rid, id: mid, only: true });
       hide();
       goRoom(rid);
+      const root = roomThreads(room()).rootOf.get(mid);
+      if (name === "mail.topic" || root && root !== mid) await act("thread", root || mid);
       jump(mid);
-      if (name === "mail.topic") await act("thread", mid);
       return;
     }
   }
@@ -3916,6 +4000,7 @@ function renderThreadDock() {
   const dock = $("#inspect");
   dock.innerHTML =
     '<div class="inspecthead"><b>消息话题</b>' +
+    (messageView().returnPending ? button("返回待我处理", "pending.back", messageView().returnPending, "textbtn") : "") +
     ib("close", "关闭话题", "mail.closeThread", key) +
     "</div>" +
     '<div class="threadpane" data-root="' + esc(key) + '"><small>' +
@@ -3930,7 +4015,7 @@ function renderThreadDock() {
         toolsUI.actions(m,true) +
         (m.reply && m.reply !== key && rows.some(x => x.id === m.reply && !x.withdrawn && !x.deleted)
           ? button(icon("reply") + esc(visibleMessageBody(rows.find(x => x.id === m.reply)).slice(0,68)), "jump", m.reply, "quote") : "") +
-        renderChatResult(m,delivery,"thread") + webSources.snapshot(m, "thread", state.localClient) + toolsUI.chips(m) +
+        renderChatResult(m,delivery,"thread") + pendingButtons(r.id, m.id) + webSources.snapshot(m, "thread", state.localClient) + toolsUI.chips(m) +
         (m.docs || []).map(id => button(esc(doc(id)?.title || "资料"), "doc", id)).join("") +
         assignedTo(m).map(t => activityUI.current(t,"thread")).join("") +
         (m.teamRun || m.teamSummary ? teamActions.card(r,m,"thread") : "") +
@@ -4632,6 +4717,7 @@ window.dailyDesktopKeys?.onCapture(async (bytes) => {
 });
 window.dailyIslandSettings?.onRoute(async (route) => {
   try {
+    if (route.action) return await pendingAction("pending.open", route.action, true);
     await load();
     const target = state.spaces.find((space) => space.id === route.space);
     if (!target) throw Error("灵动岛对应空间已不可用");

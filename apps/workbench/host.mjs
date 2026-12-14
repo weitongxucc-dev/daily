@@ -790,6 +790,7 @@ const assets = new Map([
     "chat-model-picker.css",
     "chat-model-picker.js",
     "first-routine.js",
+    "pending-actions.js",
     "space-switcher.css",
     "space-switcher.js",
     "workspace-view-state.js",
@@ -1370,7 +1371,7 @@ async function handle(req, res, paired = false) {
       if (!actor.local)
         return json(res, 403, { error: "灵动岛仅限本机" });
       if (req.method === "GET" && path === "/api/island")
-        return json(res, 200, turnIslandState(state.spaces, { actorId: actor.id }));
+        return json(res, 200, turnIslandState(state.spaces.map(space => scopedSpace(space, actor.id)), { actorId: actor.id }));
       if (req.method === "POST" && ["/api/island/respond", "/api/island/drop"].includes(path)) {
         check(req.headers["content-type"]?.split(";")[0] === "application/json", "需要 JSON 请求");
         const data = await readJson(req, 65_536);
