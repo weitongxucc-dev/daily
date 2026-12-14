@@ -10,7 +10,7 @@ import { markdownExport } from "./chat-markdown.mjs";
 import { freezeDocumentSources, sourceRevision } from "./source-records.mjs";
 import { maxWebSources, mergeWebSources, webSource } from "./public/web-source.js";
 import { taskTools } from "./toolbox.mjs";
-import { allowedFieldActions, effectiveFieldActions, fieldPermissions, profileFields, recordProfileChange } from "./public/assistant-profile.js";
+import { addedFieldActions, allowedFieldActions, effectiveFieldActions, fieldPermissions, profileFields, recordProfileChange } from "./public/assistant-profile.js";
 import { catalogRoles, installedRole } from "./public/market-catalog.js";
 import {
   addLoopIntake, fdeContext, findFde, initializeLoops, linkLoopSession, loopCommand,
@@ -74,7 +74,7 @@ export function sessionModel(
   return { model, effort };
 }
 function assistant(name, role, runner) {
-  return { id: id(), name, role, engine: runner, memory: "" };
+  return { id: id(), name, role, engine: runner, memory: "", fieldActions: [] };
 }
 function channel(name, assistantId = null) {
   return { id: id(), name, assistantId, messages: [] };
@@ -763,6 +763,11 @@ export function runCommand(state, op, p, requireExecution, models, routineRuntim
       check(p.expectedRevision === (a.profileRevision || 0), "助手配置已更新，请重新打开后核对修改");
     const permissions = p.fieldActions === undefined ? allowedFieldActions(a) : p.fieldActions;
     check(Array.isArray(permissions) && permissions.every((key) => Object.hasOwn(fieldPermissions, key)), "现场权限无效");
+    const added = addedFieldActions(allowedFieldActions(a), permissions);
+    if (added.length) {
+      check(p.expectedRevision === (a.profileRevision || 0) && JSON.stringify(p.confirmFieldActions) === JSON.stringify(added),
+        "请先核对新增的现场权限和生效范围，再确认授权");
+    }
     const memory = p.memory ?? a.memory ?? "", lessons = p.lessons ?? a.lessons ?? "";
     check(typeof memory === "string" && memory.length <= 8000 && typeof lessons === "string" && lessons.length <= 8000, "背景和工作经验各限 8000 字");
     check(p.shape === undefined || shapes.includes(p.shape), "头像形状无效");

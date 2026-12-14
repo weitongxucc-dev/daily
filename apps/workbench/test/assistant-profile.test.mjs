@@ -11,7 +11,8 @@ test("配置变更有版本、操作者和权限差异；旧客户端保存时�
   const state = initial(), space = state.spaces[0];
   const settings = { space: space.id, name: "现场核查", role: "核验回执", engine: "codex", actorId: "admin-1" };
   const save = (overrides) => runCommand(state, "assistant.save", { ...settings, ...overrides });
-  const id = save({ memory: "核对签收主体", lessons: "按原稿核对", fieldActions: ["collect"] });
+  const id = save({ memory: "核对签收主体", lessons: "按原稿核对", fieldActions: ["collect"],
+    expectedRevision: 0, confirmFieldActions: ["collect"] });
   const a = space.assistants.find((a) => a.id === id);
   const original = makeTask(space, space.channels[0], a, "核查回执");
   assert.equal(original.profileRevision, 1);
@@ -32,25 +33,47 @@ test("配置变更有版本、操作者和权限差异；旧客户端保存时�
 test("收回权限后旧任务无法写入；新授权只对之后派发的任务生效", () => {
   const state = initial(), space = state.spaces[0], a = space.assistants[0];
   const cmd = (op, p) => runCommand(state, op, { space: space.id, ...p });
-  const save = (fieldActions) => cmd("assistant.save", { id: a.id, name: a.name, role: a.role, engine: a.engine, fieldActions });
+  const save = (fieldActions, confirmFieldActions) => cmd("assistant.save", { id: a.id, name: a.name, role: a.role,
+    engine: a.engine, fieldActions, confirmFieldActions, expectedRevision: a.profileRevision || 0 });
   const loopId = cmd("loop.create", { title: "签收缺失" }), loop = space.loops.find((l) => l.id === loopId);
   const sourceDocId = cmd("doc.save", { title: "登记表", body: "L1 原始资料" });
   const assign = () => Object.assign(makeTask(space, space.channels[0], a, "取证"), { fde: { loopId } });
   const response = { collect: [{ kind: "interview", title: "补资料", prompt: "核实回执", why: "核对" }],
     graphProposals: [{ kind: "term", title: "回执", evidenceRefs: [{ sourceDocId, location: "L1" }] }] };
+  save(["collect", "propose"], ["collect", "propose"]);
   const running = assign();
   save([]);
   assert.match(applyFdeResponse(space, running, response).join(" "), /没有.*权限/);
   assert.equal(loop.collectionCards.length, 0);
   assert.equal(space.pendingProposals.length, 0);
   const restricted = assign();
-  save(["propose"]);
+  save(["propose"], ["propose"]);
   applyFdeResponse(space, restricted, response);
   assert.equal(space.pendingProposals.length, 0);
   applyFdeResponse(space, assign(), response);
   assert.equal(loop.collectionCards.length, 0);
   assert.equal(space.pendingProposals.length, 1);
   assert.equal(space.enterpriseGraph.nodes.length, 0);
+});
+
+test("new assistants start with no field actions, and model reset preserves empty, single and legacy grants", () => {
+  const state = initial(), space = state.spaces[0];
+  assert.ok(space.assistants.every(row => row.fieldActions.length === 0));
+  const setup = { space: space.id, name: "课题助手", role: "整理课堂记录", engine: "claude" };
+  const save = overrides => runCommand(state, "assistant.save", { ...setup, ...overrides });
+  const id = save({}), profile = space.assistants.find(row => row.id === id);
+  assert.deepEqual(profile.fieldActions, []);
+  assert.throws(() => save({ id, fieldActions: ["collect"] }), /确认授权/);
+  assert.throws(() => save({ id, expectedRevision: 1, fieldActions: ["collect"], confirmFieldActions: ["propose"] }), /确认授权/);
+  assert.equal(profile.profileRevision, 1);
+  save({ id, modelSelection: null });
+  assert.deepEqual(profile.fieldActions, []);
+  save({ id, expectedRevision: profile.profileRevision, fieldActions: ["collect"], confirmFieldActions: ["collect"] });
+  save({ id, modelSelection: null });
+  assert.deepEqual(profile.fieldActions, ["collect"]);
+  delete profile.fieldActions;
+  save({ id, modelSelection: null });
+  assert.deepEqual(profile.fieldActions, ["collect", "propose"]);
 });
 
 test("助手动态的数据源按查看者过滤私信会话", () => {

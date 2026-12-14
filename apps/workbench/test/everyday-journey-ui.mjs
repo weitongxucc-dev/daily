@@ -130,7 +130,8 @@ try {
   checkpoint(stage, { roles: roles.length, sessions: added.tasks.length });
 
   stage = "自定义助手和原私信在宿主重启后保留";
-  const custom = await h.command("assistant.save", { name: "读书会秘书", role: "收集书单", engine: "codex", fieldActions: ["collect"] });
+  const custom = await h.command("assistant.save", { name: "读书会秘书", role: "收集书单", engine: "codex",
+    fieldActions: ["collect"], expectedRevision: 0, confirmFieldActions: ["collect"] });
   const before = await h.snapshot();
   await app.close();
   app = null;
