@@ -1,3 +1,5 @@
+import { identityMark, modelIdentity, providerIdentity, sourceIdentity } from "./model-identity.js";
+
 export function providerSettings({ state, space, section, esc, btn, field, select, load }) {
   const available = () => state().localClient && state().actorRole === "owner" && window.dailyDesktopKeys?.providerSettings;
   const call = async (action, values = {}) => {
@@ -9,6 +11,9 @@ export function providerSettings({ state, space, section, esc, btn, field, selec
   const action = (label, operation, id) => btn(label, "ops.providers-" + operation, id);
   const problem = '<p data-form-error role="alert"></p>';
   const tokenCount = value => value === null || value === undefined ? "未知" : String(value);
+  const providerSource = p => sourceIdentity({ providerAccess: p.access, sources: ["provider"] });
+  const identity = (p, label, logo = providerIdentity(p).mark) => '<span class="model-provider-identity">' +
+    identityMark(logo, "manage") + '<b>' + esc(label) + '</b></span>';
   function receipt(label, check, details = "") {
     const result = !check ? "未测试" : check.code === "ok" ? "通过" : check.message;
     return '<p><b>' + label + '</b> · ' + esc(result) + esc(check?.code === "ok" ? details : "") + "</p>";
@@ -16,14 +21,14 @@ export function providerSettings({ state, space, section, esc, btn, field, selec
   async function open(active) {
     const rows = await call("list");
     if (!active) return section("模型供应商", action("新增供应商", "new") +
-      (rows.map(p => '<div class="op-line"><span><b>' + esc(p.name) + "</b><small>" +
-        (p.enabled ? "已启用" : "已停用") + " · " + p.models.length + " 个模型</small></span>" +
+      (rows.map(p => '<div class="op-line"><span>' + identity(p, p.name) + "<small>" +
+        esc([p.enabled ? "已启用" : "已停用", providerIdentity(p).host, providerSource(p).scope, p.models.length + " 个模型"].join(" · ")) + "</small></span>" +
         action("管理", "detail", p.id) + "</div>").join("") || "<p>尚未配置供应商</p>"));
     const p = rows.find(row => row.id === active);
     if (!p) return open();
     const checks = p.checks || {};
     const probe = checks.probe;
-    section(p.name, '<div class="op-summary"><b>' + esc(p.endpoint) + '</b><small>OpenAI 兼容聊天 · ' +
+    section(p.name, '<div class="op-summary">' + identity(p, p.endpoint) + '<small>OpenAI 兼容聊天 · ' +
       (p.enabled ? "已启用" : "已停用") + ' · ' + (p.access === "owner" ? "仅本机所有者" : "空间可写成员") +
       ' · <span data-provider-key>' + (p.hasCredential ? "凭据已保存" : "未录入凭据") + '</span></small></div>' +
       '<div class="actions">' + action("编辑配置", "edit", p.id) + action(p.hasCredential ? "更换凭据" : "录入凭据", "credential", p.id) +
@@ -34,8 +39,9 @@ export function providerSettings({ state, space, section, esc, btn, field, selec
         " · 输入 " + tokenCount(probe.input) + " / 输出 " + tokenCount(probe.output) : "") + "</span></div>" +
       '<div class="actions">' + action("测试连接", "connect", p.id) + action("发现模型", "enumerate", p.id) +
       action("手填模型", "model", p.id) + (p.models.length ? action("实测模型", "probe", p.id) : "") + "</div>" +
-      (p.models.length ? '<ul aria-label="已配置模型">' + p.models.map(m => "<li>" + esc(m.name) +
-        (m.name !== m.id ? " · " + esc(m.id) : "") + "</li>").join("") + "</ul>" : "") + problem +
+      (p.models.length ? '<ul aria-label="已配置模型">' + p.models.map(m => "<li>" + identity(p, m.name, modelIdentity({ ...p, modelId: m.id }).mark) +
+        '<small>' + esc([m.name !== m.id && m.id, p.name, providerSource(p).scope, providerSource(p).payer].filter(Boolean).join(" · ")) +
+        "</small></li>").join("") + "</ul>" : "") + problem +
       btn("返回供应商列表", "ops.providers"));
   }
   async function act(name, id) {

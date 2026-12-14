@@ -427,6 +427,7 @@ async function load({ allowDelivery = true } = {}) {
   publishTraceSpace(S());
 }
 async function cmd(op, p = {}) {
+  const modelUse = nextModelUse(op, p);
   const requestId = crypto.randomUUID();
   const body = JSON.stringify({ op, params: { space: sid, ...p }, requestId });
   const send = () =>
@@ -446,7 +447,13 @@ async function cmd(op, p = {}) {
     if (result.license) licenseUI.update(result.license);
     throw new Error(result.error);
   }
+  if (modelUse && !modelUse.groupPost) modelUse.accept(modelUse.ids);
   await load();
+  if (modelUse?.groupPost) {
+    const origin = state.spaces.find(space => space.id === modelUse.space)?.channels.find(channel => channel.id === p.channel)
+      ?.messages.find(message => message.id === result.id);
+    modelUse.accept(Object.keys(origin?.modelSelections || {}));
+  }
   return result.id;
 }
 function modal(title, body, submit, label = "保存") {
@@ -711,6 +718,17 @@ function modelContext(r, reply = "", session) {
     label: session ? "仅当前工作会话 · 下一轮" : root ? "仅当前话题" : "仅当前对话",
     bots: ids.map(assistant).filter(Boolean),
   };
+}
+function nextModelUse(op, p) {
+  if (!["message.post", "session.enqueue", "team.confirm"].includes(op) || !(p.modelSelection || p.modelSelections) ||
+      (p.space && p.space !== sid)) return;
+  const session = op === "session.enqueue" ? findTask(p.id) : undefined;
+  const channel = S().channels.find(row => row.id === (session?.channel || p.channel));
+  const context = modelContext(channel, op === "team.confirm" ? p.id : p.reply, session);
+  if (!context?.bots.length) return;
+  const selections = p.modelSelections || { [context.bots[0].id]: p.modelSelection };
+  return { accept: chatModels.capture(context, selections), ids: Object.keys(selections), space: S().id,
+    groupPost: op === "message.post" && !channel.assistantId };
 }
 function chatModelReceipt(selections) {
   return modelReceipt(modelCatalog(), selections, assistant).map(label =>
@@ -3150,7 +3168,7 @@ async function act(name, id) {
       const originalPermissions = a ? allowedFieldActions(a) : [];
       const profileSpace = S().id, profileActor = messageReader(), profileRole = state.actorRole;
       let selectedDefault = a?.modelSelection || null, defaultChanged = false, resetLegacyModel = false;
-      const defaultBot = { id: a?.id || "new", name: a?.name || "新助手", engine: a?.engine || "codex" };
+      const defaultBot = { ...a, ...look, id: a?.id || "new", name: a?.name || "新助手", engine: a?.engine || "codex" };
       const legacyFields = (engine, value) => engine === "local" || modelCatalog().length ? "" : modelFields(engine, value);
       const bindDefaultModel = () => chatModels.mount($("#assistantDefaultModel"), {
         scope: modelPickerScope(messageReader(), S().id, "assistant", defaultBot.id),

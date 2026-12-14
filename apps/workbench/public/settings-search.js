@@ -43,7 +43,7 @@ export function settingFields(state, space, hasIsland, hasProviders) {
     add("空间名称与说明", "空间", "空间说明", "描述 简介 description", "ops.profile", '[name="description"]');
     for (const assistant of space.assistants.filter(a => a.engine !== "local")) {
       add("助手设置", "空间", assistant.name + " · 模型名称", "默认模型 模型设置 model " + assistant.engine,
-        "agent", '[name="model"]', assistant.id);
+        "agent", '[name="model"], #assistantDefaultModel .model-picker-model', assistant.id);
     }
   }
   add(usage, "空间", "用量摘要", "token 用量统计 费用 成本", "usage.open", "[data-usage-summary]");

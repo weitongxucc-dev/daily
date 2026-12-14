@@ -763,6 +763,10 @@ function tick() {
 const assets = new Map([
   ["/", ["index.html", "text/html"]],
   ["/daily.svg", ["daily.svg", "image/svg+xml"]],
+  ["/model-icons/LICENSE-LobeHub.txt", ["model-icons/LICENSE-LobeHub.txt", "text/plain"]],
+  ...["anthropic", "claude", "claudecode", "codex", "deepseek", "gemini", "geminicli", "google", "kimi",
+    "openai", "openrouter", "opencode", "qwen"].map(name => ["/model-icons/" + name + ".svg",
+    ["model-icons/" + name + ".svg", "image/svg+xml"]]),
   ["/island.html", ["island.html", "text/html"]],
   ...[
     "island.js",
@@ -789,6 +793,7 @@ const assets = new Map([
     "conversation.css",
     "chat-model-picker.css",
     "chat-model-picker.js",
+    "model-identity.js",
     "first-routine.js",
     "pending-actions.js",
     "space-switcher.css",

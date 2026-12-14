@@ -72,6 +72,11 @@ export function projectModelCatalog(rows) {
     providerId: row.providerId, providerName: row.providerName, engine: row.engine,
     modelId: row.modelId, displayName: row.displayName, efforts: labels(row.efforts),
     sources: labels(row.sources), available: row.available === true,
+    ...(typeof row.providerHost === "string" && /^[a-z\d.[\]:-]{1,255}$/i.test(row.providerHost) && {
+      providerHost: row.providerHost, providerHttps: row.providerHttps === true,
+    }),
+    ...(["owner", "members"].includes(row.providerAccess) && { providerAccess: row.providerAccess }),
+    ...(["selectable", "fixed"].includes(row.effortCapability) && { effortCapability: row.effortCapability }),
     ...(validId(row.unavailableReason) && { unavailableReason: row.unavailableReason }),
   }));
 }
