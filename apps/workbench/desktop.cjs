@@ -182,6 +182,7 @@ function createTurnIsland(main) {
   bind("island:open", (route) => {
     if (!validId(route?.space) || !validId(route?.id) ||
       !["session", "loop", "approval"].includes(route.view) ||
+      (route.action !== undefined && (typeof route.action !== "string" || route.action.length > 1024)) ||
       (route.item !== undefined && !validId(route.item))) return;
     collapse();
     if (main.isMinimized()) main.restore();

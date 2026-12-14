@@ -1,6 +1,7 @@
 import { suggestDivision } from "./team-suggestion.js";
 import { teamTraceSummary, traceKey } from "./chat-trace.js";
 import { portrait } from "./bot-portrait.js";
+import { modelDisplay } from "./chat-model-picker.js";
 // The proposal is deterministic and local. No provider receives a prompt until confirmation.
 export function canPlanTeam(room, entry, actor) {
   return Boolean(
@@ -44,7 +45,7 @@ const labels = {
 };
 export const teamStatus = status => labels[status] || status;
 export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd, toast, locationLabel, trace, stream,
-  question, chatModels, modelContext, chatModelReceipt }) {
+  question, chatModels, modelContext, chatModelReceipt, modelCatalog = () => [] }) {
   const bot = (id) => getSpace().assistants.find((a) => a.id === id);
   const file = (id) => getSpace().docs.find((d) => d.id === id);
   function sourceLinks(room, m) {
@@ -160,16 +161,20 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
     const lead = bot(team.lead);
     const people = team.assistants.map(bot).filter(Boolean);
     const baseContext = modelContext?.(room, entry.id), choices = new Map();
+    let updatePlan = () => {}, submitting = false;
     const context = baseContext && {
       ...baseContext, label: "仅本次分工",
       get: person => choices.has(person.id) ? choices.get(person.id) ?? person.modelSelection :
         chatModels.selection(baseContext, person),
-      set: (person, ref) => choices.set(person.id, ref),
+      set: (person, ref) => {
+        choices.set(person.id, ref);
+        updatePlan();
+      },
     };
     if (people.length < 2 || !lead) return toast("请先在群里添加两位助手并指定总控");
     const files = (entry.docs || [])
       .map(file)
-      .filter((d) => d && (!d.privateOwner || d.privateOwner === room.privateOwner));
+      .filter((d) => d && !d.deletedAt && (!d.privateOwner || d.privateOwner === room.privateOwner));
     const proposal = suggestDivision(entry.body, people, lead.id, files.length > 0);
     const preferred = proposal.find(r=>r.primary).id;
     const options = people
@@ -194,7 +199,7 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
           '><label for="team-join-'+i+'">'+portrait(a)+esc(a.name)+(a.engine==="local"?"<small>本地归档</small>":"")+'</label></legend>'+
           "<div" +
           (selected ? "" : " hidden") +
-          '><span id="teamModel-' + i + '"></span><label>分工要求<textarea name="instruction" maxlength="1000" rows="2">' +
+          '><small data-team-role></small><span id="teamModel-' + i + '"></span><label>分工要求<textarea name="instruction" maxlength="1000" rows="2">' +
           esc(instruction) +
           "</textarea></label>" +
           '<details><summary>执行顺序</summary><label>先等谁交稿<select name="after"><option value="">并行开工</option>' +
@@ -227,12 +232,15 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
       .join("");
     modal(
       "分工协作",
-      '<div class="team-plan"><p class="handoff-preview">' +
+      '<div class="team-plan"><section class="team-brief" aria-label="开始前核对">' +
+        '<p class="team-estimate" role="status"></p>' +
+        '<p>回到「' + esc(room.name) + '」的' + (onSent ? '这条新消息' : '原话题') +
+        ' · 群成员可见需求和稿件</p><ul data-team-scope></ul>' +
+        '<small>调用上限含重试与汇总。供应商费用按实际用量结算。</small></section>' +
+        '<label>交稿人<select name="primary">'+options+'</select></label>' +
+        '<details class="team-request"><summary>查看原要求</summary><p class="handoff-preview">' +
         esc(entry.body) +
-        "</p>" +
-        '<label>交稿人<select name="primary">'+options+'</select></label><div class="team-people">'+members+'</div>'+
-        '<p class="team-estimate" role="status"></p>'+
-        '<p class="team-missing" role="status" hidden></p>' +
+        "</p></details>" + '<div class="team-people">'+members+'</div>'+
         (files.length
           ? '<p>群成员可见需求、附件和交稿。每位助手只读取为它勾选的附件及指定的前序稿。汇总可能包含原文。</p>'
           : '<p>确认后，群成员都能看到需求和交稿。</p>') +
@@ -243,9 +251,10 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
         '<label>调用预算（含重试和汇总）<input type="number" name="budget" min="2" max="100" required value="3"></label>' +
         '<label>停止条件<select name="stop"><option value="pause">首次失败暂停后续</option><option value="continue">独立步骤继续</option></select></label></div>' +
         "<small>每个步骤占一次，预算用完即停。已启动的步骤可完成。本地归档只整理材料，不做模型判断。</small></details>" +
-        '<p role="alert" data-form-error></p></div>',
+        '</div>',
       async (f) => {
         if (s.id !== getSpace().id) throw Error("空间已切换，请重新确认");
+        if (submitting) return;
         const steps = rows
           .filter((row) => row.querySelector("[name=join]").checked)
           .map((row) => {
@@ -263,7 +272,7 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
             };
           });
         const summary = bot(f.get("summaryAssistant"));
-        await cmd("team.confirm", {
+        const plan = {
           channel: room.id,
           ...(onSent ? { draft: entry.body, docs: entry.docs } : { id: entry.id }),
           expectedRevision: entry.editRevision || 0,
@@ -275,13 +284,22 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
           budget: Number(f.get("budget")),
           stop: f.get("stop"),
           ...chatModels?.payload(context, [...steps.map(step => bot(step.assistant)), ...(summary ? [summary] : [])], true),
-        });
-        onSent?.();
+        };
+        submitting = true;
+        try {
+          await cmd("team.confirm", plan);
+          onSent?.();
+        } finally {
+          submitting = false;
+          queueMicrotask(updatePlan);
+        }
       },
       onSent ? "发送并开始协作" : "确认分工",
     );
     const rows = [...document.querySelectorAll("#modalForm [data-participant]")];
     const form=document.getElementById("modalForm");
+    form.querySelector("footer").insertAdjacentHTML("beforebegin",
+      '<div class="team-feedback"><p class="team-missing" role="status" hidden></p><p role="alert" data-form-error></p></div>');
     if (context) {
       rows.forEach((row, index) => {
         const assistant = bot(row.dataset.participant);
@@ -298,6 +316,14 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
       if (summary && context)
         chatModels.mount(slot, { ...context, bots: [summary], title: "汇总模型 · " + summary.name });
     };
+    function cost(person) {
+      if (person.engine === "local") return { label: "本地归档 · 无模型费用" };
+      const selection = context && context.get(person);
+      if (!selection) return { label: (person.model || "引擎默认") + " · 本机引擎账户" };
+      const { row, invalid } = modelDisplay(modelCatalog(), selection);
+      return { label: (row?.displayName || selection.modelId) + " · " + (row?.providerName || selection.providerId) +
+        "（供应商计费）", invalid };
+    }
     function refresh(){
       const selected=rows.filter(row=>row.querySelector("[name=join]").checked);
       const chosen=new Set(selected.map(row=>row.dataset.participant));
@@ -306,18 +332,14 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
         for(const option of select.options) option.disabled=!!option.value && !chosen.has(option.value);
         if(!chosen.has(select.value)) select.value=select===primary ? selected[0]?.dataset.participant || "" : "";
       }
-      let grants=0, edges=0;
       for(const row of rows){
         const active=chosen.has(row.dataset.participant);
         row.querySelector(":scope > div").hidden=!active;
         row.querySelector("textarea").required=active;
-        if(!active) continue;
-        if(row.querySelector("select").value) edges++;
-        grants+=row.querySelectorAll("[name=grant]:checked").length;
+        row.querySelector("[data-team-role]").textContent = row.dataset.participant === primary.value ? "交稿人" : "复核";
       }
       const minimum=chosen.size+Number(Boolean(summaryChoice.value));
       form.elements.budget.min=String(Math.max(2,minimum));
-      if (!form.elements.budget.validity.valid) form.querySelector(".team-advanced").open = true;
       for (const row of rows) {
         const select = row.querySelector("select");
         row.querySelector("summary").textContent = select.value
@@ -327,19 +349,41 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
         (bot(primary.value)?.name || "助手")+"交稿 · "+
         selected.filter(row => row.dataset.participant !== primary.value).map(row => bot(row.dataset.participant)?.name).join("、")+"独立复核"+
         (summaryChoice.value ? " · "+bot(summaryChoice.value).name+"另行汇总" : "")+
-        " · "+(edges?edges+" 项前后依赖":"并行开工")+" · 至少 "+minimum+" 次调用 · 上限 "+form.elements.budget.value+
-        (files.length && !grants ? " · 尚未授权任何附件" : "");
+        " · 计划 "+minimum+" 步 · 调用上限 "+(form.elements.budget.value || "未填");
+      const charges = [];
+      const scope = selected.map(row => {
+        const person = bot(row.dataset.participant);
+        const model = cost(person);
+        charges.push(model);
+        const after = bot(row.querySelector("[name=after]").value);
+        const allowed = [...row.querySelectorAll("[name=grant]:checked")].map(control => {
+          const item = files.find(d => d.id === control.value);
+          return item.title + " · v" + grantRevision(item);
+        });
+        return '<li><b>' + esc(person.name) + '</b> · ' + esc(after ? "等 " + after.name + " 交稿后开始" : "并行开始") +
+          '<br>材料 · ' + esc(allowed.join("、") || "无附加授权") + '<br>模型与费用 · ' + esc(model.label) + '</li>';
+      });
+      const summarizer = bot(summaryChoice.value);
+      if (summarizer) {
+        const model = cost(summarizer);
+        charges.push(model);
+        scope.push('<li><b>' + esc(summarizer.name) + ' · 汇总</b> · 收齐前序贡献后开始<br>模型与费用 · ' + esc(model.label) + '</li>');
+      }
+      form.querySelector("[data-team-scope]").innerHTML = scope.join("");
       const missing = selected.filter(row => bot(row.dataset.participant)?.engine === "local" &&
         !row.querySelector("[name=after]").value && !row.querySelector("[name=grant]:checked"));
       const note = form.querySelector(".team-missing");
-      note.hidden = !missing.length;
-      note.textContent = missing.map(row => bot(row.dataset.participant).name).join("、") +
+      const coverageError = missing.length ? missing.map(row => bot(row.dataset.participant).name).join("、") +
         "只能归档材料。" + (files.length ? "请勾选要交给它的附件。" : "请先附上材料，或改选能直接写作的助手。") +
-        "也可以在「执行顺序」里选择等其他助手交稿。";
-      form.querySelector("footer .primary").disabled=chosen.size<2 || !!missing.length;
+        "也可以在「执行顺序」里选择等其他助手交稿。" : "";
+      const budgetError = form.elements.budget.validity.valid ? "" : "调用上限须为 " + Math.max(2, minimum) + "–100 的整数。";
+      note.textContent = [coverageError, budgetError, charges.find(model => model.invalid)?.invalid].filter(Boolean).join(" ");
+      note.hidden = !note.textContent;
+      form.querySelector("footer .primary").disabled = submitting || chosen.size < 2 || !primary.value || !!note.textContent;
     }
     form.addEventListener("change",refresh);
     form.elements.budget.addEventListener("input",refresh);
+    updatePlan = refresh;
     refresh();
   }
   async function act(op, key, room) {

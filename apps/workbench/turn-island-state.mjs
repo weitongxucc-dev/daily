@@ -1,12 +1,14 @@
+import { pendingActions } from "./public/pending-actions.js";
+
 export const quickReplyLimit = 280;
 const recentFor = 15 * 60_000;
 const stalledAfter = 4 * 60_000;
-const attention = { approval: "待审批", question: "等你回复", collect: "待补采集卡" };
+const attention = { approval: "待审批", question: "等你回复", handoff: "待本人操作", receipt: "待核对回执", collect: "待补采集卡" };
 const relations = {
   upstream_of: "是上游", downstream_of: "是下游", operated_by: "由其操作",
   governed_by: "受其约束", uses_system: "使用系统", measured_by: "按其考核", blocks: "阻塞",
 };
-const order = ["approval", "question", "collect", "failed", "done", "running"];
+const order = ["approval", "question", "handoff", "receipt", "collect", "failed", "done", "running"];
 const time = (value) => Date.parse(value) || 0;
 const line = (value = "") => value.trim().replace(/\s+/g, " ").slice(0, 240);
 
@@ -28,17 +30,19 @@ export function turnIslandState(spaces, { now = Date.now(), actorId = "owner" } 
   const entries = [];
   const destinations = [];
   const runningBots = new Set();
-  const visible = (row) => !row.privateOwner || row.privateOwner === actorId;
   for (const space of spaces) {
     const { id: spaceId, name } = space;
+    const teams = new Set((space.channels || []).filter(room => room.team?.members.includes(actorId)).map(room => "team:" + room.id));
+    const visible = (row) => !row.privateOwner || row.privateOwner === actorId || teams.has(row.privateOwner);
     const tasks = new Map(space.tasks.filter(visible).map((task) => [task.id, task]));
     const bots = new Map(space.assistants.map((bot) => [bot.id, bot.name]));
     const versions = new Set([...tasks.values()].map((task) => task.versions?.at(-1)).filter(Boolean));
     const docs = new Map(space.docs.filter((doc) => versions.has(doc.id) && visible(doc)).map((doc) => [doc.id, doc]));
     const botName = (task) => bots.get(task?.assistant) || "工作台";
-    function add(id, kind, task, title, summary, targetRoute, at, options = [], canQuickReply = false) {
+    function add(id, kind, task, title, summary, targetRoute, at, options = [], canQuickReply = false, key) {
       entries.push({ id, kind, botName: botName(task), title: line(title),
-        summary: line(summary), canQuickReply, options, targetRoute: { space: spaceId, ...targetRoute }, at });
+        summary: line(summary), canQuickReply, options, targetRoute: { space: spaceId, ...targetRoute }, at,
+        ...(key && { key }) });
     }
     destinations.push({ space: spaceId, label: name + " / 资料库" });
     for (const loop of space.loops || []) {
@@ -53,16 +57,25 @@ export function turnIslandState(spaces, { now = Date.now(), actorId = "owner" } 
       }
     }
     const nodes = new Map((space.enterpriseGraph?.nodes || []).map((node) => [node.id, node.title]));
-    for (const proposal of space.pendingProposals || []) {
-      const source = tasks.get(proposal.sourceRunId);
-      if (proposal.sourceRunId && !source && space.tasks.some((task) => task.id === proposal.sourceRunId)) continue;
+    const pending = pendingActions({ ...space, tasks: [...tasks.values()] }, { id: actorId });
+    for (const action of pending) {
+      const source = tasks.get(action.task);
+      if (action.kind !== "approval") {
+        const q = action.kind === "question" ? source.question : null;
+        add(action.item, action.kind, source, action.title, action.detail,
+          { view: "session", id: source.id, item: action.item, ...(action.origin || action.kind === "receipt" ? { action: action.key } : {}) },
+          time(action.at), q?.options || [], questionQuickReply(q), action.key);
+        continue;
+      }
+      const proposal = space.pendingProposals.find(row => row.id === action.item);
       const relation = proposal.entity === "edge";
       const title = relation
         ? [nodes.get(proposal.from), relations[proposal.kind], nodes.get(proposal.to)].join(" · ")
         : proposal.title;
       const summary = proposal.description || proposal.detail?.definition || "允许后合入共享企业图谱";
-      add(proposal.id, "approval", source, title, summary, { view: "approval", id: proposal.id },
-        time(proposal.createdAt), ["允许", "拒绝"], true);
+      add(proposal.id, "approval", source, title, summary,
+        { view: "approval", id: proposal.id, ...(action.origin && { action: action.key }) },
+        time(proposal.createdAt), ["允许", "拒绝"], true, action.key);
     }
     for (const task of tasks.values()) {
       const route = { view: "session", id: task.id };
@@ -71,10 +84,7 @@ export function turnIslandState(spaces, { now = Date.now(), actorId = "owner" } 
       const autoPaused = task.status === "paused" && (task.stallReason ||
         /^(上次宿主在执行中退出|授权失效，已暂停执行)/.test(last || ""));
       const stalled = task.status === "running" && at > 0 && now - at >= stalledAfter;
-      if (task.status === "waiting" && task.question) {
-        const q = task.question;
-        add(q.id, "question", task, task.title, q.text, { ...route, item: q.id }, at, q.options || [], questionQuickReply(q));
-      } else if (task.status === "failed" || stalled || autoPaused || task.status === "stalled") {
+      if (task.status === "failed" || stalled || autoPaused || task.status === "stalled") {
         add(task.id, "failed", task, task.title,
           stalled ? "已 4 分钟没有新进度" : last || "等待恢复", route, at);
       } else if (["running", "queued"].includes(task.status)) {

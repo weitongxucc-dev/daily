@@ -10,6 +10,7 @@ const dropZone = document.getElementById("drop-zone");
 const feedback = document.getElementById("feedback");
 const statusNames = {
   approval: "待审批 · 企业图谱", question: "等你回复", collect: "待补采集卡",
+  handoff: "待本人操作", receipt: "待核对回执",
   running: "推进中", done: "刚完成", failed: "执行异常",
 };
 let latest, itemSignature, destinationSignature, inFlight, polling, pointerPressed = false;
@@ -67,7 +68,7 @@ async function reply(item, response, controls) {
       response,
       requestId: crypto.randomUUID(),
     }, true);
-    handled.add(item.id);
+    handled.add(item.key || item.id);
     if (controls.contains(document.activeElement)) document.activeElement.blur();
     tell(item.kind === "approval" ? "已处理审批" : "已答复，Bot 将继续");
     renderPanel();
@@ -82,6 +83,7 @@ async function reply(item, response, controls) {
 function makeItem(item) {
   const row = node("article", "", "item");
   row.dataset.kind = item.kind;
+  row.dataset.key = item.key || item.id;
   const meta = node("div", "", "item-meta");
   meta.append(node("span", item.botName), node("span", statusNames[item.kind]));
   row.append(meta, node("h2", item.title), node("p", item.summary, "summary"));
@@ -109,17 +111,26 @@ function makeItem(item) {
     });
     row.append(form);
   }
-  const label = item.kind === "question" && !item.canQuickReply ? "去窗口回答" : "进窗口查看";
+  const label = item.targetRoute.action ? "回原话题" :
+    item.kind === "question" && !item.canQuickReply ? "去窗口回答" : "进窗口查看";
   row.append(button(label, () => bridge?.open(item.targetRoute), "link"));
   return row;
 }
 function renderPanel() {
-  if (panel.hidden || !latest || document.activeElement.matches("input, select")) return;
-  const visible = latest.items.filter((item) => !handled.has(item.id));
+  if (panel.hidden || !latest) return;
+  const visible = latest.items.filter((item) => !handled.has(item.key || item.id));
   const nextItems = JSON.stringify(visible);
   if (itemSignature !== nextItems) {
-    itemSignature = nextItems;
-    items.replaceChildren(...(visible.length ? visible.map(makeItem) : [node("p", "暂无待处理或运行中的任务", "empty")]));
+    const focused = document.activeElement.closest(".item");
+    const stable = focused && visible.some(item => (item.key || item.id) === focused.dataset.key);
+    if (!stable) {
+      itemSignature = nextItems;
+      items.replaceChildren(...(visible.length ? visible.map(makeItem) : [node("p", "暂无待处理或运行中的任务", "empty")]));
+    } else {
+      const allowed = new Set(visible.map(item => item.key || item.id));
+      for (const item of items.querySelectorAll(".item"))
+        if (!allowed.has(item.dataset.key)) item.remove();
+    }
   }
   const nextDestinations = JSON.stringify(latest.destinations);
   if (destinationSignature !== nextDestinations) {
@@ -149,7 +160,7 @@ function refresh() {
       if (!response.ok) throw Error();
       latest = await response.json();
       for (const id of handled)
-        if (!latest.items.some((item) => item.id === id)) handled.delete(id);
+        if (!latest.items.some((item) => (item.key || item.id) === id)) handled.delete(id);
       capsule.dataset.state = latest.status;
       headline.textContent = latest.label;
       pending.hidden = !latest.pendingCount;
@@ -160,6 +171,9 @@ function refresh() {
       capsule.dataset.state = "offline";
       headline.textContent = "正在重新连接 Daily…";
       pending.hidden = true;
+      latest = undefined;
+      itemSignature = undefined;
+      items.replaceChildren();
     } finally {
       inFlight = null;
     }
