@@ -218,13 +218,14 @@ async function uxReview() {
   await select(composerPicker(), atlasA.providerName);
   await composerPicker().click();
   assert.equal(await popup().evaluate(element => element.classList.contains("model-picker-split")), true);
-  const rows = popup().locator("[data-model]");
-  assert.equal(await rows.filter({ hasText: "示例甲" }).locator('img[src$="deepseek.svg"]').count(), 1);
-  assert.equal(await rows.filter({ hasText: "示例乙" }).locator('img').count(), 0);
+  const chooserRows = popup().locator("[data-model]");
+  assert.equal(await chooserRows.filter({ hasText: "示例甲" }).locator('img[src$="deepseek.svg"]').count(), 1);
+  assert.equal(await chooserRows.filter({ hasText: "示例乙" }).locator('img').count(), 0);
+  assert.equal(await byName(popup(), "清除仅下一条").count(), 0);
   await popup().getByRole("button", { name: "收藏 · 示例甲 · Atlas", exact: true }).click();
   await popup().getByRole("button", { name: "收藏 · 示例乙 · Atlas", exact: true }).click();
   await popup().getByRole("button", { name: "收藏", exact: false }).filter({ hasText: "☆收藏" }).click();
-  assert.equal(await rows.count(), 2);
+  assert.equal(await chooserRows.count(), 2);
   await shot("A03-wide-favorites");
   await page.keyboard.press("Escape");
   assert.equal(await composerPicker().evaluate(node => document.activeElement === node), true);
@@ -335,12 +336,14 @@ async function uxReview() {
   await providerList.locator('img[src$="deepseek.svg"]').waitFor();
   await providerList.getByText(/离线供应商示例.*供应商计费/).waitFor();
   await shot("A07-provider-catalog");
-  await page.route("**/model-icons/deepseek.svg", route => route.fulfill({ status: 404, body: "测试：图标不可用" }));
   await configure({ rows });
+  await until(async () => { try { return (await snapshot())?.modelCatalog?.length; } catch { return 0; } }, count => count === 2);
   await page.reload();
   await room(privateWriter);
+  await page.route("**/model-icons/deepseek.svg?offline-fixture", route => route.fulfill({ status: 404, body: "测试：图标不可用" }));
+  await composerPicker().locator('img[src$="deepseek.svg"]').evaluate(element => { element.src += "?offline-fixture"; });
   await composerPicker().locator(".model-identity:not(.has-brand)").waitFor();
-  assert.match(await composerPicker().innerText(), /Atlas.*示例甲/);
+  assert.match(await composerPicker().innerText(), /Atlas.*示例甲/s);
   await shot("A08-icon-fallback");
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({ packaged: true, permissions: 3, rejectedPreserved: true, accepted: message.id,
