@@ -1,5 +1,33 @@
 // Sequence numbers are one based, matching the order in the append-only room history.
 export const reactionChoices = ["👍", "❤️", "🎉", "👀", "👏", "🙏", "✅", "🤔"];
+// Match display names literally. Email addresses and longer words are not recipients.
+const beforeMention = /[\s,，、;；:：!?！？。(@（]/u;
+const afterMention = /[\s,，、;；:：!?！？。)）@]/u;
+
+export function assistantMentions(text, assistants) {
+  const byName = new Map();
+  for (const assistant of assistants) {
+    const matches = byName.get(assistant.name) || [];
+    matches.push(assistant);
+    byName.set(assistant.name, matches);
+  }
+  const names = [...byName.keys()].sort((a, b) => b.length - a.length);
+  const spans = [];
+  for (let i = text.indexOf("@"); i !== -1; i = text.indexOf("@", i + 1)) {
+    if (i && !beforeMention.test(text[i - 1])) continue;
+    const name = names.find((n) => {
+      const end = i + 1 + n.length;
+      return text.startsWith(n, i + 1) && (end === text.length || afterMention.test(text[end]));
+    });
+    if (!name) continue;
+    const matches = byName.get(name);
+    if (matches.length !== 1) throw Error("有多个同名助手，请从派任务入口选择具体助手");
+    spans.push({ start: i, end: i + name.length + 1, assistant: matches[0] });
+    i += name.length;
+  }
+  return spans;
+}
+
 export function changeMessage(space, op, params) {
   const room = space.channels.find((c) => c.id === params.channel);
   const entry = room?.messages.find((m) => m.id === params.id);

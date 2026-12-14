@@ -40,6 +40,7 @@ import {
   inboxEntries,
   isOwn,
   channelHandoff,
+  assistantMentions,
   roomThreads,
   sharedContent,
 } from "./messages.js";
@@ -983,6 +984,7 @@ function chatView() {
         (v.unreadStart ? button("跳到未读", "jump", v.unreadStart, "textbtn") : "") +
         ib("inbox", "收件箱", "mail.page", "inbox") +
         (v.returnPending ? button("返回待我处理", "pending.back", v.returnPending, "textbtn") : "") +
+        (!v.returnPending && v.returnInbox ? button("返回收件箱", "mail.page", "inbox", "textbtn") : "") +
         ib("search", "搜索当前对话", "mail.search") +
         ib("docs", "对话资料", "mail.info", r.id + ":files") +
         ib("settings", "对话选项", "mail.room", r.id),
@@ -1057,7 +1059,8 @@ function chatView() {
       ? button("@ 助手", "mention.start", "", "textbtn") + button("投票", "poll.create", "", "textbtn")
       : "") +
     (r.team && !parent && state.actorRole !== "viewer"
-      ? '<small>Enter 发群消息 · @ 指名请助手答复</small>' + button("安排分工", "team.preview", "", "btn primary")
+      ? '<small data-group-send role="status">' + esc(groupSendHint(r, drafts.get(r.id) || "")) +
+        '</small>' + button("安排分工", "team.preview", "", "btn primary")
       : button(icon("tasks") + " 派任务", "assign", "", "textbtn") +
         '<small>Enter 发送 · Shift Enter 换行</small>') +
     '<button class="send" aria-label="发送">' +
@@ -1074,10 +1077,20 @@ function mailboxPage() {
   const title = inbox ? "收件箱" : topics ? "话题" : "收藏的消息";
   const pending = inbox ? state.spaces.flatMap(space => pendingFor(space).actions) : [];
   const actionList = inbox && v.inboxMode === "pending";
+  const participated = inbox && v.inboxMode === "participated";
   const items = [];
-  if (inbox)
-    items.push(...personalInbox().filter((i) => !v.onlyNew || i.unseen));
-  else
+  if (inbox && !actionList) {
+    const threadIndex = new Map();
+    items.push(...personalInbox().filter(i => {
+      if (v.onlyNew && !i.unseen) return false;
+      if (!participated) return true;
+      if (!threadIndex.has(i.room.id)) threadIndex.set(i.room.id, roomThreads(i.room));
+      const { rootOf, threads } = threadIndex.get(i.room.id);
+      return threads.get(rootOf.get(i.message.id))?.some(message => isOwn(message, reader) &&
+        !message.withdrawn && !message.deleted);
+    }));
+  }
+  else if (!inbox)
     for (const room of s.channels) {
       if (topics) {
         for (const rows of roomThreads(room).threads.values())
@@ -1118,7 +1131,7 @@ function mailboxPage() {
           "全部",
           "mail.inboxFilter",
           "all",
-          "chip " + (!v.onlyNew && !actionList ? "active" : ""),
+          "chip " + (!v.onlyNew && !actionList && !participated ? "active" : ""),
         ) +
         button(
           "未读",
@@ -1128,6 +1141,7 @@ function mailboxPage() {
         ) +
         button("待我处理" + (pending.length ? " · " + pending.length : ""), "mail.inboxFilter", "pending",
           "chip " + (actionList ? "active" : "")) +
+        button("我参与", "mail.inboxFilter", "participated", "chip " + (participated ? "active" : "")) +
         "</div>"
       : "") +
     '<div class="scrollarea listing">' +
@@ -2419,7 +2433,24 @@ function mentionToken(box) {
   const prefix = box.value.slice(0, box.selectionStart);
   return /(?:^|[\s,，、;；:：!?！？。(（])@([^\s@,，、;；:：!?！？。]*)$/u.exec(prefix);
 }
+function groupSendHint(room, text) {
+  const plain = "Enter 发群消息 · @ 指名请助手答复";
+  if (!room.team || !text.includes("@")) return plain;
+  try {
+    const recipients = [...new Set(assistantMentions(text, S().assistants).map(span => span.assistant))];
+    if (recipients.some(bot => !room.team.assistants.includes(bot.id))) return "只能点名群内助手";
+    if (recipients.length > 1) return "已点名多位助手 · 请点「安排分工」";
+    return recipients[0] ? "Enter 发到群里，并请「" + recipients[0].name + "」答复" : plain;
+  } catch (error) {
+    return error.message;
+  }
+}
 function suggestMentions(box) {
+  const hint = box.id === "draft" && document.querySelector("[data-group-send]");
+  if (hint) {
+    const text = groupSendHint(room(), box.value);
+    if (hint.textContent !== text) hint.textContent = text;
+  }
   const choices = document.getElementById(box.id + "Mentions");
   if (!choices) return;
   const token = mentionToken(box);
@@ -2529,7 +2560,7 @@ async function pendingAction(name, key, fromIsland = false) {
   if (row.kind === "receipt") {
     goTask(row.task);
     return modal("核对引导回执", "<p>引擎可能已接收此引导。先查看本轮过程核对，再决定撤回成草稿或确认下一轮重新发送。</p>" +
-      button("查看本轮过程", "trace.open", traceKey({ taskId: row.task })) + "<footer>" +
+      button("查看本轮过程", "trace.open", traceKey({ taskId: row.task, epoch: row.epoch })) + "<footer>" +
       button("撤回至输入框", "session-recall", row.item) +
       button("重新排队", "session-requeueSteer", row.item) + "</footer>");
   }
@@ -2910,14 +2941,17 @@ async function act(name, id) {
     case "session-recall": {
       const entry = (t.followups || []).find((entry) => entry.id === id);
       if (!entry) return;
+      const targetDrafts = workspaceViews.forCurrent();
+      const draftKey = study.draftKey(t.id);
+      const actor = messageReader(), role = state.actorRole, space = sid;
+      const form = $("#modalForm");
       await cmd("session.recall", { id: t.id, item: id });
-      if ($("#dialog").open) $("#dialog").close();
-      drafts.set(
-        study.draftKey(t.id),
-        [drafts.get(study.draftKey(t.id)), entry.text].filter(Boolean).join("\n"),
-      );
+      if (actor !== messageReader() || role !== state.actorRole) return;
+      targetDrafts.set(draftKey, [targetDrafts.get(draftKey), entry.text].filter(Boolean).join("\n"));
+      if (space !== sid) return;
+      if ($("#dialog").open && $("#modalForm") === form) $("#dialog").close();
       render();
-      $("#note")?.focus();
+      if (task()?.id === t.id) $("#note")?.focus();
       return;
     }
     case "session-jump":
@@ -3082,6 +3116,7 @@ async function act(name, id) {
     case "spaces":
       return spaceSwitcher.open($("#rail [data-act=spaces]"));
     case "space.inbox":
+      if (state.spaces.some(space => pendingFor(space).actions.length)) messageView().inboxMode = "pending";
       return act("mail.page", "inbox");
     case "space.version": {
       const res = await fetch("/api/health", { cache: "no-store" });
@@ -3608,6 +3643,8 @@ async function mailAction(name, id) {
       return;
     case "mail.page":
       view.page = id;
+      view.returnInbox = false;
+      view.returnPending = "";
       holdUnread = "";
       changeTab("chat");
       return;
@@ -3972,8 +4009,10 @@ async function mailAction(name, id) {
     case "mail.found": {
       const [rid, mid] = id.split(":");
       if (!forwardOriginAvailable(rid, mid)) return;
-      if (view.page === "inbox")
+      if (view.page === "inbox") {
         await cmd("mailbox.seen", { channel: rid, id: mid, only: true });
+        view.returnInbox = true;
+      }
       hide();
       goRoom(rid);
       const root = roomThreads(room()).rootOf.get(mid);
@@ -4001,6 +4040,7 @@ function renderThreadDock() {
   dock.innerHTML =
     '<div class="inspecthead"><b>消息话题</b>' +
     (messageView().returnPending ? button("返回待我处理", "pending.back", messageView().returnPending, "textbtn") : "") +
+    (!messageView().returnPending && messageView().returnInbox ? button("返回收件箱", "mail.page", "inbox", "textbtn") : "") +
     ib("close", "关闭话题", "mail.closeThread", key) +
     "</div>" +
     '<div class="threadpane" data-root="' + esc(key) + '"><small>' +

@@ -27,7 +27,7 @@ export function pendingActions(space, { id = "owner", role = "owner" } = {}) {
   function add(kind, item, task, source, title, detail, at, epoch = task?.epoch) {
     const key = JSON.stringify([space.id, source?.room.id || "", source?.root || "", task?.id || "", epoch ?? 0, kind, item]);
     if (actions.has(key)) return;
-    actions.set(key, { key, kind, item, label: labels[kind], task: task?.id, channel: source?.room.id,
+    actions.set(key, { key, kind, item, epoch, label: labels[kind], task: task?.id, channel: source?.room.id,
       origin: source?.entry.id, topic: source?.root, room: source?.room.name, assistant: bots.get(task?.assistant),
       space: space.id, spaceName: space.name, title, detail, at });
   }
@@ -41,11 +41,12 @@ export function pendingActions(space, { id = "owner", role = "owner" } = {}) {
         id !== "owner" && source?.entry.authorId !== id) continue;
     for (const followup of task.followups || [])
       if (followup.steerUncertain)
-        add("receipt", followup.id, task, source, task.title, "接收情况未知，请先核对处理过程。", followup.at, followup.steerEpoch);
+        add("receipt", followup.id, task, source, task.title, "接收情况未知，请先核对处理过程。", followup.at,
+          followup.receiptEpoch ?? (task.steerReceipt?.id === followup.id ? task.steerReceipt.epoch : task.epoch));
   }
   for (const proposal of space.pendingProposals || []) {
     const task = tasks.get(proposal.sourceRunId);
-    if (proposal.sourceRunId && !task || task?.revokedInputs?.length) continue;
+    if ((proposal.sourceRunId && !task) || task?.revokedInputs?.length) continue;
     const source = origin(task);
     if (source === null) continue;
     add("approval", proposal.id, task, source, proposal.title || "企业图谱提案",
