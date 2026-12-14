@@ -209,7 +209,7 @@ try {
         assert.ok(file.buffer.equals(Buffer.from(all)), "分页不能丢失、重复或损坏中文字符");
       }
       if (file.kind === "md") assert.equal(await content.locator("strong").innerText(), "首轮复盘");
-      preview = file.kind === "broken" ? "明确失败" : "正文";
+      preview = file.kind === "broken" ? "明确失败" : file.kind === "unknown" ? "仅下载" : "正文";
     }
     if (!baseline && mode) await dialog.locator("[data-reader-object]").getByText(mode, { exact: false }).first().waitFor();
     if (doc.blob) await download(app, link, join(h.folder, "saved-" + file.name), file.buffer);
