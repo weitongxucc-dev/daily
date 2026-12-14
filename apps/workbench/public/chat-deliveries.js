@@ -24,6 +24,16 @@ export function primaryDelivery(doc) {
   if (target && textDocument.test(target.path) && target.text?.trim()) return target;
 }
 
+export function deliveryVersions(target, versions, final) {
+  return versions.filter(row => row && !row.deletedAt).reverse().flatMap(row => {
+    const exact = (row.files || []).flatMap((file, index) => file.path === target.path ? [index] : []);
+    const indexes = target.fileIndex === -1 ? row.files?.length ? [] : [-1] : exact;
+    const fileIndex = indexes.length === 1 ? indexes[0] : undefined;
+    if (fileIndex === undefined) return [];
+    return [{ docId: row.id, fileIndex, label: "v" + row.version + (row.version === final ? " · 内部定稿" : "") }];
+  });
+}
+
 export function teamDelivery(run) {
   if (run?.status !== "completed") return;
   const summary = run.steps.find((step) => step.key === "summary");

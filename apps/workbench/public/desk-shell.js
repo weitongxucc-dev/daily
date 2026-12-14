@@ -384,7 +384,7 @@ export function createShell({
     const pick = choices.find((v) => v.id === selectedPreview.get(t.id)) || choices[0];
     const canObserve = state().actorRole !== "viewer" &&
       deliveryPage(S(), t.id, pick.docId, pick.version, pick.file.path)?.shared;
-    return '<section class="dock-browser"><label>交付网页<select aria-label="交付网页" id="deskPreviewFile">' +
+    return '<section class="dock-browser"><label>静态 HTML 交付稿<select aria-label="交付网页" id="deskPreviewFile">' +
       choices.map((v) => '<option value="' + esc(v.id) + '"' + (v.id === pick.id ? ' selected' : '') +
         '>第 ' + esc(v.version) + ' 稿 · ' + esc(v.file.path) + '</option>').join("") +
       '</select></label>' + button("在右栏打开 HTML", "reader.html", pick.id + ":" + pick.version) +

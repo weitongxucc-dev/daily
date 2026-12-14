@@ -1,4 +1,6 @@
 import { wordDocument, excelWorkbook } from "./office-export.js";
+import { documentPresentation, fileName } from "./document-target.js";
+import { primaryDocumentFile } from "./document-reader.js";
 
 const baseline = [
   { id: "default", name: "Default-Workspace" },
@@ -398,6 +400,12 @@ export function createFilesPages({
       );
     }
     const ds = libraryDocs();
+    const pathFor = (d, shown = displayed(d, v)) => primaryDocumentFile(d)?.path || d.filePath || shown.title;
+    const duplicates = new Map();
+    for (const d of ds) {
+      const name = fileName(pathFor(d)).toLowerCase();
+      duplicates.set(name, (duplicates.get(name) || 0) + 1);
+    }
     const count = '<p class="df-note" role="status">匹配 ' + ds.length + " 项资料</p>";
     return count + (ds.length
       ? '<div class="df-records ' +
@@ -408,8 +416,13 @@ export function createFilesPages({
               const date = new Date(d.updated || d.created);
               const shown = displayed(d, v);
               const rev = v.finalOnly ? d.libraryFinal.revision : version(d);
-              const status = d.libraryFinal?.revision === rev ? "定稿" : "草稿";
+              const status = d.libraryFinal?.revision === rev ? "内部定稿" : d.blob ? "" : "草稿";
               const source = S().tasks.find((t) => t.id === d.task);
+              const path = pathFor(d, shown), part = primaryDocumentFile(d), displayName = fileName(path);
+              const format = kind(shown) === "table" ? { type: "工作台表格", mode: writes() ? "可编辑" : "仅预览" } :
+                documentPresentation(path, { mime: d.blob?.mime, editable: writes(), body: !part && !d.blob });
+              const excerpt = !d.blob && format.type === "Markdown" ?
+                (part?.text || shown.body || "").replace(/^#+[^\n]*(?:\n|$)/, "").replace(/\s+/g, " ").trim().slice(0, 100) : "";
               return (
                 '<article class="df-record">' +
                 b(
@@ -419,17 +432,13 @@ export function createFilesPages({
                   '<span class="df-fileicon">' +
                     I(kind(shown) === "table" ? "grid" : d.blob ? "clip" : "docs") +
                     '</span><span class="df-summary"><strong>' +
-                    E(shown.title) +
+                    E(displayName) +
                     "</strong><small>" +
-                    (d.blob ? "" : status + " v" + rev + " · ") +
-                    (source ? E(source.title) + " · " : "") +
-                    E(
-                      (shown.body || "")
-                        .replace(sheetMark, "")
-                        .replace(/\s+/g, " ")
-                        .slice(0, 140),
-                    ) +
-                    "</small></span>",
+                    E([format.type, "v" + rev, status, source?.title || (d.blob ? "上传原件" : "资料库"), format.mode]
+                      .filter(Boolean).join(" · ")) +
+                    "</small>" +
+                    (duplicates.get(displayName.toLowerCase()) > 1 && path !== displayName ? "<small>" + E(path) + "</small>" : "") +
+                    (excerpt ? "<small>" + E(excerpt) + "</small>" : "") + "</span>",
                   "df-recordopen",
                 ) +
                 '<span class="df-by">' +

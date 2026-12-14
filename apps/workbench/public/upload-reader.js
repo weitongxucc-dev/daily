@@ -76,7 +76,7 @@ function renderSheet(entries) {
   return table;
 }
 
-export async function mountUpload(d, spaceId, container) {
+export async function mountUpload(d, spaceId, container, onUnavailable = () => {}) {
   container.textContent = "正在本机读取…";
   let data;
   try {
@@ -89,21 +89,25 @@ export async function mountUpload(d, spaceId, container) {
       throw Error(data.truncated ? "预览范围内没有可读单元格，工作簿已截取" : "工作簿没有可读单元格");
     if (data.text !== undefined && !data.text.trim()) throw Error("文件中未找到可读正文");
   } catch (error) {
+    if (!container.isConnected) return;
     container.textContent = (error instanceof TypeError ? "本机预览服务暂不可用" : error.message) + "。请下载原件查看。";
     container.dataset.uploadKind = "error";
+    onUnavailable();
     return;
   }
+  if (!container.isConnected) return;
   const body = element("div");
   body.dataset.uploadBody = "";
   body.className = "prose";
   const workbook = data.kind === "xlsx";
   const parts = workbook ? [...new Set(data.entries.map(e => e.sheet))] : data.pages || sections(data.text);
   const note = element("small", {
-    pptx: "PowerPoint · 幻灯片文字，不含图片、版式和备注",
-    pdf: "PDF 文本层 · 最多预览前 30 页，不含图片",
+    pptx: "已提取 " + parts.length + " 页幻灯片文字 · 图片、版式和备注未读取",
+    pdf: "已提取 " + parts.length + " 页文本层 · 仅检查前 30 页，图片未读取",
     docx: "Word 正文 · 仅显示文字，不含图片和版式",
     text: "UTF-8 原文",
-    xlsx: "仅显示非空行列 · 公式显示已保存的值" + (data.truncated ? " · 内容已截取，请下载原件查看全部" : ""),
+    xlsx: parts.length + " 张有可读单元格的工作表 · 仅显示非空行列 · 公式显示已保存的值" +
+      (data.truncated ? " · 内容已截取，请下载原件查看全部" : ""),
   }[data.kind]);
   container.replaceChildren(note);
   function show(index) {
