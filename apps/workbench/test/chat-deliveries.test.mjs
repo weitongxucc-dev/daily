@@ -1,11 +1,29 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readDelivery } from "../deliveries.mjs";
-import { deliveryFiles, incomingDelivery, primaryDelivery } from "../public/chat-deliveries.js";
+import { deliveryFiles, deliveryVersions, incomingDelivery, primaryDelivery } from "../public/chat-deliveries.js";
+import { documentPresentation } from "../public/document-target.js";
 
 const file = (path, text = "实测正文") => ({ path, text });
 const doc = (id, files, extras = {}) => ({ id, title: "交付说明", task: id + "-run", version: 1, files, ...extras });
 const message = (d) => ({ id: d.id + "-message", artifact: d.id });
+
+test("选稿只沿同一完整路径，且各格式的预览承诺符合实际能力", () => {
+  const path = "乙/科学的春天.md", sameName = "甲/科学的春天.md";
+  const v1 = doc("v1", [file(sameName), file(path)]);
+  const v2 = doc("v2", [file(path), file(sameName)], {version:2});
+  const v3 = doc("v3", [file(sameName)], {version:3});
+  const v4 = doc("v4", [file(path)], {version:4, deletedAt:"revoked"});
+  const v5 = doc("v5", [file(path), file(path)], {version:5});
+  assert.deepEqual(deliveryVersions({path, fileIndex:1}, [v1,v2,v3,v4,v5], 1), [
+    {docId:"v2", fileIndex:0, label:"v2"}, {docId:"v1", fileIndex:1, label:"v1 · 内部定稿"},
+  ]);
+  assert.equal(documentPresentation("课程.pdf", {mime:"application/pdf"}).mode, "提取文本层");
+  assert.equal(documentPresentation("课程.pptx", {mime:"application/octet-stream"}).mode, "提取幻灯片文字");
+  assert.equal(documentPresentation("课程.html").type, "静态 HTML");
+  assert.equal(documentPresentation("截图.png", {mime:"image/png", screenshot:true}).type, "截图");
+  assert.equal(documentPresentation("课程.zip", {mime:"application/zip"}).mode, "仅下载");
+});
 
 test("文件列表保留同名路径和稿次，无主稿不选第一项", () => {
   const files = [file("甲/科学的春天.md"), file("乙/科学的春天.md")];

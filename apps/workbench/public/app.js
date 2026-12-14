@@ -1,9 +1,9 @@
 import { writingReview } from "./writing-review.js";
-import { deliveryFiles, incomingDelivery } from "./chat-deliveries.js";
+import { deliveryFiles, deliveryVersions, incomingDelivery } from "./chat-deliveries.js";
 import { editDraft, readerEditTarget } from "./draft-editor.js";
 import { mountUpload } from "./upload-reader.js";
 import { documentTitle, openFileReader, readerHtml, readerVersion } from "./document-reader.js";
-import { documentTarget } from "./document-target.js";
+import { documentPresentation, documentTarget, fileName } from "./document-target.js";
 import { messageTools } from "./message-tools.js";
 import { plainReceipt } from "./messages.js";
 import { chatActivity } from "./chat-activity.js";
@@ -848,11 +848,7 @@ function message(m, previous, topics) {
     renderChatResult(m, delivery) + webSources.snapshot(m, "main", state.localClient) +
     polls.card(m) +
     bridges.card(m) +
-    (m.docs || [])
-      .map((key) =>
-        button(icon("clip") + " " + esc(doc(key)?.title || "资料"), "doc", key),
-      )
-      .join("") +
+    chatAttachments(m) +
     (assigned[0]?.channelRole ? assigned.reverse() : assigned).map(t => activityUI.current(t, "main")).join("") +
     (replies > 1 || assigned.length || m.teamRun
       ? button(icon("chat") + (replies > 0 ? replies + " 条回复" : "打开话题"), "thread", m.id, "textbtn open-topic")
@@ -1480,20 +1476,34 @@ function attachmentStatus(d, { place } = {}) {
       return '<div><span>' + esc(row.title) + " · " + esc(row.detail) + "</span>" + actions + "</div>";
     }).join("") + (place ? "</details>" : "</div>");
 }
+function chatDocumentCard({ name, path, format, revision, source, id, fileIndex, actionIcon = "docs" }) {
+  const meta = [format.type, "v" + revision, source, format.mode].filter(Boolean).join(" · ");
+  const attributes = fileIndex === undefined ? "" :
+    'data-file-index="' + fileIndex + '" data-file-revision="' + revision + '" ';
+  return button(icon(actionIcon) + '<span><strong>' + esc(name) + '</strong><small>' + esc(meta) + '</small>' +
+    (path ? '<small class="chat-file-path">' + esc(path) + '</small>' : "") + '</span>' + icon("arrow"),
+    "doc", id, "version delivery-link chat-file-row").replace("<button ", "<button " + attributes);
+}
+function chatAttachments(m) {
+  if (m.withdrawn || m.deleted) return "";
+  return (m.docs || []).map(doc).filter(d => d && !d.deletedAt).map(d => {
+    const target = documentTarget(d), screenshot = m.runningObservation?.screenshot === d.id;
+    return chatDocumentCard({ name: fileName(d.title), id: d.id, revision: target.revision,
+      format: documentPresentation(d.title, { mime: d.blob?.mime, body: !d.blob, screenshot }),
+      source: screenshot ? "本机运行页" : "消息附件", actionIcon: "clip" });
+  }).join("");
+}
 function chatFileRows(d) {
-  const revisions = findTask(d.task)?.versions.length > 1;
-  return deliveryFiles(d).map((file) =>
-    button(icon("docs") + '<span><strong>' + esc(file.name) + '</strong>' +
-      (file.showPath || revisions ? '<small>' + esc([file.showPath ? file.path : "", revisions ? "第 " + file.revision + " 稿" : ""]
-        .filter(Boolean).join(" · ")) + '</small>' : "") + '</span>' + icon("arrow"),
-      "doc", file.docId, "version delivery-link chat-file-row")
-      .replace("<button ", '<button data-file-index="' + file.fileIndex + '" data-file-revision="' + file.revision + '" '),
-  ).join("");
+  const source = assistant(findTask(d.task)?.assistant)?.name || "会话交付";
+  return deliveryFiles(d).map(file => chatDocumentCard({
+    name: file.name, path: file.showPath ? file.path : "", format: documentPresentation(file.path, {
+      body: file.fileIndex === -1, editable: state.actorRole !== "viewer",
+    }),
+    revision: file.revision, id: file.docId, fileIndex: file.fileIndex, source,
+  })).join("");
 }
 function deliveryCard(d) {
-  if (d.markdownSource) return button(icon("docs") + '<span><strong>' + esc(d.title) +
-    '</strong><small>原文已保存 · ' + d.body.replace(/\s/g,"").length + ' 字</small></span>' +
-    icon("arrow"), "doc", d.id, "version delivery-link");
+  if (d.markdownSource) return chatFileRows(d);
   return attachmentStatus(d) + button(icon("docs") + '<span><small>本轮交付 · 第 ' + Number(d.version) +
     ' 稿</small><strong>' + esc(documentTitle(d)) + '</strong></span>' +
     (d.files?.length ? '<small>' + d.files.length + ' 个文件</small>' : "") +
@@ -2126,8 +2136,10 @@ function openDoc(id, options = "") {
   if (d.blob) {
     const src = "/media/" + encodeURIComponent(d.id),
       mime = d.blob.mime;
-    const format = ({docx:"Word 文档",pptx:"PowerPoint 演示文稿",xlsx:"Excel 工作簿",pdf:"PDF 文档",md:"Markdown",txt:"文本文件",
-      markdown:"Markdown",tsv:"表格文本",csv:"表格文本"})[d.title.split(".").pop().toLowerCase()] || mime;
+    const screenshot = S().channels.some(channel => channel.messages.some(m =>
+      !m.withdrawn && !m.deleted && m.runningObservation?.screenshot === d.id));
+    const format = documentPresentation(d.title, { mime, screenshot });
+    const source = screenshot ? "本机运行页" : "上传原件";
     const recordingSource = recordingTask && findTask(recordingTask);
     const tag = mime.startsWith("image/")
       ? "img"
@@ -2150,7 +2162,8 @@ function openDoc(id, options = "") {
           : "";
     show(
       d.title,
-      (tag ? preview : '<div id="uploadPreview"></div>') +
+      '<p class="reader-object" data-reader-object>' + esc([format.type, format.mode, source].join(" · ")) + '</p>' +
+        (tag ? preview : '<div id="uploadPreview"></div>') +
         (tag === "audio" ? (d.original ? '<details><summary>时间戳转录 · ' +
           (d.original.source === "faster-whisper" ? "本地转写" : "手动转录") + ' v' + d.revision + '</summary><p class="prose">' +
           esc(d.original.entries.map((entry) => entry.stamp + (entry.endStamp ? " – " + entry.endStamp : "") +
@@ -2165,10 +2178,21 @@ function openDoc(id, options = "") {
         '<button type="button" class="reader-tool" disabled title="此原件暂不支持评论">评论</button>' +
         '<button type="button" class="reader-tool" data-act="reader.focus" aria-pressed="false">专注</button>' +
         '<details class="reader-controls"><summary>更多</summary><div class="reader-more">' +
-        '<p class="docmeta">原件 · ' + esc(format) + " · " + (d.blob.size / 1024).toFixed(1) + " KiB</p>" +
+        '<p class="docmeta">原件 · ' + esc(format.type) + " · " + (d.blob.size / 1024).toFixed(1) + " KiB</p>" +
         (recordingSource ? button("打开来源会话", "files.source", recordingSource.id) : "") + "</div></details>",
     );
-    if (!tag) void mountUpload(d, S().id, $("#uploadPreview"));
+    const indicator = readerPane.querySelector("[data-reader-object]");
+    const unavailable = () => {
+      if (indicator.isConnected) indicator.textContent = [format.type, "仅下载", source].join(" · ");
+    };
+    if (!tag) void mountUpload(d, S().id, $("#uploadPreview"), unavailable);
+    else readerPane.querySelector(".op-media").addEventListener("error", event => {
+      if (!indicator.isConnected) return;
+      unavailable();
+      const note = document.createElement("p");
+      note.textContent = "此原件暂无法显示。";
+      event.currentTarget.replaceWith(note);
+    }, { once: true });
     return;
   }
 
@@ -2209,6 +2233,9 @@ function openDoc(id, options = "") {
   const view = openFileReader(d, {
       show, meta, controls, fileIndex, canEdit, space: S().id, actor: messageReader(), toast, startExport,
       finalRevision: readerFinalVersion(d),
+      sourceLabel: t ? (assistant(t.assistant)?.name || "会话交付") : d.editSource || d.annotationDraft ? "私人修订稿" : "资料库",
+      versionsFor: target => deliveryVersions(target, (t && findTask(t.id)?.versions || []).map(doc), readerFinalVersion(d)),
+      openVersion: variant => openDoc(variant.docId, { fileIndex: variant.fileIndex }),
       currentTarget: currentReaderTarget,
       exportSpace: () => state.localClient || online ? S() : null,
       verifyExportSpace: async () => {
@@ -3931,7 +3958,7 @@ function renderThreadDock() {
         (m.reply && m.reply !== key && rows.some(x => x.id === m.reply && !x.withdrawn && !x.deleted)
           ? button(icon("reply") + esc(visibleMessageBody(rows.find(x => x.id === m.reply)).slice(0,68)), "jump", m.reply, "quote") : "") +
         renderChatResult(m,delivery,"thread") + webSources.snapshot(m, "thread", state.localClient) + toolsUI.chips(m) +
-        (m.docs || []).map(id => button(esc(doc(id)?.title || "资料"), "doc", id)).join("") +
+        chatAttachments(m) +
         assignedTo(m).map(t => activityUI.current(t,"thread")).join("") +
         (m.teamRun || m.teamSummary ? teamActions.card(r,m,"thread") : "") +
         '</article>';

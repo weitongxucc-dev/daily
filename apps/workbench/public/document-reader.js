@@ -1,9 +1,9 @@
-import { documentTarget } from "./document-target.js";
+import { documentPresentation, documentTarget, fileName } from "./document-target.js";
 import { markdownPreview, sourcePositions, standaloneTitle } from "./review.js";
 
 export const readerHtml = path => /\.html?$/i.test(path);
 const markdown = path => /\.(?:md|markdown|mdown)$/i.test(path);
-const filename = path => path.split(/[\\/]/).at(-1);
+const filename = fileName;
 const table = (_, visibleRows) => ({ visibleRows });
 const zoomSteps = [80, 90, 100, 110, 125, 150, 175, 200];
 
@@ -37,14 +37,17 @@ export function readerVersion(doc, final = doc.libraryFinal?.revision) {
 export function openFileReader(doc, {
   show, meta, controls, space, actor, fileIndex, finalRevision, canEdit, canQuote,
   canComment, onComment, onTarget, currentTarget, attachWriting, toast, exportSpace, verifyExportSpace, startExport,
+  sourceLabel = "", versionsFor, openVersion,
 }) {
   const files = doc.files || [];
   const primary = files.length ? files.indexOf(primaryDocumentFile(doc)) : -1;
   const start = fileIndex ?? primary;
   if (!documentTarget(doc, start) || (start === -1 && files.length)) return null;
   const pane = show(documentTitle(doc),
+    '<p class="reader-object" data-reader-object></p>' +
     '<div id="documentReaderActions">' +
       '<select aria-label="切换文件" id="documentReaderFile"></select>' +
+      '<select aria-label="查看同一文件的其他稿次" id="readerVersions" hidden></select>' +
       '<select aria-label="文档目录" id="readerContents" hidden></select>' +
       '<select aria-label="本文档缩放" id="readerZoom"></select>' +
       (canQuote ? '<button type="button" class="btn" data-act="reader.quote">引用到对话</button>' : "") +
@@ -70,6 +73,8 @@ export function openFileReader(doc, {
   const scroll = get(".reader-scroll");
   const toolbar = get("#documentReaderActions");
   const select = get("#documentReaderFile");
+  const versionPicker = get("#readerVersions");
+  const objectLabel = get("[data-reader-object]");
   const contents = get("#readerContents");
   const zoom = get("#readerZoom");
   const preview = get("#documentPreview");
@@ -87,7 +92,11 @@ export function openFileReader(doc, {
   const sourceToggle = get("#readerSourceToggle");
   get('[data-act="files.focus"]')?.remove();
   get('[data-act="files.review"]')?.remove();
-  for (const [index, file] of files.entries()) select.add(new Option(file.path, String(index)));
+  const names = files.map(file => filename(file.path).toLowerCase());
+  for (const [index, file] of files.entries()) {
+    const duplicate = names.indexOf(names[index]) !== names.lastIndexOf(names[index]);
+    select.add(new Option(duplicate ? file.path : filename(file.path), String(index)));
+  }
   select.hidden = !files.length;
   select.value = files.length ? String(start) : "";
   if (files.length) get("#readerSummary").append(markdownPreview(doc.body));
@@ -238,26 +247,39 @@ export function openFileReader(doc, {
     const version = get(".reader-version");
     version.textContent = label + (final ? " · " + status : "");
     version.title = status;
+    const variants = versionsFor?.(target) || [];
+    const signature = JSON.stringify(variants);
+    if (versionPicker.dataset.variants !== signature) {
+      versionPicker.replaceChildren(...variants.map(row => new Option(row.label, row.docId)));
+      versionPicker.dataset.variants = signature;
+    }
+    versionPicker.hidden = variants.length < 2;
+    if (!versionPicker.hidden) versionPicker.value = target.docId;
   }
+  const describe = (type, mode) => {
+    objectLabel.textContent = [type, mode, sourceLabel].filter(Boolean).join(" · ");
+  };
   async function previewHtml(selected, name, session) {
     const valid = () => !session.signal.aborted && currentTarget(selected);
     if (!valid()) {
       if (!session.signal.aborted) preview.textContent = "原件当前不可访问。";
       return;
     }
-    let safeBody = () => selected.text;
+    let safeBody = () => "";
     const fallback = () => {
       if (!valid()) return;
       writing?.reset();
       writing = htmlView = undefined;
       htmlToggle.hidden = true;
       comments.disabled = true;
-      comments.title = "原版不可用，当前正文只读";
+      const text = safeBody();
+      comments.title = "安全预览不可用";
+      describe("静态 HTML", text ? "提取正文" : "仅下载");
       const note = document.createElement("p");
       note.className = "reader-html-status";
-      note.textContent = "原版暂不可用，已显示只读正文。";
+      note.textContent = text ? "原版暂不可用，已显示只读正文。" : "原版暂不可用，可下载文件。";
       const plain = document.createElement("pre");
-      plain.textContent = safeBody();
+      plain.textContent = text;
       preview.replaceChildren(note, plain);
     };
     try {
@@ -297,6 +319,8 @@ export function openFileReader(doc, {
     const isHtml = readerHtml(target.path);
     const isMarkdown = !isHtml && (index === -1 || markdown(target.path));
     const supportedText = isMarkdown || /\.txt$/i.test(target.path);
+    const format = documentPresentation(target.path, { body: isMarkdown, editable: canEdit });
+    describe(format.type, !target.text ? "仅下载" : format.mode);
     const bom = target.text?.charCodeAt(0) === 0xFEFF ? 1 : 0;
     const downloadableName = isHtml ? filename(target.path) : index !== -1 || markdown(name) ? name : name + ".md";
     const href = "/files/" + encodeURIComponent(target.docId) + (index === -1 ? "" : "/" + index);
@@ -357,6 +381,14 @@ export function openFileReader(doc, {
     }
     rememberPosition();
     display(next);
+  });
+  versionPicker.addEventListener("change", () => {
+    const next = versionPicker.value;
+    versionPicker.value = target.docId;
+    if (!next || next === target.docId || !currentTarget(target)) return;
+    const variant = versionsFor?.(target).find(row => row.docId === next);
+    if (variant) { rememberPosition(); openVersion?.(variant); }
+    else toast("该稿次已不可查看。");
   });
   display(start);
   if (startExport && exportButton && !exportButton.hidden) exportButton.click();

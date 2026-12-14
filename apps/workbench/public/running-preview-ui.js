@@ -18,12 +18,13 @@ export function runningPreviewUI({ bridge, active, modal, command, button, esc, 
     const scope = bind(context, run.id);
     const element = document.createElement("aside");
     element.id = "runPreviewDock";
-    element.setAttribute("aria-label", "运行中的网页");
-    element.innerHTML = '<header><div><strong>' + esc(run.name) + '</strong><small>运行中 · ' +
-      esc(run.version) + ' · ' + esc(run.url) + '</small></div>' +
+    element.setAttribute("aria-label", "本机运行页");
+    element.innerHTML = '<header><div><strong>' + esc(run.name) + '</strong><small>本机运行页 · 版本 ' +
+      esc(run.version) + ' · 运行中</small></div>' +
       button("带回会话", "runningPreview.observe", run.id, "btn") +
       '<button type="button" aria-label="关闭运行侧栏" data-act="runningPreview.hide">×</button></header>' +
-      '<div data-run-slot></div><footer>' + button("独立窗口打开", "runningPreview.open", run.id, "textbtn") +
+      '<div data-run-slot></div><footer>' + button("运行详情", "runningPreview.status", run.id, "textbtn") +
+      button("独立窗口打开", "runningPreview.open", run.id, "textbtn") +
       button("停止预览授权", "runningPreview.stop", run.id, "textbtn") + '</footer>';
     document.body.append(element);
     const content = element.querySelector("[data-run-slot]");
@@ -58,7 +59,7 @@ export function runningPreviewUI({ bridge, active, modal, command, button, esc, 
     }};
     change();
   }
-  const label = (run, status) => '<p><b>' + esc(run.name) + '</b> · 运行版本 ' + esc(run.version) + '</p>' +
+  const label = (run, status) => '<p><b>' + esc(run.name) + '</b> · 本机运行页 · 版本 ' + esc(run.version) + '</p>' +
     '<p class="running-preview-address"><code>' + esc(run.url) + '</code></p>' +
     (status ? '<p role="status">' + esc(status) + '</p>' : '');
   const same = context => active()?.key === context.key;
@@ -82,7 +83,7 @@ export function runningPreviewUI({ bridge, active, modal, command, button, esc, 
   }
   function confirmation(context, run, expected, actual) {
     pending = { context, run, expected, actual };
-    openModal("带回会话 · 确认发送", '<p>' + esc(context.label) + '</p>' + label(run) +
+    openModal("带回会话 · 确认发送", '<p>回传到 · ' + esc(context.label) + '</p>' + label(run) +
       '<p class="running-preview-description"><b>预期</b><br>' + esc(expected) + '</p>' +
       '<p class="running-preview-description"><b>实测</b><br>' + esc(actual) + '</p>' +
       '<p data-run-shot-status>当前未附截图</p><canvas data-run-shot hidden aria-label="可选运行窗口截图"></canvas><div>' +
@@ -108,7 +109,10 @@ export function runningPreviewUI({ bridge, active, modal, command, button, esc, 
         button("在右栏打开", "runningPreview.dock", id, "btn primary") + " " +
         button("在独立窗口打开", "runningPreview.open", id, "btn") + " " +
         button("带回会话", "runningPreview.observe", id, "btn") + '</p>' : '';
-      openModal("管理运行服务", '<p>' + esc(context.label) + '</p>' + label(run, statuses[run.state]) + link +
+      const details = '<details><summary>端口和运行编号</summary><p class="running-preview-address">' +
+        esc([new URL(run.url).port && "端口 " + new URL(run.url).port, "运行编号 " + (run.serviceRun || run.id)]
+          .filter(Boolean).join(" · ")) + '</p></details>';
+      openModal("管理运行服务", '<p>' + esc(context.label) + '</p>' + label(run, statuses[run.state]) + details + link +
         (run.state !== "stopped" ? '<p>' + button("停止预览授权", "runningPreview.stop", id, "btn") + '</p>' : '') +
         '<p>停止授权会关闭 Daily 预览。停止服务进程请回到启动它的工具。</p><p>' +
         button("查看本话题的运行记录", "runningPreview.list", "", "textbtn") + '</p>');
@@ -117,7 +121,7 @@ export function runningPreviewUI({ bridge, active, modal, command, button, esc, 
     const runs = await command("list", scope);
     if (!same(context)) return;
     openModal("运行服务预览", '<p>' + esc(context.label) + '</p>' +
-      '<p>宿主可登记主动公开给 Daily 的本机测试服务。静态交付稿仍可在资料库打开；配对和浏览器端可以回看已发送观察。</p>' +
+      '<p>在宿主上打开已授权的本机测试服务。配对设备可回看已发送的验收观察。</p>' +
       (runs.length ? '<ul>' + runs.map(run => '<li>' + label(run, run.stoppedAt ? statuses.stopped : '') +
         button("查看运行 " + esc(run.version), "runningPreview.status", run.id, "textbtn") + '</li>').join("") + '</ul>' : '') +
       '<label>本机服务端口<input name="port" type="number" inputmode="numeric" min="1024" max="65535" required></label>' +

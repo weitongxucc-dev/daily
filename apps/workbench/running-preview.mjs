@@ -72,8 +72,8 @@ function context(state, actor, p) {
 }
 
 function view(run) {
-  const { id, name, space, channel, thread, url, origin, version, startedAt, stoppedAt } = run;
-  return { id, name, space, channel, thread, url, origin, version, startedAt, stoppedAt };
+  const { id, name, space, channel, thread, url, origin, version, port, serviceRun, startedAt, stoppedAt } = run;
+  return { id, name, space, channel, thread, url, origin, version, port, serviceRun, startedAt, stoppedAt };
 }
 function sameScope(run, scope) {
   return run.space === scope.space.id && run.channel === scope.room.id && run.thread === scope.root.id;

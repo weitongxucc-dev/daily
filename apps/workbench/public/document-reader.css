@@ -1,4 +1,10 @@
 @media screen {
+  #readerDock .reader-object {
+    margin: 2px 0 10px;
+    color: var(--mute);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+  }
   #shell[data-reading="true"][data-place] {
     --inspect-track: clamp(396px, 38vw, 800px);
     --side-track: min(var(--desk-side), 24vw);

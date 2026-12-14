@@ -95,7 +95,7 @@ let app, page;
 try {
   app = await _electron.launch({
     cwd: fileURLToPath(new URL("../", import.meta.url)),
-    executablePath: binary,
+    executablePath: binary || process.env.DAILY_TEST_SOURCE_ELECTRON,
     args: [...(binary ? [] : ["."]), "--disable-gpu", "--user-data-dir=" + join(h.folder, "ui")],
     env: { ...process.env, DAILY_WORKBENCH_DATA: h.folder, DAILY_WORKBENCH_PORT: new URL(h.base).port },
   });
