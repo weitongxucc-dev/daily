@@ -466,8 +466,9 @@ async function run(sid, tid, pendingItem, reviewId) {
         body = receipt.answer;
       } else body = t.diagnostic ? await runDiagnostic(t, previous, controller.signal,
         (input) => {
-          metering(current => reserveDiagnostic(current, epoch, input));
+          const limit = metering(current => reserveDiagnostic(current, epoch, input));
           onRequest();
+          return limit;
         },
         (reading) => metering((current) => {
           Object.assign(current.diagnosticRuns.find((r) => r.epoch === epoch), reading);
@@ -502,8 +503,13 @@ async function run(sid, tid, pendingItem, reviewId) {
     } catch (error) {
       budgetStopped = error instanceof DiagnosticBudgetStop;
       if (budgetStopped) metering((current) => {
-        if (!current.diagnosticRuns?.some((run) => run.epoch === epoch))
+        if (!current.diagnosticRuns?.some((run) => run.epoch === epoch)) {
+          // Budget rejected the prompt before completion. Record the zero-use
+          // receipt without scheduling a model request or reporting a response.
+          if (!current.usage?.some(row => row.epoch === epoch)) startMeasurement(current, rates);
           updateMeasurement(current, epoch, { model: t.model, input: 0, output: 0 }, rates);
+          endMeasurement(current, epoch, "interrupted");
+        }
       });
       throw error;
     } finally {

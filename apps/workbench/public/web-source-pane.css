@@ -3,7 +3,13 @@
   overflow: hidden;
   padding: 0;
 }
-body #shell[data-panel="browser"] #inspect:has(#dailyWebPane) { display: flex; }
+@media (min-width: 1101px) {
+  body #shell[data-panel="browser"] #inspect:has(#dailyWebPane) { display: flex; }
+}
+@media (max-width: 1100px) {
+  body:where(.inspectopen) #shell[data-panel="browser"] #inspect:has(#dailyWebPane) { display: flex; }
+  body:not(.inspectopen) #shell[data-panel="browser"] #inspect:has(#dailyWebPane) { display: none; }
+}
 body #shell[data-reading="true"][data-panel="browser"] #inspect:has(#dailyWebPane) { display: none; }
 
 #dailyWebPane {
