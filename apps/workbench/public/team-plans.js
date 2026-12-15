@@ -1,3 +1,4 @@
+import { documentIdentity } from "./document-identity.js";
 import { suggestDivision } from "./team-suggestion.js";
 import { teamTraceSummary, traceKey } from "./chat-trace.js";
 import { portrait } from "./bot-portrait.js";
@@ -31,11 +32,11 @@ export const grantRevision = (d) => d.version || d.revision || 1;
 const labels = {
   active: "协作中",
   completed: "已汇总",
-  failed: "需要重试",
+  failed: "执行失败",
   revoked: "已撤权",
   canceled: "已取消",
   budget: "预算用完",
-  ready: "等待重试前序",
+  ready: "等待前序交稿",
   queued: "排队中",
   running: "执行中",
   done: "已交稿",
@@ -93,6 +94,9 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
         : "";
     const active = ["active", "failed", "budget"].includes(run.status);
     const manage = active && writable() && [run.actor, room.team.creator, "owner"].includes(reader());
+    const canRetry = writable() && run.actor === reader() && active && run.used < run.budget;
+    const retryButton = step => button("重试" + esc(bot(step.assistant)?.name || "助手"),
+      "team.retry", entry.id + ":" + step.key, "textbtn");
     const live = [];
     const rows = run.steps
       .map((step) => {
@@ -103,8 +107,7 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
           /^\s*(?:[-*#]+\s*)?(?:分歧|待核实|待确认|证据缺口)\s*[：:]/.test(line));
         const model = step.modelSelection || entry.modelSelections?.[step.assistant] ||
           task?.modelSelection || run.providerBindings?.[step.assistant] || run.providerDefault;
-        const retry =
-          writable() && run.actor === reader() && active && step.status === "failed" && run.used < run.budget;
+        const retry = canRetry && step.status === "failed";
         const stop = manage && task && !step.result && ["queued", "ready", "running"].includes(task.status);
         if (task && !step.result && !task.replyMessage && active && (task.status === "running" || task.status === "waiting" && ownsInput))
           live.push('<div class="team-step team-live-reply"><b>' + esc(name) + '</b>' +
@@ -119,7 +122,7 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
           (step.result
             ? button("查看交稿", "doc", step.result, "textbtn")
             : esc(step.stoppedByUser ? "已停止" : labels[step.status] || step.status)) +
-          (retry ? button("重试" + esc(name), "team.retry", entry.id + ":" + step.key) : "") +
+          (retry ? retryButton(step) : "") +
           (stop ? button("停止" + esc(name) + "的" + subject, "team.stopStep", entry.id + ":" + step.key, "textbtn") : "") +
           "</span></div>" + (issue ? "<small class=\"team-review-notice\">" + esc(issue.trim().slice(0, 180)) + "</small>" : "") +
           (model ? chatModelReceipt?.({ [step.assistant]: model }) || "" : "") +
@@ -137,20 +140,21 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
       return '<section class="team-finished" aria-label="协作进度"><details class="turn-activity" data-log-view="' +
         esc(place + "-team-" + entry.id) + '"><summary><strong>' + (summary ? "已汇总" : "已交稿") + '</strong> · ' +
         esc(bot(main?.assistant)?.name || "助手") + '</summary>' + rows + rest +
-        '<small>调用额度 ' + run.used + ' / ' + run.budget + '</small></details>' + process + '</section>';
+        '<small>执行尝试 ' + run.used + ' / ' + run.budget + '</small></details>' + process + '</section>';
     }
     const summary = teamTraceSummary(run, bot) || labels[run.status];
+    const retries = canRetry ? run.steps.filter(step => step.status === "failed").map(retryButton).join("") : "";
     return (
       '<section class="team-status" aria-label="协作进度"><details class="turn-activity" data-log-view="' +
       esc(place + "-team-" + entry.id) + '"><summary>' + esc(summary) + '</summary>' +
-      rows + rest + "<small>调用额度 " + run.used + " / " + run.budget + "</small>" +
+      rows + rest + "<small>执行尝试 " + run.used + " / " + run.budget + "</small>" +
       (manage ? '<div class="team-controls">' + button("停止协作", "team.cancel", entry.id, "textbtn") +
         button("撤回授权", "team.revoke", entry.id, "textbtn") + "</div>" : "") + "</details>" +
-      process + live.join("") +
+      process + (retries ? '<div class="team-next-actions">' + retries + '</div>' : "") + live.join("") +
       (run.reason
         ? "<p>" + esc(run.reason) + "</p>"
         : run.status === "budget"
-          ? "<p>已停止新增调用。可按已完成稿件核对结果。</p>"
+          ? "<p>继续协作需要重新安排分工并确认授权。执行次数与模型计费分开统计。</p>"
           : "") +
       "</section>"
     );
@@ -218,9 +222,7 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
                     '<label><input type="checkbox" name="grant" value="' +
                     esc(d.id) +
                     '">' +
-                    esc(d.title) +
-                    " · v" +
-                    grantRevision(d) +
+                    esc(documentIdentity(getSpace(), d)) +
                     "</label>",
                 )
                 .join("") +
@@ -358,7 +360,7 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
         const after = bot(row.querySelector("[name=after]").value);
         const allowed = [...row.querySelectorAll("[name=grant]:checked")].map(control => {
           const item = files.find(d => d.id === control.value);
-          return item.title + " · v" + grantRevision(item);
+          return documentIdentity(getSpace(),item);
         });
         return '<li><b>' + esc(person.name) + '</b> · ' + esc(after ? "等 " + after.name + " 交稿后开始" : "并行开始") +
           '<br>材料 · ' + esc(allowed.join("、") || "无附加授权") + '<br>模型与费用 · ' + esc(model.label) + '</li>';

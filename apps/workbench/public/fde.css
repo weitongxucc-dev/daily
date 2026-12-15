@@ -153,8 +153,8 @@
 }
 
 .fde-error {
-  color: #8c3a32;
-  background: #ffe4df;
+  color: var(--danger);
+  background: color-mix(in srgb,var(--danger) 8%,var(--paper));
 }
 
 .fde-error:empty,

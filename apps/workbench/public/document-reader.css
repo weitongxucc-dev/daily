@@ -2,7 +2,7 @@
   #readerDock .reader-object {
     margin: 2px 0 10px;
     color: var(--mute);
-    font-size: 12px;
+    font-size: 0.75rem;
     overflow-wrap: anywhere;
   }
   #documentReaderActions .reader-object { flex: 0 0 100%; margin: 0; }
@@ -27,7 +27,7 @@
   }
   #readerTitle {
     flex:1; min-width:0; margin:0; overflow:hidden; text-overflow:ellipsis;
-    white-space:nowrap; font-size:15px; line-height:1.45; font-weight:600;
+    white-space:nowrap; font-size:0.9375rem; line-height:1.45; font-weight:600;
   }
   #readerDock :is(.reader-scroll,#readerEditor) {
     flex:1; min-height:0; overflow:auto; overscroll-behavior:contain;
@@ -36,7 +36,7 @@
   #readerDock .reader-scroll:has(#documentReaderActions) { padding-top:0; }
   #readerDock .reader-scroll > .op-media { width:100%; max-height:68vh; object-fit:contain; }
   #readerDock #uploadPreview { max-height:none; }
-  #readerDock :is(.btn, .df-bordered) { font-size:13px; padding:6px 10px; }
+  #readerDock :is(.btn, .df-bordered) { font-size:0.8125rem; padding:6px 10px; }
   #readerDock :is(.reader-controls,footer) { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
   #readerDock footer { margin-top:12px; justify-content:flex-end; }
   #readerDock .reader-controls:not([open]) { display:block; }
@@ -46,13 +46,13 @@
   #readerDock #documentPreview pre, #readerDock .docbody { white-space:pre-wrap; overflow-wrap:anywhere; }
   #readerDock #copyEditor, #readerDock #copySource { width:100%; height:calc(100dvh - 365px); min-height:170px; max-height:none; }
   #readerDock #copyTools { flex-wrap:wrap; padding-block:6px; border-block:1px solid var(--border); }
-  #readerDock #documentReaderActions .docmeta { width:auto; flex:none; margin:0; font-size:12px; }
+  #readerDock #documentReaderActions .docmeta { width:auto; flex:none; margin:0; font-size:0.75rem; }
   #readerDock #documentReaderActions #readerCount { margin-right:auto; }
   #readerDock #documentReaderActions #readerCount ~ .btn { flex:0 0 auto; margin:0; }
-  #readerCount { color:var(--mute); font-size:12px; font-variant-numeric:tabular-nums; }
+  #readerCount { color:var(--mute); font-size:0.75rem; font-variant-numeric:tabular-nums; }
   #readerDock #readerEditor { display:flex; flex-direction:column; gap:6px; }
-  #readerDock #readerEditor label { font-size:12px; color:var(--mute); }
-  #readerDock #copyTitle { width:100%; font-weight:500; font-size:14px; }
+  #readerDock #readerEditor label { font-size:0.75rem; color:var(--mute); }
+  #readerDock #copyTitle { width:100%; font-weight:500; font-size:0.875rem; }
   #readerDock #copyTools button { background:none; border:none; box-shadow:none; border-radius:4px; }
   #readerDock #copyTools button:hover { background:var(--soft); }
   #readerDock #copyEditor, #readerDock #copySource {
@@ -60,9 +60,9 @@
     font-size:var(--type-reading); line-height:1.85; margin:0;
   }
   #readerDock #copyEditor:focus { outline:0; box-shadow:inset 0 -1px var(--accent); }
-  #readerDock #copyEditor h2 { font-size:20px; font-weight:600; margin:0 0 16px; }
+  #readerDock #copyEditor h2 { font-size:1.25rem; font-weight:600; margin:0 0 16px; }
   #readerDock #copyEditor p { margin:0 0 1em; line-height:1.85; }
-  #readerDock #readerEditor :is(small,footer) { font-size:12px; color:var(--mute); margin:0; }
+  #readerDock #readerEditor :is(small,footer) { font-size:0.75rem; color:var(--mute); margin:0; }
   #readerDock #readerEditor [data-form-error]:empty { display:none; }
   #readerDock.df-focus { grid-column:side-start / inspector-end; z-index:5; margin-inline-start:0; }
   #readerDock.df-focus .reader-scroll { width:min(100%,920px); margin-inline:auto; }
@@ -96,11 +96,11 @@
   #readerDock #documentReaderActions { gap:6px; padding-block:7px; z-index:1; }
   #readerDock #documentReaderFile {
     flex:1 1 100px; min-width:0; width:auto; max-width:100%; padding:4px 2px; margin-right:auto;
-    font:inherit; font-size:12px; text-overflow:ellipsis; color:var(--mute);
+    font:inherit; font-size:0.75rem; text-overflow:ellipsis; color:var(--mute);
     border:none; background-color:transparent;
   }
   #readerDock #documentReaderActions .btn {
-    border:none; background:none; font-size:12px; padding:5px 7px; border-radius:5px;
+    border:none; background:none; font-size:0.75rem; padding:5px 7px; border-radius:5px;
     color:var(--ink); white-space:nowrap; box-shadow:none;
   }
   #readerDock #documentReaderActions .btn:hover { background:var(--soft); }
@@ -108,13 +108,13 @@
   #readerDock .reader-scroll { padding-inline:clamp(18px,2.3vw,42px); }
   #readerDock .reader-scroll #documentPreview { margin-inline:auto; max-width:66ch; padding:24px 0 40px; }
   #readerDock #documentPreview .markdownPreview p { line-height:1.85; margin:0 0 1em; }
-  #readerDock #copyEditor p.work-title, #readerDock #documentPreview .markdownPreview p.work-title, #readerDock #documentPreview .markdownPreview h2 { margin:0 0 16px; font-size:20px; font-weight:600; line-height:1.45; }
-  #readerDock .reader-controls > summary, #readerDock .reader-source > summary { list-style:none; font-size:12px; }
+  #readerDock #copyEditor p.work-title, #readerDock #documentPreview .markdownPreview p.work-title, #readerDock #documentPreview .markdownPreview h2 { margin:0 0 16px; font-size:1.25rem; font-weight:600; line-height:1.45; }
+  #readerDock .reader-controls > summary, #readerDock .reader-source > summary { list-style:none; font-size:0.75rem; }
   #readerDock .reader-controls > summary::after, #readerDock .reader-source > summary::after { float:right; content:"＋"; }
   #readerDock details[open] > summary::after { content:"−"; }
   #readerDock #uploadPreview small { display:block; margin-block: 0 12px; }
   #readerDock #uploadPreview select { display:block; min-width:120px; padding:5px 8px; }
-  #readerDock #uploadPreview th { font-size:12px; font-weight:500; color:var(--mute); }
+  #readerDock #uploadPreview th { font-size:0.75rem; font-weight:500; color:var(--mute); }
   #readerDock #uploadPreview td { font-variant-numeric:tabular-nums; padding-block:8px; }
   #documentReaderActions [hidden], .reader-source[hidden] { display: none; }
   #documentReaderActions ~ #documentPreview {
@@ -155,7 +155,7 @@
     margin: 0 4px 0 0;
     white-space: nowrap;
     color: var(--mute);
-    font-size: 11px;
+    font-size: 0.6875rem;
   }
   #readerDock .reader-tool,
   #readerDock > header .reader-controls > summary {
@@ -168,7 +168,7 @@
     background: transparent;
     color: var(--ink);
     font: inherit;
-    font-size: 12px;
+    font-size: 0.75rem;
     cursor: pointer;
   }
   #readerDock .reader-tool:disabled { color: var(--mute); cursor: default; }
@@ -207,7 +207,7 @@
     border: none;
     background: var(--paper);
     font: inherit;
-    font-size: 12px;
+    font-size: 0.75rem;
     text-overflow: ellipsis;
   }
   #readerDock #documentReaderDownload { margin-inline-start: auto; }
@@ -241,7 +241,7 @@
     border: 0;
     border-inline-start: 1px solid var(--border);
   }
-  #readerDock #readerSource h3 { margin: 0 0 8px; font-size: 12px; color: var(--mute); }
+  #readerDock #readerSource h3 { margin: 0 0 8px; font-size: 0.75rem; color: var(--mute); }
   #readerDock #readerSource pre {
     min-height: 0;
     max-height: none;
@@ -262,24 +262,24 @@
   #readerDock :is(#documentReaderActions,#documentPreview,.wr-panel,.wr-pop,details)[hidden] {display:none}
   ::highlight(daily-writing) {background:color-mix(in srgb,var(--accent) 16%,transparent)}
   #readerDock .wr-pop, #readerDock .wr-primary {
-    background:var(--ink); color:var(--paper); font-size:13px; font-weight:500;
+    background:var(--ink); color:var(--paper); font-size:0.8125rem; font-weight:500;
     border:0; border-radius:7px; padding:7px 13px; cursor:pointer; white-space:nowrap;
   }
   #readerDock .wr-pop {position:fixed; z-index:20; box-shadow:0 3px 12px #0002}
   #readerDock .wr-primary:disabled {opacity:.45; cursor:default}
-  #readerDock .wr-panel {color:var(--ink); font-size:14px; line-height:1.7; text-align:left}
+  #readerDock .wr-panel {color:var(--ink); font-size:0.875rem; line-height:1.7; text-align:left}
   #readerDock .wr-compose {
     border:1px solid var(--border); border-radius:10px; margin:10px 0 18px; padding:10px 12px;
     background:var(--paper); box-shadow:0 3px 14px #0000000b;
   }
   #readerDock .wr-panel :is(.wr-actions,.wr-head) {display:flex;align-items:center;gap:6px;flex-wrap:wrap}
   #readerDock .wr-panel :is(.wr-actions small,.wr-head b) {margin-right:auto}
-  #readerDock .wr-head b {font-size:15px;font-weight:600}
-  #readerDock .wr-panel small {color:var(--mute);font-size:12px;line-height:1.6}
+  #readerDock .wr-head b {font-size:0.9375rem;font-weight:600}
+  #readerDock .wr-panel small {color:var(--mute);font-size:0.75rem;line-height:1.6}
   #readerDock .wr-actions small {flex:1 1 100px}
   #readerDock .wr-panel button:not(.wr-primary), #readerDock .wr-head select {
     padding:4px 9px; min-height:28px; width:auto; max-width:52%; border:none; border-radius:5px;
-    background:transparent; color:var(--ink); cursor:pointer; font:inherit; font-size:13px;
+    background:transparent; color:var(--ink); cursor:pointer; font:inherit; font-size:0.8125rem;
   }
   #readerDock .wr-head select, #readerDock .wr-panel button:not(.wr-primary):hover {background:var(--soft)}
   #readerDock .wr-panel textarea {
@@ -316,7 +316,7 @@
   min-height: 1.5em;
   margin: 0 0 6px;
   color: var(--mute);
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 .reader-html-viewport {
   --html-viewport: clamp(280px, 58dvh, 760px);
@@ -361,7 +361,7 @@
 #readerDock .pinned-export-options { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
 #readerDock .pinned-export-options label { display: grid; gap: 4px; flex: 1; min-width: min(160px, 100%); }
 #readerDock .pinned-export select { width: 100%; }
-#readerDock .pinned-export p { margin: 4px 0; font-size: 12px; color: var(--mute); }
+#readerDock .pinned-export p { margin: 4px 0; font-size: 0.75rem; color: var(--mute); }
 #readerDock .pinned-export footer { justify-content: end; }
 #readerDock .pinned-export footer p { flex: 1; margin: 0; }
 #readerDock .pinned-export button { white-space: nowrap; }

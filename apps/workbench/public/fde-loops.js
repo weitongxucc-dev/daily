@@ -1,3 +1,4 @@
+import { userError } from "./user-error.js";
 import { deliveryPage } from "./delivery-pages.js";
 import { openOriginal, locationLabel } from "./original-evidence.js";
 
@@ -166,7 +167,7 @@ export function loopPages({
       '<li id="fde-card-' + esc(card.id) + '"><div class="fde-meta"><strong>' + esc(card.title || label(kinds, card.kind)) +
       "</strong><small>" + esc(label(kinds, card.kind) + " · " + label(statuses, card.status)) + "</small></div>" +
       note(card.prompt) + '<p class="fde-muted">' + esc(card.why) + "</p>" +
-      note(card.responseText) + card.attachmentDocIds.filter(id => !card.recordings?.some(r => r.doc === id)).map((id) => docButton(id)).join(" ") +
+      (card.responseText ? '<small>人工回填 · 需核对原始证据</small>' : "") + note(card.responseText) + card.attachmentDocIds.filter(id => !card.recordings?.some(r => r.doc === id)).map((id) => docButton(id)).join(" ") +
       (card.recordings || []).map(recording => '<details><summary>' + esc(recording.title) + " · 转录 v" + recording.revision +
         " · " + (recording.source === "faster-whisper" ? "本地转写" : "手动转录") + "</summary>" +
         recording.entries.map((entry, index) => "<p>" + btn(esc(locationLabel({ kind: "audio", ...entry })),
@@ -285,8 +286,8 @@ export function loopPages({
       '</small></div><div class="headright">' + actions + "</div></header>";
     if (!loop) return header("问题闭环", S().name) +
       '<div class="fde-empty"><h2>' + (allLoops().length ? "当前没有匹配的闭环" : "从一条客户线索开始") +
-      '</h2><p>在同一空间并行跟进采集、方案和业务验收。</p>' +
-      (writable() ? primary("新建问题闭环", "fde.create") : "") + "</div>";
+      '</h2><p>先记录现场原话和出处，再跟进采集、方案和业务验收。</p>' +
+      (writable() ? primary("新建问题闭环", "fde.create") : "<p>请联系有编辑权限的成员添加问题。</p>") + "</div>";
     const canEdit = writable() && loop.stage !== "closed";
     const sessions = [...new Set([...loop.linkedSessionIds,
       ...S().items.filter((item) => loop.linkedIssueIds.includes(item.id) && item.task)
@@ -334,7 +335,7 @@ export function loopPages({
         render();
         toast("诊断方案已保存");
       } catch (err) {
-        form.querySelector("[data-form-error]").textContent = err.message;
+        form.querySelector("[data-form-error]").textContent = userError(err);
         form.querySelector('button[type="submit"]').disabled = false;
       }
     };
@@ -515,12 +516,13 @@ export function loopPages({
         break;
       }
       case "fde.session": {
-        const assistants = S().assistants.map((a) => [a.id, a.name]);
+        const assistants = S().assistants.map((a) => [a.id, a.name + (a.engine === "local" ? " · 仅归档" : " · 可请求分析")]);
         const lead = S().assistants.find((a) => a.marketRole === "fde-lead");
         modal("请助手参与闭环",
+          note("本地归档只整理资料。其他助手可提出建议，只有现场采集卡列表新增记录才表示已派发。") +
           select("助手", "assistant", assistants, lead?.id) +
           select("共享频道", "channel", sharedRooms().map((room) => [room.id, room.name])) +
-          text("本轮要求", "text", "请结合本问题的共享线索与证据，指出最需要补充的现场信息，并给出下一张采集卡。", { required: true, lines: 4, max: 16000 }) + error,
+          text("本轮要求", "text", "请结合本问题的共享线索与证据，指出最需要补充的现场信息，并建议下一张采集卡的内容。", { required: true, lines: 4, max: 16000 }) + error,
         async (f) => goTask(await command("startSession", Object.fromEntries(f))), "创建会话");
         break;
       }

@@ -105,7 +105,7 @@ const pathValue = pathKey ? env[pathKey] : "";
 if (pathKey) delete env[pathKey];
 env.PATH = engines + delimiter + pathValue;
 
-let child, app, page, relay, stage = "启动隔离 Windows 包";
+let child, app, page, relay, failure, stage = "启动隔离 Windows 工作台";
 const errors = [];
 const byName = (scope, name) => scope.getByRole("button", { name, exact: true });
 const dock = () => page.locator("#readerDock");
@@ -425,13 +425,25 @@ try {
     controlledMissingReply: true, items: 0, shots }));
 } catch (error) {
   await shot("failed").catch(() => {});
-  throw Error(stage, { cause: error });
+  failure = Error(stage, { cause: error });
+  throw failure;
 } finally {
-  if (app) await app.close();
-  await stop();
-  if (relay) {
-    await relay.close();
-    console.log(JSON.stringify({ mode, deepSeekReceipts: relay.receipts }));
+  try {
+    try {
+      await app?.close();
+    } finally {
+      try {
+        await stop();
+      } finally {
+        if (relay) {
+          await relay.close();
+          console.log(JSON.stringify({ mode, deepSeekReceipts: relay.receipts }));
+        }
+      }
+    }
+    rmSync(root, { recursive: true, force: true, maxRetries: 6, retryDelay: 500 });
+  } catch (error) {
+    if (!failure) throw error;
+    console.error("清理隔离验收档案失败", error);
   }
-  rmSync(root, { recursive: true, force: true, maxRetries: 5 });
 }

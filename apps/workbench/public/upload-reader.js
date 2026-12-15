@@ -1,3 +1,4 @@
+import { userError } from "./user-error.js";
 // Attachment content is always inert text. Do not inject documents or load linked resources.
 function element(tag, text) {
   const node = document.createElement(tag);
@@ -90,7 +91,7 @@ export async function mountUpload(d, spaceId, container, onUnavailable = () => {
     if (data.text !== undefined && !data.text.trim()) throw Error("文件中未找到可读正文");
   } catch (error) {
     if (!container.isConnected) return;
-    container.textContent = (error instanceof TypeError ? "本机预览服务暂不可用" : error.message) + "。请下载原件查看。";
+    container.textContent = (error instanceof TypeError ? "本机预览服务暂不可用" : userError(error)) + "。请下载原件查看。";
     container.dataset.uploadKind = "error";
     onUnavailable();
     return;

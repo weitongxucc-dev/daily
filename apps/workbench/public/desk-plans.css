@@ -139,7 +139,7 @@
   color: var(--ink);
 }
 .dp-primary {
-  color: white;
+  color: var(--accent-ink);
   border-color: transparent;
   background: var(--accent);
   padding: 9px 17px;

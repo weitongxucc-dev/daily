@@ -185,6 +185,7 @@
   margin-bottom: 14px;
 }
 .df-help {
+  min-height: 24px;
   color: var(--accent);
   font-size: var(--type-caption);
   padding: 0 3px;
@@ -244,16 +245,16 @@
   border-radius: 10px;
 }
 .df-glyph.blue {
-  background: #e8edff;
-  color: #3564c7;
+  background: var(--accent2);
+  color: var(--accent);
 }
 .df-glyph.green {
-  background: #e4f2e9;
-  color: #36885d;
+  background: var(--greenbg);
+  color: var(--green);
 }
 .df-glyph.gold {
-  background: #fff0d9;
-  color: #b57322;
+  background: var(--soft);
+  color: var(--ink);
 }
 .df-glyph svg,
 .df-fileicon svg,
@@ -571,3 +572,4 @@
     min-height: 150px;
   }
 }
+.df-scope-note { margin: 0; padding: .5rem .75rem; color: var(--mute); font-size: var(--type-secondary, 12px); overflow-wrap: anywhere; }

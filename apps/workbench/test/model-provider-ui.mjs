@@ -10,6 +10,7 @@ import { _electron } from "playwright-core";
 import { host, until } from "./network-fixture.mjs";
 import { workbenchWindow } from "./main-window.mjs";
 import { teamSignature } from "../public/team-plans.js";
+import { modelReferenceFor } from "../public/chat-model-picker.js";
 
 const executablePath = process.env.MIRADESK_TEST_EXE;
 assert.ok(executablePath && process.platform === "win32", "需要 Windows 便携版及 MIRADESK_TEST_EXE");
@@ -117,7 +118,7 @@ try {
 
   stage = "连通、原生录入、枚举和模型实测";
   await btn("测试连接").click();
-  await seen(/连接.*通过.*HTTP 401/);
+  await seen(/连接.*可达.*HTTP 401/);
   await seen(/模型枚举.*未测试/);
   assert.ok(calls.some(call => !call.auth && call.path === "/models"));
   assert.equal(await dialog().locator('input[type="password"]').count(), 0);
@@ -135,10 +136,10 @@ try {
   condition = "";
   await btn("发现模型").click();
   await dialog().getByRole("list", { name: "已配置模型" }).getByText(/合成聊天模型/).waitFor();
-  await seen(/连接.*通过.*HTTP 401/);
+  await seen(/连接.*未测试/);
   const snapshot = await h.snapshot();
   const row = snapshot.modelCatalog.find(m => m.modelId === "fixture-chat");
-  const model = { providerId: row.providerId, engine: row.engine, modelId: row.modelId, source: row.sources[0] };
+  const model = modelReferenceFor(row, undefined, row.sources[0]);
   assert.equal(row.available, true);
   assert.equal(snapshot.modelProviders, undefined);
   const probe = async () => {
@@ -178,7 +179,7 @@ try {
   assert.equal(calls.slice(before).filter(call => call.path.endsWith("/chat/completions")).length, 1);
   const second = space.assistants.find(row => row.engine === "claude");
   const group = await command("message.post", {
-    channel: channel.id, text: "@" + legacy.name + " 请核对材料。 @" + second.name + " 请起草短句。",
+    channel: channel.id, text: "@" + legacy.name + " 请写一份材料核对报告。 @" + second.name + " 请起草短句。",
     modelSelections: { [legacy.id]: model, [second.id]: { ...model, modelId: "fixture-other" } },
   });
   assert.equal(group.status, 200, group.error);
@@ -194,7 +195,7 @@ try {
   await h.command("assistant.save", { ...second, modelSelection: { ...model, modelId: "fixture-other" } });
   const live = async () => (await (await fetch(h.base + "/api/live-answers?space=" + space.id)).json());
   condition = "sse-preview";
-  const streaming = await command("message.post", { channel: direct.id, text: "生成真实流式回执" });
+  const streaming = await command("message.post", { channel: direct.id, text: "请生成真实流式回执文档" });
   assert.equal(streaming.status, 200, streaming.error);
   const activeStream = await until(() => record(streaming.id), task => task?.status === "running");
   const partial = await until(live, rows => rows.some(row => row.id === activeStream.id));
@@ -302,7 +303,7 @@ try {
   await settings();
   await btn("管理").click();
   await seen("凭据已保存");
-  const afterRestart = await command("message.post", { ...post, text: "重启后核对密钥" });
+  const afterRestart = await command("message.post", { ...post, text: "请写一份重启后的核对报告" });
   await until(() => record(afterRestart.id), task => task?.status === "review");
   await btn("返回供应商列表").click();
   await btn("新增供应商").click();
@@ -319,7 +320,7 @@ try {
   await seen("未录入凭据");
   assert.equal((await command("message.post", post)).status, 409);
   await btn("测试连接").click();
-  await seen(/连接.*通过.*HTTP 401/);
+  await seen(/连接.*可达.*HTTP 401/);
   assert.ok(calls.some(call => call.path === "/other/models" && !call.auth));
   assert.ok(!calls.some(call => call.path.startsWith("/other/") && call.auth));
   await btn("删除供应商").click();

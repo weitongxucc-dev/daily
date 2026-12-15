@@ -31,8 +31,11 @@ export function traceSelection(space, key) {
 export function taskTraceSummary(task, { epoch = task.epoch, completed = false, now = Date.now() } = {}) {
   const events = inEpoch(task, epoch), recent = newest(events);
   const usage = task.usage?.find(row => row.epoch === epoch);
-  const starts = events.map(event => timestamp(event.started)).filter(Number.isFinite);
-  const finishes = events.map(event => timestamp(event.finished)).filter(Number.isFinite);
+  const delivery = events.filter(e => !e.approvalRef);
+  const waits = events.filter(e => e.approvalRef && e.kind === "approval")
+    .map(e => timestamp(e.finished) - timestamp(e.started)).filter(n => Number.isFinite(n) && n >= 0);
+  const starts = delivery.map(event => timestamp(event.started)).filter(Number.isFinite);
+  const finishes = delivery.map(event => timestamp(event.finished)).filter(Number.isFinite);
   const measuredStart = timestamp(usage?.started), measuredEnd = timestamp(usage?.finished);
   if (Number.isFinite(measuredStart)) starts.push(measuredStart);
   if (Number.isFinite(measuredEnd)) finishes.push(measuredEnd);
@@ -44,7 +47,10 @@ export function taskTraceSummary(task, { epoch = task.epoch, completed = false, 
   const known = Boolean(recent || usage);
   if (completed) {
     return {
-      label: [duration >= 0 ? "用时 " + seconds(duration) : "", calls ? calls + " 次模型调用" : ""].filter(Boolean).join(" · "),
+      label: [duration >= 0 ? "用时 " + seconds(duration) : "", calls ? calls + " 次模型调用" : "",
+        ...waits.map(n => "审批等待 " + seconds(n)),
+        ...events.filter(e => e.approvalRef && e.kind === "tool" && timestamp(e.finished) >= timestamp(e.started))
+          .map(e => "写入 " + seconds(timestamp(e.finished) - timestamp(e.started)))].filter(Boolean).join(" · "),
       show: known && (duration >= 10000 || events.some(event => significant.has(event.kind))),
     };
   }
@@ -70,6 +76,13 @@ export function taskTraceSummary(task, { epoch = task.epoch, completed = false, 
 }
 
 export function teamTraceSummary(run, assistant) {
+  const remaining = run.budget - run.used;
+  const missing = run.steps.filter(s => !s.result && !["running", "waiting", "queued"].includes(s.status)).length;
+  const drafts = run.steps.filter(s => s.result).length;
+  if (["failed", "budget"].includes(run.status) && remaining <= 0)
+    return (drafts ? "已有 " + drafts + " 份稿件" : "尚未交稿") + " · " + run.used + " 次执行机会已用完";
+  if (run.status === "failed" && remaining < missing)
+    return "还剩 " + remaining + " 次，不足以完成余下 " + missing + " 步";
   const waiting = run.steps.filter(step => step.status === "waiting");
   const failed = run.steps.filter(step => step.status === "failed");
   const running = run.steps.filter(step => step.status === "running");

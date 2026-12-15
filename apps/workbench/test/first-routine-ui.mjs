@@ -116,11 +116,20 @@ try {
 
   stage = "输入合成邀请码并选择第一位助手";
   await page.getByText(/尚未激活 Daily/).waitFor();
+  const desktopSize = page.viewportSize();
+  await page.setViewportSize({width:390,height:844});
+  await page.evaluate(()=>document.documentElement.style.fontSize="125%");
+  await shot("unactivated-small");
+  const editorBox = await main.locator("#draft").boundingBox();
+  assert.ok(editorBox?.height > 20 && editorBox.y+editorBox.height <= 844);
+  await page.evaluate(()=>document.documentElement.style.fontSize="100%");
+  await page.setViewportSize(desktopSize || {width:1360,height:900});
   await b(page, "输入邀请码").click();
   await dialog.getByLabel("邀请码", { exact: true }).fill(code);
   await b(dialog, "兑换邀请码").click();
   await dialog.waitFor({ state: "hidden" });
   assert.equal((await (await fetch(base + "/api/license")).json()).state, "active");
+  await shot("activated");
   timings.activationMs = Math.round(performance.now() - baseline);
   const assistant = initial.assistants.find(bot => bot.engine === "claude");
   const direct = initial.channels.find(channel => channel.assistantId === assistant.id && channel.privateOwner === "owner");

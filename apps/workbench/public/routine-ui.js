@@ -14,6 +14,24 @@ export function routineState(job) {
   return job.paused ? "已暂停" : "已结束";
 }
 
+export function routineTrigger(run, task) {
+  if (run?.manual === true || task?.scheduleManual === true) return "手动试跑";
+  if (run?.reason?.startsWith("已补跑一次错过的触发")) return "错过后补跑";
+  return run?.manual === false || task?.scheduleManual === false ? "定时触发" : "触发方式未记录";
+}
+
+export function routineSource(space, room, message) {
+  if (message.withdrawn || message.deleted) return null;
+  const task = space.tasks.find(row => row.schedule && row.channel === room.id &&
+    (row.id === message.task && row.origin === message.id ||
+      row.id === message.relatedTask && (row.replyMessage === message.id || row.origin === message.reply)));
+  if (!task) return null;
+  const origin = room.messages.find(row => row.id === task.origin && !row.withdrawn && !row.deleted);
+  const job = space.schedules.find(row => row.id === task.schedule);
+  const run = job?.runs?.find(row => row.task === task.id);
+  return { task, job, run, origin, isOrigin: origin?.id === message.id };
+}
+
 export function routineEditor({ state, space, esc, btn, field, select, modal, preview, cmd }) {
   function edit(id, preset = {}) {
     const s = space(), who = state().actorId;

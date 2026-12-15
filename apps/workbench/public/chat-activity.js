@@ -9,12 +9,21 @@ export function chatActivity({ esc, assistant, button, writable, drafts, reader 
     const summary = knownAttempt ? taskTraceSummary(t, { epoch, completed }) : { show: false };
     if (!summary.show && !delivery && !options.force) return "";
     const control = button("查看过程", "trace.open", traceKey({ taskId: t.id, epoch }), "textbtn trace-open");
-    const status = summary.label ? '<span class="trace-label"' +
-      (summary.streamLabel ? ' data-trace-stream-label' : '') + '>' + esc(summary.label) + '</span>' : "";
+    const announce = !completed && ["queued", "running", "waiting", "failed", "paused"].includes(t.status);
+    const status = !options.quiet && summary.label ? '<span class="trace-label"' +
+      (summary.streamLabel ? ' data-trace-stream-label' : '') +
+      (announce ? phaseAttributes(t) : '') + '>' + esc(summary.label) + '</span>' : "";
     const age = summary.lastAt ? '<small data-trace-wait="' + esc(summary.lastAt) + '" hidden></small>' : "";
-    const tools = summary.tools?.length ? '<ol class="trace-tools">' + summary.tools.map(event =>
-      '<li>' + esc(event.label) + (event.status === "failed" ? " · 失败" : "") + '</li>').join("") + '</ol>' : "";
-    return '<div class="chat-trace"><div class="trace-line">' + status + age + control + '</div>' + tools + '</div>';
+    return '<div class="chat-trace' + (options.quiet ? ' chat-trace-quiet' : '') + '"><div class="trace-line">' +
+      status + age + control + '</div></div>';
+  }
+  function phaseAttributes(t) {
+    return ' data-chat-phase="' + esc(t.id + ":" + t.epoch) + '" data-chat-speaker="' +
+      esc(assistant(t.assistant)?.name || "助手") + '"';
+  }
+  function completePhase(t, epoch = t.epoch) {
+    if (!Number.isSafeInteger(epoch)) return "";
+    return '<span hidden data-chat-terminal' + phaseAttributes({ ...t, epoch }) + '>回复完成</span>';
   }
   function question(t, place) {
     const q = t.question;
@@ -41,10 +50,10 @@ export function chatActivity({ esc, assistant, button, writable, drafts, reader 
     if (t.status === "waiting") return question(t, place) + trace(t, place, null, { force: true });
     if (t.status === "running") return '<div class="live-reply">' + trace(t, place) + stream(t) +
       (writable() && !t.teamOrigin ? button("停止", "pause", t.id, "textbtn") : "") + "</div>";
-    return '<div class="live-reply">' + (t.status === "queued" ? '<span role="status">已排队</span>' :
+    return '<div class="live-reply">' + (t.status === "queued" ? '<span' + phaseAttributes(t) + '>已排队</span>' :
       trace(t, place, null, { force: true })) +
       (writable() && !t.teamOrigin && (t.status === "queued" ? button("取消排队", "pause", t.id, "textbtn") :
-        ["failed", "paused"].includes(t.status) ? button("继续执行", "resume", t.id, "textbtn") : "") || "") +
+        !t.scheduleGrant && ["failed", "paused"].includes(t.status) ? button("继续执行", "resume", t.id, "textbtn") : "") || "") +
       "</div>";
   }
   function current(t, place) {
@@ -62,5 +71,41 @@ export function chatActivity({ esc, assistant, button, writable, drafts, reader 
       stream(t) +
       question(t,place) + '</section>';
   }
-  return { current, trace, stream, reply, question };
+  return { current, trace, stream, reply, question, completePhase };
+}
+
+// Keep the live region outside the chat tree so renderer pushes never reannounce it.
+export function announceChatPhases(scope) {
+  if (!scope) {
+    announceChatPhases.scope = null;
+    announceChatPhases.previous = null;
+    const region = announceChatPhases.region;
+    if (region?.textContent) region.replaceChildren();
+    return;
+  }
+  if (!announceChatPhases.region) {
+    const region = document.createElement("div");
+    region.className = "chat-phase-announcer";
+    region.setAttribute("role", "status");
+    region.setAttribute("aria-live", "polite");
+    region.setAttribute("aria-atomic", "true");
+    document.body.append(region);
+    announceChatPhases.region = region;
+  }
+  const region = announceChatPhases.region;
+  const phases = new Map([...document.querySelectorAll("#main [data-chat-phase], .threadpane [data-chat-phase]")]
+    .filter(node => node.hasAttribute("data-chat-terminal") || node.getClientRects().length)
+    .map(node => [node.dataset.chatPhase, [node.textContent, node.dataset.chatSpeaker]]));
+  const previous = announceChatPhases.scope === scope && announceChatPhases.previous;
+  announceChatPhases.scope = scope;
+  announceChatPhases.previous = previous ? new Map([...previous, ...phases]) : phases;
+  if (!previous) {
+    if (region.textContent) region.textContent = "";
+    return;
+  }
+  const changed = [...phases].flatMap(([id, [phase, name]]) => {
+    if (previous.get(id)?.[0] === phase || (!previous.has(id) && phase === "回复完成")) return [];
+    return [name + "，" + phase];
+  });
+  if (changed.length) region.replaceChildren(document.createTextNode(changed.join("。")));
 }

@@ -192,6 +192,15 @@ try {
   await stopHost();
   await startHost(true);
   await desktop();
+  await page.locator("#main").getByRole("button", {name:"收件箱",exact:true}).click();
+  await page.locator('#main [data-act="mail.inboxFilter"][data-id="pending"]').click();
+  const openWrite = page.getByRole("button",{name:"核对写入",exact:true});
+  await openWrite.waitFor();
+  assert.equal(await openWrite.count(),1);
+  if (screenshots) await page.screenshot({path:join(screenshots,"write-inbox.png")});
+  await openWrite.click();
+  await card(id).getByText("W-17 · 待审批").waitFor();
+  await page.keyboard.press("Escape");
   await fromTopic();
   await card(id).getByText("W-17 · 待审批").waitFor();
   assert.deepEqual(calls(), []);

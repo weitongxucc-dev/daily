@@ -42,6 +42,14 @@ async function execute({ task, selection, signal, measure, onText }) {
   if (config().quota?.includes(selection.providerId)) throw new ProviderError("quota");
   if (config().fail?.includes(selection.providerId)) throw Error("测试请求未完成。");
   measure({ model: selection.modelId, input: 8, output: 4, fromResponse: true });
+  if (config().activityPhase && task.prompt === "请校对合成阶段样本") {
+    while (config().activityPhase < 2) await setTimeout(25, undefined, { signal });
+    onText("候选记录");
+    while (config().activityPhase < 3) await setTimeout(25, undefined, { signal });
+    onText("只供本轮校对。");
+    while (config().activityPhase < 4) await setTimeout(25, undefined, { signal });
+    return "候选记录只供本轮校对。";
+  }
   if (config().streamPhase && task.teamStep) {
     const [first, second] = task.teamStep === "summary"
       ? ["# 科学的春天\n\n科学始于留心，春天从窗边的嫩叶开始。", "\n\n一起把猜想写成可以复查的记录。"]

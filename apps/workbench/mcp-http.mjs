@@ -57,5 +57,6 @@ export async function callReviewTool(task, getSpace, signal) {
   const receipt = await registry.get(binding.id).call({ capability: binding.tool, input: binding.args,
     context: { workspaceId: getSpace().id, issueId: task.delegatedItem, runId: task.id, actorId: task.assistant,
       idempotencyKey: task.id + ":" + task.epoch, signal } });
-  return { tool: binding.tool, name: binding.name, epoch: task.epoch, callId: receipt.callId, text: receipt.output };
+  return { tool: binding.tool, name: binding.name,
+    ...(/^[A-Za-z]{1,10}-\d{1,12}$/.test(binding.args?.ticket) && { ticket: binding.args.ticket }), epoch: task.epoch, callId: receipt.callId, text: receipt.output };
 }

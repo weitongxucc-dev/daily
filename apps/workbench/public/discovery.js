@@ -84,10 +84,10 @@ export function createDiscovery({
       )
       .join("");
   }
-  async function settings(container) {
+  async function settings(container, refresh = false) {
     if (!state().localClient) return;
     try {
-      if (!agents) await scanAgents();
+      if (!agents || refresh) await scanAgents();
       container.innerHTML = agentRows();
     } catch {
       container.textContent = "无法读取本机引擎状态";

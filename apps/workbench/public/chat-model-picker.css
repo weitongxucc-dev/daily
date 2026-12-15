@@ -63,7 +63,7 @@
 .model-picker-popup > * + * { margin-block-start:6px; }
 .model-picker-popup :is(p, label) { margin-block-end:0; }
 .model-picker-popup :is(input,select) { inline-size:100%; font:inherit; padding:4px 6px; }
-.model-picker-popup input::placeholder { color:var(--ink); opacity:1; }
+.model-picker-popup input::placeholder { color:var(--mute); opacity:1; }
 .model-picker-scope, .model-picker-option small { color:var(--mute); }
 .model-picker-current { overflow-wrap:anywhere; }
 .model-picker-results { display:grid; max-block-size:min(200px,30dvh); overflow:auto; gap:2px; }
@@ -109,3 +109,31 @@
 .model-picker-check { color:var(--accent); }
 .model-picker-scope:empty { display:none; }
 #composer .composefoot > small { min-inline-size:0; }
+#dialog:has(.model-directory) { width:min(92vw, 50rem); }
+.model-directory { min-inline-size:0; color:var(--ink); container-type:inline-size; }
+#modalForm:has(.model-directory) .settings-search > :is(label, .op-nav),
+#modalForm:has(.model-directory) .settings-search:not([data-section]) { display:none; }
+.model-directory > p, .model-directory-summary small { color:var(--mute); }
+.model-directory-filters { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,115px),1fr)); gap:0 8px; }
+.model-directory-filters > label { min-inline-size:0; }
+.model-directory [data-directory-list] { display:grid; gap:0; border-bottom:1px solid var(--border); margin-block:0 8px; padding:0; list-style:none; }
+.model-directory [data-directory-model] {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:start;
+  justify-content:space-between;
+  padding:12px 0;
+  gap:8px;
+  border-top:1px solid var(--border);
+}
+.model-directory [data-directory-count] { margin-block:12px 4px; }
+.model-directory-summary { display:grid; flex:1 1 21rem; gap:2px; min-inline-size:0; overflow-wrap:anywhere; }
+.model-directory-summary > small { line-height:1.5; }
+.model-directory-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+@container (min-width: 32rem) {
+  .model-directory-summary > small { margin-inline-start:29px; }
+  .model-directory-summary .model-provider-identity { margin-bottom:2px; }
+  .model-directory-actions { justify-content:flex-end; }
+}
+.model-directory [data-directory-error]:empty { display:none; }
+.model-directory [data-directory-error] { color:var(--red); }

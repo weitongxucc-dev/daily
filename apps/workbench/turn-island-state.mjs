@@ -3,12 +3,12 @@ import { pendingActions } from "./public/pending-actions.js";
 export const quickReplyLimit = 280;
 const recentFor = 15 * 60_000;
 const stalledAfter = 4 * 60_000;
-const attention = { approval: "待审批", question: "等你回复", handoff: "待本人操作", receipt: "待核对回执", collect: "待补采集卡" };
+const attention = { write: "待审批 · 本机写入", approval: "待审批", question: "等你回复", handoff: "待本人操作", receipt: "待核对回执", collect: "待补采集卡" };
 const relations = {
   upstream_of: "是上游", downstream_of: "是下游", operated_by: "由其操作",
   governed_by: "受其约束", uses_system: "使用系统", measured_by: "按其考核", blocks: "阻塞",
 };
-const order = ["approval", "question", "handoff", "receipt", "collect", "failed", "done", "running"];
+const order = ["write", "approval", "question", "handoff", "receipt", "collect", "failed", "done", "running"];
 const time = (value) => Date.parse(value) || 0;
 const line = (value = "") => value.trim().replace(/\s+/g, " ").slice(0, 240);
 

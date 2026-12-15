@@ -101,6 +101,8 @@ export async function runDiagnostic(task, previous, signal, reserve, settle) {
   if (!Array.isArray(tokens) || !tokens.length || !tokens.every(Number.isSafeInteger)) throw Error("诊断服务未返回输入 token");
   runSignal.throwIfAborted();
   const limit = reserve(tokens.length);
+  if (!Number.isSafeInteger(limit) || limit <= 0 || limit > task.diagnostic.maxTokens - tokens.length)
+    throw Error("未能确认本次输出额度，请检查审查预算后重试。");
   const result = await api("/completion", { model, prompt: tokens, temperature, n_predict: limit, stream: false, json_schema: schema });
   const output = result.tokens_predicted;
   if (result.tokens_evaluated !== tokens.length || !Number.isSafeInteger(output) || output < 0 || output > limit ||

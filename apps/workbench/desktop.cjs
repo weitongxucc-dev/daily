@@ -167,7 +167,27 @@ function createTurnIsland(main) {
     win.setFocusable(false);
     win.webContents.send("island:input-blurred");
   });
-  bind("island:collapse", collapse);
+  let keyboardOpen = false;
+  function islandShortcut(event, input) {
+    if (!ready || !enabled || win.isDestroyed() || input.type !== "keyDown" || input.isAutoRepeat ||
+        !input.alt || !input.shift || input.control || input.meta || input.code !== "KeyI") return;
+    event.preventDefault();
+    expand(true);
+    wantsInput = keyboardOpen = true;
+    win.setFocusable(true);
+    win.focus();
+    win.webContents.send("island:keyboard");
+  }
+  main.webContents.on("before-input-event", islandShortcut);
+  win.once("closed", () => {
+    if (!main.isDestroyed()) main.webContents.off("before-input-event", islandShortcut);
+  });
+  bind("island:collapse", () => {
+    const restore = keyboardOpen;
+    keyboardOpen = false;
+    collapse();
+    if (restore && !main.isDestroyed()) main.focus();
+  });
   bind("island:visibility", (value) => {
     if (typeof value === "boolean" && value !== enabled) {
       const temp = settingsFile + "." + randomUUID();

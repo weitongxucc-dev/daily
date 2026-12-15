@@ -4,11 +4,10 @@ const validId = value => typeof value === "string" && value.length > 0 &&
 export function modelReference(value) {
   if (!value || typeof value !== "object" || Array.isArray(value) ||
       !["providerId", "engine", "modelId"].every(key => validId(value[key])) ||
-      !["effort", "source"].every(key => value[key] === undefined || validId(value[key])) ||
-      Object.keys(value).some(key => !["providerId", "engine", "modelId", "effort", "source"].includes(key)))
+      !["effort", "source", "sourceRevision"].every(key => value[key] === undefined || validId(value[key])) ||
+      Object.keys(value).some(key => !["providerId", "engine", "modelId", "effort", "source", "sourceRevision"].includes(key)))
     throw Error("模型选择无效，请重新打开选择器。");
-  const { providerId, engine, modelId, effort, source } = value;
-  return { providerId, engine, modelId, ...(effort && { effort }), ...(source && { source }) };
+  return selectionReference(value);
 }
 
 function requestFor(params, id) {
@@ -37,8 +36,9 @@ export function freezeModel(space, assistant, params, models) {
 
 export function selectionReference(selection) {
   if (!selection) return null;
-  const { providerId, engine, modelId, effort, source } = selection;
-  return { providerId, engine, modelId, ...(effort && { effort }), ...(source && { source }) };
+  const { providerId, engine, modelId, effort, source, sourceRevision } = selection;
+  return { providerId, engine, modelId, ...(effort && { effort }), ...(source && { source }),
+    ...(sourceRevision && { sourceRevision }) };
 }
 
 export function assistantModelDefault(space, assistant, params, models) {
@@ -77,6 +77,8 @@ export function projectModelCatalog(rows) {
     }),
     ...(["owner", "members"].includes(row.providerAccess) && { providerAccess: row.providerAccess }),
     ...(["selectable", "fixed"].includes(row.effortCapability) && { effortCapability: row.effortCapability }),
+    ...(validId(row.sourceRevision) && { sourceRevision: row.sourceRevision }),
+    ...(["untested", "passed", "failed"].includes(row.verification) && { verification: row.verification }),
     ...(validId(row.unavailableReason) && { unavailableReason: row.unavailableReason }),
   }));
 }

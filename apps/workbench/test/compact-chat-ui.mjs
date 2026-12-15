@@ -133,6 +133,16 @@ try {
   await page.locator('#toolrail [data-id="activity"]').click();
   await button(sidebar,"私信").click();
   await sidebar.locator(".desk-room").filter({hasText:bot.name}).first().click();
+  // Sending in the group clears that room only. Revisit the DM after a reload,
+  // then clear it explicitly and verify the empty draft also survives switching.
+  assert.equal(await draft.inputValue(),"私人草稿");
+  await shot("private-draft-restored");
+  await draft.fill("");
+  await button(sidebar,"群聊").click();
+  await sidebar.locator(".desk-room").filter({hasText:"周末读书会"}).first().click();
+  assert.equal(await draft.inputValue(),"");
+  await button(sidebar,"私信").click();
+  await sidebar.locator(".desk-room").filter({hasText:bot.name}).first().click();
   assert.equal(await draft.inputValue(),"");
   assert.deepEqual(errors,[]);
   console.log("PASS",initial, reading, origin.teamRun.status, state.tasks.length);

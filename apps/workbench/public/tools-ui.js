@@ -1,3 +1,4 @@
+import { parseEntry } from "./user-error.js";
 import { toolCatalog } from "./tool-catalog.js";
 export function toolboxUI({
   space,
@@ -153,7 +154,7 @@ export function toolboxUI({
           field("发送给服务的 JSON 参数", "args", "{}", true) +
           "<p>每次邀审可选用此工具。仅发送这里填写的参数，请勿填写凭据。</p>",
           async (f) => {
-            await cmd("connector.bind", { id: conn.id, assistant: f.get("assistant"), tool, args: JSON.parse(f.get("args")) });
+            await cmd("connector.bind", { id: conn.id, assistant: f.get("assistant"), tool, args: parseEntry(f.get("args"), "工具参数格式不正确，请检查 JSON 的引号和括号。") });
             show();
           }, "保存并启用");
       }
@@ -215,7 +216,7 @@ export function toolboxUI({
           async (f) => {
             const result = await call("call", {
               tool,
-              args: JSON.parse(f.get("args")),
+              args: parseEntry(f.get("args"), "工具参数格式不正确，请检查 JSON 的引号和括号。"),
             });
             modal("工具结果", '<pre class="docbody">' + esc(result) + "</pre>");
           },

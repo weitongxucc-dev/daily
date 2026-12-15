@@ -90,10 +90,26 @@ try {
   await toggle.click();
   const a = await frame.locator("#one").boundingBox();
   const b = await frame.locator("#two").boundingBox();
-  await page.mouse.move(a.x + 1, a.y + 1);
-  await page.mouse.down();
-  await page.mouse.move(b.x + b.width - 2, b.y + b.height - 2, { steps: 10 });
-  await page.mouse.up();
+  // Chromium's CDP drag interception can stall inside a sandboxed frame.
+  // Exercise the same ten-step gesture via the focused Electron window.
+  await page.bringToFront();
+  const win = await app.browserWindow(page);
+  const pointer = (type, x, y, held = false) => win.evaluate((window, input) =>
+    window.webContents.sendInputEvent(input), {
+      type, x: Math.round(x), y: Math.round(y), button: "left", clickCount: 1,
+      modifiers: held ? ["leftButtonDown"] : [],
+    });
+  const x = a.x + 1, y = a.y + 1, right = b.x + b.width - 2, bottom = b.y + b.height - 2;
+  await pointer("mouseMove", x, y);
+  await pointer("mouseDown", x, y);
+  try {
+    for (let i = 1; i <= 10; i++)
+      await pointer("mouseMove", x + (right - x) * i / 10, y + (bottom - y) * i / 10, true);
+    await mask.first().waitFor();
+  } finally {
+    await pointer("mouseUp", right, bottom);
+  }
+  await page.waitForFunction(() => window.htmlReviewCalls.length === 2);
   const area = await picked();
   assert.equal(area.htmlAnchor.kind, "area");
   assert.deepEqual(area.htmlAnchor.parts, [{ index: 5, text: "第一日" }, { index: 6, text: "看到新芽" }]);

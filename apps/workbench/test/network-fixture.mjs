@@ -39,9 +39,9 @@ export async function host(label, address = "127.0.0.1", hostPath) {
   const folder = mkdtempSync(join(tmpdir(), "daily-network-" + label + "-"));
   const { port, cert, key } = await fixtureTLS(folder, address);
   let child, base, space;
-  async function start() {
+  async function start({ reusePort = false } = {}) {
     child = spawn(process.execPath, ["test/host-fixture.mjs","--regression-license", ...(hostPath ? [hostPath] : [])], { cwd: root, windowsHide: true,
-      stdio: ["ignore","pipe","pipe"], env: { ...process.env, DAILY_WORKBENCH_DATA: folder, DAILY_WORKBENCH_PORT: "0",
+      stdio: ["ignore","pipe","pipe"], env: { ...process.env, DAILY_WORKBENCH_DATA: folder, DAILY_WORKBENCH_PORT: reusePort && base ? new URL(base).port : "0",
         DAILY_WORKBENCH_LAN_IP: address, DAILY_WORKBENCH_LAN_PORT: String(port), DAILY_WORKBENCH_TLS_CERT: cert,
         DAILY_WORKBENCH_TLS_KEY: key } });
     base = await new Promise((resolve,reject) => {

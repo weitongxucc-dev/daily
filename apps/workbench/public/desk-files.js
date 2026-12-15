@@ -1,3 +1,5 @@
+import { userError } from "./user-error.js";
+import { documentIdentity, workspaceLabel } from "./document-identity.js";
 import { wordDocument, excelWorkbook } from "./office-export.js";
 import { documentPresentation, fileName } from "./document-target.js";
 import { primaryDocumentFile } from "./document-reader.js";
@@ -81,11 +83,18 @@ export function createFilesPages({
   sideHead,
   goTask,
   act: runAction,
+  viewStore,
+  readerContext,
+  readerTrigger,
 }) {
   const views = new Map();
+  let openSequence = 0;
   const current = () => {
-    const key = state().actorId + ":" + S().id;
-    if (!views.has(key))
+    const key = JSON.stringify([state().actorId,state().actorRole,state().localClient,S().id]);
+    if (!views.has(key)) {
+      const saved = viewStore?.().get("file-location");
+      const repo = state().localClient && S().repository?.id === saved?.work ? S().repository : null;
+      const allowed = saved && wk().find(w => w.id === saved.work);
       views.set(key, {
         scope: "mine",
         cat: "recent",
@@ -95,17 +104,29 @@ export function createFilesPages({
         workspaceFilter: "",
         sessionFilter: "",
         finalOnly: false,
-        work: "default",
+        work: repo?.id || allowed?.id || wk()[0]?.id || "default",
         wq: "",
         fq: "",
-        dir: "",
+        dir: (repo && typeof saved.dir === "string") || allowed?.folders?.includes(saved?.dir) ? saved.dir : "",
         tab: "files",
         selected: null,
         grouped: false,
         repoRows: null,
       });
-    return views.get(key);
+    }
+    const v = views.get(key);
+    const visible = wk().find(w => w.id === v.work);
+    if (!isBoundRepo(v) && (!visible || (v.dir && !visible.folders?.includes(v.dir)))) {
+      Object.assign(v, { work:visible?.id || wk()[0]?.id, dir:"", fq:"", selected:null, repoRows:null, repoError:"" });
+      viewStore?.().delete("file-location");
+    }
+    return v;
   };
+  const isBoundRepo = v => state().localClient && S().repository && S().repository.id === v.work;
+  function rememberLocation(v) {
+    v.selected = null;
+    viewStore?.().set("file-location", { work: v.work, dir: v.dir });
+  }
   const writes = () => state().actorRole !== "viewer";
   async function importTexts(files, sid, workspace, base) {
     if (!files.length) return;
@@ -147,7 +168,7 @@ export function createFilesPages({
       S().id,
       work().id,
       current().dir,
-    ).catch((err) => toast(err.message));
+    ).catch((err) => toast(userError(err)));
   });
   const local = () => state().localClient;
   const wk = () => S().fileWorkspaces || baseline;
@@ -440,7 +461,7 @@ export function createFilesPages({
                     '</span><span class="df-summary"><strong>' +
                     E(displayName) +
                     "</strong><small>" +
-                    E([format.type, "v" + rev, status, source?.title || (d.blob ? "上传原件" : "资料库"), mode]
+                    E([format.type, "v" + rev, status, source?.title || (d.fileWorkspace ? documentIdentity(S(),d) : d.blob ? "上传原件" : "资料库"), mode]
                       .filter(Boolean).join(" · ")) +
                     "</small>" +
                     (showPath ? "<small>" + E(path) + "</small>" : "") +
@@ -528,9 +549,9 @@ export function createFilesPages({
     const v = current(),
       needle = v.wq.trim().toLowerCase(),
       r = S().repository;
-    const rows = wk().map((w) => ({ ...w, sub: "工作区 / " + w.name }));
+    const rows = wk().map((w) => ({ ...w, sub: "工作区 / " + workspaceLabel(w) }));
     if (local() && r)
-      rows.push({ ...r, sub: "Git · " + r.head.slice(0, 9), repo: true });
+      rows.push({ ...r, sub: "Git 快照 · " + r.head.slice(0, 9), repo: true });
     let seen = "";
     return rows
       .filter((w) => (w.name + " " + w.sub).toLowerCase().includes(needle))
@@ -547,7 +568,7 @@ export function createFilesPages({
             '<span class="df-pathicon">' +
               I("folder") +
               '</span><span class="df-summary"><strong>' +
-              E(w.name) +
+              E(workspaceLabel(w)) +
               "</strong><small>" +
               E(w.sub) +
               "</small></span>",
@@ -584,9 +605,10 @@ export function createFilesPages({
             "repository",
             "",
             "从其他工具导入",
-            I("out") + " 从其他工具导入…",
+            I("out") + " 从其他工具导入 · 绑定 Git 仓库…",
             "df-navrow",
-          )
+            'aria-description="仅绑定 Git 仓库已提交的快照。要导入历史对话，请使用下一项。"',
+          ) + b("discovery.open", "", "扫描并导入本机对话", I("chat") + " 扫描并导入本机对话", "df-navrow")
         : "") +
       "</div>"
     );
@@ -605,7 +627,7 @@ export function createFilesPages({
     for (const path of w.folders || [])
       items.push({ id: path, name: path.split("/").at(-1), path, type: "dir" });
     for (const d of S().docs)
-      if (workspaceOf(d) === w.id)
+      if (!d.deletedAt && workspaceOf(d) === w.id)
         items.push({
           id: d.id,
           name: d.filePath?.split("/").at(-1) || d.title,
@@ -660,8 +682,8 @@ export function createFilesPages({
                 ? "试试其他文件名。"
                 : repo
                   ? "该目录没有可预览的文件。"
-                  : "可以新建文件，或从电脑导入。",
-            )
+                  : writes() ? "可以新建文件，或从电脑导入。" : "你可以查看此目录，请让有编辑权限的成员添加文件。",
+            ) + (!v.fq && !repo && writes() ? b("files.new", "", "新建或导入文件", "新建或导入文件", "df-bordered") : "")
           : rows
               .map((e) =>
                 b(
@@ -695,11 +717,14 @@ export function createFilesPages({
     if (!sel)
       return empty("docs", "选一个文件", "在中间点一个文件，就会在这里打开。");
     const d = sel.type === "doc" && S().docs.find((d) => d.id === sel.id);
-    if (sel.type === "doc" && !d) return empty("docs", "文件已不可用", "");
+    if (sel.type === "doc" && (!d || d.deletedAt || workspaceOf(d) !== work().id)) return empty("docs", "文件已不可用", "");
     return (
       "<header><h2>" +
       E(d?.title || sel.name) +
-      "</h2>" +
+      "</h2><p>" +
+      E(d ? ["空间目录", sel.path, "v" + version(d)].join(" · ") :
+        sel.type === "repo" ? ["Git 快照", S().repository.head.slice(0, 9), sel.path].join(" · ") : sel.path) +
+      "</p>" +
       (d
         ? b("files.open", d.id, "打开文件详情", "文件详情", "df-bordered")
         : "") +
@@ -715,18 +740,26 @@ export function createFilesPages({
     const v = current(),
       repo = isRepo(),
       w = repo ? S().repository : work();
+    if (repo && !v.repoRows && !v.repoError && !v.repoRequest) queueMicrotask(() => {
+      if (v === current() && !v.repoRows && !v.repoError && !v.repoRequest &&
+          document.getElementById("dfTreeItems")) void getRepo();
+    });
     const memory = !repo && v.tab === "memory";
     return (
       '<section class="df-workspace"><div class="df-tree"><header><span class="df-pathicon">' +
       I("folder") +
       '</span><div class="df-summary"><h2>' +
-      E(w.name) +
+      E(workspaceLabel(w)) +
       "</h2><small>" +
-      E(repo ? "Git · " + w.head.slice(0, 9) : "工作区 / " + w.name) +
+      (repo ? '<span title="' + E(w.head) + '">已绑定提交 ' + E(w.head.slice(0, 9)) + '</span>'
+        : E("空间目录 · " + S().name)) +
       "</small></div>" +
       (!repo && writes() ? action("files.new", "新建", "plus") : "") +
       action("files.search", "搜索", "search") +
-      '</header><div class="df-tabs">' +
+      "</header>" +
+      (repo ? '<p class="df-scope-note">此处读取绑定提交中的文件。要读取后续改动，先在本机提交，再重新绑定。 ' +
+        b("repository", "", "重新绑定 Git 快照", "重新绑定", "df-bordered") + "</p>" : "") +
+      '<div class="df-tabs">' +
       ["files", "memory"]
         .filter((k) => k === "files" || !repo)
         .map((k) =>
@@ -772,9 +805,10 @@ export function createFilesPages({
   let repoSerial = 0;
   async function getRepo() {
     const v = current();
-    const seq = ++repoSerial;
     const id = v.work;
     if (!isRepo()) return;
+    const seq = ++repoSerial;
+    v.repoRequest = seq;
     const p = new URLSearchParams({ space: S().id, id, dir: v.dir, q: v.fq });
     try {
       const r = await fetch("/api/workspace-snapshot?" + p),
@@ -785,8 +819,10 @@ export function createFilesPages({
       v.repoError = "";
     } catch (e) {
       if (seq !== repoSerial) return;
-      v.repoError = e.message;
+      v.repoError = userError(e);
       v.repoRows = null;
+    } finally {
+      if (v.repoRequest === seq) v.repoRequest = 0;
     }
     const box = document.getElementById("dfTreeItems");
     if (box && v === current() && id === v.work) box.innerHTML = visibleFiles();
@@ -1021,7 +1057,7 @@ export function createFilesPages({
     };
     refresh();
   }
-  async function act(op, id = "", presentReview = modal) {
+  async function act(op, id = "", presentReview = modal, trigger = document.activeElement) {
     if (!op.startsWith("files.")) return false;
     const v = current(),
       d = S().docs.find((x) => x.id === id),
@@ -1200,7 +1236,7 @@ export function createFilesPages({
               .map(([key, l]) => option(key, l, key === v.kind))
               .join("") +
             '</select></label><label>工作区<select name="workspace" aria-label="工作区">' +
-            choices([["", "全部工作区"], ...wk().map((w) => [w.id, w.name])], v.workspaceFilter) +
+            choices([["", "全部工作区"], ...wk().map((w) => [w.id, workspaceLabel(w)])], v.workspaceFilter) +
             '</select></label><label>来源会话<select name="session" aria-label="来源会话">' +
             choices([["", "全部会话"], ...sessions.map((t) => [t.id, t.title])], v.sessionFilter) +
             '</select></label><label><input type="checkbox" name="final"' +
@@ -1258,13 +1294,19 @@ export function createFilesPages({
         break;
       case "files.open": {
         if (!d) return true;
-        await cmd("filedesk.personal", { id, action: "opened" });
-        if (S().id !== sid) return true;
-        const fresh = S().docs.find((row) => row.id === id);
-        if (!fresh) return true;
+        const context = () => JSON.stringify([readerContext(), v.work, v.dir, v.selected?.id, v.cat, v.q]);
+        const openedAt = context(), returnFocus = readerTrigger(trigger);
+        const sequence = ++openSequence;
+        await cmd("filedesk.personal", { space: sid, id, action: "opened" });
+        if (sequence !== openSequence || context() !== openedAt) return true;
+        const fresh = S().docs.find((row) => row.id === id && !row.deletedAt);
+        if (!fresh || version(fresh) !== version(d)) {
+          toast("资料已更新或不可用，请重新选择。");
+          return true;
+        }
         const sheet = sheetData(fresh.body);
         if (sheet) tableView(fresh, sheet);
-        else openDoc(id);
+        else openDoc(id, { returnFocus });
         break;
       }
       case "files.options":
@@ -1356,9 +1398,12 @@ export function createFilesPages({
         break;
       }
       case "files.work":
+        if (!wk().some(w => w.id === id) && !(local() && S().repository?.id === id))
+          throw Error("目录已不可用，请重新选择。");
         v.work = id;
         v.fq = "";
         v.dir = "";
+        rememberLocation(v);
         v.tab = "files";
         v.selected = null;
         v.repoRows = null;
@@ -1403,6 +1448,7 @@ export function createFilesPages({
       case "files.up":
         v.dir =
           op === "files.up" ? v.dir.split("/").slice(0, -1).join("/") : "";
+        rememberLocation(v);
         v.fq = "";
         v.repoRows = null;
         render();
@@ -1472,7 +1518,7 @@ export function createFilesPages({
             await importTexts(files, sid, w.id, base);
             document.querySelector("#dialog")?.close();
           } catch (e) {
-            toast(e.message);
+            toast(userError(e));
           }
         };
         input.click();
@@ -1483,6 +1529,7 @@ export function createFilesPages({
         if (!e) return true;
         if (e.type === "dir") {
           v.dir = e.path;
+          rememberLocation(v);
           v.fq = "";
           v.repoRows = null;
           render();
@@ -1525,6 +1572,7 @@ export function createFilesPages({
     return true;
   }
   return {
+    clearViews() { views.clear(); repoSerial++; },
     side: (view) => (view === "docs" ? docsSide() : workspaceSide()),
     main: (view) => (view === "docs" ? docsMain() : workspaceMain()),
     act,

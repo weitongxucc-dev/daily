@@ -10,6 +10,7 @@ if (process.isMainFrame) {
     onShown: (callback) => {
       ipcRenderer.on("island:shown", (_, value) => callback(value));
     },
+    onKeyboard: callback => ipcRenderer.on("island:keyboard", () => callback()),
     onExpanded: (callback) => {
       ipcRenderer.on("island:expanded", (_, value) => callback(value));
     },

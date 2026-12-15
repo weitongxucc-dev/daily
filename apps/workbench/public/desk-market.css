@@ -1,6 +1,6 @@
 .mk-page,
 .mk-sidebar {
-  --mk-blue: #3159b9;
+  --mk-blue: var(--accent);
   --mk-faint: color-mix(in srgb, var(--mk-blue) 9%, var(--paper));
   --mk-line: var(--border);
   color: var(--ink);
@@ -208,6 +208,8 @@
   margin: 12px 0 22px;
 }
 .mk-link {
+  min-inline-size:24px;
+  min-block-size:24px;
   color: var(--mk-blue);
   font-size: inherit;
 }
@@ -289,8 +291,8 @@
   white-space: nowrap;
 }
 .mk-add {
-  background: var(--mk-blue, #3159b9);
-  color: white;
+  background: var(--accent);
+  color: var(--accent-ink);
   font-weight: 600;
 }
 .mk-button {
@@ -441,7 +443,7 @@
 }
 .mk-brand-qq-mail {
   background: #f4be26;
-  color: white;
+  color: #302308;
 }
 .mk-connector {
   align-items: center;
@@ -714,4 +716,113 @@ dialog:has(.crew) { width: min(44rem, 94vw); }
 .crew [role=alert] { color:var(--ink); font-weight:600; }
 @media (max-width: 590px) {
   .crew-top,.crew-list { grid-template-columns: minmax(0,1fr); }
+}
+
+/* Keep the identity and model controls together. Only the editor body scrolls. */
+#dialog:has(.assistant-content) {
+  width: min(94vw, 56rem);
+  max-height: 92dvh;
+  padding: 0;
+  overflow: hidden;
+}
+#modalForm:has(.assistant-content) {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(92dvh - 2px);
+  --profile-pad: clamp(12px, 2vw, 24px);
+}
+#modalForm:has(.assistant-content) > :is(header, footer) {
+  flex: none;
+  margin: 0;
+  padding: 12px var(--profile-pad);
+  min-height: 56px;
+  background: var(--paper);
+}
+#modalForm:has(.assistant-content) > header { border-bottom: 1px solid var(--border); }
+#modalForm:has(.assistant-content) > header h1 {
+  font-size: 1.125rem; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+#modalForm:has(.assistant-content) > footer { border-top: 1px solid var(--border); gap: 8px; }
+#modalForm:has(.assistant-content) > .settings-search {
+  margin: 0;
+  padding: 8px var(--profile-pad);
+  max-height: 23dvh;
+  overflow: auto;
+}
+#modalForm:has(.assistant-content) > :is([data-dirty], [data-form-error], #assistantTrialHint) {
+  font-size: var(--type-caption);
+  line-height: 1.5;
+  padding: 4px var(--profile-pad);
+  margin: 0;
+  flex: none;
+}
+#modalForm:has(.assistant-content) > [data-form-error] { max-height: 12dvh; overflow: auto; }
+#modalForm:has(.assistant-content) > :is([data-dirty], [data-form-error]):empty { display: none; }
+#modalForm:has(.assistant-content) > [data-dirty] { color: var(--mute); }
+#modalForm:has(.assistant-content) > [data-form-error] { color: var(--danger); }
+#modalForm:has(.assistant-content) > [data-dirty]:not(:empty) + [data-form-error]:empty + #assistantTrialHint { padding-top: 0; }
+.assistant-content .portrait-editor > div { min-width: 0; }
+.assistant-content .assistant-field, .assistant-content .assistant-context {
+  border-bottom: 1px solid var(--border);
+  padding-block: 4px;
+}
+.assistant-content .assistant-context summary { line-height: 1.55; }
+.assistant-content .assistant-actions .textbtn { color: var(--accent); }
+.assistant-content {
+  padding: 16px var(--profile-pad);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding: 12px;
+  min-height: 0;
+  overflow-wrap: anywhere;
+  container-type: inline-size;
+}
+.assistant-identity, .assistant-columns {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 24px;
+  align-items: start;
+}
+.assistant-identity {
+  align-items: center;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 16px;
+  margin-bottom: 16px;
+}
+.assistant-purpose label { margin: 0; }
+.assistant-purpose label + label, .assistant-purpose small + label { margin-top: 12px; }
+.assistant-content small, #assistantTrialHint, #assistantGrantCount {
+  color: var(--mute);
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.5;
+}
+.assistant-content small { display: block; margin-top: 4px; }
+.assistant-content textarea { resize: vertical; min-height: 4rem; }
+#modalForm:has(.assistant-content) .assistant-content .assistant-columns > fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.assistant-columns > fieldset > legend, .assistant-scope h2 {
+  margin: 0 0 12px; padding: 0; color: var(--ink); font-size: .875rem; line-height: 1.45; font-weight: 600;
+}
+#assistantExecution { display: flex; align-items: center; gap: 8px; }
+.assistant-actions { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 8px; }
+.assistant-actions .textbtn { min-height: 28px; font-size: var(--type-caption); padding-inline: 0; }
+.assistant-content details { margin: 8px 0; }
+.assistant-content summary { cursor: pointer; min-height: 32px; line-height: 1.55; padding-block: 6px; }
+.assistant-content summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#assistantDefaultStatus { color: var(--danger); font-size: var(--type-caption); line-height: 1.55; }
+#assistantDefaultStatus:empty { display: none; }
+#assistantGrantCount { margin-inline-start: 8px; }
+#modalForm:has(.assistant-content) .assistant-content .assistant-scope fieldset { margin: 4px 0; padding: 8px 12px 12px; }
+#modalForm .assistant-content .mk-permission { min-height: 26px; margin: 4px 0; }
+@container (max-width: 43rem) {
+  .assistant-columns,.assistant-identity { grid-template-columns: minmax(0,1fr); gap: 16px; }
+  .assistant-scope { border-top: 1px solid var(--border); padding-top: 16px; }
+}
+@media (max-width: 540px) {
+  #modalForm:has(.assistant-content) > footer .btn { padding-inline: 8px; }
+  #modalForm:has(.assistant-content) > footer { gap: 4px; }
 }

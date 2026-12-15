@@ -1,18 +1,22 @@
+import { userError, uncertain } from "./user-error.js";
+import { documentIdentity, revisionOf } from "./document-identity.js";
 import { writingReview } from "./writing-review.js";
 import { deliveryFiles, deliveryVersions, incomingDelivery } from "./chat-deliveries.js";
 import { editDraft, readerEditTarget } from "./draft-editor.js";
+import { engineIdentity, identityMark } from "./model-identity.js";
 import { mountUpload } from "./upload-reader.js";
 import { documentTitle, openFileReader, readerHtml, readerVersion } from "./document-reader.js";
 import { documentPresentation, documentTarget, fileName } from "./document-target.js";
 import { messageTools } from "./message-tools.js";
 import { plainReceipt } from "./messages.js";
-import { chatActivity } from "./chat-activity.js";
+import { announceChatPhases, chatActivity } from "./chat-activity.js";
 import { notepadCheck } from "./notepad-check.js";
 import { webSourceUI } from "./web-source-ui.js";
 import { runningPreviewUI } from "./running-preview-ui.js";
 import { refreshTraceWaits, traceKey, traceSelection } from "./chat-trace.js";
 import { captureReading, restoreReading, returnToLatest, paintLiveReplies } from "./chat-scroll.js";
 import { createChatModelPicker, modelDisplay, modelPickerScope, modelReceipt } from "./chat-model-picker.js";
+import { routineSource, routineState, routineTrigger } from "./routine-ui.js";
 import { firstModelState, turnRecovery } from "./first-routine.js";
 import { pendingActions } from "./pending-actions.js";
 import { teamMembers } from "./team-members.js";
@@ -170,8 +174,41 @@ const drafts = {
 };
 let assistantEntry;
 const attachmentDrafts = new Map();
+const attachmentVersions = new Map();
+function rememberDocs(key, ids, confirmed = false) {
+  const prior = attachmentVersions.get(key) || {};
+  const versions = Object.fromEntries(ids.map(id => [id, (!confirmed && prior[id]) || (doc(id) ? revisionOf(doc(id)) : -1)]));
+  if (ids.length) drafts.set("refs:" + key, versions);
+  else drafts.delete("refs:" + key);
+  attachmentDrafts.set(key, ids);
+  attachmentVersions.set(key, versions);
+}
+function invalidReference(id, key = attachmentKey()) {
+  const d = doc(id);
+  return !d || d.deletedAt || (d.privateOwner && d.privateOwner !== room().privateOwner) ||
+    attachmentVersions.get(key)?.[id] !== revisionOf(d);
+}
+function assertReferences(key, ids) {
+  if (ids.some(id => invalidReference(id,key))) throw Error("引用已更新或失去访问权，请移除引用或重新选择。");
+}
 const attachmentKey = () => sid + ":" + room().id + ":" + messageReader() + ":" + state.actorRole;
-const selectedDocs = (key = attachmentKey()) => attachmentDrafts.get(key) || [];
+function selectedDocs(key = attachmentKey()) {
+  if (!attachmentDrafts.has(key)) {
+    const saved = drafts.get("refs:" + key);
+    if (saved && typeof saved === "object" && !Array.isArray(saved)) {
+      attachmentVersions.set(key, saved);
+      attachmentDrafts.set(key, Object.keys(saved));
+    }
+  }
+  return attachmentDrafts.get(key) || [];
+}
+function removeSentRefs(store, key, sent) {
+  const kept = Object.entries(store.get("refs:" + key) || {}).filter(([id]) => !sent.includes(id));
+  if (kept.length) store.set("refs:" + key, Object.fromEntries(kept));
+  else store.delete("refs:" + key);
+  attachmentDrafts.delete(key);
+  attachmentVersions.delete(key);
+}
 let skillShelf = false;
 const managesSkills = () =>
   ["owner", "admin"].includes(state.actorRole || "owner");
@@ -358,20 +395,21 @@ async function load({ allowDelivery = true } = {}) {
   const priorContext = allowDelivery && online && state && tab === "chat" && messageView().page === "room" &&
     document.hasFocus() && document.visibilityState === "visible" && readerContext();
   const request = ++stateRequest;
-  const res = await fetch("/api/state");
+  const res = await fetch("/api/state", { signal: AbortSignal.timeout(15000) });
   if (
     (res.status === 401 || res.status === 403) &&
     location.protocol === "https:"
   ) {
     if (state && !state.localClient) chatModels.clear([messageReader(), sid]);
     publishTraceSpace(null);
+    announceChatPhases(null);
     webSources.cancel();
     location.replace("/pair");
     throw new Error("设备授权已结束");
   }
   if (!res.ok) throw new Error("宿主连接失败");
   const next = await res.json();
-  if (request < appliedStateRequest) return;
+  if (request < appliedStateRequest || (state && next.revision < state.revision && request < stateRequest)) return;
   const identityChanged = state && (next.actorId !== state.actorId ||
     next.actorRole !== state.actorRole || next.localClient !== state.localClient);
   const spaceLost = state && !next.spaces.some(space => space.id === sid);
@@ -383,7 +421,8 @@ async function load({ allowDelivery = true } = {}) {
     render.rememberScroll = undefined;
     messageViews.clear();
     workspaceViews.clearMemory();
-    attachmentDrafts.clear();
+    filePages.clearViews();
+    attachmentDrafts.clear(); attachmentVersions.clear();
     chatModels.clear(!state.localClient ? [messageReader(), sid] : undefined);
     spaceSwitcher.close();
     if (!spaceLost && state.actorId === next.actorId && $("#dialog").open) {
@@ -395,11 +434,24 @@ async function load({ allowDelivery = true } = {}) {
   }
   if (!state && !next.localClient && next.actorRole === "viewer")
     chatModels.clear([next.actorId, next.spaces[0]?.id]);
-  const previousSpace = priorContext && !identityChanged ? S() : null;
+  const previousSpace = priorContext && !identityChanged && !spaceLost ? S() : null;
+  const previousAccess = state && !identityChanged && !spaceLost ? S() : null;
   const previousRoom = previousSpace && room();
   const readerWasBusy = previousRoom && readerAutoOpenBlocked();
   appliedStateRequest = request;
   state = next;
+  if (previousAccess && $("#dialog").open && $("#dialog [name=docs],#dialog [name=grant],#dialog [name=doc]")) {
+    const current = S();
+    if (previousAccess.docs.some(d => {
+      const now = current.docs.find(x => x.id === d.id);
+      return (!now || now.deletedAt || revisionOf(now) !== revisionOf(d)) && !d.deletedAt &&
+        [...$("#dialog").querySelectorAll("input,option")].some(el => el.value === d.id);
+    })) {
+      $("#dialog").close();
+      $("#dialogContent").replaceChildren();
+      toast("引用版本或权限已变化，请重新选择。");
+    }
+  }
   $("#shell").hidden = false;
   $("#spaceReconnect").hidden = true;
   polls.schedule();
@@ -437,16 +489,15 @@ async function cmd(op, p = {}) {
       headers: { "content-type": "application/json" },
       body,
     });
-  let res;
+  let res, result;
   try {
     res = await send();
-  } catch {
-    res = await send();
-  }
-  const result = await res.json();
+    result = await res.json();
+    if (!result || typeof result !== "object") throw Error();
+  } catch { throw Error(uncertain); }
   if (!res.ok) {
     if (result.license) licenseUI.update(result.license);
-    throw new Error(result.error);
+    throw new Error(userError(result.error));
   }
   if (modelUse && !modelUse.groupPost) modelUse.accept(modelUse.ids);
   await load();
@@ -459,6 +510,19 @@ async function cmd(op, p = {}) {
 }
 function modal(title, body, submit, label = "保存") {
   const d = $("#dialog");
+  if (!d.open && !d.contains(document.activeElement)) {
+    const trigger = document.activeElement;
+    const action = trigger?.dataset.act, id = trigger?.dataset.id;
+    d.onclose = () => {
+      if (d.open) return;
+      requestAnimationFrame(() => {
+        if (d.open || document.activeElement !== document.body) return;
+        const next = action && [...document.querySelectorAll("[data-act]")].find(el =>
+          el.dataset.act === action && el.dataset.id === id && el.getClientRects().length);
+        (trigger?.isConnected && trigger !== document.body ? trigger : next || $("#draft") || $("#rail button"))?.focus();
+      });
+    };
+  }
   if (d.open) d.close();
   $("#dialogContent").innerHTML =
     '<form id="modalForm" aria-labelledby="dialogTitle"><header><h1 id="dialogTitle">' +
@@ -467,8 +531,9 @@ function modal(title, body, submit, label = "保存") {
     ib("close", "关闭", "dismiss") +
     "</header>" +
     body +
+    (submit && !body.includes("data-form-error") ? '<p role="alert" data-form-error></p>' : "") +
     (submit
-      ? '<footer><button type="button" data-act="dismiss" class="btn">取消</button><button class="btn primary">' +
+      ? '<span data-submit-status role="status" aria-live="polite"></span><footer><button type="button" data-act="dismiss" class="btn">取消</button><button class="btn primary">' +
         esc(label) +
         "</button></footer>"
       : "") +
@@ -480,16 +545,37 @@ function modal(title, body, submit, label = "保存") {
       btn = form.querySelector("footer .primary");
     if (btn.disabled) return;
     btn.disabled = true;
+    const labelText = btn.textContent;
+    const status = form.querySelector("[data-submit-status]");
+    const slowSubmit = setTimeout(() => {
+      if (btn.isConnected && btn.disabled) {
+        btn.setAttribute("aria-busy", "true");
+        btn.textContent = "正在处理…";
+        status.textContent = btn.textContent;
+      }
+    }, 450);
     const error = form.querySelector("[data-form-error]");
     if (error) error.textContent = "";
     try {
-      await submit(new FormData(form));
+      await submit(new FormData(form), e.submitter);
       if (d.open && document.getElementById("modalForm") === form) d.close();
       render();
     } catch (err) {
-      if (error) error.textContent = err.message;
-      else toast(err.message);
+      if (!form.isConnected) return;
+      if (error) {
+        error.setAttribute("role", "alert");
+        error.textContent = userError(err);
+        error.tabIndex = -1;
+        error.focus();
+        error.scrollIntoView({block:"nearest"});
+      } else toast(userError(err));
     } finally {
+      clearTimeout(slowSubmit);
+      status.textContent = "";
+      if (btn.hasAttribute("aria-busy")) {
+        btn.removeAttribute("aria-busy");
+        btn.textContent = labelText;
+      }
       btn.disabled = false;
     }
   };
@@ -543,6 +629,10 @@ function nav() {
   $("#rail").innerHTML = desk.left(tab);
   spaceSwitcher.bind($("#rail [data-act=spaces]"));
   $("#toolrail").innerHTML = desk.right(tab);
+  const me = $("#rail .me");
+  me?.setAttribute("aria-label", "我的设置与快捷键");
+  const space = $("#rail .mark");
+  if (space) space.title = S().name + " · 切换工作空间";
 }
 function sidebar() {
   const page = pages[tab];
@@ -568,6 +658,25 @@ function head(title, sub, action = "") {
     "</div></header>"
   );
 }
+function reflectChatSidebar() {
+  const button = $("#shell[data-place=chat] #main .panehead [data-act=sidebar]");
+  if (!button) return;
+  const open = innerWidth <= 760 ? document.body.classList.contains("menuopen") :
+    !document.body.classList.contains("collapsed");
+  button.setAttribute("aria-controls", "side");
+  button.setAttribute("aria-expanded", String(open));
+}
+function toggleSidebar() {
+  const narrow = innerWidth <= 760;
+  const toggled = document.body.classList.toggle(narrow ? "menuopen" : "collapsed");
+  reflectChatSidebar();
+  if (narrow && tab === "chat") {
+    const target = toggled ? $("#desk-chat") : $("#main .panehead [data-act=sidebar]");
+    target?.focus({ preventScroll: true });
+  }
+}
+window.addEventListener("resize", reflectChatSidebar);
+
 function empty(glyph, title, body, actions = "", picture = "") {
   return (
     '<div class="empty"><span class="emptyicon">' +
@@ -688,17 +797,17 @@ function emotePicker() {
 }
 const activityUI = chatActivity({ esc, assistant, button, drafts, reader: messageReader, writable: () => state.actorRole !== "viewer" });
 const modelCatalog = () => S().modelCatalog || state.modelCatalog || [];
-async function openModelSettings() {
+async function openModelSettings(view) {
   if (state.localClient && state.actorRole === "owner" && window.dailyDesktopKeys?.providerSettings)
-    return operations.act("ops.providers");
+    return operations.act(view === "directory" ? "ops.providers-directory" : "ops.providers");
   return operations.settings("模型供应商");
 }
 const chatModels = createChatModelPicker({
   catalog: modelCatalog,
   engines: () => state.engines || {},
   canManage: () => state.localClient && state.actorRole === "owner",
-  openSettings: async () => {
-    try { await openModelSettings(); } catch (error) { toast(error.message); }
+  openSettings: async view => {
+    try { await openModelSettings(view); } catch (error) { toast(userError(error)); }
   },
 });
 function webMessageOptions(form, sources, channel, root) {
@@ -764,6 +873,17 @@ async function showTrace(control) {
     return openDoc(id, options);
   } });
 }
+function routineSourceRow(room, message) {
+  const source = routineSource(S(), room, message);
+  if (!source) return "";
+  const { task, job, run, origin, isOrigin } = source;
+  const canOpen = job && (run || job.lastTask === task.id);
+  const label = (isOrigin ? "自动化计划" : "自动化回传") + " · " + routineTrigger(run, task);
+  return '<div class="routine-source"><span>' + esc(label) + '</span>' +
+    (canOpen ? button("查看来源计划", "ops.scheduleReceipt", task.id, "textbtn") : "") +
+    (!isOrigin && origin ? button("回计划原话题", "ops.scheduleOrigin", room.id + ":" + origin.id, "textbtn") : "") +
+    (job && !job.active ? '<small>' + esc(routineState(job)) + '</small>' : '') + '</div>';
+}
 function renderChatResult(m, delivery, place = "main") {
   const id = place === "main" ? m.id : "thread-" + m.id;
   if (m.runningObservation && !m.withdrawn && !m.deleted && !state.localClient)
@@ -790,7 +910,8 @@ function renderChatResult(m, delivery, place = "main") {
       }
       const epoch = messageTraceEpoch(m, related);
       return bubble({ ...m, id }) + (m.turnState === "answer" && Number.isSafeInteger(epoch)
-        ? activityUI.trace(related, place, null, { completed: true, epoch }) : "");
+        ? activityUI.completePhase(related, epoch) +
+          activityUI.trace(related, place, null, { completed: true, epoch, quiet: true, force: true }) : "");
     }
     return bubble({ ...m, id }) + (choices ? '<div class="actions">' + choices + '</div>' : "") + conversationLinks(m);
   }
@@ -810,8 +931,9 @@ function renderChatResult(m, delivery, place = "main") {
     }
   }
   const intro = fileRows ? body.split(/\r?\n\s*\r?\n/)[0].trim() : body;
-  const text = (run ? activityUI.trace(run, place, delivery) : "") +
-    bubble({ id, body: fileRows && intro.length > 140 ? intro.slice(0, 139) + "…" : intro || "写好了。" });
+  const text = bubble({ id, body: fileRows && intro.length > 140 ? intro.slice(0, 139) + "…" : intro || "写好了。" }) +
+    (run ? (Number.isSafeInteger(delivery.runEpoch) ? activityUI.completePhase(run, delivery.runEpoch) : "") +
+      activityUI.trace(run, place, delivery, { quiet: true }) : "");
   if (run?.writing && delivery.changes) {
     const target = run.writing.saved || run.writing.source;
     return text + (doc(target) && !doc(target).deletedAt && delivery.changes.length
@@ -849,8 +971,14 @@ function message(m, previous, topics) {
     handoff = state.actorRole !== "viewer" && channelHandoff(r, m, messageReader(), assigned),
     parent = r.messages.find((x) => x.id === m.reply),
     delivery = messageDelivery(m);
+  const sameAuthor = previous && (m.authorId ? m.authorId === previous.authorId :
+    m.assistantId && m.assistantId === previous.assistantId);
+  const tighter = sameAuthor && !m.withdrawn && !previous.withdrawn && m.reply === previous.reply &&
+    !m.teamSummary && !previous.teamSummary && dayLabel(m.at) === dayLabel(previous.at) &&
+    Date.parse(m.at) - Date.parse(previous.at) < 5 * 60 * 1000;
   return (
     '<article class="message' + (own ? " from-me" : " from-peer") + (r.assistantId ? " direct" : "") +
+    (tighter ? " message-continuation" : "") +
     '" id="msg-' +
     m.id +
     '">' +
@@ -886,7 +1014,7 @@ function message(m, previous, topics) {
       ' 条消息</summary>' + m.bundle.ids.map((key, index) =>
         button("定位原消息 " + (index + 1), "mail.found", m.bundle.channel + ":" + key)
       ).join("") + '</details>' : "") +
-    renderChatResult(m, delivery) + pendingButtons(r.id, m.id) + webSources.snapshot(m, "main", state.localClient) +
+    routineSourceRow(r, m) + renderChatResult(m, delivery) + pendingButtons(r.id, m.id) + webSources.snapshot(m, "main", state.localClient) +
     polls.card(m) +
     bridges.card(m) +
     chatAttachments(m) +
@@ -1028,7 +1156,7 @@ function chatView() {
       : empty(
           a ? "agents" : "hash",
           r.team ? "想让大家一起做什么？" : a ? "给" + a.name + "发条消息" : showAssistantEntry ? "要请哪位助手帮忙？" : r.name,
-          r.team ? "写下需求，点「安排分工」。确认后助手会分别交稿，由总控在这里汇总。" : a ? a.role + " 用一句话说清需要什么，有原件可一并发送。" : showAssistantEntry ? "想单独聊，选一位助手。需要几位一起完成，就建一个群。" : "这个频道还没有消息。",
+          r.team ? "确认分工后，助手分别交稿，由总控在这里汇总。" : a ? a.role : showAssistantEntry ? "想单独聊，选一位助手。需要几位一起完成，就建一个群。" : state.actorRole === "viewer" ? "当前仅可查看。成员发言后，消息会显示在这里。" : "在下方发送第一条消息，或点 @ 助手请它回答。",
           showAssistantEntry
             ? (assistantsWithPrivateChat().length
               ? button(icon("agents") + " 按职责找助手", "assistant-open", "", "btn primary") +
@@ -1051,7 +1179,7 @@ function chatView() {
       : "") +
     (inputDocs.length
       ? '<div class="contextchip">引用 ' +
-        inputDocs.map((i) => esc(doc(i)?.title)).join("、") +
+        inputDocs.map(i => !invalidReference(i) ? esc(documentIdentity(S(),doc(i))) : "引用已失效，请重新选择").join("、") +
         ib("close", "移除引用", "unattach") +
         "</div>"
       : "") +
@@ -1059,27 +1187,31 @@ function chatView() {
     '<textarea id="draft" aria-label="消息或任务要求" rows="2" placeholder="' +
     (a
       ? (returnChannel || !visibleMessages.length
-        ? "用一句话告诉" + esc(a.name) + "你想做什么…"
+        ? "想请" + esc(a.name) + "做什么？"
         : "给" + esc(a.name) + "发消息…")
-      : r.team ? "写下需求，点「安排分工」。只发群消息按 Enter…" : "给频道发消息，或 @ 一位助手提问…") +
+      : r.team ? "发消息给群成员…" : "给频道发消息，或 @ 一位助手提问…") +
     '">' +
     '\n' + esc(drafts.get(r.id) || "") +
     '</textarea><div id="draftMentions" class="checks" aria-label="提及助手" hidden></div><div class="composefoot">' +
+    '<span id="messageModelPicker"></span><div class="compose-tools">' +
     ib("smile", "表情", "emoji-pick") +
     ib("image", "图片或视频", "mailUpload") +
     ib("plus", "引用资料", "attach") +
-    '<span id="messageModelPicker"></span>' +
     (!a && state.actorRole !== "viewer"
       ? button("@ 助手", "mention.start", "", "textbtn") + button("投票", "poll.create", "", "textbtn")
       : "") +
-    (r.team && !parent && state.actorRole !== "viewer"
-      ? '<small data-group-send role="status">' + esc(groupSendHint(r, drafts.get(r.id) || "")) +
-        '</small>' + button("安排分工", "team.preview", "", "btn primary")
-      : button(icon("tasks") + " 派任务", "assign", "", "textbtn") +
-        '<small>Enter 发送 · Shift Enter 换行</small>') +
-    '<button class="send" aria-label="发送">' +
+    (!r.team || parent || state.actorRole === "viewer"
+      ? button(icon("tasks") + " 派任务", "assign", "", "textbtn") : "") +
+    '</div><div class="compose-actions">' +
+    (r.team && !parent && state.actorRole !== "viewer" ? button("安排分工", "team.preview", "", "btn") : "") +
+    '<button class="send" aria-label="发送" title="Enter 发送，Shift + Enter 换行">' +
     icon("send") +
-    "</button></div></form>"
+    '</button></div>' +
+    (r.team && !parent && state.actorRole !== "viewer"
+      ? '<small class="compose-hint" data-group-send role="status" title="Shift + Enter 换行，安排分工需另行确认">' +
+        esc(groupSendHint(r, drafts.get(r.id) || "")) + '</small>'
+      : '<small class="compose-hint">Enter 发送 · Shift Enter 换行</small>') +
+    "</div></form>"
   );
 }
 function mailboxPage() {
@@ -1162,7 +1294,7 @@ function mailboxPage() {
     (actionList ? (pending.map(row => '<article class="record mailrecord pending-action"><div><small>' +
         esc([row.spaceName, row.room, row.assistant, row.label].filter(Boolean).join(" · ")) +
         '</small><p>' + esc(row.title) + '</p><small>' + esc(row.detail) + '</small></div>' +
-        button(row.origin ? "回原话题" : "查看待处理项", "pending.open", row.key, "btn") + '</article>').join("") ||
+        button(row.kind === "write" ? "核对写入" : row.origin ? "回原话题" : "查看待处理项", "pending.open", row.key, "btn") + '</article>').join("") ||
         empty("chat", "没有需要你处理的事项", "待答复、审批和待核对的回执会留在这里，处理后自动移除。")) :
       items.length
       ? items
@@ -1224,6 +1356,7 @@ function queueVisibleRead() {
     document.hidden ||
     !document.hasFocus() ||
     $("#dialog").open ||
+    readerReturn?.destination === readerContext() ||
     holdUnread === sid + ":" + roomId
   )
     return;
@@ -1255,7 +1388,7 @@ function queueVisibleRead() {
     try {
       await cmd("mailbox.read", { channel: r.id, id, epoch: p.epoch || 0 });
     } catch (e) {
-      toast(e.message);
+      toast(userError(e));
     } finally {
       readBusy = false;
     }
@@ -1283,7 +1416,7 @@ function listView() {
         (t) =>
           (filter === "全部"
             ? t.status !== "archived"
-            : statusName[t.status] === filter) &&
+            : (t.conversationWork && t.status === "review" ? "可续聊" : statusName[t.status]) === filter) &&
           (!opts.engine || opts.engine === t.engine) &&
           (!opts.assistant || opts.assistant === t.assistant) &&
           (!opts.days ||
@@ -1688,7 +1821,9 @@ function taskView() {
       assistant(t.assistant)?.name +
         " · " +
         (t.modelSelection ? modelDisplay(modelCatalog(), t.modelSelection).label : t.model || engineNames[t.engine]) +
-        (t.effort ? " · " + t.effort : ""),
+        (t.effort ? " · " + t.effort : "") +
+        (state.localClient && t.repository?.head ? " · Git 快照 " + t.repository.name + " @" +
+          (t.baseCommit || t.repository.head).slice(0, 9) : ""),
       button("回原消息", "origin", t.id) +
         button("查看过程", "trace.open", traceKey({ taskId: t.id })) +
         ib("settings", "会话操作", "session-menu", t.id),
@@ -1790,6 +1925,39 @@ const library = createLibrary({
   finalDeliveryButton: publisher.finalDeliveryButton,
 });
 const reviewDock = createReview({ modal, toast, openDoc, getSpace: S });
+// A push may rebuild a message, but must not move a selection onto changed text.
+function messageSelection() {
+  const selection = getSelection();
+  if (!selection?.rangeCount || selection.isCollapsed) return;
+  const range = selection.getRangeAt(0);
+  const root = range.startContainer.parentElement?.closest("#main article.message[id]");
+  if (!root?.contains(range.endContainer)) return;
+  const path = node => {
+    const indices = [];
+    while (node !== root) {
+      indices.unshift([...node.parentNode.childNodes].indexOf(node));
+      node = node.parentNode;
+    }
+    return indices;
+  };
+  const start = path(range.startContainer), end = path(range.endContainer);
+  const before = range.toString(), startOffset = range.startOffset, endOffset = range.endOffset;
+  return () => {
+    const current = document.getElementById(root.id);
+    const find = indices => indices.reduce((el,i) => el?.childNodes[i], current);
+    const a = find(start), b = find(end);
+    if (!a || !b) return;
+    try {
+      const copy = new Range();
+      copy.setStart(a, startOffset);
+      copy.setEnd(b, endOffset);
+      if (copy.toString() === before) {
+        selection.removeAllRanges();
+        selection.addRange(copy);
+      }
+    } catch { /* Updated or withdrawn content is not reselected. */ }
+  };
+}
 function render() {
   if (!state) return;
   webSources.contextChanged();
@@ -1816,6 +1984,7 @@ function render() {
   const area = $("#main .scrollarea"), priorView = captureReading(area);
   const key = JSON.stringify([messageReader(), state.actorRole, sid, tab, roomId, tid, messageView().page]),
     same = render.last === key;
+  const restoreSelection = same && messageSelection();
   render.last = key;
   if (answers?.length) answers = answers.filter(a=>S().tasks.some(t=>t.id===a.id && t.status==="running" && t.epoch===a.epoch && !t.revokedInputs?.length));
   if (reading) {
@@ -1823,6 +1992,16 @@ function render() {
     if (reading.context !== readerContext() || !visible || visible.deletedAt ||
         (reading.target && !currentReaderTarget(reading.target) && !readerPane.querySelector(".reader-draft-edit"))) closeReader(false);
     else reading.view?.updateMetadata(visible, readerFinalVersion(visible));
+  }
+  const view = messageView();
+  if (roomId && tab === "chat" && view.page === "room") {
+    const saved = drafts.get("recent-topic");
+    if (view.thread === undefined && saved?.channel === roomId) view.thread = saved.id;
+    if (view.thread && !room().messages.some(m => m.id === view.thread && !m.withdrawn && !m.deleted))
+      view.thread = null;
+    if (view.thread && (saved?.id !== view.thread || saved.channel !== roomId))
+      drafts.set("recent-topic", {channel:roomId, id:view.thread});
+    else if (!view.thread && saved) drafts.delete("recent-topic");
   }
   const shell = $("#shell");
   shell.dataset.place = tab;
@@ -1833,12 +2012,16 @@ function render() {
   shell.dataset.hasInspector = String(!!panel || threadVisible);
   nav();
   sidebar();
+  for (const led of document.querySelectorAll("#side .space-title .led")) {
+    led.classList.toggle("off", !online);
+    led.parentElement.append(document.createTextNode(online ? "" : " · 未连接"));
+  }
   if (tab !== "plugins")
     $("#side").insertAdjacentHTML(
       "beforeend",
       '<div class="desk-resizer" role="separator" tabindex="0" aria-orientation="vertical" aria-label="调整列表宽度" aria-valuemin="200" aria-valuemax="490"></div>',
     );
-  $("#main").innerHTML = task()
+  const content = task()
     ? desk.tabstrip(task()) + study.renderPair(task(), taskView())
     : tab === "chat"
       ? chatView()
@@ -1847,6 +2030,23 @@ function render() {
         : pages[tab]
           ? pages[tab].main(tab)
           : listView();
+  const main = $("#main");
+  const typing = same && active?.matches("#main #draft") && main.moveBefore;
+  if (typing) {
+    // Keep Chromium's active text editor connected throughout the update, including IME composition.
+    const old = [...main.childNodes];
+    const fragment = document.createElement("template");
+    fragment.innerHTML = content;
+    const replacement = fragment.content.querySelector("#draft");
+    if (replacement && !replacement.disabled && replacement.value === active.value) {
+      main.append(fragment.content);
+      replacement.parentNode.moveBefore(active, replacement);
+      active.placeholder = replacement.placeholder;
+      replacement.remove();
+      for (const child of old) child.remove();
+    } else main.replaceChildren(fragment.content);
+  } else main.innerHTML = content;
+  reflectChatSidebar();
   if (!$("#main .composer") && (task() || ["automation", "items", "tasks"].includes(tab))) {
     const notice = licenseUI.banner();
     if (notice)
@@ -1895,11 +2095,6 @@ function render() {
   const viewStorage = workspaceViews.forCurrent();
   const isTimeline = next?.classList.contains("timeline");
   const scrollKey = "scroll:" + key;
-  if (next) {
-    const last = same ? undefined : viewStorage.get(scrollKey);
-    const saved = last === "end" ? { follow: true } : Number.isFinite(last) ? { top: last } : null;
-    restoreReading(next, same ? priorView : saved, isTimeline);
-  }
   if (same) {
     for (const el of document.querySelectorAll("#main .turn-activity, #inspect .turn-activity")) {
       if (logs.has(el.dataset.logView)) {
@@ -1914,6 +2109,13 @@ function render() {
       nextReference.scrollTop = referenceScroll;
     for (const pane of document.querySelectorAll("[data-fde-scroll]"))
       pane.scrollTop = fdeScroll.get(pane.dataset.fdeScroll) || 0;
+  }
+  // Expanded activity rows affect the scroll range. Restore their height before
+  // the reading anchor, otherwise a push clamps the reader to the collapsed list.
+  if (next) {
+    const last = same ? undefined : viewStorage.get(scrollKey);
+    const saved = last === "end" ? { follow: true } : Number.isFinite(last) ? { top: last } : null;
+    restoreReading(next, same ? priorView : saved, isTimeline);
   }
   const threadPane = $(".threadpane");
   const threadKey = threadPane && "thread-scroll:" + JSON.stringify([roomId, threadPane.dataset.root]);
@@ -1947,12 +2149,14 @@ function render() {
     same
   ) {
     const el = document.getElementById(focus);
-    if (el) {
+    if (el && el !== active) {
       el.focus({ preventScroll: true });
       el.setSelectionRange(sel, end);
     }
   } else if (same && focus === "libraryKind")
     document.getElementById(focus)?.focus({ preventScroll: true });
+  else if (same && active?.classList.contains("document-source-anchor"))
+    document.getElementById(active.id)?.focus({ preventScroll: true });
   else if (same && oldAction) {
     const buttons = [
       ...document.getElementById(oldScope).querySelectorAll("[data-act]"),
@@ -1963,6 +2167,7 @@ function render() {
       ) || document.querySelector("#main .panehead button:last-child")
     )?.focus({ preventScroll: true });
   }
+  if (restoreSelection) restoreSelection();
 }
 function changeTab(name) {
   if ($("#dialog").open) $("#dialog").close();
@@ -2010,7 +2215,7 @@ function jump(id) {
 // Keep the reader mounted outside the live-updating message and thread trees.
 const readerPane = $("#readerDock");
 const activeReaderKey = "daily.reader.active";
-let reading;
+let reading, readerReturn;
 function readerContext() {
   return [sid, messageReader(), state.actorRole, tab, roomId, tid, messageView().thread || ""].join("|");
 }
@@ -2026,25 +2231,116 @@ function currentReaderTarget(target) {
   if (readerHtml(next.path) && (next.text !== target.text || findTask(live.task)?.revokedInputs?.length)) return null;
   return next;
 }
-function restoreReader() {
+function readerTrigger(trigger) {
+  if (!trigger?.matches("[data-act]")) return null;
+  const section = trigger.closest("article[id], #main, #inspect, #side");
+  if (!section) return null;
+  const selector = ["act", "id", "file-index"].filter(key => trigger.hasAttribute("data-" + key))
+    .map(key => '[data-' + key + '="' + CSS.escape(trigger.getAttribute("data-" + key)) + '"]').join("");
+  return { section: section.id, selector };
+}
+function focusReaderTrigger(target) {
+  const trigger = target && document.getElementById(target.section)?.querySelector(target.selector);
+  const fallback = messageView().thread ? $("#threadReply") : $("#draft");
+  (trigger?.getClientRects().length ? trigger : fallback?.getClientRects().length ? fallback :
+    $("#rail .railitem.on"))?.focus({ preventScroll: true });
+}
+function returnFromDocumentSourceButton() {
+  return readerReturn && readerReturn.destination === readerContext()
+    ? button("返回稿件", "reader.return", "", "textbtn") : "";
+}
+function documentSourceLocation(target) {
+  const d = doc(target.docId);
+  const t = d?.task && findTask(d.task);
+  const channel = t && S().channels.find(row => row.id === t.channel);
+  const visible = m => !m.deleted && !m.withdrawn;
+  const message = channel?.messages.find(m => m.artifact === d.id && visible(m));
+  const root = message && roomThreads(channel).rootOf.get(message.id);
+  if (!root || !channel.messages.some(m => m.id === root && visible(m))) return null;
+  return { channel: channel.id, message: message.id, root };
+}
+function visitDocumentSource() {
+  const target = currentReaderTarget(reading?.target);
+  const link = target && documentSourceLocation(target);
+  if (!link) return toast("来源消息已撤回、删除或不可访问。");
+  const view = messageView();
+  const saved = {
+    target: { docId: target.docId, fileIndex: target.fileIndex, revision: target.revision, path: target.path },
+    trigger: reading.returnFocus,
+    scope: [sid, messageReader(), state.actorRole].join("|"),
+    place: tab, room: roomId, task: tid, reply: replyId,
+    page: view.page, filter: view.filter, thread: view.thread,
+    scroll: captureReading($("#main .scrollarea")), threadScroll: captureReading($(".threadpane")),
+  };
+  closeReader(false);
+  roomId = link.channel;
+  tid = "";
+  tab = "chat";
+  view.page = "room";
+  view.filter = readerPrefs(room(), messageReader()).archived ? "archive" : "all";
+  view.thread = link.root;
+  showInspect = true;
+  readerReturn = { ...saved, destination: readerContext(), message: link.message };
+  recordPlace(tab);
+  if (innerWidth <= 1100) document.body.classList.add("inspectopen");
+  render();
+  requestAnimationFrame(() => {
+    if (readerReturn?.destination !== readerContext()) return;
+    const message = document.getElementById("thread-msg-" + link.message);
+    if (!message) return;
+    message.focus({ preventScroll: true });
+    message.scrollIntoView({ block: "center" });
+  });
+}
+function returnFromDocumentSource() {
+  const saved = readerReturn;
+  if (!saved || saved.destination !== readerContext() ||
+      saved.scope !== [sid, messageReader(), state.actorRole].join("|")) return;
+  readerReturn = null;
+  const d = doc(saved.target.docId);
+  const target = d && !d.deletedAt && documentTarget(d, saved.target.fileIndex);
+  const channel = S().channels.find(row => row.id === saved.room);
+  if (!target || target.revision !== saved.target.revision || target.path !== saved.target.path || !channel ||
+      (saved.task && !findTask(saved.task)) ||
+      (saved.thread && !channel.messages.some(m => m.id === saved.thread && !m.withdrawn && !m.deleted))) {
+    render();
+    return toast("原稿或原入口已不可用。可从当前空间重新选择资料。");
+  }
+  roomId = saved.room;
+  tab = saved.place;
+  tid = saved.task;
+  replyId = saved.reply;
+  Object.assign(messageView(), { page: saved.page, filter: saved.filter, thread: saved.thread });
+  document.body.classList.toggle("inspectopen", tab === "chat" && Boolean(saved.thread) && innerWidth <= 1100);
+  recordPlace(tab);
+  render();
+  const pane = $("#main .scrollarea"), threadPane = $(".threadpane");
+  if (pane) restoreReading(pane, saved.scroll);
+  if (threadPane) restoreReading(threadPane, saved.threadScroll);
+  openDoc(target.docId, { fileIndex: target.fileIndex, returnFocus: saved.trigger });
+}
+function restoreReader({ automatic = false } = {}) {
   let stored;
   try { stored = JSON.parse(sessionStorage.getItem(activeReaderKey)); }
   catch { sessionStorage.removeItem(activeReaderKey); }
+  if (!stored && state.localClient) stored = drafts.get("active-reader");
   if (!stored) return;
   sessionStorage.removeItem(activeReaderKey);
-  const { actor, role, space, place, room: sourceRoom, task: sourceTask, thread, id, index, revision } = stored;
+  if (state.localClient) drafts.delete("active-reader");
+  const { actor, role, space, place, room: sourceRoom, task: sourceTask, thread, id, index, revision, path } = stored;
   if (actor !== messageReader() || role !== state.actorRole || space !== S().id ||
       place !== tab || sourceRoom !== roomId) return;
   const visible = doc(id);
-  if (!visible || visible.deletedAt || documentTarget(visible, index)?.revision !== revision) return;
+  const target = visible && !visible.deletedAt && documentTarget(visible, index);
+  if (!target || target.revision !== revision || (path && target.path !== path)) return;
+  if (thread && (tab !== "chat" || !room().messages.some(m => m.id === thread && !m.withdrawn && !m.deleted))) return;
   if (sourceTask) {
     if (tab !== "tasks" || !findTask(sourceTask)) return;
     tid = sourceTask;
   }
-  if (thread && tab === "chat" && room().messages.some(m => m.id === thread && !m.withdrawn))
-    messageView().thread = thread;
+  if (thread) messageView().thread = thread;
   if (sourceTask || messageView().thread) render();
-  openDoc(id, { fileIndex: index });
+  openDoc(id, { fileIndex: index, automatic });
 }
 function preserveTimeline(change) {
   const list = $("#main .timeline");
@@ -2056,12 +2352,13 @@ function preserveTimeline(change) {
   if (end) list.scrollTop = list.scrollHeight;
   else if (anchor) list.scrollTop += anchor.getBoundingClientRect().top - y;
 }
-function closeReader(restore = true) {
+function closeReader(restore = true, keepSpaceReader = false) {
   if (!reading) return;
-  const { trigger, threadTop } = reading;
+  const { returnFocus, threadTop } = reading;
   reading.writing?.reset();
   readerPane.readerLifetime?.abort();
   sessionStorage.removeItem(activeReaderKey);
+  if (state.localClient && !keepSpaceReader) drafts.delete("active-reader");
   reading = null;
   preserveTimeline(() => {
     readerPane.hidden = true;
@@ -2072,7 +2369,7 @@ function closeReader(restore = true) {
   });
   const pane = $(".threadpane");
   if (pane && threadTop != null) pane.scrollTop = threadTop;
-  if (restore) (trigger?.isConnected ? trigger : $("#draft"))?.focus({preventScroll:true});
+  if (restore) focusReaderTrigger(returnFocus);
 }
 function editInReader(title, html, submit, label) {
   $("#readerEditor")?.returnToReader(false);
@@ -2110,7 +2407,7 @@ function editInReader(title, html, submit, label) {
     send.disabled = true;
     error.textContent = "";
     try { await submit(new FormData(form)); }
-    catch (err) { error.textContent = err.message; }
+    catch (err) { error.textContent = userError(err); }
     finally { send.disabled = form.querySelector(".draft-conflict")?.hidden === false; }
   };
   return form;
@@ -2128,7 +2425,7 @@ function openLegacyReaderReview(target) {
       event.preventDefault();
       event.stopPropagation();
       try { await filePages.act(action.dataset.act, action.dataset.id, present); }
-      catch (error) { returnOrReview.querySelector("[data-form-error]").textContent = error.message; }
+      catch (error) { returnOrReview.querySelector("[data-form-error]").textContent = userError(error); }
     });
     return returnOrReview;
   };
@@ -2173,18 +2470,20 @@ function openReaderDraft(target) {
   });
 }
 function openDoc(id, options = "") {
-  const { recordingTask = "", fileIndex, automatic = false, startExport = false } = typeof options === "string" ? { recordingTask: options } : options;
+  const { recordingTask = "", fileIndex, automatic = false, startExport = false, trigger, returnFocus } = typeof options === "string" ? { recordingTask: options } : options;
   const d = doc(id);
   if (!d || d.deletedAt) return toast("资料不存在");
   if (recordingTask && findTask(recordingTask)?.revokedInputs?.includes(id)) return toast("本会话已撤回录音授权");
   if ($("#dialog").open) $("#dialog").close();
   const show = (title, html, header = "") => {
-    const trigger = document.activeElement;
+    const opener = trigger || document.activeElement;
+    const focus = returnFocus || (readerPane.contains(opener) ? reading?.returnFocus : readerTrigger(opener));
     reading?.writing?.reset();
     readerPane.readerLifetime?.abort();
     sessionStorage.removeItem(activeReaderKey);
+    if (state.localClient) drafts.delete("active-reader");
     reading = { id, context: readerContext(), threadTop: reading?.threadTop ?? $(".threadpane")?.scrollTop,
-      trigger: readerPane.contains(trigger) ? reading?.trigger : trigger };
+      returnFocus: focus };
     preserveTimeline(() => {
       readerPane.classList.remove("df-focus");
       readerPane.innerHTML = '<header><h2 id="readerTitle"></h2>' + header +
@@ -2298,11 +2597,12 @@ function openDoc(id, options = "") {
   const canEdit = Boolean(editableReader && state.actorRole !== "viewer");
   const view = openFileReader(d, {
       show, meta, controls, fileIndex, canEdit, space: S().id, actor: messageReader(), toast, startExport,
+      sourceAction: t ? button("定位交付消息", "reader.origin", "", "btn") : "",
       finalRevision: readerFinalVersion(d),
       sourceLabel: t ? (S().channels.find(channel => channel.id === t.channel)?.name || "会话交付") :
         d.editSource || d.annotationDraft ? "私人修订稿" : "资料库",
       versionsFor: target => deliveryVersions(target, (t && findTask(t.id)?.versions || []).map(doc), readerFinalVersion(d)),
-      openVersion: variant => openDoc(variant.docId, { fileIndex: variant.fileIndex }),
+      openVersion: variant => openDoc(variant.docId, { fileIndex: variant.fileIndex, returnFocus: reading?.returnFocus }),
       currentTarget: currentReaderTarget,
       exportSpace: () => state.localClient || online ? S() : null,
       verifyExportSpace: async () => {
@@ -2321,11 +2621,13 @@ function openDoc(id, options = "") {
         reading.writing = undefined;
         reading.target = target;
         reading.document = { space: S().id, source, role: state.actorRole, canEdit };
-        sessionStorage.setItem(activeReaderKey, JSON.stringify({
+        const saved = {
           actor: messageReader(), role: state.actorRole, space: S().id,
-          place: tab, room: roomId, task: tab === "tasks" ? tid : "", thread: messageView().thread,
-          id: target.docId, index: target.fileIndex, revision: target.revision,
-        }));
+          place: tab, room: roomId, task: tab === "tasks" ? tid : "", thread: tab === "chat" ? messageView().thread : null,
+          id: target.docId, index: target.fileIndex, revision: target.revision, path: target.path,
+        };
+        sessionStorage.setItem(activeReaderKey, JSON.stringify(saved));
+        if (state.localClient) drafts.set("active-reader", saved);
         readerPane.dispatchEvent(new CustomEvent("daily:document-target", {
           detail: { ...reading.document, target },
         }));
@@ -2372,7 +2674,7 @@ function handoffMessage(r, id) {
       " 稿。稿件可能包含引文，不另发原件，不变更主责。</p>" :
       attachments.length ? '<div class="checks"><b>只分享这条消息和勾选的附件</b>' +
         attachments.map(d => '<label><input type="checkbox" name="docs" value="' + esc(d.id) + '">' +
-          esc(d.title) + " · v" + revisions[d.id] + "</label>").join("") + "</div>" :
+          esc(documentIdentity(S(),d)) + "</label>").join("") + "</div>" :
         "<p>仅转交这条消息正文。</p>") +
     "<p>结果回到「" + esc(r.name) + "」原话题，频道成员可见。不会创建事项。</p>" +
     '<p data-form-error role="alert"></p>',
@@ -2402,7 +2704,7 @@ function assign(origin) {
     return;
   }
   const r = room(),
-    keyOfDraft = attachmentKey(),
+    assignedStore = workspaceViews.forCurrent(), keyOfDraft = attachmentKey(),
     inputDocs = selectedDocs(keyOfDraft),
     m = origin ? r.messages.find((x) => x.id === origin) : null;
   const body =
@@ -2417,16 +2719,16 @@ function assign(origin) {
       ? '<label>引用资料（可多选）<select name="docs" multiple size="3">' +
         S()
           .docs.filter(
-            (d) => !d.privateOwner || d.privateOwner === r.privateOwner,
+            (d) => !d.deletedAt && (!d.privateOwner || d.privateOwner === r.privateOwner),
           )
           .map(
             (d) =>
               '<option value="' +
               d.id +
               '" ' +
-              ((m?.docs || inputDocs).includes(d.id) ? "selected" : "") +
+              ((m?.docs || inputDocs).includes(d.id) && (m || !invalidReference(d.id,keyOfDraft)) ? "selected" : "") +
               ">" +
-              esc(d.title) +
+              esc(documentIdentity(S(),d)) +
               "</option>",
           )
           .join("") +
@@ -2443,8 +2745,8 @@ function assign(origin) {
         docs: f.getAll("docs"),
         origin,
       });
-      drafts.delete(r.id);
-      attachmentDrafts.delete(keyOfDraft);
+      assignedStore.delete(r.id);
+      removeSentRefs(assignedStore, keyOfDraft, inputDocs);
       goTask(key);
     },
     "确认派发",
@@ -2463,6 +2765,8 @@ function search() {
         button("<small>" + esc(kind) + "</small> " + esc(label.slice(0, 80)) +
           (excerpt ? " · " + esc(excerpt) : ""), action, id, "searchresult"))
       .join("") || "没有匹配记录";
+    const first = out.querySelector("button");
+    if (first) first.dataset.firstResult = "true";
   }
   q.oninput = update;
   q.onkeydown = (event) => {
@@ -2487,7 +2791,7 @@ function groupSendHint(room, text) {
     if (recipients.length > 1) return "已点名多位助手 · 请点「安排分工」";
     return recipients[0] ? "Enter 发到群里，并请「" + recipients[0].name + "」答复" : plain;
   } catch (error) {
-    return error.message;
+    return userError(error);
   }
 }
 function suggestMentions(box) {
@@ -2504,7 +2808,8 @@ function suggestMentions(box) {
   choices.innerHTML = matches.map((a) => button("@" + esc(a.name), "mention.pick", box.id + ":" + a.id)).join("");
   choices.hidden = !matches.length;
 }
-function resetSpaceContext() {
+function resetSpaceContext({ keepSpaceReader = false } = {}) {
+  readerReturn = null;
   webSources.cancel();
   roomId = "";
   tid = "";
@@ -2513,21 +2818,23 @@ function resetSpaceContext() {
   assistantEntry = undefined;
   answers = [];
   answerSequence++;
-  closeReader(false);
+  closeReader(false, keepSpaceReader);
   turnModes.clear();
   publishTraceSpace(null);
+  announceChatPhases(null);
 }
 
 function enterSpace(id) {
   if (!state.spaces.some(space => space.id === id)) throw Error("此空间已不可访问。");
   $("#dialog").close();
   $("#dialogContent").replaceChildren();
-  resetSpaceContext();
+  resetSpaceContext({ keepSpaceReader: state.localClient });
   sid = id;
   localStorage.space = id;
   roomId = room().id;
   messageView().page = "room";
   changeTab("chat");
+  restoreReader({ automatic: true });
   publishTraceSpace(S());
   void receiveAnswer();
 }
@@ -2536,7 +2843,7 @@ const spaceSwitcher = createSpaceSwitcher({
   connection: () => online ? "已连接" : disconnected ? "连接中断" : "",
   select: async id => {
     try { await load(); }
-    catch { throw Error("宿主连接中断，已留在当前空间。"); }
+    catch { throw Error("空间切换失败，已留在当前空间。请检查 Daily 宿主连接。"); }
     enterSpace(id);
   },
   run: act, toast,
@@ -2546,7 +2853,7 @@ async function sourceRecordAction(name, key) {
   const [messageId, sourceId, offset] = key.split(":");
   const scope = sid + ":" + room().id + ":" + messageReader();
   if (name === "sourceRecords.original") {
-    if (!online) return toast("原件仍需连接宿主。已保存的摘录可在消息中回看。");
+    if (!online) return toast("查看原件需要连接 Daily 服务。已保存的摘录可在消息中回看。");
     await load({ allowDelivery: false });
     if (scope !== sid + ":" + room().id + ":" + messageReader()) return;
   }
@@ -2569,7 +2876,7 @@ async function sourceRecordAction(name, key) {
 
 async function pendingAction(name, key, fromIsland = false) {
   await load({ allowDelivery: false });
-  if (!online) throw Error("连接宿主后才能核对待处理项。");
+  if (!online) throw Error("请先连接 Daily 服务，再核对待处理项。");
   if (name === "pending.back") {
     if (key !== sid) enterSpace(key);
     messageView().returnPending = "";
@@ -2581,6 +2888,14 @@ async function pendingAction(name, key, fromIsland = false) {
   if (!row) throw Error("这条待处理项已处理或不再可访问。");
   const back = sid;
   if (target.id !== sid) enterSpace(target.id);
+  if (row.kind === "write") {
+    goRoom(row.channel);
+    if (!fromIsland) messageView().returnPending = back;
+    await planning.act("plan.detail", row.issue);
+    const card = document.querySelector('#dialog [data-review-write="' + CSS.escape(row.item) + '"]');
+    if (card) { card.tabIndex = -1; card.focus(); card.scrollIntoView({ block: "center" }); }
+    return;
+  }
   if (name === "pending.open" && row.origin) {
     goRoom(row.channel);
     const view = messageView();
@@ -2612,7 +2927,7 @@ async function pendingAction(name, key, fromIsland = false) {
   if (row.kind === "question" || row.kind === "handoff") return act("answer", row.task);
 }
 
-async function act(name, id) {
+async function act(name, id, trigger) {
   if (name.startsWith("pending.")) return pendingAction(name, id);
   if (name === "routine.choose") return $("#messageModelPicker .model-picker-model")?.click();
   if (name === "routine.providers" && state.localClient && state.actorRole === "owner") return openModelSettings();
@@ -2669,12 +2984,26 @@ async function act(name, id) {
     const d = target && doc(target.docId);
     if (!d || target.fileIndex !== -1 || state.actorRole === "viewer" || !room()?.assistantId ||
         d.privateOwner !== room().privateOwner || !$("#draft") || messageView().thread) return;
-    attachmentDrafts.set(attachmentKey(), [...new Set([...selectedDocs(),d.id])]);
+    rememberDocs(attachmentKey(), [...new Set([...selectedDocs(),d.id])]);
     render();
     $("#draft")?.focus();
     return;
   }
   if (reading && ["thread","desk.drawer","inspector"].includes(name)) closeReader(false);
+  if (name === "my-settings") return modal("我的设置与快捷键",
+    button("工作空间设置", "settings") + button("外观与字号", "desk.theme") + button("键盘快捷键", "key-help"));
+  if (name === "quick-tools") {
+    const tools = [...document.querySelectorAll("#toolrail button[data-act]")];
+    return modal("快捷工具", '<div class="op-nav">' + tools.map(el =>
+      button(esc(el.getAttribute("aria-label") || el.title), "quick-open", el.dataset.act + ":" + (el.dataset.id || ""))).join("") + "</div>");
+  }
+  if (name === "quick-open") {
+    const [action, key] = id.split(":");
+    if (![...document.querySelectorAll("#toolrail button[data-act]")].some(el =>
+      !el.disabled && el.dataset.act === action && (el.dataset.id || "") === key)) return;
+    $("#dialog").close();
+    return act(action, key);
+  }
   if (name === "retry-load") return connectWorkspace();
   if (name === "font.choose" && fontSizes.some(([size]) => size === id)) {
     localStorage.fontSize = id;
@@ -2719,7 +3048,7 @@ async function act(name, id) {
   if (name.startsWith("study.")) return study.act(name, id);
   if (name.startsWith("graph.")) return enterprisePages.act(name, id);
   if (name.startsWith("market.")) return marketPages.act(name, id);
-  if (name.startsWith("files.")) return filePages.act(name, id);
+  if (name.startsWith("files.")) return filePages.act(name, id, undefined, trigger);
   if (name.startsWith("plans.")) return planPages.act(name, id);
   if (name.startsWith("usage.")) return usage.act(name, id);
   if (name.startsWith("tool.") || name.startsWith("ext."))
@@ -2749,9 +3078,10 @@ async function act(name, id) {
         $("#draft").focus();
         return toast("先写一句想让大家一起做的事");
       }
+      assertReferences(key, docs);
       return teamActions.preview(r, { body: raw.trim(), docs }, () => {
         if (currentDrafts.get(r.id) === raw) currentDrafts.delete(r.id);
-        attachmentDrafts.set(key, selectedDocs(key).filter(id => !docs.includes(id)));
+        removeSentRefs(currentDrafts, key, docs);
       });
     }
     case "team.open":
@@ -3044,7 +3374,7 @@ async function act(name, id) {
             )
             .join("");
       }
-      input.oninput = () => update().catch((e) => toast(e.message));
+      input.oninput = () => update().catch((e) => toast(userError(e)));
       await update();
       return;
     }
@@ -3066,18 +3396,13 @@ async function act(name, id) {
     case "dismiss":
       d.close();
       return;
-    case "sidebar": {
-      document.body.classList.toggle(
-        innerWidth <= 760 ? "menuopen" : "collapsed",
-      );
-      return;
-    }
+    case "sidebar":
+      return toggleSidebar();
     case "inspector":
       return desk.act("desk.drawer", task() ? "files" : "activity", tab);
     case "tab":
       if (innerWidth <= 760 && tab === id && id !== "plugins") {
-        document.body.classList.toggle("menuopen");
-        return;
+        return toggleSidebar();
       }
       changeTab(id);
       return;
@@ -3151,7 +3476,7 @@ async function act(name, id) {
       render();
       return;
     case "unattach":
-      attachmentDrafts.delete(attachmentKey());
+      rememberDocs(attachmentKey(), []);
       render();
       return;
     case "origin":
@@ -3178,16 +3503,16 @@ async function act(name, id) {
       modal(
         "绑定本地代码仓库",
         field("Git 仓库绝对路径", "path") +
-          "<p>取当前已提交的 HEAD 为快照。新任务各自获得独立的 worktree。</p>" +
-          (s.repository ? button("解除现有绑定", "detachRepo") : ""),
+          "<p>填写已有提交的目录绝对路径。绑定会保存该仓库当前 HEAD 的快照。工作区只读该提交，各会话从独立工作目录执行。</p>" +
+          (s.repository ? "<p>当前绑定 <strong>" + esc(s.repository.name) + "</strong> · <code>" +
+            esc(s.repository.head) + "</code></p>" + button("解除现有绑定", "detachRepo") : ""),
         (f) => cmd("workspace.attach", { path: f.get("path") }),
         "绑定快照",
       );
       return;
     case "detachRepo":
-      await cmd("workspace.detach");
-      d.close();
-      return;
+      return modal("解除工作区绑定", "<p>确认解除与“" + esc(s.repository?.name || "当前目录") +
+        "”的关联？后续任务将不再默认使用此目录。不会删除磁盘上的文件。</p>", () => cmd("workspace.detach"), "确认解除");
     case "crew-create":
     case "crew-edit":
       return teamMembers({ space:s, actor:{id:state.actorId,role:state.actorRole}, modal, cmd, goRoom, esc },
@@ -3199,51 +3524,106 @@ async function act(name, id) {
       return;
     case "agent": {
       const a = assistant(id);
+      if (id && (!a || !["owner", "admin"].includes(state.actorRole))) return;
       const look = appearance(a || { id: crypto.randomUUID() });
+      const taken = new Set(S().assistants.map(row => row.name));
+      let number = 1;
+      while (taken.has("新助手 " + number)) number++;
+      const suggested = "新助手 " + number;
+      const canConfigure = state.localClient && state.actorRole === "owner" && window.dailyDesktopKeys?.providerSettings;
       const originalPermissions = a ? allowedFieldActions(a) : [];
       const profileSpace = S().id, profileActor = messageReader(), profileRole = state.actorRole;
       let selectedDefault = a?.modelSelection || null, defaultChanged = false, resetLegacyModel = false;
       const defaultBot = { ...a, ...look, id: a?.id || "new", name: a?.name || "新助手", engine: a?.engine || "codex" };
       const legacyFields = (engine, value) => engine === "local" || modelCatalog().length ? "" : modelFields(engine, value);
-      const bindDefaultModel = () => chatModels.mount($("#assistantDefaultModel"), {
-        scope: modelPickerScope(messageReader(), S().id, "assistant", defaultBot.id),
-        label: "助手默认模型 · 保存配置后生效", title: "选择助手默认模型",
-        resetLabel: "恢复引擎默认", bots: [defaultBot],
-        get: () => selectedDefault,
-        set: (_, value) => {
-          selectedDefault = value;
-          defaultChanged = true;
-          resetLegacyModel = value === null;
-          if (resetLegacyModel)
-            for (const input of $("#assistantModelFields").querySelectorAll('[name="model"],[name="effort"]')) input.value = "";
-          $("#modalForm [data-dirty]").textContent = "改动还没保存";
-        },
+      function describeDefault() {
+        const picker = $("#assistantDefaultModel .model-picker-model");
+        const manual = $('#assistantModelFields [name="model"]');
+        const target = selectedDefault || modelCatalog().length || !manual ? picker : manual;
+        for (const control of [picker, manual].filter(Boolean)) {
+          if (control === target) control.dataset.settingField = "assistant.defaultModel";
+          else delete control.dataset.settingField;
+        }
+        const { invalid, row } = modelDisplay(modelCatalog(), selectedDefault);
+        const local = !selectedDefault && defaultBot.engine === "local";
+        const engine = selectedDefault?.engine || defaultBot.engine;
+        const reachable = selectedDefault ? Boolean(row?.available && !invalid) : local || Boolean(state.engines?.[engine]);
+        const summary = $("#assistantExecution");
+        summary.innerHTML = identityMark(engineIdentity(engine).mark, "manage") + "<b>" + esc(engineNames[engine] || engine) + "</b>";
+        $("#assistantReadiness").textContent = local ? "只归档材料，不调用模型。" :
+          invalid ? "请先检查模型来源。" :
+          selectedDefault ? "将使用下面选定的模型来源。" :
+          reachable ? "已检测到本机引擎，登录状态以实际调用为准。" :
+          state.localClient ? "本机未检测到引擎。可先保存助手，或选择已连接的模型。" : "可先保存，执行能力由工作台所在设备提供。";
+        const trial = $("#assistantTrial");
+        if (trial) trial.disabled = !reachable;
+        $("#assistantDefaultStatus").textContent = invalid
+          ? invalid.replace(/，请在新消息中重新选择模型。?$/, "").replace(/[。！]$/, "") +
+            "。请选择可用来源，或点击「仅恢复模型默认值」。"
+          : "";
+      }
+      const configureSources = anchor => operations.openProvidersFromDraft(anchor, () => {
+        bindDefaultModel();
+        return $("#assistantDefaultModel .model-picker-model");
       });
+      const bindDefaultModel = () => {
+        chatModels.mount($("#assistantDefaultModel"), {
+          scope: modelPickerScope(messageReader(), S().id, "assistant", defaultBot.id),
+          label: "助手默认模型 · 保存配置后生效", title: "选择助手默认模型",
+          resetLabel: "恢复引擎默认", bots: [defaultBot],
+          get: () => selectedDefault,
+          ...(canConfigure && { openSettings: () => configureSources($("#assistantDefaultModel .model-picker-model")) }),
+          set: (_, value) => {
+            selectedDefault = value;
+            defaultChanged = true;
+            resetLegacyModel = value === null;
+            if (resetLegacyModel)
+              for (const input of $("#assistantModelFields").querySelectorAll('[name="model"],[name="effort"]')) input.value = "";
+            describeDefault();
+            $("#modalForm [data-dirty]").textContent = "改动还没保存";
+          },
+        });
+        describeDefault();
+      };
       (a ? settingsModal : modal)(
-        a ? "编辑助手" : "新建助手",
-        portraitEditor(look) + field("名字", "name", a?.name) +
-          field("职责", "role", a?.role, true) +
+        a ? "编辑助手 · " + a.name : "新建助手",
+        '<div class="assistant-content"><section class="assistant-identity">' +
+          '<div class="assistant-purpose"><label>名字<input name="name" maxlength="48" ' +
+          (a ? 'required value="' + esc(a.name) + '"' : 'placeholder="' + suggested + '" aria-describedby="assistantNameHint"') + '></label>' +
+          (a ? "" : '<small id="assistantNameHint">留空时使用「' + suggested + '」，之后可改。</small>') +
+          '<label>职责<textarea name="role" required maxlength="3000" rows="2" placeholder="例如，核对材料并整理每周进展">' +
+          esc(a?.role) + '</textarea></label></div>' + portraitEditor(look) + '</section>' +
+          '<div class="assistant-columns"><fieldset data-setting-group><legend>默认模型</legend>' +
+          '<div id="assistantExecution" class="model-provider-identity"></div><small id="assistantReadiness"></small>' +
           assistantEngineField(a) +
           '<span id="assistantDefaultModel"></span>' +
           '<div id="assistantModelFields">' +
           legacyFields(a?.engine || "codex", a) +
-          "</div>" +
-          '<fieldset><legend>现场操作权限</legend>' + Object.entries(fieldPermissions).map(([key, label]) =>
+          '</div><p id="assistantDefaultStatus" role="status"></p>' +
+          '<div class="assistant-actions">' + (canConfigure
+            ? '<button type="button" class="textbtn" id="assistantSourceSettings">管理模型供应商</button>' : "") +
+          '<button type="button" class="textbtn" id="agentDefaults">仅恢复模型默认值</button></div>' +
+          '<small>仅用于此空间内此助手的新消息。临时选择和已排队消息保留原来源。</small></fieldset>' +
+          '<section class="assistant-scope"><h2>权限与记忆</h2>' +
+          '<small>仅在「' + esc(S().name) + '」生效。模型设置不会更改授权。</small>' +
+          '<details class="assistant-field"' + (a ? " open" : "") + '><summary>现场操作权限 <span id="assistantGrantCount"></span></summary>' +
+          '<fieldset><legend>授权范围</legend>' + Object.entries(fieldPermissions).map(([key, label]) =>
             '<label class="mk-permission"><input type="checkbox" name="fieldAction" value="' + key + '"' +
             (originalPermissions.includes(key) ? " checked" : "") + '>' + label + '</label>').join("") +
           '<small>新任务按此授权。收回权限后，已排队和运行中的任务也会在写入前重新检查。</small>' +
           '<button type="button" class="btn" id="resetFieldActions">关闭全部现场权限</button>' +
           '<div id="fieldGrant" hidden><p data-added-permissions></p><label class="mk-permission"><input type="checkbox" name="confirmGrant">' +
-          '确认授予所列新增权限</label></div></fieldset>' +
-          '<label>空间背景（长期记忆）<textarea name="memory" maxlength="8000" rows="3">' +
+          '确认授予所列新增权限</label></div></fieldset></details>' +
+          '<details class="assistant-context"' + (a ? " open" : "") + '><summary>长期记忆与经验 · 对空间成员可见</summary><label>空间背景（长期记忆）<textarea name="memory" maxlength="8000" rows="3">' +
           esc(a?.memory) +
           "</textarea></label>" +
           '<label>工作经验（已确认的纠正）<textarea name="lessons" maxlength="8000" rows="3">' +
-          esc(a?.lessons) + '</textarea></label><small>背景和经验对空间成员可见，供新任务使用。</small>' +
+          esc(a?.lessons) + '</textarea></label><small>背景和经验对空间成员可见，供新任务使用。</small></details>' +
           rulesSelection(a) +
-          '<button type="button" class="btn" id="agentDefaults">仅恢复模型默认值</button>' +
-          '<p data-dirty role="status"></p><p data-form-error role="alert"></p>',
-        async (f) => {
+          '</section></div></div><p data-dirty role="status"></p><p data-form-error role="alert"></p>',
+        async (f, submitter) => {
+          const tryChat = !a && submitter?.id === "assistantTrial";
+          if (!a && !f.get("name").trim()) f.set("name", suggested);
           if (S().id !== profileSpace || messageReader() !== profileActor || state.actorRole !== profileRole)
             throw Error("空间或身份已变化，请重新打开助手配置");
           const fieldActions = f.getAll("fieldAction"), added = addedFieldActions(originalPermissions, fieldActions);
@@ -3259,19 +3639,39 @@ async function act(name, id) {
             ...(added.length && { confirmFieldActions: added }),
             skillIds: f.getAll("selectedSkill"),
           });
-          if (tab === "members") await marketPages.act("market.assistant", saved);
+          if (S().id !== profileSpace || messageReader() !== profileActor || state.actorRole !== profileRole) return;
+          const dm = tryChat && S().channels.find(channel => channel.assistantId === saved);
+          if (dm) {
+            const example = values.engine === "local" && !selectedDefault
+              ? "请归档这条记录，周五下午核对本周的观察结果。"
+              : "请用一句话介绍你的职责，并告诉我需要准备什么材料。";
+            if (!drafts.get(dm.id)) drafts.set(dm.id, example);
+            goRoom(dm.id);
+            requestAnimationFrame(() => { if (roomId === dm.id) $("#draft")?.focus(); });
+          } else if (tab === "members") await marketPages.act("market.assistant", saved);
         },
       );
+      if (!a) {
+        const primary = $("#modalForm footer .primary");
+        primary.insertAdjacentHTML("afterend", '<button class="btn" type="submit" id="assistantTrial" aria-describedby="assistantTrialHint">保存并试聊</button>');
+        $("#modalForm footer").insertAdjacentHTML("beforebegin", '<small id="assistantTrialHint">试聊只填写私信草稿，由你发送。</small>');
+      }
       bindDefaultModel();
+      const sourceSettings = $("#assistantSourceSettings");
+      if (sourceSettings) sourceSettings.onclick = () => configureSources(sourceSettings);
       const profileForm = $("#modalForm");
       function reflectGrant() {
-        const added = addedFieldActions(originalPermissions, new FormData(profileForm).getAll("fieldAction"));
+        const current = new FormData(profileForm).getAll("fieldAction");
+        $("#assistantGrantCount").textContent = current.length ? "已选 " + current.length + " 项" : "未授权";
+        const added = addedFieldActions(originalPermissions, current);
         const grant = profileForm.querySelector("#fieldGrant");
         grant.hidden = !added.length;
         grant.querySelector("input").checked = false;
         grant.querySelector("[data-added-permissions]").textContent = added.length ?
           `新增${added.map(key => fieldPermissions[key]).join("、")}。保存后仅本空间此助手的新任务可用，图谱提案仍需人工确认。` : "";
       }
+      reflectGrant();
+      if (!a) profileForm.elements.role.focus({ preventScroll: true });
       profileForm.addEventListener("change", event => { if (event.target.name === "fieldAction") reflectGrant(); });
       $("#resetFieldActions").onclick = () => {
         for (const input of profileForm.querySelectorAll('[name="fieldAction"]')) input.checked = false;
@@ -3300,9 +3700,11 @@ async function act(name, id) {
           selectedDefault = null;
           defaultChanged = true;
           $("#assistantDefaultModel").replaceChildren();
-        } else bindDefaultModel();
+        }
         $("#assistantModelFields").innerHTML =
           legacyFields(e.target.value);
+        if (defaultBot.engine !== "local") bindDefaultModel();
+        else describeDefault();
       };
       return;
     }
@@ -3315,13 +3717,12 @@ async function act(name, id) {
       return;
     case "key-help": {
       const shortcut = await window.dailyDesktopKeys?.windowShortcut();
-      settingsModal("键盘快捷键", "<dl><dt>Ctrl / ⌘ + K</dt><dd>查找页面、资料、消息与现场证据</dd>" +
+      settingsModal("键盘快捷键", "<dl><dt>Alt + Shift + I（桌面版）</dt><dd>聚焦已启用的灵动岛，Esc 返回</dd><dt>Ctrl / ⌘ + K</dt><dd>查找页面、资料、消息与现场证据</dd>" +
         (shortcut ? "<dt>" + esc(shortcut.key.replace("Control", "Ctrl")) + "</dt><dd>" +
           (shortcut.registered ? "从其他应用唤起或收起 Daily" : "全局唤起未能注册，请检查系统按键占用") + "</dd>" : "") +
         (shortcut ? "<dt>" + esc(shortcut.captureKey.replace("Control", "Ctrl")) + "</dt><dd>" +
           (shortcut.captureRegistered ? "截取指针所在屏幕，圈选后加入指定对话草稿" : "截图快捷键已被占用") + "</dd>" : "") +
         "<dt>Ctrl / ⌘ + F</dt><dd>查找当前会话或聊天</dd><dt>Ctrl / ⌘ + T</dt><dd>保存当前会话分组</dd>" +
-        "<dt>Tab / Esc</dt><dd>在空白补充框填入本地建议或隐藏建议</dd>" +
         "<dt>Ctrl / ⌘ + B</dt><dd>展开或收起列表</dd><dt>Enter</dt><dd>发送，搜索时打开首条结果</dd>" +
         "<dt>Shift + Enter</dt><dd>输入框换行</dd><dt>Esc</dt><dd>关闭当前弹窗</dd></dl>");
       return;
@@ -3358,23 +3759,28 @@ async function act(name, id) {
             ? '<div class="checks">' +
               s.docs
                 .filter(
-                  (d) => !d.privateOwner || d.privateOwner === r.privateOwner,
+                  (d) => !d.deletedAt && (!d.privateOwner || d.privateOwner === r.privateOwner),
                 )
                 .map(
                   (d) =>
-                    '<label><input name="docs" type="checkbox" value="' +
-                    d.id +
+                    '<label><input name="docs" type="checkbox" aria-label="' + esc(d.title) +
+                    '" aria-describedby="ref-' + esc(d.id) + '" value="' + esc(d.id) +
                     '" ' +
-                    (inputDocs.includes(d.id) ? "checked" : "") +
+                    (inputDocs.includes(d.id) && !invalidReference(d.id,key) ? "checked" : "") +
                     ">" +
-                    esc(d.title) +
-                    "</label>",
+                    '<span id="ref-' + esc(d.id) + '">' + esc(documentIdentity(s,d)) +
+                    "</span></label>" + (d.body && !d.blob ? '<details class="reference-preview"><summary>预览文字</summary><p>' +
+                      esc(d.body.slice(0, 500)) + '</p></details>' : ""),
                 )
                 .join("") +
               "</div>"
             : ""),
         (f) => {
-          attachmentDrafts.set(key, f.getAll("docs"));
+          const ids = f.getAll("docs");
+          if (key !== attachmentKey() || ids.some(id => !doc(id) || doc(id).deletedAt ||
+            revisionOf(doc(id)) !== revisionOf(s.docs.find(d => d.id === id))))
+            throw Error("资料已变化，请关闭后重新选择。");
+          rememberDocs(key, ids, true);
         },
         "确定",
       );
@@ -3410,8 +3816,12 @@ async function act(name, id) {
       toast("附件已从本会话后续轮次移除");
       return;
     }
+    case "reader.origin":
+      return visitDocumentSource();
+    case "reader.return":
+      return returnFromDocumentSource();
     case "doc":
-      openDoc(id);
+      openDoc(id, { trigger });
       return;
     case "chat.recording": {
       const [file, session] = id.split(":");
@@ -3438,10 +3848,12 @@ async function act(name, id) {
       }, "保存转录");
       return;
     }
+    case "archive":
+      return modal("归档会话", "<p>“" + esc(t.title) + "”将移入已归档，仍可在会话筛选中查找历史记录。</p>",
+        () => cmd("task.archive", { id, expectedVersion: t.versions.at(-1) }), "确认归档");
     case "accept":
     case "pause":
     case "resume":
-    case "archive":
     case "prioritize":
       await cmd("task." + name, { id, expectedVersion: t?.versions.at(-1) });
       return;
@@ -3555,7 +3967,7 @@ async function act(name, id) {
       return operations.settings();
     case "appearance":
       settingsModal(
-        "外观与引擎",
+        "外观 · 此设备",
         select(
           "外观",
           "theme",
@@ -3565,10 +3977,9 @@ async function act(name, id) {
             ["dark", "深色"],
           ],
           localStorage.theme || "auto",
-        ) + select("界面字号", "fontSize", fontSizes, selectedFontSize()) +
-          (state.localClient
-            ? '<h3>本机引擎</h3><div data-engine-status>正在检测本机引擎…</div>'
-            : ""),
+        ) + select("界面字号 · 此设备", "fontSize", fontSizes, selectedFontSize()) +
+          "<p>外观和字号保存在此设备的当前客户端，切换空间时继续使用。</p>" +
+          (state.localClient ? button("查看本机引擎状态", "engine.settings") : ""),
         (f) => {
           localStorage.fontSize = f.get("fontSize");
           applyFontSize();
@@ -3576,8 +3987,14 @@ async function act(name, id) {
           document.documentElement.dataset.theme = f.get("theme");
         },
       );
-      if (state.localClient) discovery.settings($("[data-engine-status]"));
       return;
+    case "engine.settings":
+      if (!state.localClient) return;
+      settingsModal("本机引擎 · 此宿主", '<div data-engine-status>正在检测本机引擎…</div>' +
+        '<p>未发现的引擎可在宿主安装或登录后重新检测。使用托管模型时，可在助手配置中改选已获授权的来源。</p>' +
+        button("重新检测本机引擎", "engine.settings") +
+        (state.actorRole === "owner" && window.dailyDesktopKeys?.providerSettings ? button("打开模型供应商", "ops.providers") : ""));
+      return discovery.settings($("[data-engine-status]"), true);
   }
 }
 function forwardOriginAvailable(rid, mid) {
@@ -4107,8 +4524,10 @@ function renderThreadDock() {
   const webDraft = webThreadDraft(r, key, target);
   const quote = rows.find(m => m.id === target && !m.withdrawn && !m.deleted);
   const dock = $("#inspect");
+  const sourceMessage = readerReturn?.destination === readerContext() ? readerReturn.message : null;
   dock.innerHTML =
     '<div class="inspecthead"><b>消息话题</b>' +
+    returnFromDocumentSourceButton() +
     (messageView().returnPending ? button("返回待我处理", "pending.back", messageView().returnPending, "textbtn") : "") +
     (!messageView().returnPending && messageView().returnInbox ? button("返回收件箱", "mail.page", "inbox", "textbtn") : "") +
     ib("close", "关闭话题", "mail.closeThread", key) +
@@ -4119,13 +4538,15 @@ function renderThreadDock() {
       const delivery = messageDelivery(m);
       const face = isOwn(m, messageReader()) ? avatar(m.author, "self") :
         desk.face(m.author, m.assistantId || findTask(m.relatedTask)?.assistant || r.assistantId);
-      return '<article class="threadmsg" id="thread-msg-' + esc(m.id) + '">' +
+      const source = m.id === sourceMessage;
+      return '<article class="threadmsg' + (source ? ' document-source-anchor' : "") +
+        '" id="thread-msg-' + esc(m.id) + '"' + (source ? ' tabindex="-1"' : "") + '>' +
         '<div class="thread-by">' + face + '<b>' + esc(m.author) + '</b><time>' + time(m.at) +
         '</time>' + (!index ? button("回到原消息","thread.locate",m.id,"textbtn") : "") + '</div>' +
         toolsUI.actions(m,true) +
         (m.reply && m.reply !== key && rows.some(x => x.id === m.reply && !x.withdrawn && !x.deleted)
           ? button(icon("reply") + esc(visibleMessageBody(rows.find(x => x.id === m.reply)).slice(0,68)), "jump", m.reply, "quote") : "") +
-        renderChatResult(m,delivery,"thread") + pendingButtons(r.id, m.id) + webSources.snapshot(m, "thread", state.localClient) + toolsUI.chips(m) +
+        routineSourceRow(r, m) + renderChatResult(m,delivery,"thread") + pendingButtons(r.id, m.id) + webSources.snapshot(m, "thread", state.localClient) + toolsUI.chips(m) +
         chatAttachments(m) +
         assignedTo(m).map(t => activityUI.current(t,"thread")).join("") +
         (m.teamRun || m.teamSummary ? teamActions.card(r,m,"thread") : "") +
@@ -4163,7 +4584,7 @@ function renderThreadDock() {
       render();
       $("#threadReply")?.focus();
     } catch (err) {
-      toast(err.message);
+      toast(userError(err));
       el.disabled = false;
     } finally {
       sending.delete(sendKey);
@@ -4298,7 +4719,7 @@ async function rulesAction(name, id) {
             .replace(/\.(md|markdown|txt)$/i, "")
             .slice(0, 80);
       } catch (err) {
-        toast(err.message);
+        toast(userError(err));
       }
     };
     return;
@@ -4395,11 +4816,11 @@ document.addEventListener("click", async (e) => {
     if (b.dataset.act === "doc" && b.dataset.fileIndex !== undefined) {
       const target = documentTarget(doc(b.dataset.id), Number(b.dataset.fileIndex));
       if (!target || String(target.revision) !== b.dataset.fileRevision) return toast("稿次已变化，请重新查看原消息");
-      return openDoc(target.docId, { fileIndex: target.fileIndex });
+      return openDoc(target.docId, { fileIndex: target.fileIndex, trigger: b });
     }
-    await act(b.dataset.act, b.dataset.id || "");
+    await act(b.dataset.act, b.dataset.id || "", b);
   } catch (err) {
-    toast(err.message);
+    toast(userError(err));
   }
 });
 document.addEventListener("input", (e) => {
@@ -4412,13 +4833,13 @@ document.addEventListener("input", (e) => {
   }
 });
 async function importMessageFiles(files, space, key) {
-  const channel = key?.split(":")[1];
+  const channel = key?.split(":")[1], pendingFiles = [];
   const input = Array.from(files),
     errors = [];
   let count = 0;
   for (const f of input) {
     try {
-      if (f.size > 24 * 1024 * 1024) throw new Error("超过 24 MiB");
+      if (f.size > 24 * 1024 * 1024) throw new Error("文件过大，请选择不超过 24 MiB（约 25 MB）的文件。");
       let id;
       if (/\.(md|txt|csv|json|log)$/i.test(f.name) && f.size <= 200000) {
         id = await cmd("doc.save", {
@@ -4442,19 +4863,26 @@ async function importMessageFiles(files, space, key) {
           },
         );
         const result = await res.json();
-        if (!res.ok) throw new Error(result.error);
+        if (!res.ok) throw new Error(userError(result.error));
         id = result.id;
       }
-      if (key) attachmentDrafts.set(key, [...selectedDocs(key), id]);
+      if (key) pendingFiles.push(id);
       count++;
     } catch (error) {
-      errors.push(f.name + " · " + error.message);
+      errors.push(f.name + " · " + userError(error));
     }
   }
   try {
     if (count) await load();
+    if (pendingFiles.length) {
+      if (key !== attachmentKey() || pendingFiles.some(id => !doc(id) || doc(id).deletedAt)) {
+        return toast("资料已导入。对话或访问权限已变化，请在原对话重新选择引用。");
+      }
+      rememberDocs(key, [...new Set([...selectedDocs(key), ...pendingFiles])]);
+      render();
+    }
   } catch (error) {
-    errors.push(error.message);
+    errors.push(userError(error));
   }
   toast(
     [
@@ -4521,7 +4949,7 @@ document.addEventListener("submit", async event => {
     await cmd("task.answer", { id:form.dataset.task, question:key, text, inChat:true });
     currentDrafts.delete("answer:" + key);
   } catch (error) {
-    toast(error.message);
+    toast(userError(error));
     form.querySelector("button").disabled = false;
   } finally {
     answering.delete(key);
@@ -4562,7 +4990,9 @@ document.addEventListener("submit", async (e) => {
       }
       if (currentDrafts.get(study.draftKey(t.id)) === raw) currentDrafts.delete(study.draftKey(t.id));
     } else {
+      assertReferences(key, inputDocs);
       await cmd("message.post", {
+        expectedDocuments: attachmentVersions.get(key),
         channel: r.id,
         text: sources.length ? raw : text || (r.assistantId ? "整理所附资料" : "分享资料"),
         docs: inputDocs,
@@ -4571,17 +5001,14 @@ document.addEventListener("submit", async (e) => {
       });
       webSources.sent(webDraft, sources, currentDrafts);
       if (currentDrafts.get(r.id) === raw) currentDrafts.delete(r.id);
-      attachmentDrafts.set(
-        key,
-        selectedDocs(key).filter((id) => !inputDocs.includes(id)),
-      );
+      removeSentRefs(currentDrafts, key, inputDocs);
       if (attachmentKey() === key && !task() && replyId === webDraft.reply) replyId = "";
     }
     render();
     const timeline = !t && attachmentKey() === key && $("#main .timeline");
     if (timeline) timeline.scrollTop = timeline.scrollHeight;
   } catch (err) {
-    toast(err.message);
+    toast(userError(err));
   } finally {
     sending.delete(sendKey);
   }
@@ -4596,12 +5023,12 @@ document.addEventListener("keydown", (e) => {
   if (task() && !$("#dialog").open && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey &&
       ["f", "t"].includes(e.key.toLowerCase())) {
     e.preventDefault();
-    act(e.key.toLowerCase() === "f" ? "study.find" : "study.save", "").catch((err) => toast(err.message));
+    act(e.key.toLowerCase() === "f" ? "study.find" : "study.save", "").catch((err) => toast(userError(err)));
     return;
   }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f" && tab === "chat" && !$("#dialog").open) {
     e.preventDefault();
-    act("mail.search", "").catch((err) => toast(err.message));
+    act("mail.search", "").catch((err) => toast(userError(err)));
     return;
   }
   if (["draft", "threadReply"].includes(e.target.id) && !e.isComposing) {
@@ -4621,6 +5048,7 @@ document.addEventListener("keydown", (e) => {
     }
     if (document.body.classList.contains("menuopen")) {
       document.body.classList.remove("menuopen");
+      reflectChatSidebar();
       $("#main [data-act=sidebar]")?.focus();
     } else if (document.body.classList.contains("inspectopen")) {
       document.body.classList.remove("inspectopen");
@@ -4633,9 +5061,7 @@ document.addEventListener("keydown", (e) => {
   }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") {
     e.preventDefault();
-    document.body.classList.toggle(
-      innerWidth <= 760 ? "menuopen" : "collapsed",
-    );
+    toggleSidebar();
   }
   if (
     e.key === "Enter" &&
@@ -4754,6 +5180,7 @@ const desk = createShell({
   room,
   task,
   messageView,
+  workspaceView: () => workspaceViews.forCurrent(),
   readerPrefs,
   unreadCount,
   roomThreads,
@@ -4763,6 +5190,9 @@ const desk = createShell({
 const pageCtx = {
   S,
   state: () => state,
+  viewStore: () => workspaceViews.forCurrent(),
+  readerContext,
+  readerTrigger,
   ui: {},
   esc,
   icon,
@@ -4820,7 +5250,7 @@ window.dailyDesktopKeys?.onCapture(async (bytes) => {
         if (!result.count) throw Error(result.errors.join("；") || "截图未能加入草稿，请重试");
         if (sid === spaceId && messageReader() === actor) goRoom(channel);
       } });
-  } catch (error) { toast(error.message); }
+  } catch (error) { toast(userError(error)); }
 });
 window.dailyIslandSettings?.onRoute(async (route) => {
   try {
@@ -4849,7 +5279,7 @@ window.dailyIslandSettings?.onRoute(async (route) => {
     const anchor = route.view === "loop" ? "fde-card-" + route.item : "graph-proposal-" + route.id;
     requestAnimationFrame(() => document.getElementById(anchor)?.scrollIntoView({ block: "center" }));
   } catch (error) {
-    toast(error.message);
+    toast(userError(error));
   }
 });
 const pages = {
@@ -4922,6 +5352,8 @@ refreshLicense();
 
 function paintAnswers() {
   paintLiveReplies(answers || [], markdownPreview);
+  announceChatPhases(state && tab === "chat" && messageView().page === "room" &&
+    JSON.stringify([sid, roomId, messageReader(), state.actorRole]));
 }
 async function receiveAnswer() {
   if (!state?.localClient) return;
@@ -4963,6 +5395,7 @@ stream.onerror = () => {
   disconnected = true;
   if (state && !state.localClient) {
     publishTraceSpace(null);
+    announceChatPhases(null);
     spaceSwitcher.close();
     chatModels.close();
     $("#dialog").close();
@@ -4978,14 +5411,18 @@ stream.onerror = () => {
 };
 function workspaceReadFailed(error) {
   if (state) {
-    if (error) toast(error.message);
+    if (error) toast(userError(error));
     return;
   }
-  $("#main").innerHTML = '<section class="loading"><p role="status">暂时无法读取工作空间。请确认本地宿主已启动，再重新连接。</p>' +
+  $("#main").innerHTML = '<section class="loading"><p role="status">暂时无法读取工作空间。请确认 Daily 服务已启动，再重新连接。</p>' +
     button("重新连接", "retry-load") + "</section>";
 }
 async function connectWorkspace() {
-  if (!state) $("#main").innerHTML = '<p class="loading" role="status">正在连接本地宿主…</p>';
+  if (!state) $("#main").innerHTML = '<p class="loading" role="status" data-opening>正在连接 Daily 服务…</p>';
+  const opening = $("#main [data-opening]");
+  const slow = setTimeout(() => {
+    if (!state && opening?.isConnected) opening.textContent = "正在读取工作空间，连接较慢。请稍候，超时后可以重连。";
+  }, 600);
   try {
     await load();
     restoreReader();
@@ -4995,6 +5432,8 @@ async function connectWorkspace() {
     }
   } catch (error) {
     workspaceReadFailed(error);
+  } finally {
+    clearTimeout(slow);
   }
 }
 setInterval(() => refreshTraceWaits(document), 1000);

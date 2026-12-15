@@ -1,6 +1,6 @@
 import { settingsNavigation } from "./settings-search.js";
 import { providerSettings } from "./provider-settings.js";
-import { routineEditor, routineTime } from "./routine-ui.js";
+import { routineEditor, routineState, routineTime, routineTrigger } from "./routine-ui.js";
 const roles = {
   viewer: "访客",
   member: "协作者",
@@ -60,17 +60,19 @@ export function operationsUI({
         "</small><p>" +
         esc(s.description || "") +
         "</p></div>" +
-        '<div class="op-nav" id="settingsLinks">' +
+        '<div class="op-nav" id="settingsLinks"><h3>空间与成员</h3>' +
         (manages() ? btn("空间名称与说明", "ops.profile") : "") +
         btn("空间成员", "ops.members") +
         btn("用量与费用估算","usage.open") +
-        btn("空间与组网", "mesh.settings") + btn("跨空间连接", "cross.settings") +
+        "<h3>连接与工具</h3>" + btn("空间与组网", "mesh.settings") + btn("跨空间连接", "cross.settings") +
         btn("MCP 工具目录","tool.catalog") +
         (local() && window.dailyDesktopKeys?.transcription ? btn("本地转写设置", "asr.setup") : "") +
         (local() ? btn("配对与设备", "ops.devices") : "") +
         btn("邀请码与有效期", "license.open") +
-        btn("外观与引擎", "appearance") +
+        "<h3>偏好与模型</h3>" + btn("外观 · 此设备", "appearance") +
+        (local() ? btn("本机引擎", "engine.settings") : "") +
         (providers.available() ? btn("模型供应商", "ops.providers") : "") +
+        btn("账号与空间角色", "ops.account") +
         btn("键盘快捷键", "key-help") +
         (typeof islandEnabled === "boolean"
           ? btn(islandEnabled ? "隐藏灵动岛" : "显示灵动岛", "ops.island-toggle", islandEnabled ? "off" : "on")
@@ -222,7 +224,8 @@ export function operationsUI({
     if (!response.ok) throw Error(data.error);
     section(
       "配对与设备",
-      "<h3 data-device-list>已连接设备</h3>" +
+      "<p>配对让设备以所选成员身份访问此宿主的当前空间。访问取决于成员权限和宿主连接。文件与会话继续保存在宿主。</p>" +
+        "<h3 data-device-list>已连接设备</h3>" +
         (data.devices.length
           ? data.devices
               .map(
@@ -321,6 +324,12 @@ export function operationsUI({
         return settings(navigation.currentQuery());
       case "ops.settings":
         return settings();
+      case "ops.account":
+        return section("账号与空间角色", '<div class="op-line" data-account-identity><b>当前身份</b><span>' +
+          esc(memberName(state().actorId)) + '</span></div><div class="op-line" data-account-role><b>当前空间角色</b><span>' +
+          esc(s.name) + ' · ' + esc(roles[state().actorRole]) + '</span></div>' +
+          '<p>同一身份在不同空间可有不同角色。用量与费用来源按当前空间和所选模型显示。</p>' +
+          btn("查看当前空间用量", "usage.open"));
       case "ops.island": {
         const visible = await window.dailyIslandSettings.visible();
         return section("灵动岛", btn(visible ? "隐藏灵动岛" : "显示灵动岛",
@@ -370,7 +379,8 @@ export function operationsUI({
       case "ops.invite":
         return section(
           "配对新设备",
-          field("设备名称", "label") +
+          "<p>给这台设备授权访问当前空间。生成的配对码三分钟内有效，可在设备列表撤销访问。</p>" +
+            field("设备名称", "label") +
             select("以哪个成员访问", "member", [
               ["owner", "本机所有者"],
               ...(s.members || []).map((m) => [
@@ -396,31 +406,43 @@ export function operationsUI({
         );
       case "ops.schedule":
         return schedule(id);
+      case "ops.scheduleReceipt":
       case "ops.history": {
-        const runs = job.runs?.length ? job.runs : job.lastTask ? [{ task: job.lastTask }] : [];
-        return modal("运行记录",
-          (job.blocked ? "<p>" + esc(job.blocked) + "</p>" : "") +
-          (job.condition === "pending-evidence" && job.lastCheck
-            ? "<p>最近检查 " + esc(date(job.lastCheck.at)) + " · 待采集 " + esc(job.lastCheck.count) + " 张</p>" : "") +
+        const selected = name === "ops.scheduleReceipt" && s.tasks.find(task => task.id === id);
+        const plan = selected ? s.schedules.find(row => row.id === selected.schedule) : job;
+        if (!plan || (selected && plan.lastTask !== selected.id && !plan.runs?.some(row => row.task === selected.id)))
+          return toast("此计划或运行记录已不可查看。");
+        const runs = plan.runs?.length ? plan.runs : plan.lastTask ? [{ task: plan.lastTask }] : [];
+        const namesake = s.schedules.some(row => row.id !== plan.id && row.prompt === plan.prompt);
+        modal("运行记录",
+          '<div class="op-summary"><b>' + esc(plan.prompt) + '</b><small> · ' + esc(routineState(plan)) +
+          (namesake ? ' · 编号 ' + esc(plan.id.slice(-8)) : '') + '</small></div>' +
+          (plan.blocked ? "<p>" + esc(plan.blocked) + "</p>" : "") +
+          (plan.condition === "pending-evidence" && plan.lastCheck
+            ? "<p>最近检查 " + esc(date(plan.lastCheck.at)) + " · 待采集 " + esc(plan.lastCheck.count) + " 张</p>" : "") +
           (runs.length ? runs.map(run => {
             const task = s.tasks.find(row => row.id === run.task);
             const id = run.channel || task?.channel, origin = run.origin || task?.origin;
-            const hasOrigin = s.channels.find(row => row.id === id)?.messages.some(row => row.id === origin && !row.withdrawn);
+            const hasOrigin = s.channels.find(row => row.id === id)?.messages.some(row => row.id === origin && !row.withdrawn && !row.deleted);
             const status = task && ({
               queued: "已排队", running: "执行中", paused: "已暂停", waiting: "等待补充",
               failed: "失败", ready: "已回复", review: "已交付", accepted: "已验收", archived: "已归档",
             })[task.status];
-            return '<div class="op-line"><div><b>' + esc((run.manual ? "手动触发" : "定时触发") +
+            const pinned = selected && selected.id === run.task;
+            return '<div class="op-line"' + (pinned ? ' data-current-receipt tabindex="-1" aria-current="true"' : '') +
+              '><div><b>' + esc((run.manual ? "手动触发" : routineTrigger(run, task)) +
               " · " + (run.state === "skipped" ? "已跳过" : run.state === "blocked" ? "已阻止" : status || "已记录")) +
-              "</b><small>" + esc(run.at ? routineTime(run.at, job.timeZone || state().timezone) : "较早的记录") +
+              "</b><small>" + esc(run.at ? routineTime(run.at, plan.timeZone || state().timezone) : "较早的记录") +
               "</small><small>" + esc([run.reason, run.note, task?.events?.at(-1)?.body].filter(Boolean).join(" · ")) +
               "</small></div>" + (hasOrigin ? btn("回到原对话", "ops.scheduleOrigin", id + ":" + origin) : "") +
               (task ? btn("查看会话", "task", run.task) : "") + "</div>";
           }).join("") : "尚无执行记录。"));
+        if (selected) document.querySelector("#dialog [data-current-receipt]")?.focus();
+        return;
       }
       case "ops.scheduleOrigin": {
         const [channel, origin] = id.split(":");
-        if (s.channels.find(row => row.id === channel)?.messages.some(row => row.id === origin && !row.withdrawn))
+        if (s.channels.find(row => row.id === channel)?.messages.some(row => row.id === origin && !row.withdrawn && !row.deleted))
           return goRoutineOrigin(channel, origin);
         return toast("原消息已不在当前可见范围。");
       }
@@ -430,6 +452,11 @@ export function operationsUI({
       case "ops.run":
         return modal(
           "立即执行自动化",
+          (job.authorization ? "<p>原定 " + esc(routineTime(job.at, job.timeZone || state().timezone)) +
+            " · 剩余 " + Math.max(0, job.authorization.maxRuns - job.authorization.used) +
+            " 次。成功启动将占用 1 次授权，可能产生模型费用。" +
+            (job.authorization.maxRuns - job.authorization.used === 1 ? "这是最后一次，原计划将停止。" : "原定时间不变。") +
+            "取消可保留当前安排。</p>" : "<p>现在手动运行一次，可能产生模型费用。原定时间不变。</p>") +
           '<label>触发原因（可选）<textarea name="note" maxlength="200"></textarea></label>',
           async (f) => {
             const key = await cmd("schedule.run", { id, note: f.get("note") });
@@ -464,5 +491,6 @@ export function operationsUI({
         );
     }
   }
-  return { act, scheduleView, schedule, settings, section, reflectPermissions };
+  return { act, scheduleView, schedule, settings, section, reflectPermissions,
+    openProvidersFromDraft: (anchor, refresh) => navigation.openFromDraft(() => providers.act("ops.providers"), anchor, refresh) };
 }

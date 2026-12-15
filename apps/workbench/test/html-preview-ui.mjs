@@ -90,7 +90,7 @@ try {
       </article>
       <aside class="figure">
         <img id="local" src="./%E5%9B%BE.png" srcset="${bad}/responsive 1x" onload="parent.__unexpected=1" alt="插图">
-        <img id="remote" src="${bad}/raw-image">
+        <img id="remote" alt="校外示意图" src="${bad}/raw-image">
         <img id="escape" src="../../pixel.png">
         <img id="native" src="file:///C:/daily-html-fixture-unreadable.png">
         <svg viewBox="0 0 32 32">
@@ -190,6 +190,8 @@ try {
       old: textNodes(comparison), current: textNodes(doc),
       injected: window.__unexpected, sandbox: frame.getAttribute("sandbox"),
       href: doc.querySelector("#blocked-link").getAttribute("href"),
+      omissions: [...doc.querySelectorAll("span[data-daily-image-omitted]")].map(el =>
+        [el.id, el.getAttribute("aria-label"), el.getAttribute("aria-hidden")]),
       unsafeImages: ["remote", "escape", "native"].map(name => doc.getElementById(name).getAttribute("src")),
       forbidden: doc.querySelectorAll("script,iframe,form,textarea,input,object,base,animate,#foreign-ghost,[onclick],[onload],[srcset],[autofocus]").length,
       hidden: doc.querySelector("#hidden").getClientRects().length,
@@ -206,6 +208,9 @@ try {
   assert.equal(result.sandbox, "allow-same-origin");
   assert.equal(result.hidden, 0);
   assert.ok(result.placeholders >= 2);
+  assert.deepEqual(result.omissions, [
+    ["remote", "校外示意图", null], ["escape", null, "true"], ["native", null, "true"],
+  ]);
   assert.deepEqual(result.unsafeImages, [null, null, null]);
   assert.match(result.policy, /default-src 'none'.*form-action 'none'/);
   assert.equal(result.inlineAsset, '""');

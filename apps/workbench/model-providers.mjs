@@ -49,7 +49,7 @@ async function send(provider, key, path, { signal, timeout = 12000, body, list =
       ...(body && { method: "POST", body: JSON.stringify(body) }),
     });
     const status = response.status;
-    if (connect && (response.ok || [401, 403, 404, 405].includes(status))) {
+    if (connect) {
       await response.body?.cancel();
       return { status };
     }
@@ -181,36 +181,55 @@ async function chat(provider, key, model, prompt, effort, signal, probe = false,
 
 export function modelProviders({ folder, state, change, devices, canExecute, unseal = vaultBridge.vault }) {
   const vaultDir = join(folder, "model-vault");
-  const probes = new Set();
+  const checking = new Set();
   const vaultPath = ref => join(vaultDir, ref + ".dpapi");
   const providerFor = (space, id) => space?.modelProviders?.find(row => row.id === id);
   const findSpace = space => state().spaces.find(row => row.id === space);
   const requireProvider = (space, id) => providerFor(space, id) || reject(errors.removed, 409);
   const available = p => !p.enabled ? errors.disabled :
     !p.credential || !existsSync(vaultPath(p.credential)) ? "请在宿主设置中录入凭据" : "";
+  const hasCurrentChecks = p => typeof p.checkGeneration === "string" && p.checkGeneration === p.generation;
+  const modelProbe = (p, model) => hasCurrentChecks(p) ? model?.probe : undefined;
   function catalog(space, actor) {
     return (space.modelProviders || []).filter(p => canUse(p, actor)).flatMap(p => {
       const endpoint = URL.parse(p.endpoint), reason = available(p);
-      return p.models.map(m => ({
-        providerId: p.id, providerName: p.name, engine, modelId: m.id, displayName: m.name,
-        providerHost: endpoint?.host, providerHttps: endpoint?.protocol === "https:", providerAccess: p.access,
-        efforts: m.efforts, ...(m.efforts?.length && { effortCapability: "selectable" }),
-        sources: [source], available: !reason, unavailableReason: reason,
-      }));
+      return p.models.map(m => {
+        const probe = modelProbe(p, m);
+        return {
+          providerId: p.id, providerName: p.name, engine, modelId: m.id, displayName: m.name,
+          providerHost: endpoint?.host, providerHttps: endpoint?.protocol === "https:", providerAccess: p.access,
+          efforts: m.efforts, ...(m.efforts?.length ? { effortCapability: "selectable" } :
+            m.effortCapability === "fixed" ? { effortCapability: "fixed" } : {}),
+          sourceRevision: p.sourceRevision, verification: !probe ? "untested" : probe.code === "ok" ? "passed" : "failed",
+          sources: [source], available: !reason, unavailableReason: reason,
+        };
+      });
     });
   }
   function projection(space, actor) {
-    return owner(actor) ? (space.modelProviders || []).map(({ credential, generation, ...p }) => ({
-      ...p, hasCredential: Boolean(credential && existsSync(vaultPath(credential))),
-    })) : undefined;
+    return owner(actor) ? (space.modelProviders || []).map(provider => {
+      const { credential, generation, checkGeneration, ...p } = provider;
+      return {
+        ...p, hasCredential: Boolean(credential && existsSync(vaultPath(credential))),
+        unavailableReason: available(provider),
+        checks: hasCurrentChecks(provider) ? p.checks : {},
+        models: p.models.map(({ probe, ...model }) => ({ ...model, ...(hasCurrentChecks(provider) && { probe }) })),
+      };
+    }) : undefined;
+  }
+  function authorizedProvider(space, actor, id) {
+    const p = requireProvider(space, id);
+    if (!canUse(p, actor)) reject(errors.revoked, 403);
+    return p;
   }
   function match(space, actor, selection) {
     if (!selection || selection.engine !== engine || (selection.source !== undefined && selection.source !== source) ||
         (selection.effort !== undefined && typeof selection.effort !== "string"))
       reject("模型来源或协议已变化，请重新选择", 409);
-    const p = requireProvider(space, selection.providerId);
-    if (!canUse(p, actor)) reject(errors.revoked, 403);
-    if (available(p)) reject(available(p), 409);
+    const p = authorizedProvider(space, actor, selection.providerId);
+    if (p.sourceRevision !== selection.sourceRevision) reject(errors.rotated, 409);
+    const reason = available(p);
+    if (reason) reject(reason, 409);
     const m = p.models.find(row => row.id === selection.modelId);
     if (!m || (selection.effort && !m.efforts.includes(selection.effort))) reject("模型或推理档位已变化，请重新选择", 409);
     return p;
@@ -219,6 +238,7 @@ export function modelProviders({ folder, state, change, devices, canExecute, uns
     const p = match(space, actor, selection);
     return { providerId: p.id, engine, modelId: selection.modelId,
       ...(selection.effort && { effort: selection.effort }), source,
+      ...(p.sourceRevision && { sourceRevision: p.sourceRevision }),
       generation: p.generation, actorId: actor.id, deviceId: actor.providerDevice || null };
   }
   function resolve(spaceId, binding) {
@@ -231,10 +251,10 @@ export function modelProviders({ folder, state, change, devices, canExecute, uns
         room.privateOwner && room.privateOwner !== binding.actorId)))
       reject("原对话的模型调用授权已撤销", 403);
     const actor = role && (!binding.deviceId || device) && { role, local: !binding.deviceId && role === "owner" };
-    const provider = match(space, actor, binding);
+    const provider = authorizedProvider(space, actor, binding.providerId);
     if (provider.generation !== binding.generation)
       reject(errors.rotated, 409);
-    return provider;
+    return match(space, actor, binding);
   }
   async function readKey(provider, signal) {
     try {
@@ -279,7 +299,8 @@ export function modelProviders({ folder, state, change, devices, canExecute, uns
         const s = next.spaces.find(row => row.id === space);
         const provider = old ? requireProvider(s, id) : { id: randomUUID(), generation: randomUUID(), enabled: true, models: [], checks: {} };
         Object.assign(provider, { name, endpoint: url, protocol, access: body.access });
-        if (changed) Object.assign(provider, { credential: null, generation: randomUUID(), checks: {} });
+        if (changed) Object.assign(provider, { credential: null, generation: randomUUID(), sourceRevision: randomUUID(),
+          checks: {}, models: [] });
         if (!old) (s.modelProviders ??= []).push(provider);
         return provider.id;
       });
@@ -294,12 +315,13 @@ export function modelProviders({ folder, state, change, devices, canExecute, uns
       if (typeof body.cipher !== "string" || !/^[A-Za-z0-9+/]{32,4096}={0,2}$/.test(body.cipher))
         reject("Windows 凭据保护未返回有效结果");
       const ref = randomUUID();
+      const previous = provider.credential;
       mkdirSync(vaultDir, { recursive: true });
       writeFileSync(vaultPath(ref), body.cipher, { flag: "wx", mode: 0o600, flush: true });
-      try { mutate(p => Object.assign(p, { credential: ref, generation: randomUUID(),
-        checks: p.checks.connect ? { connect: p.checks.connect } : {} })); }
+      try { mutate(p => Object.assign(p, { credential: ref, generation: randomUUID(), sourceRevision: randomUUID(), checks: {},
+        models: p.models.map(({ probe, ...model }) => model) })); }
       catch (e) { discard(ref); throw e; }
-      discard(provider.credential);
+      discard(previous);
       return true;
     }
     if (action === "enable") {
@@ -320,7 +342,7 @@ export function modelProviders({ folder, state, change, devices, canExecute, uns
       const name = text(body.displayName, 100) || body.modelId;
       mutate(p => {
         const other = p.models.find(m => m.id === body.modelId);
-        if (other) other.name = name;
+        if (other) Object.assign(other, { name, manual: true });
         else {
           if (p.models.length >= 100) reject("最多保留 100 个模型");
           p.models.push({ id: body.modelId, name, efforts: [], manual: true });
@@ -329,20 +351,37 @@ export function modelProviders({ folder, state, change, devices, canExecute, uns
       return true;
     }
     if (!["connect", "enumerate", "probe"].includes(action)) reject("未知供应商操作");
+    const generation = provider.generation;
+    const checkId = `${space}:${id}:${generation}:${action}`;
+    if (checking.has(checkId)) reject("这项验证仍在进行，请等待结果", 409);
     if (action === "probe") {
       if (!provider.models.some(m => m.id === body.modelId)) reject("请先选择已配置的模型");
-      if (probes.has(id)) reject("供应商正在实测，请等待结果", 409);
       canExecute();
-      probes.add(id);
     }
-    const generation = provider.generation;
+    checking.add(checkId);
     const finish = (receipt, models) => {
       mutate(p => {
         if (p.generation !== generation) reject("供应商设置已变化，请重新验证", 409);
+        if (!hasCurrentChecks(p)) {
+          p.checks = {};
+          p.checkGeneration = generation;
+        }
+        if (action === "probe") {
+          const model = p.models.find(row => row.id === body.modelId);
+          if (!model) reject("型号目录已变化，请重新选择型号实测", 409);
+          model.probe = receipt;
+        }
         p.checks[action] = receipt;
         if (models) {
-          const manual = p.models.filter(row => row.manual && !models.some(m => m.id === row.id));
-          p.models = [...manual, ...models].slice(0, 100);
+          const existing = new Map(p.models.map(row => [row.id, row]));
+          const byId = new Map(models.map(row => [row.id, row]));
+          const manual = p.models.filter(row => row.manual).map(row => ({ ...row,
+            efforts: byId.get(row.id)?.efforts ?? row.efforts }));
+          const discovered = models.filter(row => !existing.get(row.id)?.manual).map(row => {
+            const probe = modelProbe(p, existing.get(row.id));
+            return { ...row, ...(probe && { probe }) };
+          });
+          p.models = [...manual, ...discovered].slice(0, 100);
         }
       });
       return receipt;
@@ -351,7 +390,7 @@ export function modelProviders({ folder, state, change, devices, canExecute, uns
     try {
       if (action === "connect") {
         const { status } = await send(provider, "", "/models", { signal, connect: true });
-        return finish(checkReceipt("ok", { status }));
+        return finish(checkReceipt("reachable", { status }));
       }
       if (available(provider)) reject(available(provider), 409);
       const key = await readKey(provider, signal);
@@ -373,7 +412,7 @@ export function modelProviders({ folder, state, change, devices, canExecute, uns
       if (error.code === "provider_configuration") throw error;
       return finish(checkReceipt(error instanceof ProviderError ? error.code : "timeout",
         action === "probe" && safeModel(body.modelId) ? { configuredModel: body.modelId } : {}));
-    } finally { if (action === "probe") probes.delete(id); }
+    } finally { checking.delete(checkId); }
   }
   return { catalog, projection, bind, resolve, run, settings };
 }

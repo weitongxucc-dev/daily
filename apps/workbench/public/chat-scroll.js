@@ -36,6 +36,14 @@ export function restoreReading(pane, snapshot, startAtEnd = false) {
   }
   if (!track.has(pane)) {
     track.set(pane, true);
+    // Closing a tall disclosure can remove the entire unread gap before a scroll event fires.
+    pane.addEventListener("click", event => {
+      const summary = event.target.closest(".team-status details[open] > summary");
+      if (!summary || event.defaultPrevented || event.target.closest("button,a,input")) return;
+      event.preventDefault();
+      summary.parentElement.open = false;
+      reviewTail(pane);
+    });
     pane.addEventListener("scroll", () => reviewTail(pane), { passive: true });
   }
   reviewTail(pane);

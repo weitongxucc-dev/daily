@@ -5,9 +5,9 @@ import { createWebSourcePane } from "./web-source-pane.js";
 
 export const places = [
   ["chat", "消息"],
-  ["tasks", "会话"],
-  ["docs", "资料库"],
   ["members", "成员"],
+  ["docs", "资料库"],
+  ["tasks", "会话"],
   ["items", "事项"],
   ["plugins", "插件"],
   ["workspace", "工作区"],
@@ -16,7 +16,11 @@ export const places = [
   ["graph", "企业图谱"],
 ];
 
+const fieldPlaces = new Set(["loops", "graph"]);
+
 export const glyphs = {
+  appearance: "M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20 M12 2v20 M15 5v14 M18 7v10",
+  overview: "M3 3h8v8H3z M15 3h6v5h-6z M3 15h8v6H3z M15 12h6v9h-6z",
   monitor: "M3 4h18v13H3z M12 17v4 M8 21h8",
   chat: "M21 11.4a9 9 0 0 1-9.2 9.3c-1.6 0-3-.3-4.3-.9l-5 1.2 1.3-4.6a9.2 9.2 0 1 1 17.2-5z",
   tasks: "M4 4h16v16H4z M7 8h10 M7 12h5 M8 16h1 M13 16h1",
@@ -56,6 +60,7 @@ export function createShell({
   room,
   task,
   messageView,
+  workspaceView,
   readerPrefs,
   unreadCount,
   roomThreads,
@@ -75,7 +80,7 @@ export function createShell({
   const sideHead = (title, actions = "") =>
     '<header class="desk-sidehead"><div><h2>' +
     esc(title) +
-    '</h2><small><i class="led"></i>本机</small></div><div>' +
+    '</h2><small class="space-title"><i class="led"></i>' + esc(S().name) + '</small></div><div>' +
     actions +
     ib("collapse", "收起列表", "sidebar") +
     "</div></header>";
@@ -255,11 +260,11 @@ export function createShell({
       "</section>";
     const repos = new Map();
     for (const t of rows) {
-      const k = t.externalSession?.cwd || t.repository?.name || "Default-Workspace";
+      const k = t.externalSession?.cwd || t.repository?.name || "默认工作区";
       if (!repos.has(k)) repos.set(k, []);
       repos.get(k).push(t);
     }
-    if (!repos.size) repos.set(S().repository?.name || "Default-Workspace", []);
+    if (!repos.size) repos.set(S().repository?.name || "默认工作区", []);
     const recents = folded.has("allRecent") ? rows : rows.slice(0, 3);
     return (
       sideHead(
@@ -305,12 +310,18 @@ export function createShell({
         : "")
     );
   }
+  const fieldData = () => Boolean(S().loops?.length || S().enterpriseGraph?.nodes?.length ||
+    S().enterpriseGraph?.edges?.length || S().pendingProposals?.length ||
+    S().assistants.some(assistant => assistant.fieldActions?.length));
+  const managesFieldNavigation = () => ["owner", "admin"].includes(state().actorRole);
+  const fieldNavigation = () => fieldData() || (managesFieldNavigation() && workspaceView().get("field-navigation"));
   function left(view) {
     return (
       '<button class="mark" data-act="spaces" aria-label="切换工作空间" aria-haspopup="dialog" aria-expanded="false" title="切换工作空间">' +
-      icon("monitor") +
-      '</button><div class="railitems">' +
+      icon("monitor") + '<small class="rail-space">' + esc(S().name) + '</small>' +
+      '</button>' + button("工具", "quick-tools", "", "rail-tools") + '<div class="railitems">' +
       places
+        .filter(([key]) => !fieldPlaces.has(key) || key === view || fieldNavigation())
         .map(
           ([k, n]) =>
             '<button class="railitem ' +
@@ -330,7 +341,7 @@ export function createShell({
       ib("settings", "工作空间设置", "settings") +
       button(
         esc((state().actorName || "我").slice(0, 1)),
-        "settings",
+        "my-settings",
         "",
         "me",
       ) +
@@ -357,7 +368,7 @@ export function createShell({
       (view === "tasks"
         ? toggle("messages", "消息侧栏", "chat")
         : toggle("activity", "助手事项", "bot")) +
-      toggle("overview", "全景", "network") +
+      toggle("overview", "全景", "overview") +
       (task() ? toggle("files", "文件和交付物", "folder") : "") +
       "<hr>" +
       toggle("browser", "浏览器", "compass") +
@@ -365,7 +376,7 @@ export function createShell({
       ib("grid", "应用与发布", "desk.apps") +
       '<div class="dockfoot">' +
       ib("meter", "用量", "usage.open") +
-      ib("settings", "外观", "desk.theme") +
+      ib("appearance", "外观", "desk.theme") +
       ib("panel", "切换列表", "sidebar") +
       "</div>"
     );
@@ -597,8 +608,15 @@ export function createShell({
           "更多",
           button("发布", "tab", "globe") +
             button("全局搜索", "search") +
-            button("空间设置", "settings"),
+            button("空间设置", "settings") +
+            (managesFieldNavigation() && !fieldData()
+              ? button(fieldNavigation() ? "隐藏现场工具" : "显示现场工具", "desk.fieldNavigation") : ""),
         );
+      case "desk.fieldNavigation":
+        if (!managesFieldNavigation() || fieldData()) return;
+        if (fieldNavigation()) workspaceView().delete("field-navigation");
+        else workspaceView().set("field-navigation", true);
+        break;
       case "desk.apps":
         return modal(
           "应用",

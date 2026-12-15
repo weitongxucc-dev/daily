@@ -321,7 +321,16 @@ try {
   const devices = await (await fetch(h.base + "/api/devices?space=" + space.id)).json();
   const device = devices.devices.find(device => device.label === deviceLabel);
   await request("/api/devices/revoke", { space: space.id, id: device.id });
-  const revoked = await readLink(sharedHref);
+  await paired.waitForURL(new URL(invitation.url).origin + "/pair");
+  await paired.getByLabel("本机显示的配对码").waitFor();
+  assert.equal(await pairedReader.count(), 0, "撤权后已打开的阅读器和正文应移除");
+  assert.ok(!(await paired.locator("body").innerText()).includes("另一份正文"));
+  if (shots) await paired.screenshot({ path: join(shots, "reader-access-revoked.png"), animations: "disabled" });
+  const revoked = await app.evaluate(async ({ session }, href) => {
+    const profile = session.fromPartition("reader-permission-regression");
+    const response = await profile.fetch(href, { credentials: "include" });
+    return { status: response.status, text: await response.text() };
+  }, new URL(sharedHref, invitation.url).href);
   assert.equal(revoked.status, 401);
   assert.ok(!revoked.text.includes("另一份正文"));
   assert.deepEqual(errors, []);

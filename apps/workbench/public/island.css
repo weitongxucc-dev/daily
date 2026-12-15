@@ -11,6 +11,8 @@
 body { margin: 0; background: transparent; overflow: hidden; }
 #island { padding: 0 6px 4px; }
 #capsule {
+  color: inherit;
+  font: inherit;
   display: flex;
   align-items: center;
   gap: 9px;
@@ -89,7 +91,7 @@ button, input, select {
 }
 button { padding: 3px 9px; cursor: pointer; }
 button:hover:not(:disabled) { background: #3e4049; }
-button:disabled { opacity: .62; cursor: wait; }
+button:disabled { opacity: .62; cursor: not-allowed; }
 button:focus-visible, input:focus-visible, select:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 1px;

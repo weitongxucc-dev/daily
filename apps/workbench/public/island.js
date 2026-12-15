@@ -1,3 +1,4 @@
+import { userError } from "./user-error.js";
 const bridge = window.dailyIsland;
 const capsule = document.getElementById("capsule");
 const headline = document.getElementById("headline");
@@ -9,7 +10,7 @@ const destination = document.getElementById("destination");
 const dropZone = document.getElementById("drop-zone");
 const feedback = document.getElementById("feedback");
 const statusNames = {
-  approval: "待审批 · 企业图谱", question: "等你回复", collect: "待补采集卡",
+  write: "待审批 · 本机写入", approval: "待审批 · 企业图谱", question: "等你回复", collect: "待补采集卡",
   handoff: "待本人操作", receipt: "待核对回执",
   running: "推进中", done: "刚完成", failed: "执行异常",
 };
@@ -70,11 +71,11 @@ async function reply(item, response, controls) {
     }, true);
     handled.add(item.key || item.id);
     if (controls.contains(document.activeElement)) document.activeElement.blur();
-    tell(item.kind === "approval" ? "已处理审批" : "已答复，Bot 将继续");
+    tell(item.kind === "approval" ? "已处理审批" : "已答复，助手将继续处理。");
     renderPanel();
     await refresh();
   } catch (error) {
-    tell(error.message, true);
+    tell(userError(error), true);
   } finally {
     for (const control of controls.elements || controls.querySelectorAll("button"))
       control.disabled = false;
@@ -111,7 +112,7 @@ function makeItem(item) {
     });
     row.append(form);
   }
-  const label = item.targetRoute.action ? "回原话题" :
+  const label = item.kind === "write" ? "核对写入" : item.targetRoute.action ? "回原话题" :
     item.kind === "question" && !item.canQuickReply ? "去窗口回答" : "进窗口查看";
   row.append(button(label, () => bridge?.open(item.targetRoute), "link"));
   return row;
@@ -122,7 +123,7 @@ function renderPanel() {
   const nextItems = JSON.stringify(visible);
   if (itemSignature !== nextItems) {
     const focused = document.activeElement.closest(".item");
-    const stable = focused && document.activeElement.matches("input, select") &&
+    const stable = focused && document.activeElement.matches("input, select, button") &&
       visible.some(item => (item.key || item.id) === focused.dataset.key);
     if (!stable) {
       itemSignature = nextItems;
@@ -151,8 +152,17 @@ function renderPanel() {
       if (index >= 0) destination.selectedIndex = index;
     }
   }
+  updateDestination();
   resize();
 }
+let saving = false;
+function updateDestination() {
+  const ready = !!latest && !!destination.value;
+  material.querySelector("button").disabled = saving || !ready;
+  material.elements.text.placeholder = ready ? "写条备忘…" : latest ? "暂无可保存的位置" : "连接恢复后可保存";
+  destination.disabled = !ready || saving;
+}
+updateDestination();
 function refresh() {
   if (inFlight) return inFlight;
   inFlight = (async () => {
@@ -173,16 +183,29 @@ function refresh() {
       headline.textContent = "正在重新连接 Daily…";
       pending.hidden = true;
       latest = undefined;
+      destinationSignature = undefined;
+      destination.replaceChildren();
       itemSignature = undefined;
       items.replaceChildren();
     } finally {
+      updateDestination();
       inFlight = null;
     }
   })();
   return inFlight;
 }
 
+let keyboardMode = false;
+bridge?.onKeyboard?.(() => {
+  keyboardMode = true;
+  (items.querySelector("button:enabled,input:enabled") || document.getElementById("hide")).focus();
+});
+capsule.addEventListener("click", () => {
+  if (!panel.hidden) document.getElementById("hide").focus();
+});
 bridge?.onExpanded((expanded) => {
+  capsule.setAttribute("aria-expanded", String(expanded));
+  if (!expanded) keyboardMode = false;
   panel.hidden = !expanded;
   if (expanded) {
     renderPanel();
@@ -195,12 +218,13 @@ bridge?.onDropStatus(({ error, count }) => {
   if (!error) void refresh();
 });
 bridge?.onInputBlurred(() => {
+  keyboardMode = false;
   pointerPressed = false;
   if (panel.contains(document.activeElement)) document.activeElement.blur();
 });
 document.getElementById("hide").addEventListener("click", async () => {
   try { await bridge?.visible(false); }
-  catch (error) { tell(error.message, true); }
+  catch (error) { tell(userError(error), true); }
 });
 document.addEventListener("pointerdown", (event) => {
   pointerPressed = true;
@@ -213,7 +237,7 @@ document.addEventListener("pointerdown", (event) => {
 });
 function releaseEditor() {
   setTimeout(() => {
-    if (!pointerPressed && !document.activeElement.matches("input, select")) {
+    if (!keyboardMode && !pointerPressed && !document.activeElement.matches("input, select")) {
       void bridge?.focusInput(false);
       renderPanel();
     }
@@ -231,7 +255,8 @@ document.addEventListener("keydown", (event) => {
 material.addEventListener("submit", async (event) => {
   event.preventDefault();
   const input = material.elements.text;
-  if (!destination.value || !input.value.trim()) return;
+  if (!latest || saving || !destination.value || !input.value.trim()) return;
+  saving = true;
   const submit = material.querySelector("button");
   submit.disabled = true;
   try {
@@ -241,9 +266,9 @@ material.addEventListener("submit", async (event) => {
     tell("已保存备忘");
     await refresh();
   } catch (error) {
-    tell(error.message, true);
+    tell(userError(error), true);
   } finally {
-    submit.disabled = false;
+    saving = false; updateDestination();
   }
 });
 document.addEventListener("dragover", (event) => {

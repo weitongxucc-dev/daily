@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdtempSync, mkdirSync, rmSync, readFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,28 +19,81 @@ const data = mkdtempSync(join(tmpdir(), "desk-eight-pages-"));
 const shots = process.env.MIRADESK_TEST_SCREENSHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
 const env = {
-  ...process.env,
-  MIRADESK_DATA: data,
-  MIRADESK_PORT: "0",
-  MIRADESK_LAN_IP: "",
-  MIRADESK_SITE_ORIGIN: "",
-  MIRADESK_STRIPE_SECRET: "",
+  ...Object.fromEntries(Object.entries(process.env).filter(([name]) =>
+    /^(systemroot|windir|comspec|pathext|path|programfiles(?:[(]x86[)])?|systemdrive|temp|tmp)$/i.test(name))),
+  USERPROFILE: data,
+  APPDATA: join(data, "Roaming"),
+  LOCALAPPDATA: join(data, "Local"),
+  DAILY_WORKBENCH_DATA: data,
+  DAILY_WORKBENCH_PORT: "0",
+  DAILY_WORKBENCH_LAN_IP: "",
   DAILY_WORKBENCH_KIMI_BIN: join(data, "uninstalled-kimi.exe"),
 };
-delete env.ELECTRON_RUN_AS_NODE;
 const hostPath = binary
   ? join(resolve(binary, ".."), "resources/app/host.mjs")
   : join(root, "host.mjs");
 const fixture = fileURLToPath(new URL("./host-fixture.mjs", import.meta.url));
-const host = spawn(binary || process.execPath, [fixture, "--regression-license", hostPath], {
-  env: { ...env, ELECTRON_RUN_AS_NODE: "1" },
-  windowsHide: true,
-  stdio: ["ignore", "pipe", "pipe"],
-});
-let mcp;
-let app,
+const providerModel = process.env.DAILY_QA_LOOPBACK_DIAGNOSIS === "1" ? "qa-review-model" : null;
+const diagnosisCalls = [];
+let diagnosisServer, host, mcp;
+
+function diagnosisCompletion(body, tokens) {
+  const hasCounterexample = body.temperature === 0.6;
+  return {
+    model: providerModel,
+    generation_settings: { temperature: body.temperature },
+    tokens_evaluated: tokens.length,
+    tokens_predicted: Math.min(body.n_predict, 2),
+    stop_type: body.n_predict === 1 ? "limit" : "eos",
+    content: JSON.stringify({
+      verdict: hasCounterexample ? "有反证" : "证据不足",
+      diagnosis: hasCounterexample
+        ? "访谈 I-01 的回忆与 W-17 原件不符。09:00 到 09:12 是 12 分钟，低于 30 分钟时限。"
+        : "访谈 I-01 只有主管回忆，缺少可独立核对的记录。",
+      followUp: "能否再检查另一条工单的提交时间和首次人工响应时间？",
+      citations: body.json_schema.properties.citations.items.enum?.slice(0, 2) || [],
+    }),
+  };
+}
+
+async function startDiagnosisFixture() {
+  const tokens = [3, 7, 9, 5];
+  diagnosisServer = createServer(async (request, response) => {
+    response.setHeader("content-type", "application/json");
+    try {
+      const chunks = [];
+      for await (const chunk of request) chunks.push(chunk);
+      const body = chunks.length ? JSON.parse(Buffer.concat(chunks)) : {};
+      const routes = {
+        "/v1/models": () => ({ data: [{ id: providerModel }] }),
+        "/apply-template": () => ({ prompt: body.messages.at(-1).content }),
+        "/tokenize": () => ({ tokens }),
+        "/completion": () => diagnosisCompletion(body, tokens),
+      };
+      const reply = Object.hasOwn(routes, request.url) && routes[request.url]();
+      response.statusCode = reply ? 200 : 404;
+      diagnosisCalls.push({ path: request.url, status: response.statusCode,
+        ...(request.url === "/completion" && { n_predict: body.n_predict ?? null }) });
+      response.end(JSON.stringify(reply || { error: "Unknown fixture route" }));
+    } catch (error) {
+      diagnosisCalls.push({ path: request.url, status: 400, error: error.message });
+      response.statusCode = 400;
+      response.end(JSON.stringify({ error: "Invalid fixture request" }));
+    }
+  });
+  diagnosisServer.listen(0, "127.0.0.1");
+  await once(diagnosisServer, "listening");
+  env.DAILY_DIAGNOSIS_URL = "http://127.0.0.1:" + diagnosisServer.address().port;
+}
+let app, page,
   stage = "startup";
 try {
+  if (providerModel) await startDiagnosisFixture();
+  host = spawn(binary || process.execPath, [fixture, "--regression-license", hostPath], {
+    env: { ...env, ELECTRON_RUN_AS_NODE: "1" },
+    windowsHide: true,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
   const base = await new Promise((ok, fail) => {
     const t = setTimeout(() => fail(Error("Host timeout")), 13000);
     host.stdout.on("data", (v) => {
@@ -89,11 +143,21 @@ try {
     args: [
       ...(binary ? [] : ["."]),
       "--disable-gpu",
+      "--disable-background-networking",
+      "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1",
       "--user-data-dir=" + join(data, "ui"),
     ],
-    env: { ...env, MIRADESK_PORT: new URL(base).port },
+    env: { ...env, DAILY_WORKBENCH_PORT: new URL(base).port },
   });
-  const page = await workbenchWindow(app, base);
+  page = await workbenchWindow(app, base);
+  await app.evaluate(({ app, BrowserWindow, session, shell }) => {
+    const restrict = target => target.webRequest.onBeforeRequest({ urls: ["http://*/*", "https://*/*"] },
+      ({ url }, done) => done({ cancel: !["127.0.0.1", "localhost", "[::1]"].includes(new URL(url).hostname) }));
+    for (const target of new Set([session.defaultSession, ...BrowserWindow.getAllWindows().map(win => win.webContents.session)]))
+      restrict(target);
+    app.on("session-created", restrict);
+    shell.openExternal = async url => { globalThis.testOpenedUrl = url; };
+  });
   page.setDefaultTimeout(12000);
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -162,6 +226,10 @@ try {
   await page.locator("#settingsQuery").press("Enter");
   assert.equal(await page.locator("[data-usage-summary]").evaluate(el => el === document.activeElement), true);
   await page.locator('#dialog [data-act="dismiss"]').first().click();
+  await page.locator("[data-setting-result]:focus").waitFor();
+  assert.equal(await page.locator("#settingsQuery").inputValue(), "用量");
+  await page.keyboard.press("Escape");
+  await page.locator("#dialog").waitFor({ state: "hidden" });
   stage = "证据检查规则";
   await nav("automation").click();
   await page.getByRole("button", { name: /汇总待补的现场证据/ }).click();
@@ -198,22 +266,65 @@ try {
   stage = "会话执行过程、来源交付与人工接手";
   const firstTurn = page.locator("#main .desk-turn").first();
   const activity = firstTurn.locator("details.turn-activity");
-  assert.equal(await activity.getAttribute("open"), null);
-  await activity.locator("summary").focus();
-  await page.keyboard.press("Enter");
-  await activity.getByText("宿主已开始执行", { exact: false }).waitFor();
-  const priorActivity = await activity.elementHandle();
-  await command("session.pin", { id: task, pinned: true });
-  await page.waitForFunction((prior) => !prior.isConnected && document.activeElement?.matches(".turn-activity summary"), priorActivity);
-  await priorActivity.dispose();
-  assert.equal(await activity.evaluate((el) => el.open), true);
+  await firstTurn.waitFor();
+  const turnShot = process.env.MIRADESK_TEST_TURN_SCREENSHOT || (shots && join(shots, "session-process.png"));
+  if (await activity.count()) {
+    assert.equal(await activity.getAttribute("open"), null);
+    const summary = activity.locator("summary");
+    await summary.focus();
+    await page.keyboard.press("Enter");
+    await activity.getByText("宿主已开始执行", { exact: false }).waitFor();
+    const priorActivity = await activity.elementHandle();
+    await command("session.pin", { id: task, pinned: true });
+    await page.waitForFunction(prior => !prior.isConnected && document.activeElement?.matches(".turn-activity summary"), priorActivity);
+    await priorActivity.dispose();
+    assert.equal(await activity.evaluate(el => el.open), true);
+    if (turnShot) await page.screenshot({ path: turnShot, animations: "disabled" });
+    await page.keyboard.press("Enter");
+    assert.equal(await activity.evaluate(el => el.open && el.contains(document.activeElement)), false);
+    assert.equal(await summary.evaluate(el => document.activeElement === el), true);
+  } else {
+    const open = firstTurn.getByRole("button", { name: "查看过程", exact: true });
+    const trace = page.locator("#dailyTrace");
+    assert.equal(await trace.count(), 0);
+    const before = (await snapshot()).tasks.find(row => row.id === task);
+    const delivery = (await snapshot()).docs.find(row => row.id === before.versions[0]);
+    const start = before.events.find(row => row.runEpoch === delivery.runEpoch && row.kind === "event" &&
+      row.body === "宿主已开始执行 · local");
+    assert.ok(start, "首稿应有同轮次的实际开始事件");
+    await open.focus();
+    await page.keyboard.press("Enter");
+    await trace.getByRole("heading", { name: "处理过程", exact: true }).waitFor();
+    assert.equal(await trace.locator("#dailyTraceTitle").evaluate(el => el === document.activeElement), true);
+    const expand = trace.getByRole("button", { name: "详细轨迹", exact: true });
+    await expand.focus();
+    await page.keyboard.press("Enter");
+    assert.equal(await trace.getAttribute("role"), "dialog");
+    const event = trace.getByRole("region", { name: "事件树" }).getByRole("button", { name: /宿主已开始执行/ });
+    assert.deepEqual(JSON.parse(await event.getAttribute("data-event")), [task, start.runEpoch, false, start.id]);
+    await event.focus();
+    await page.keyboard.press("Enter");
+    const selected = trace.getByRole("region", { name: "事件详情" }).getByRole("heading", { name: start.body, exact: true });
+    await selected.waitFor();
+    assert.equal(await event.evaluate(el => el === document.activeElement), true, "键盘选中后事件树行保留焦点");
+    const priorTrigger = await open.elementHandle();
+    await command("session.pin", { id: task, pinned: true });
+    await page.waitForFunction(prior => !prior.isConnected, priorTrigger);
+    await priorTrigger.dispose();
+    await selected.waitFor();
+    assert.equal(await event.getAttribute("aria-pressed"), "true");
+    assert.equal(await event.evaluate(el => el === document.activeElement), true);
+    assert.equal(await trace.getAttribute("role"), "dialog");
+    if (turnShot) await page.screenshot({ path: turnShot, animations: "disabled" });
+    await page.keyboard.press("Escape");
+    await trace.getByRole("button", { name: "详细轨迹", exact: true }).waitFor();
+    await page.keyboard.press("Escape");
+    await trace.waitFor({ state: "detached" });
+    assert.equal(await open.evaluate(el => el === document.activeElement), true);
+    console.log("通过：首稿执行开始、键盘打开和展开、推送保焦、双层关闭还焦");
+  }
   assert.match(await firstTurn.locator(".bubble").innerText(), /现场负责人/);
   await firstTurn.scrollIntoViewIfNeeded();
-  if (process.env.MIRADESK_TEST_TURN_SCREENSHOT) {
-    await page.locator("#toast.visible").waitFor({ state: "hidden" });
-    await activity.locator("summary").blur();
-    await page.screenshot({ path: process.env.MIRADESK_TEST_TURN_SCREENSHOT, animations: "disabled" });
-  }
   // At a larger base size the summary hierarchy must survive the narrow layout.
   const reading = page.locator(".desk-turn .markdownPreview").first();
   const metrics = () => reading.evaluate((el) => {
@@ -234,12 +345,17 @@ try {
   await dialog.getByRole("button", { name: "已完成，继续执行" }).click();
   await page.locator(".desk-turn").nth(1).getByRole("button", { name: /本轮交付 · 第 2 稿/ }).waitFor();
   await page.getByRole("button", { name: "回原消息" }).click();
-  const inRoom = page.locator("#main article.message").filter({ has: page.getByRole("button", { name: /本轮交付 · 第 1 稿/ }) });
+  const originalDraft = (await snapshot()).tasks.find(t => t.id === task).versions[0];
+  const draftAction = page.locator('[data-act="doc"][data-id="' + originalDraft + '"]');
+  const inRoom = page.locator("#main article.message").filter({ has: draftAction });
+  await inRoom.waitFor();
   assert.match(await inRoom.locator(".bubble").innerText(), /抽检记录/);
   assert.match(await inRoom.locator(".quote").first().innerText(), /归档本周协作资料/);
-  await inRoom.getByRole("button", { name: /本轮交付 · 第 1 稿/ }).click();
-  await dialog.waitFor();
-  await dialog.locator('[data-act="dismiss"]').first().click();
+  await inRoom.locator(draftAction).click();
+  const draftReader = page.locator("#readerDock:visible, #dialog[open]").filter({ hasText: "抽检记录" });
+  await draftReader.waitFor();
+  assert.match(await draftReader.innerText(), /现场负责人/);
+  await draftReader.locator('[data-act="reader.close"], [data-act="dismiss"]').first().click();
   const completed = (await snapshot()).tasks.find((t) => t.id === task);
   const question = await command("message.post", { channel: completed.channel, reply: completed.origin, text: "进度如何？" });
   const latest = await snapshot();
@@ -271,11 +387,6 @@ try {
   await page.locator("#desk-chat").fill("工作频道");
   assert.equal(await page.locator("#side .desk-room").count(), 1);
   stage = "浏览器入口";
-  await app.evaluate(({ shell }) => {
-    shell.openExternal = async (url) => {
-      globalThis.testOpenedUrl = url;
-    };
-  });
   await page.locator('#toolrail [data-id="browser"]').click();
   await page
     .locator("#browserAddress")
@@ -292,15 +403,20 @@ try {
   await nav("members").click();
   await page.locator('#side [data-act="agent"]').click();
   const form = page.locator("#modalForm");
+  const evidence = (id, identity) => form.locator('label:has(input[name="doc"][value="' + id + '"])')
+    .filter({ hasText: identity }).getByRole("checkbox");
   await form.getByLabel("名字").fill("回执核查助手");
   await form.getByLabel("职责").fill("核对交付回执与现场签收人。");
   await form.getByLabel("执行引擎").selectOption("codex");
+  await form.locator(".assistant-context summary").click();
   await form.getByLabel("工作经验", { exact: false }).fill("以现场签收日期为准。");
   await form.getByLabel("提交企业图谱提案").uncheck();
   await form.getByRole("button", { name: "保存", exact: true }).click();
   await page.locator("#main").getByRole("heading", { name: "回执核查助手", exact: true }).waitFor();
   await page.getByRole("button", { name: "编辑助手" }).click();
-  await form.getByRole("button", { name: "恢复模型和现场权限默认值" }).click();
+  await form.getByRole("button", { name: "仅恢复模型默认值" }).click();
+  assert.equal(await form.getByLabel("提交企业图谱提案").isChecked(), false);
+  await form.getByLabel("提交企业图谱提案").check();
   assert.ok(await form.getByLabel("提交企业图谱提案").isChecked());
   await form.getByRole("button", { name: "取消" }).click();
   assert.match(await page.locator("#mkProfilePanel dl").last().innerText(), /提交企业图谱提案\s+关闭/);
@@ -337,7 +453,7 @@ try {
     await form.getByRole("button", { name: "派给助手" }).click();
     await form.getByLabel("执行助手").selectOption(local.id);
     await form.getByLabel("前置事项").selectOption(after);
-    await form.getByLabel("协作备忘录 · v1", { exact: true }).check();
+    await evidence(memo, /协作备忘录 · v1$/).check();
     if (after && shots) await page.screenshot({ path: join(shots, "local-delegation.png") });
     await form.getByRole("button", { name: "确认委派" }).click();
     await form.getByRole("heading", { name: "本机委派" }).waitFor();
@@ -371,7 +487,7 @@ try {
   await form.getByRole("button", { name: "评论", exact: true }).click();
   await form.getByLabel("评论", { exact: true }).fill("@样本复核员 请按签收日期核对第 2 条记录");
   await form.getByRole("button", { name: "发表", exact: true }).click();
-  await form.getByLabel("协作备忘录 · v1").check();
+  await evidence(memo, /协作备忘录 · v1$/).check();
   await form.getByRole("button", { name: "确认邀请" }).click();
   await form.getByRole("button", { name: "查看审查意见" }).waitFor();
   const reviewed = await snapshot(), item = reviewed.items.find((row) => row.id === primaryItem.id);
@@ -388,8 +504,7 @@ try {
   await form.getByRole("button", { name: "查看审查会话" }).click();
   await page.locator(".session-items").getByRole("button", { name: /汇总工单样本/ }).waitFor();
   stage = "负责人核对 I-01 与 W-17 后定案";
-  const engine = process.env.DAILY_TEST_REVIEW_ENGINE || "local";
-  const providerModel = process.env.DAILY_TEST_DIAGNOSIS_MODEL;
+  const engine = "local";
   async function selectDiagnostic(temperature, budget, model = providerModel) {
     await form.getByLabel("诊断方式").selectOption("llamacpp");
     await form.getByLabel("模型标识").fill(model);
@@ -424,12 +539,16 @@ try {
   await openItem(key);
   await form.getByRole("button", { name: "查看来源消息" }).click();
   await page.locator('#main [data-act="doc"][data-id="' + interview + '"]').first().click();
-  await form.getByRole("button", { name: "添加时间戳转录" }).click();
+  const recordingReader = page.locator("#readerDock:visible, #dialog[open]");
+  await recordingReader.getByRole("button", { name: "添加时间戳转录" }).click();
   const spoken = "主管回忆，昨天每条工单的首次人工响应，都超过了三十分钟。";
   await form.getByRole("textbox").fill("00:00 [静音]\n00:03 " + spoken);
   await form.getByRole("button", { name: "保存转录" }).click();
-  await form.getByRole("button", { name: "修改时间戳转录" }).waitFor();
-  await form.getByRole("button", { name: "关闭", exact: true }).click();
+  await recordingReader.getByRole("button", { name: "修改时间戳转录" }).waitFor();
+  const transcript = (await snapshot()).docs.find(row => row.id === interview);
+  assert.equal(transcript.revision, 2);
+  assert.ok(transcript.body.includes(spoken));
+  await recordingReader.getByRole("button", { name: /^(关闭预览|关闭)$/ }).click();
   const prerequisite = await command("item.create", { channel: s.channels[0].id, title: "确认当天的核算范围" });
   const policy = await command("doc.save", { title: "首次响应口径", body: "适用于昨日工单。\n以首次人工响应计算，时限为 30 分钟。" });
   await openItem(key);
@@ -437,8 +556,8 @@ try {
   await form.getByLabel("执行助手").selectOption(local.id);
   await form.getByLabel("先存为储备，手动放行").check();
   await form.getByLabel("前置事项").selectOption(prerequisite);
-  await form.getByLabel("主管访谈 I-01.wav · v2").check();
-  await form.getByLabel("工单日志 W-17.xlsx · v1").check();
+  await evidence(interview, /主管访谈 I-01\.wav · v2$/).check();
+  await evidence(sample, /工单日志 W-17\.xlsx · v1$/).check();
   await form.getByRole("button", { name: "确认委派" }).click();
   await form.getByText(/储备中，等待放行/).first().waitFor();
   const ticket = async () => (await snapshot()).items.find((i) => i.id === key);
@@ -464,7 +583,7 @@ try {
   assert.equal((await ticket()).task, primary.id);
 
   stage = "同工单配置、调用与撤回 MCP 审查工具";
-  const mcpModel = process.env.DAILY_TEST_MCP_MODEL || providerModel;
+  const mcpModel = providerModel;
   mcp = await startResponseTimeTool();
   const catalog = async () => {
     await page.keyboard.press("Control+k");
@@ -494,12 +613,14 @@ try {
     await form.getByRole("button", { name: "评论", exact: true }).click();
     await form.getByLabel("评论", { exact: true }).fill("@响应时限审查员 " + question);
     await form.getByRole("button", { name: "发表", exact: true }).click();
-    await form.getByLabel("主管访谈 I-01.wav · v2").check();
+    await evidence(interview, /主管访谈 I-01\.wav · v2$/).check();
     const model = index ? mcpModel : providerModel;
     if (index) {
-      await form.getByLabel("工单日志 W-17.xlsx · v1").check();
-      await form.getByLabel("首次响应口径 · v1").check();
+      await evidence(sample, /工单日志 W-17\.xlsx · v1$/).check();
+      await evidence(policy, /首次响应口径 · v1$/).check();
       await form.getByLabel("本次审查调用的 MCP 工具").selectOption(binding);
+      await form.locator("#tool-target").getByText(/ticket = W-17/).waitFor();
+      await form.getByLabel(/已核对目标/).check();
     }
     if (model) await selectDiagnostic(index ? 0.6 : 0.2, 2048, model);
     await form.getByRole("button", { name: "确认邀请" }).click();
@@ -611,9 +732,13 @@ try {
         run: decision.task, draft: decision.draft, decision: decision.id, model: reviewedTask.model,
         before: decision.before.version, after: decision.after.version, mcp: reviewedTask.mcpReceipts[0].text }));
       await record.getByRole("button", { name: "打开第 1 稿审查意见" }).click();
-      await form.getByRole("heading", { level: 1, name: /审查 T-/ }).waitFor();
+      const reviewReader = page.locator("#readerDock:visible, #dialog[open]");
+      await reviewReader.getByRole("heading", { name: /审查 T-/ }).first().waitFor();
+      assert.match(await reviewReader.innerText(), /W[-‑–]?17/i);
+      await reviewReader.getByRole("button", { name: /^(关闭预览|关闭)$/ }).click();
+    } else {
+      await form.getByRole("button", { name: "关闭", exact: true }).click();
     }
-    await form.getByRole("button", { name: "关闭", exact: true }).click();
   }
   if (providerModel) {
     const budgets = [1];
@@ -623,8 +748,8 @@ try {
       await form.getByRole("button", { name: "评论", exact: true }).click();
       await form.getByLabel("评论", { exact: true }).fill("@响应时限审查员 " + reviewQuestions[1]);
       await form.getByRole("button", { name: "发表", exact: true }).click();
-      await form.getByLabel("主管访谈 I-01.wav · v2").check();
-      await form.getByLabel("工单日志 W-17.xlsx · v1").check();
+      await evidence(interview, /主管访谈 I-01\.wav · v2$/).check();
+      await evidence(sample, /工单日志 W-17\.xlsx · v1$/).check();
       await selectDiagnostic(0.6, budget);
       await form.getByRole("button", { name: "确认邀请" }).click();
       await form.getByText(budget === 1 ? /预算停止 · 输入需要/ : /预算停止 · 模型达到输出上限/).last().waitFor({ timeout: 180000 });
@@ -666,8 +791,9 @@ try {
   await form.getByRole("button", { name: "评论", exact: true }).click();
   await form.getByLabel("评论", { exact: true }).fill("@响应时限审查员 " + reviewQuestions[1]);
   await form.getByRole("button", { name: "发表", exact: true }).click();
-  for (const label of ["主管访谈 I-01.wav · v2", "工单日志 W-17.xlsx · v1", "首次响应口径 · v1"])
-    await form.getByLabel(label).check();
+  await evidence(interview, /主管访谈 I-01\.wav · v2$/).check();
+  await evidence(sample, /工单日志 W-17\.xlsx · v1$/).check();
+  await evidence(policy, /首次响应口径 · v1$/).check();
   assert.equal(await form.getByLabel("本次审查调用的 MCP 工具").count(), 0);
   if (mcpModel) await selectDiagnostic(0.6, 2048, mcpModel);
   await form.getByRole("button", { name: "确认邀请" }).click();
@@ -684,32 +810,48 @@ try {
   await form.getByRole("button", { name: "关闭", exact: true }).click();
   stage = "窄屏";
   await page.setViewportSize({ width: 390, height: 844 });
+  const narrowFailures = [];
   for (const view of Object.keys(pages)) {
     await nav(view).click();
-    assert.equal(
-      await page.evaluate(
-        () => document.documentElement.scrollWidth <= innerWidth + 2,
-      ),
-      true,
-      "Narrow overflow " + view,
-    );
+    const viewport = await page.evaluate(() => {
+      const { scrollWidth } = document.documentElement;
+      if (scrollWidth <= innerWidth + 2) return { innerWidth, scrollWidth };
+      const overflow = [...document.querySelectorAll("#shell *")].flatMap(element => {
+        const box = element.getBoundingClientRect();
+        return box.width && box.right > innerWidth + 2
+          ? [{ element: element.id || element.getAttribute("class") || element.tagName, right: Math.round(box.right) }]
+          : [];
+      }).sort((a, b) => b.right - a.right).slice(0, 12);
+      return { innerWidth, scrollWidth, overflow };
+    });
+    if (viewport.overflow) {
+      narrowFailures.push({ view, ...viewport });
+      if (shots) await page.screenshot({ path: join(shots, "narrow-" + view + ".png"), animations: "disabled" });
+    }
   }
-  assert.deepEqual(errors, []);
+  assert.deepEqual({ narrowFailures, pageErrors: errors }, { narrowFailures: [], pageErrors: [] });
   console.log(
     "Verified reviewer mentions, independent review sessions and replies, named item delegation, revoked evidence, delivery in the original topic, eight desktop pages and narrow layouts, direct progress replies, per-draft activity, delivery in the source conversation, handoff/recovery, missing-engine errors, chat search and topics.",
   );
 } catch (error) {
+  if (page && shots) await page.screenshot({ path: join(shots, "failed.png"), animations: "disabled" }).catch(() => {});
   console.error(stage, error);
+  if (diagnosisCalls.length) console.error("本机诊断夹具回执", JSON.stringify(diagnosisCalls));
   process.exitCode = 1;
 } finally {
   try {
     if (mcp) await mcp.close();
     if (app) await app.close();
   } finally {
-    if (host.exitCode === null && host.signalCode === null) {
+    if (host?.exitCode === null && host.signalCode === null) {
       const done = once(host, "exit");
       host.kill();
       await done;
+    }
+    if (diagnosisServer?.listening) {
+      const closed = once(diagnosisServer, "close");
+      diagnosisServer.close();
+      await closed;
     }
     rmSync(data, {
       force: true,

@@ -1,8 +1,38 @@
 # Daily 路线图与 GitHub Issue 全量复核
 
+## 2026-12-15 · 三阶段整改合入评估
+
+本节是本次排期依据。GitHub 复核 70 张议题，44 张已关闭，26 张开放。按标题，开放项为 P0 八张、P1 九张、P2 八张及待决策一张。状态与以下建议分开记录，合入代码不批量关票。各阶段的「未合并」描述是当时的交付快照。
+
+| 建议顺序 | 议题 | 判断与下一步 |
+| --- | --- | --- |
+| 先查间歇失败 | #149、#141 | 全量测试并跑时上传拒绝提示再现 5 秒超时。分别记录请求、返回和提示时间后再判定瓶颈。消息阅读位置本轮通过，补测高负载下连续推送。 |
+| 补用户侧证据 | #150、#70 | 可访问性树、Windows 控件名称及 200% 缩放有实测。还需屏幕阅读器实际听验及 5 位新人独立试用与次周回访，与工程排查并行。 |
+| 核对关票条件 | #140、#143、#91、#92、#93、#100、#101 | 设置定位、按角色导航、文档稿次、授权分发及逐助手选模已有本机证据。先按各票验收清单复核，尤其区分合成冲突与真实并发、模拟协议与实际供应商。 |
+| 再补能力与隔离 | #10、#73、#7 | 补跨客户和多机隔离、历史档案迁移、权限与记忆纠正，再验证普通助手和专业助手的工具授权。 |
+| 专业场景单列 | #74、#76、#18 | 验证台账映射、只读采集模板、顾问试点。未取得现场数据前不作效果结论。 |
+| 按需推进 | #4、#9、#35、#17、#24、#22、#20、#21 | 事项、研发回传与应用版本按需。同步先定契约再做恢复。续期运营和 macOS 独立排期。 |
+| 待决策 | #135 | Computer Use 保持研究状态。 |
+
+合入前复跑根级测试、类型检查与桌面构建通过，工作台 244 通过、1 项按平台跳过。消息轨迹通过。上传拒绝提示在不改断言和超时的条件下连续两轮单跑通过。独立 Chrome 对接本机宿主时，24 MiB 减一字节及正好 24 MiB 各上传一次，超出一字节未再发请求。这项边界验证不替代拒绝提示时序验证。
+
+[第一阶段](acceptance/windows-phase1-1215.md) · [第二阶段](acceptance/windows-phase2-1215.md) · [第三阶段](acceptance/windows-phase3-1215.md) · [窄窗整改前](acceptance/ux-1215/group-before.png) · [窄窗整改后](acceptance/ux-1215/group-after.png)
+
+## 2026-12-15 · 第三阶段本地候选
+
+[Windows 体验与回退](acceptance/windows-phase3-1215.md) · [资料与来源专项](acceptance/windows-phase3-1215-c.md)。以第二阶段 5f67155 为基线。#100、#101 新增跨来源目录、收藏与菜单控制，#140 补齐建档与试聊，#141 优化聊天层次，#143、#10、#91–#93 补齐来源定位、返回及合成旧档隔离。#149、#150 增补原生拖框、操作尺寸和 Windows 辅助功能接口。并行联验的阅读位置和上传拒绝提示各出现一次失败，原样串行两轮通过，稳定性继续跟踪。真实读屏、跨机、跨客户和真人试用仍未验。#135 不启动。未推送、合并、安装或关闭票。
+
+## 2026-12-15 · 第二阶段本地候选
+
+[Windows 统一便携包实测与回退](acceptance/windows-phase2-1215.md) · [空间专项](acceptance/windows-phase2-1215-c.md)。#140 设置定位和恢复、#141 消息与同名计划、#143 通用与专业导航通过本机技术验收。第一阶段 #149 资料库旧场景已走通，#150 补齐主要页面点击范围，#10 增补目录恢复和断线清理。真实读屏、跨机、历史档案迁移和完整跨客户组合仍待验证。#70 独立跟进，#135 未启动。本轮未推送、合并、安装或关闭票。
+
+## 2026-12-15 · 第一轮本地候选
+
+[8 张票的实测范围、未验项和回退方式](acceptance/windows-phase1-1215.md)。新增 #149 与 #150 后本轮盘点共 70 张 issue，开放 26 张，其中 P0 八张、P1 九张、P2 八张、待决策一张。44 张历史关闭票保持原状。本轮仅本地候选，未合并、未安装、未关闭原票。先补资料库旧场景与 #150 读屏证据，#10 迁移与项目阶段单列。#135 保持待决策。
+
 ## 2026-12-14 · 全产品 UI/UX 审计与执行顺序
 
-以本节和[开放票表](#开放票与排期)为当前排期。下方按日记录保留当时状态。Windows 0.4.20 第一阶段通过[技术验收](acceptance/windows-ux-020.md)，含 #136、#137、#138、#139 和 #142。本批合入后共 68 张 issue，开放 24 张，已关闭 44 张，不含 PR。开放票为 P0 六张、P1 九张、P2 八张，另有一张待决策。
+该日以本节和[开放票表](#开放票与排期)为当前排期。下方按日记录保留当时状态。Windows 0.4.20 第一阶段通过[技术验收](acceptance/windows-ux-020.md)，含 #136、#137、#138、#139 和 #142。本批合入后共 68 张 issue，开放 24 张，已关闭 44 张，不含 PR。开放票为 P0 六张、P1 九张、P2 八张，另有一张待决策。
 
 [26 项设计审计与规范](../apps/workbench/DESIGN.md) · [总控实测与截图](acceptance/ux-audit-1214/README.md) · [真人观察方案](../apps/workbench/tools/newcomer/README.md)
 
@@ -27,14 +57,16 @@
 
 | 编号 | 级别 | 开工顺序 | 用户目标 | 下一步或恢复条件 |
 | --- | --- | --- | --- | --- |
+| [#149](https://github.com/weitongxucc-dev/daily/issues/149) | P0 | 第一轮 | 恢复执行与交付综合回归 | 桌面综合已跑通；并行上传拒绝提示曾超时，保留原记录。 |
+| [#150](https://github.com/weitongxucc-dev/daily/issues/150) | P0 | 第一轮 | 可读性与键盘焦点 | 焦点、缩放、主要控件间距与 Windows UIA 已核。补真人听验及特殊控件。 |
 | [#70](https://github.com/weitongxucc-dev/daily/issues/70) | P0 | 并行试点 | 新用户独立完成日常任务和群协作的 Windows 试点 | [任务和离线记录页](../apps/workbench/tools/newcomer/README.md)可用。观察从首次回答到群分工和找回成稿，次周再访。 |
-| [#91](https://github.com/weitongxucc-dev/daily/issues/91) | P0 | 收尾核验 | 同一文件与来源 | [同名稿、旧下载和撤权已复核](acceptance/windows-ux-020-c.md)，逐条核销旧票。 |
-| [#92](https://github.com/weitongxucc-dev/daily/issues/92) | P0 | 收尾核验 | 改稿与草稿恢复 | [私稿和冲突复核](acceptance/windows-ux-020-c.md)，按原票缺项补测。 |
-| [#93](https://github.com/weitongxucc-dev/daily/issues/93) | P0 | 收尾核验 | 批注分工、逐条核对 | [批注分工和逐条取舍已复核](acceptance/windows-ux-020-c.md)，旧票单独结项。 |
-| [#100](https://github.com/weitongxucc-dev/daily/issues/100) | P0 | 第一轮 | 供应商和型号实测 | 只补接入、计费提示和故障恢复余项，目录交 #137。 |
-| [#101](https://github.com/weitongxucc-dev/daily/issues/101) | P0 | 第一轮 | 私信、群聊选模 | 既有冻结与恢复回归，新增实例识别随 #137 验。 |
-| [#10](https://github.com/weitongxucc-dev/daily/issues/10) | P1 | 先核边界 | 双空间与工作目录 | 先定义切换、降权与恢复。与 #143 联验。 |
-| [#140](https://github.com/weitongxucc-dev/daily/issues/140) | P1 | 第二轮 | A2/A3 搜索定位和设置范围 | 先复现有目录时旧选择器失效风险，再核对键盘返回。 |
+| [#91](https://github.com/weitongxucc-dev/daily/issues/91) | P0 | 收尾核验 | 同一文件与来源 | 同名文件、下载、配对撤权已在候选包复核。 |
+| [#92](https://github.com/weitongxucc-dev/daily/issues/92) | P0 | 收尾核验 | 改稿与草稿恢复 | 原稿与私稿恢复已核，竞争稿由夹具构造。 |
+| [#93](https://github.com/weitongxucc-dev/daily/issues/93) | P0 | 收尾核验 | 批注分工、逐条核对 | 两份授权与逐条取舍已核，回稿来自本地协议助手。 |
+| [#100](https://github.com/weitongxucc-dev/daily/issues/100) | P0 | 第一轮 | 供应商和型号实测 | 换密钥、换端点及过期选择已核。外部服务未验。 |
+| [#101](https://github.com/weitongxucc-dev/daily/issues/101) | P0 | 第一轮 | 私信、群聊选模 | 群聊选模、私信、排队与撤权本机通过。外部未验。 |
+| [#10](https://github.com/weitongxucc-dev/daily/issues/10) | P1 | 先核边界 | 双空间与工作目录 | 恢复、降权及合成旧档迁移已核。真实历史、跨客户及项目阶段待核。 |
+| [#140](https://github.com/weitongxucc-dev/daily/issues/140) | P1 | 第二轮 | A2/A3 搜索定位和设置范围 | 同名来源、失效恢复与键盘返回已在 Windows 复测。 |
 | [#141](https://github.com/weitongxucc-dev/daily/issues/141) | P1 | 第二轮 | B6/B7/B10 消息和回执 | 正文优先、单次与整组分开、补跑回到原计划。 |
 | [#143](https://github.com/weitongxucc-dev/daily/issues/143) | P1 | 第二轮 | B1/B9/C7–C9 按角色导航 | 通用空间零事项；专业档原深链、设备与目录边界。 |
 | [#7](https://github.com/weitongxucc-dev/daily/issues/7) | P1 | 第二轮 | 让普通助手与专业助手共用可控的 MCP 工具 | 承接 #16。普通助手和专业审查各真实调用，停用后旧授权失效，断连与取消有回执。 |

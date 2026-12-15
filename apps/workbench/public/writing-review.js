@@ -1,3 +1,4 @@
+import { userError } from "./user-error.js";
 import { sourcePositions } from "./review.js";
 import { attachDocumentAnnotations, documentAnnotationTarget, openDocumentAnnotations } from "./document-annotations.js";
 
@@ -192,7 +193,7 @@ export function writingReview({pane,file,bom,target,bots,source,cmd,openDoc,toas
       try {
         const id=await cmd("writing.request",{doc:source,file,ranges,instruction,assistant:botId});
         if (panel.isConnected && box.isConnected) resume(id);
-      } catch(e) {toast(e.message);}
+      } catch(e) {toast(userError(e));}
       finally {busy=false; send.disabled=false;}
     },"wr-primary");
     bottom.append(node("small","","仅发选中文字和要求到助手私信 · "+count+" 字符"),send);
@@ -238,7 +239,7 @@ export function writingReview({pane,file,bom,target,bots,source,cmd,openDoc,toas
         if (saved===source) {cancel();toast("已保留原文");}
         else {openDoc(saved);toast("已保存修订稿，原文保留");}
       }
-    } catch(e) {toast(e.message);}
+    } catch(e) {toast(userError(e));}
     finally {busy=false;panel.removeAttribute("aria-busy");}
   }
   function refresh() {

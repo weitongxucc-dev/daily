@@ -1,3 +1,5 @@
+import { userError } from "./user-error.js";
+import { documentIdentity } from "./document-identity.js";
 import { locationLabel, openOriginal } from "./original-evidence.js";
 
 const states = {
@@ -56,7 +58,12 @@ export function planningUI({
   function edit(item, source = {}) {
     if (!canWrite()) return;
     const value = item || {};
+    const sourceRoom = source.channel && space().channels.find(row => row.id === source.channel);
+    const sourceDoc = source.doc && space().docs.find(row => row.id === source.doc && !row.deletedAt);
+    const sourceLabel = sourceRoom && [sourceRoom.name, sourceDoc?.version && "第 " + sourceDoc.version + " 稿"]
+      .filter(Boolean).join(" · ");
     const input =
+      (!item && sourceLabel ? '<p>来源 ' + esc(sourceLabel) + '</p>' : "") +
       '<label>事项标题<input name="title" maxlength="120" required autofocus value="' +
       esc(value.title || source.title || "") +
       '"></label>' +
@@ -89,7 +96,7 @@ export function planningUI({
           task: source.task || null,
         };
     modal(
-      item ? "编辑 " + label(item) : "新建事项",
+      item ? "编辑 " + label(item) : source.task || source.message ? "转为事项" : "新建事项",
       input,
       async (f) => {
         const values = Object.fromEntries(f);
@@ -116,8 +123,7 @@ export function planningUI({
     const rows = docs.map((d) => {
       const key = "grant-" + esc(d.id);
       return '<label for="' + key + '"><input id="' + key + '" type="checkbox" name="doc" value="' +
-        esc(d.id) + '"' + (selected.has(d.id) ? " checked" : "") + "> " + esc(d.title) +
-        " · v" + esc(String(versions.get(d.id))) + (selected.has(d.id) ? " · 诊断引用" : "") + "</label>";
+        esc(d.id) + '"' + (selected.has(d.id) ? " checked" : "") + "> " + esc(documentIdentity(space(),d)) + (selected.has(d.id) ? " · 诊断引用" : "") + "</label>";
     }).join("");
     return {
       html: '<fieldset class="checks"><legend>本次授权的证据</legend>' + (rows || "没有可选资料") +
@@ -163,7 +169,7 @@ export function planningUI({
           result.minutes + " 分钟 / 时限 " + result.limit + " 分钟") + "</p><p>" +
         esc((doc?.title || "工作簿") + " v" + source.revision + " · " + source.sheet + "!" + source.cells.join("、")) +
         "</p><small>写入编号 " + esc(write.id) + "</small>" +
-        (write.error ? '<p role="status">' + esc(write.error.code + " · " + write.error.message) + "</p>" : "") +
+        (write.error ? '<p role="status">' + esc(userError(write.error)) + (/^REVIEW_[A-Z_]+$/.test(write.error.code) ? '<small> · 诊断编号 ' + esc(write.error.code) + '</small>' : '') + '</p>' : "") +
         (write.evidence ? '<div>' + btn("查看证据", "doc", write.evidence) +
           btn("查看原话题回执", "plan.writeReceipt", key) + "</div>" : "") +
         (controls ? '<div class="actionrow">' + controls + "</div>" : "") +
@@ -210,7 +216,7 @@ export function planningUI({
             "实际输入 " + r.input + "、输出 " + r.output + " token") + "</p>").join("") +
           (run?.budgetStop ? "<p>" + esc(run.budgetStop) + "</p>" : "") : "";
       const toolReceipts = (run?.mcpReceipts || []).map((r) =>
-        "<details><summary>工具回执 · " + esc(r.name) + "</summary><pre class='docbody'>" +
+        "<details><summary><span>工具回执 · " + esc(r.name) + "</span>" + (r.ticket ? " <small>查询工单 " + esc(r.ticket) + " · 跨工单仅供对比</small>" : "") + "</summary><pre class='docbody'>" +
         esc(r.text) + "</pre></details>").join("");
       return "<li><strong>" + esc(ownerName(review.assistant)) + "</strong> · " + esc(status) +
         "<p>" + esc(review.text) + "</p>" + receipt + toolReceipts + (evidence ? "<ul>" + evidence + "</ul>" : "") +
@@ -606,6 +612,7 @@ export function planningUI({
         edit(null, {
           track: true,
           owner: t.assistant,
+          doc: t.versions.at(-1),
           title: t.title.slice(0, 120),
           body: t.prompt.slice(0, 16000),
           task: t.id,
@@ -690,8 +697,9 @@ export function planningUI({
               const grants = (space().connectors || []).flatMap((c) => c.bindings || [])
                 .filter((b) => b.enabled && b.assistant === reviewer.id);
               const tools = grants.length ? select("本次审查调用的 MCP 工具", "mcpBinding",
-                [["", "不调用"], ...grants.map((b) => [b.id, b.name + " · " + JSON.stringify(b.args)])]) : "";
-              modal("邀请 " + reviewer.name + " 审查", "<p>" + esc(text) + "</p>" + evidence.html + tools + providerForm, async (form) => {
+                [["", "不调用"], ...grants.map((b) => [b.id, b.name + (b.args?.ticket ? " · 工单 " + b.args.ticket : "")])]) : "";
+              modal("邀请 " + reviewer.name + " 审查", "<p>" + esc(text) + "</p>" + evidence.html + tools + (tools ? '<div hidden id="tool-target"><p></p><label><input type="checkbox" name="confirmTarget">已核对目标。跨工单查询仅用于对比，不能作为本单证据。</label></div>' : "") + providerForm, async (form) => {
+                if (form.get("mcpBinding") && !form.has("confirmTarget")) throw Error("请先核对工具的查询目标和字段。");
                 await cmd("item.inviteReviewer", { id, assistant: reviewer.id, text,
                   ...(form.get("mcpBinding") && { mcpBinding: form.get("mcpBinding") }),
                   ...(form.get("provider") && { diagnostic: { provider: form.get("provider"), model: form.get("model").trim(),
@@ -700,6 +708,16 @@ export function planningUI({
                 detail(itemBy(id));
               }, "确认邀请");
               const controls = document.querySelector("#modalForm").elements;
+              if (controls.mcpBinding) controls.mcpBinding.onchange = () => {
+                const box = document.getElementById("tool-target");
+                const tool = grants.find(g => g.id === controls.mcpBinding.value);
+                box.hidden = !tool;
+                controls.confirmTarget.checked = false;
+                const fields = Object.entries(tool?.args || {}).map(([key,value]) =>
+                  key + " = " + (/^(ticket|start|end)$/.test(key) ? String(value) : "已设置"));
+                box.querySelector("p").textContent = tool ? "当前事项 “" + item.title + "” 将调用 " +
+                  tool.name + "。固定参数不会随事项改变。" + fields.join("，") : "";
+              };
               controls.provider.onchange = () => {
                 const fieldset = document.querySelector("#modalForm [data-diagnostic]");
                 fieldset.hidden = fieldset.disabled = !controls.provider.value;

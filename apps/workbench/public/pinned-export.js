@@ -1,3 +1,4 @@
+import { userError } from "./user-error.js";
 import { documentTarget } from "./document-target.js";
 import { sheetData } from "./desk-files.js";
 import { excelWorkbook, wordDocument } from "./office-export.js";
@@ -265,7 +266,7 @@ export function mountPinnedExport({ button, anchor, opened, space, verifySpace, 
         status.textContent = "";
       }).catch(error => {
         if (live() && version.value === row.key)
-          status.textContent = error instanceof TypeError ? "本机历史稿次暂未缓存，请恢复连接。" : error.message;
+          status.textContent = error instanceof TypeError ? "本机历史稿次暂未缓存，请恢复连接。" : userError(error);
       }).finally(() => {
         if (readingHistory === row.key) readingHistory = "";
         if (live()) reflect();
@@ -309,7 +310,7 @@ export function mountPinnedExport({ button, anchor, opened, space, verifySpace, 
       });
       if (!closed) status.textContent = report;
     } catch (error) {
-      if (!closed) status.textContent = error instanceof TypeError ? "保存失败，请检查保存位置后重试。" : error.message;
+      if (!closed) status.textContent = error instanceof TypeError ? "保存失败，请检查保存位置后重试。" : userError(error);
       else onStatus("导出已停止。");
     } finally { busy = false; if (!closed) reflect(); }
   };

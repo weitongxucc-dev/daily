@@ -37,7 +37,7 @@ export function readerVersion(doc, final = doc.libraryFinal?.revision) {
 export function openFileReader(doc, {
   show, meta, controls, space, actor, fileIndex, finalRevision, canEdit, canQuote,
   canComment, onComment, onTarget, currentTarget, attachWriting, toast, exportSpace, verifyExportSpace, startExport,
-  sourceLabel = "", versionsFor, openVersion,
+  sourceLabel = "", sourceAction = "", versionsFor, openVersion,
 }) {
   const files = doc.files || [];
   const primary = files.length ? files.indexOf(primaryDocumentFile(doc)) : -1;
@@ -46,6 +46,7 @@ export function openFileReader(doc, {
   const pane = show(documentTitle(doc),
     '<div id="documentReaderActions">' +
       '<p class="reader-object" data-reader-object></p>' +
+      sourceAction +
       '<select aria-label="切换文件" id="documentReaderFile"></select>' +
       '<select aria-label="查看同一文件的其他稿次" id="readerVersions" hidden></select>' +
       '<select aria-label="文档目录" id="readerContents" hidden></select>' +

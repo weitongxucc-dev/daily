@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-08T03:43:45.851Z",
+  "generatedAt": "2026-12-15T08:49:56.890380Z",
   "title": "Daily 工作台设计系统",
   "extensions": {
     "colorMeta": {
@@ -84,7 +84,7 @@
       },
       "accent": {
         "role": "primary",
-        "displayName": "导航紫"
+        "displayName": "操作蓝"
       },
       "accent2": {
         "role": "primary",
@@ -180,7 +180,7 @@
       },
       "dark-accent": {
         "role": "primary",
-        "displayName": "深色 · 导航紫"
+        "displayName": "深色 · 操作蓝"
       },
       "dark-accent2": {
         "role": "primary",
@@ -350,7 +350,7 @@
       "refersTo": "button-primary",
       "description": "待验收时通过当前交付。",
       "html": "<button class=\"ds-primary\">通过验收</button>",
-      "css": ".ds-primary{display:inline-flex;align-items:center;justify-content:center;gap:6px;border-radius:7px;padding:6px 11px;font:550 12px/1.55 system-ui, -apple-system, \"PingFang SC\", \"Microsoft YaHei UI\", sans-serif;cursor:pointer;background:var(--accent, #2e5ce5);border:1px solid transparent;color:var(--accent-ink, #fff)}.ds-primary:focus-visible{outline:2px solid var(--accent, #2e5ce5);outline-offset:3px}.ds-primary:disabled{opacity:.6;cursor:wait}"
+      "css": ".ds-primary{display:inline-flex;align-items:center;justify-content:center;gap:6px;border-radius:7px;padding:6px 11px;font:550 12px/1.55 system-ui, -apple-system, \"PingFang SC\", \"Microsoft YaHei UI\", sans-serif;cursor:pointer;background:var(--accent, #2454bd);border:1px solid transparent;color:var(--accent-ink, #fff)}.ds-primary:focus-visible{outline:2px solid currentColor;outline-offset:-2px}.ds-primary:disabled{opacity:.6;cursor:not-allowed}"
     },
     {
       "name": "次要操作",
@@ -358,7 +358,7 @@
       "refersTo": "button-default",
       "description": "打开退回修改表单。",
       "html": "<button class=\"ds-default\">退回修改</button>",
-      "css": ".ds-default{display:inline-flex;align-items:center;justify-content:center;gap:6px;border-radius:7px;padding:6px 11px;font:550 12px/1.55 system-ui, -apple-system, \"PingFang SC\", \"Microsoft YaHei UI\", sans-serif;cursor:pointer;color:var(--ink, #202126);background:var(--paper, #fff);border:1px solid var(--border, #e6e6eb)}.ds-default:hover{color:var(--accent, #2e5ce5);border-color:var(--accent, #2e5ce5)}.ds-default:focus-visible{outline:2px solid var(--accent, #2e5ce5);outline-offset:3px}"
+      "css": ".ds-default{display:inline-flex;align-items:center;justify-content:center;gap:6px;border-radius:7px;padding:6px 11px;font:550 12px/1.55 system-ui, -apple-system, \"PingFang SC\", \"Microsoft YaHei UI\", sans-serif;cursor:pointer;color:var(--ink, #191a1c);background:var(--paper, #fff);border:1px solid var(--border, #e5e5e4)}.ds-default:hover{color:var(--accent, #2454bd);border-color:var(--accent, #2454bd)}.ds-default:focus-visible{outline:2px solid var(--accent, #2454bd);outline-offset:-2px}"
     },
     {
       "name": "表单字段",
@@ -366,7 +366,7 @@
       "refersTo": "field",
       "description": "带标签的频道名称输入框。",
       "html": "<label class=\"ds-field\">频道名称<input type=\"text\"></label>",
-      "css": ".ds-field{font:14px/1.55 system-ui, -apple-system, \"PingFang SC\", \"Microsoft YaHei UI\", sans-serif; color:var(--ink, #202126);display:grid;gap:5px;font-weight:550;margin:12px 0}.ds-field input{font:inherit;color:inherit;background:var(--bg, #f3f3f5);border:1px solid var(--border, #e6e6eb);border-radius:6px;padding:8px 10px;outline-offset:3px}"
+      "css": ".ds-field{font:14px/1.55 system-ui, -apple-system, \"PingFang SC\", \"Microsoft YaHei UI\", sans-serif; color:var(--ink, #191a1c);display:grid;gap:5px;font-weight:550;margin:12px 0}.ds-field input{font:inherit;color:inherit;background:var(--bg, #f5f5f4);border:1px solid var(--border, #e5e5e4);border-radius:6px;padding:8px 10px;outline-offset:3px}"
     },
     {
       "name": "当前频道",
@@ -374,7 +374,7 @@
       "refersTo": "channel-selected",
       "description": "频道行将名称与副标题放在同一列。",
       "html": "<button class=\"ds-room\" aria-current=\"page\"><span class=\"ds-avatar\"><svg viewBox=\"0 0 24 24\" width=\"18\" height=\"18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.65\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M10 3 7 21 M17 3l-3 18 M4 9h17 M3 15h17\"/></svg></span><span><b>协作频道</b><small>频道</small></span></button>",
-      "css": ".ds-room{font:14px/1.55 system-ui, -apple-system, \"PingFang SC\", \"Microsoft YaHei UI\", sans-serif; color:var(--ink, #202126);cursor:pointer;display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:9px;border:0;border-radius:8px;background:var(--accent2, #e6effe)}.ds-room small{display:block;font-size:11px;color:var(--mute, #62646b)}.ds-avatar{display:grid;place-items:center;width:34px;height:34px;border-radius:10px;background:#e8e0f5;color:#55477a}.ds-room:focus-visible{outline:2px solid var(--accent, #2e5ce5);outline-offset:3px}"
+      "css": ".ds-room{font:14px/1.55 system-ui, -apple-system, \"PingFang SC\", \"Microsoft YaHei UI\", sans-serif; color:var(--ink, #191a1c);cursor:pointer;display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:9px;border:0;border-radius:8px;background:var(--accent2, #e6eaf1)}.ds-room small{display:block;font-size:11px;color:var(--mute, #64656a)}.ds-avatar{display:grid;place-items:center;width:34px;height:34px;border-radius:10px;background:#e8e0f5;color:#55477a}.ds-room:focus-visible{outline:2px solid var(--accent, #2454bd);outline-offset:-2px}"
     },
     {
       "name": "当前筛选",
@@ -382,7 +382,7 @@
       "refersTo": "filter-selected",
       "description": "会话列表的当前筛选条件。",
       "html": "<button class=\"ds-filter\">待验收</button>",
-      "css": ".ds-filter{cursor:pointer;font:12px/1.55 system-ui, -apple-system, \"PingFang SC\", \"Microsoft YaHei UI\", sans-serif;padding:3px 7px;border-radius:6px;color:var(--accent, #2e5ce5);background:var(--accent2, #e6effe);border:1px solid var(--line, #cbd6f2)}.ds-filter:focus-visible{outline:2px solid var(--accent, #2e5ce5);outline-offset:3px}"
+      "css": ".ds-filter{cursor:pointer;font:12px/1.55 system-ui, -apple-system, \"PingFang SC\", \"Microsoft YaHei UI\", sans-serif;padding:3px 7px;border-radius:6px;color:var(--accent, #2454bd);background:var(--accent2, #e6eaf1);border:1px solid var(--line, #cbd6f2)}.ds-filter:focus-visible{outline:2px solid var(--accent, #2454bd);outline-offset:-2px}"
     },
     {
       "name": "验收状态",
@@ -398,7 +398,7 @@
       "refersTo": "task-card",
       "description": "从原消息查看助手交付与任务详情。",
       "html": "<button class=\"ds-task\"><span class=\"ds-top\"><svg viewBox=\"0 0 24 24\" width=\"15\" height=\"15\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.65\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M4 5h16v14H4z M9 5v14 M15 5v14\"/></svg>任务<span class=\"ds-state\">待验收</span></span><b>整理会议记录</b><small>助手 · 1 版交付 <svg viewBox=\"0 0 24 24\" width=\"14\" height=\"14\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.65\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M5 12h14 m-6-6 6 6-6 6\"/></svg></small></button>",
-      "css": ".ds-task{font:14px/1.55 system-ui, -apple-system, \"PingFang SC\", \"Microsoft YaHei UI\", sans-serif; color:var(--ink, #202126);display:grid;gap:8px;text-align:left;width:100%;cursor:pointer;background:var(--bg, #f3f3f5);border:1px solid var(--border, #e6e6eb);border-left:3px solid var(--line, #cbd6f2);border-radius:8px;padding:13px 15px}.ds-task:hover{border-color:var(--line, #cbd6f2)}.ds-top,.ds-task small{display:flex;align-items:center;gap:8px;color:var(--mute, #62646b);font-size:11px}.ds-state{margin-left:auto;color:#795418;background:#fff0cf;padding:3px 7px;border-radius:6px}.ds-task small{font-size:12px}.ds-task small svg{margin-left:auto}.ds-task:focus-visible{outline:2px solid var(--accent, #2e5ce5);outline-offset:3px}@media(max-width:760px){.ds-task{padding:10px}}"
+      "css": ".ds-task{font:14px/1.55 system-ui, -apple-system, \"PingFang SC\", \"Microsoft YaHei UI\", sans-serif; color:var(--ink, #191a1c);display:grid;gap:8px;text-align:left;width:100%;cursor:pointer;background:var(--bg, #f5f5f4);border:1px solid var(--border, #e5e5e4);border-left:3px solid var(--line, #cbd6f2);border-radius:8px;padding:13px 15px}.ds-task:hover{border-color:var(--line, #cbd6f2)}.ds-top,.ds-task small{display:flex;align-items:center;gap:8px;color:var(--mute, #64656a);font-size:11px}.ds-state{margin-left:auto;color:#795418;background:#fff0cf;padding:3px 7px;border-radius:6px}.ds-task small{font-size:12px}.ds-task small svg{margin-left:auto}.ds-task:focus-visible{outline:2px solid var(--accent, #2454bd);outline-offset:-2px}@media(max-width:760px){.ds-task{padding:10px}}"
     }
   ],
   "narrative": {
