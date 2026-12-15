@@ -418,6 +418,7 @@ async function load({ allowDelivery = true } = {}) {
     render.rememberScroll = undefined;
     messageViews.clear();
     workspaceViews.clearMemory();
+    filePages.clearViews();
     attachmentDrafts.clear(); attachmentVersions.clear();
     chatModels.clear(!state.localClient ? [messageReader(), sid] : undefined);
     spaceSwitcher.close();
@@ -430,14 +431,15 @@ async function load({ allowDelivery = true } = {}) {
   }
   if (!state && !next.localClient && next.actorRole === "viewer")
     chatModels.clear([next.actorId, next.spaces[0]?.id]);
-  const previousSpace = priorContext && !identityChanged ? S() : null;
+  const previousSpace = priorContext && !identityChanged && !spaceLost ? S() : null;
+  const previousAccess = state && !identityChanged && !spaceLost ? S() : null;
   const previousRoom = previousSpace && room();
   const readerWasBusy = previousRoom && readerAutoOpenBlocked();
   appliedStateRequest = request;
   state = next;
-  if (previousSpace && $("#dialog").open && $("#dialog [name=docs],#dialog [name=grant],#dialog [name=doc]")) {
+  if (previousAccess && $("#dialog").open && $("#dialog [name=docs],#dialog [name=grant],#dialog [name=doc]")) {
     const current = S();
-    if (previousSpace.docs.some(d => {
+    if (previousAccess.docs.some(d => {
       const now = current.docs.find(x => x.id === d.id);
       return (!now || now.deletedAt || revisionOf(now) !== revisionOf(d)) && !d.deletedAt &&
         [...$("#dialog").querySelectorAll("input,option")].some(el => el.value === d.id);
@@ -1945,6 +1947,16 @@ function render() {
         (reading.target && !currentReaderTarget(reading.target) && !readerPane.querySelector(".reader-draft-edit"))) closeReader(false);
     else reading.view?.updateMetadata(visible, readerFinalVersion(visible));
   }
+  const view = messageView();
+  if (roomId && tab === "chat" && view.page === "room") {
+    const saved = drafts.get("recent-topic");
+    if (view.thread === undefined && saved?.channel === roomId) view.thread = saved.id;
+    if (view.thread && !room().messages.some(m => m.id === view.thread && !m.withdrawn && !m.deleted))
+      view.thread = null;
+    if (view.thread && (saved?.id !== view.thread || saved.channel !== roomId))
+      drafts.set("recent-topic", {channel:roomId, id:view.thread});
+    else if (!view.thread && saved) drafts.delete("recent-topic");
+  }
   const shell = $("#shell");
   shell.dataset.place = tab;
   const panel = desk.picked(tab);
@@ -3345,7 +3357,7 @@ async function act(name, id) {
       modal(
         "绑定本地代码仓库",
         field("Git 仓库绝对路径", "path") +
-          "<p>取当前已提交的 HEAD 为快照。新任务各自获得独立的 worktree。</p>" +
+          "<p>只读取最近一次提交的快照，不含未提交的改动。每个新任务使用独立工作目录（Git worktree）。</p>" +
           (s.repository ? button("解除现有绑定", "detachRepo") : ""),
         (f) => cmd("workspace.attach", { path: f.get("path") }),
         "绑定快照",
@@ -4941,6 +4953,7 @@ const desk = createShell({
 const pageCtx = {
   S,
   state: () => state,
+  viewStore: () => workspaceViews.forCurrent(),
   ui: {},
   esc,
   icon,

@@ -83,11 +83,14 @@ export function createFilesPages({
   sideHead,
   goTask,
   act: runAction,
+  viewStore,
 }) {
   const views = new Map();
   const current = () => {
-    const key = state().actorId + ":" + S().id;
-    if (!views.has(key))
+    const key = JSON.stringify([state().actorId,state().actorRole,state().localClient,S().id]);
+    if (!views.has(key)) {
+      const saved = viewStore?.().get("file-location");
+      const allowed = saved && wk().find(w => w.id === saved.work);
       views.set(key, {
         scope: "mine",
         cat: "recent",
@@ -97,17 +100,29 @@ export function createFilesPages({
         workspaceFilter: "",
         sessionFilter: "",
         finalOnly: false,
-        work: "default",
+        work: allowed?.id || wk()[0]?.id || "default",
         wq: "",
         fq: "",
-        dir: "",
+        dir: allowed?.folders?.includes(saved?.dir) ? saved.dir : "",
         tab: "files",
         selected: null,
         grouped: false,
         repoRows: null,
       });
-    return views.get(key);
+    }
+    const v = views.get(key);
+    const visible = wk().find(w => w.id === v.work);
+    if (!isBoundRepo(v) && (!visible || (v.dir && !visible.folders?.includes(v.dir)))) {
+      Object.assign(v, { work:visible?.id || wk()[0]?.id, dir:"", fq:"", selected:null, repoRows:null, repoError:"" });
+      viewStore?.().delete("file-location");
+    }
+    return v;
   };
+  const isBoundRepo = v => state().localClient && S().repository && S().repository.id === v.work;
+  function rememberLocation(v) {
+    v.selected = null;
+    if (!isBoundRepo(v)) viewStore?.().set("file-location", {work:v.work, dir:v.dir});
+  }
   const writes = () => state().actorRole !== "viewer";
   async function importTexts(files, sid, workspace, base) {
     if (!files.length) return;
@@ -588,7 +603,8 @@ export function createFilesPages({
             "从其他工具导入",
             I("out") + " 从其他工具导入 · 绑定 Git 仓库…",
             "df-navrow",
-          )
+            'aria-description="仅绑定 Git 仓库已提交的快照。要导入历史对话，请使用下一项。"',
+          ) + b("discovery.open", "", "扫描并导入本机对话", I("chat") + " 扫描并导入本机对话", "df-navrow")
         : "") +
       "</div>"
     );
@@ -607,7 +623,7 @@ export function createFilesPages({
     for (const path of w.folders || [])
       items.push({ id: path, name: path.split("/").at(-1), path, type: "dir" });
     for (const d of S().docs)
-      if (workspaceOf(d) === w.id)
+      if (!d.deletedAt && workspaceOf(d) === w.id)
         items.push({
           id: d.id,
           name: d.filePath?.split("/").at(-1) || d.title,
@@ -697,7 +713,7 @@ export function createFilesPages({
     if (!sel)
       return empty("docs", "选一个文件", "在中间点一个文件，就会在这里打开。");
     const d = sel.type === "doc" && S().docs.find((d) => d.id === sel.id);
-    if (sel.type === "doc" && !d) return empty("docs", "文件已不可用", "");
+    if (sel.type === "doc" && (!d || d.deletedAt || workspaceOf(d) !== work().id)) return empty("docs", "文件已不可用", "");
     return (
       "<header><h2>" +
       E(d?.title || sel.name) +
@@ -1358,9 +1374,12 @@ export function createFilesPages({
         break;
       }
       case "files.work":
+        if (!wk().some(w => w.id === id) && !(local() && S().repository?.id === id))
+          throw Error("目录已不可用，请重新选择。");
         v.work = id;
         v.fq = "";
         v.dir = "";
+        rememberLocation(v);
         v.tab = "files";
         v.selected = null;
         v.repoRows = null;
@@ -1405,6 +1424,7 @@ export function createFilesPages({
       case "files.up":
         v.dir =
           op === "files.up" ? v.dir.split("/").slice(0, -1).join("/") : "";
+        rememberLocation(v);
         v.fq = "";
         v.repoRows = null;
         render();
@@ -1485,6 +1505,7 @@ export function createFilesPages({
         if (!e) return true;
         if (e.type === "dir") {
           v.dir = e.path;
+          rememberLocation(v);
           v.fq = "";
           v.repoRows = null;
           render();
@@ -1527,6 +1548,7 @@ export function createFilesPages({
     return true;
   }
   return {
+    clearViews() { views.clear(); repoSerial++; },
     side: (view) => (view === "docs" ? docsSide() : workspaceSide()),
     main: (view) => (view === "docs" ? docsMain() : workspaceMain()),
     act,
