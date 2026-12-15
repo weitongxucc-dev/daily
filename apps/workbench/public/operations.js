@@ -430,6 +430,11 @@ export function operationsUI({
       case "ops.run":
         return modal(
           "立即执行自动化",
+          (job.authorization ? "<p>原定 " + esc(routineTime(job.at, job.timeZone || state().timezone)) +
+            " · 剩余 " + Math.max(0, job.authorization.maxRuns - job.authorization.used) +
+            " 次。成功启动将占用 1 次授权，可能产生模型费用。" +
+            (job.authorization.maxRuns - job.authorization.used === 1 ? "这是最后一次，原计划将停止。" : "原定时间不变。") +
+            "取消可保留当前安排。</p>" : "<p>现在手动运行一次，可能产生模型费用。原定时间不变。</p>") +
           '<label>触发原因（可选）<textarea name="note" maxlength="200"></textarea></label>',
           async (f) => {
             const key = await cmd("schedule.run", { id, note: f.get("note") });

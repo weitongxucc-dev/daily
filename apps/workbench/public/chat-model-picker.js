@@ -136,7 +136,7 @@ export function createChatModelPicker({ catalog, openSettings, engines = () => (
     controls.model.setAttribute("aria-label", context.title || "选择模型 · " + bot.name);
     if (binding.portrait) binding.portrait.innerHTML = portrait(bot);
     if (controls.engine) {
-      modelBadge(controls.engine, engine.mark, engine.label);
+      modelBadge(controls.engine, engine.mark, engine.label + (!selection && engines()[bot.engine] === false ? " · 未就绪" : ""));
       controls.engine.setAttribute("aria-label", "执行引擎 · " + engine.label);
       controls.engine.title = selection ? (invalid || "通过供应商直连") : engineStatus(bot.engine);
       controls.effort.textContent = "推理 · " + effort;
@@ -360,6 +360,7 @@ export function createChatModelPicker({ catalog, openSettings, engines = () => (
         rail.append(tab);
       }
       rail.hidden = !rows.length;
+      if (!rows.length) rail.replaceChildren();
       const match = rows.filter(row => (!filter || (filter === "starred" ? starred.has(modelKey(row)) : row.engine === filter)) &&
         [row.displayName, row.modelId, row.providerName, engineIdentity(row.engine).label, row.providerHost,
           sourceIdentity(row).scope].some(value => typeof value === "string" && value.toLocaleLowerCase().includes(term)));
@@ -432,7 +433,7 @@ export function createChatModelPicker({ catalog, openSettings, engines = () => (
       const available = eligible(bot) && catalog().some(row => row.available);
       const hasOnce = eligible(bot) && !context.set && once.has(preferenceKey(active.context, bot));
       search.hidden = !eligible(bot) || !catalog().length;
-      actions.replaceChildren(...(eligible(bot) ? [reset] : []), ...(hasOnce ? [cancelOnce] : []), ...(available ? [use] : []));
+      actions.replaceChildren(...(eligible(bot) && picked ? [reset] : []), ...(hasOnce ? [cancelOnce] : []), ...(available ? [use] : []));
       if (available && !context.set) {
         if (!scopeChoice.isConnected) current.after(scopeChoice);
         setScope(hasOnce ? "once" : "fixed");

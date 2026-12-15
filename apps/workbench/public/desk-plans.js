@@ -16,11 +16,11 @@ const phases = {
   canceled: "已取消",
 };
 const taskPhase = {
-  waiting: "review",
+  waiting: "doing",
   review: "review",
   accepted: "done",
   archived: "done",
-  failed: "review",
+  failed: "doing",
 };
 const jobFilters = {
   all: "总览",
@@ -343,7 +343,9 @@ export function createPlanPages({
           owner: t.assistant,
           task: t.id,
           virtual: true,
-          status: taskPhase[t.status] || "doing",
+          status: t.conversationWork && t.status === "review" ? "done" : taskPhase[t.status] || "doing",
+          displayPhase: t.status === "failed" ? "执行失败 · 需处理" : t.status === "waiting" ? "等你答复" :
+            t.conversationWork && t.status === "review" ? "可续聊" : "",
           updated: t.updated,
         })),
     ];
@@ -479,7 +481,7 @@ export function createPlanPages({
                   "</strong><small>" +
                   esc(
                     [
-                      phases[i.status],
+                      i.displayPhase || phases[i.status],
                       owners.find((a) => a.id === i.owner)?.name || "未分配",
                       i.seq ? "T-" + i.seq : "会话",
                     ].join(" · "),

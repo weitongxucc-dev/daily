@@ -176,6 +176,8 @@ const attachmentVersions = new Map();
 function rememberDocs(key, ids, confirmed = false) {
   const prior = attachmentVersions.get(key) || {};
   const versions = Object.fromEntries(ids.map(id => [id, (!confirmed && prior[id]) || (doc(id) ? revisionOf(doc(id)) : -1)]));
+  if (ids.length) drafts.set("refs:" + key, versions);
+  else drafts.delete("refs:" + key);
   attachmentDrafts.set(key, ids);
   attachmentVersions.set(key, versions);
 }
@@ -188,7 +190,23 @@ function assertReferences(key, ids) {
   if (ids.some(id => invalidReference(id,key))) throw Error("引用已更新或失去访问权，请移除引用或重新选择。");
 }
 const attachmentKey = () => sid + ":" + room().id + ":" + messageReader() + ":" + state.actorRole;
-const selectedDocs = (key = attachmentKey()) => attachmentDrafts.get(key) || [];
+function selectedDocs(key = attachmentKey()) {
+  if (!attachmentDrafts.has(key)) {
+    const saved = drafts.get("refs:" + key);
+    if (saved && typeof saved === "object" && !Array.isArray(saved)) {
+      attachmentVersions.set(key, saved);
+      attachmentDrafts.set(key, Object.keys(saved));
+    }
+  }
+  return attachmentDrafts.get(key) || [];
+}
+function removeSentRefs(store, key, sent) {
+  const kept = Object.entries(store.get("refs:" + key) || {}).filter(([id]) => !sent.includes(id));
+  if (kept.length) store.set("refs:" + key, Object.fromEntries(kept));
+  else store.delete("refs:" + key);
+  attachmentDrafts.delete(key);
+  attachmentVersions.delete(key);
+}
 let skillShelf = false;
 const managesSkills = () =>
   ["owner", "admin"].includes(state.actorRole || "owner");
@@ -893,6 +911,7 @@ function message(m, previous, topics) {
     return '<article id="msg-' + esc(m.id) + '" class="message chat-receipt" aria-hidden="true"></article>';
   const r = room(), own = isOwn(m, messageReader()),
     assigned = assignedTo(m),
+    scheduled = m.task && S().tasks.find(t => t.id === m.task && t.schedule && t.origin === m.id),
     replies = topics.get(m.id)?.length - 1,
     handoff = state.actorRole !== "viewer" && channelHandoff(r, m, messageReader(), assigned),
     parent = r.messages.find((x) => x.id === m.reply),
@@ -909,6 +928,7 @@ function message(m, previous, topics) {
     "</b><time>" +
     time(m.at) +
     "</time>" +
+    (scheduled && typeof scheduled.scheduleManual === "boolean" ? "<small>" + (scheduled.scheduleManual ? "手动触发" : "定时触发") + "</small>" : "") +
     (m.editedAt ? "<small>已编辑</small>" : "") +
     (m.resolved ? '<small class="msgresolved">已解决</small>' : "") +
     toolsUI.actions(m) +
@@ -1331,7 +1351,7 @@ function listView() {
         (t) =>
           (filter === "全部"
             ? t.status !== "archived"
-            : statusName[t.status] === filter) &&
+            : (t.conversationWork && t.status === "review" ? "可续聊" : statusName[t.status]) === filter) &&
           (!opts.engine || opts.engine === t.engine) &&
           (!opts.assistant || opts.assistant === t.assistant) &&
           (!opts.days ||
@@ -2450,7 +2470,7 @@ function assign(origin) {
     return;
   }
   const r = room(),
-    keyOfDraft = attachmentKey(),
+    assignedStore = workspaceViews.forCurrent(), keyOfDraft = attachmentKey(),
     inputDocs = selectedDocs(keyOfDraft),
     m = origin ? r.messages.find((x) => x.id === origin) : null;
   const body =
@@ -2472,7 +2492,7 @@ function assign(origin) {
               '<option value="' +
               d.id +
               '" ' +
-              ((m?.docs || inputDocs).includes(d.id) ? "selected" : "") +
+              ((m?.docs || inputDocs).includes(d.id) && (m || !invalidReference(d.id,keyOfDraft)) ? "selected" : "") +
               ">" +
               esc(documentIdentity(S(),d)) +
               "</option>",
@@ -2491,8 +2511,8 @@ function assign(origin) {
         docs: f.getAll("docs"),
         origin,
       });
-      drafts.delete(r.id);
-      attachmentDrafts.delete(keyOfDraft);
+      assignedStore.delete(r.id);
+      removeSentRefs(assignedStore, keyOfDraft, inputDocs);
       goTask(key);
     },
     "确认派发",
@@ -2584,7 +2604,7 @@ const spaceSwitcher = createSpaceSwitcher({
   connection: () => online ? "已连接" : disconnected ? "连接中断" : "",
   select: async id => {
     try { await load(); }
-    catch { throw Error("宿主连接中断，已留在当前空间。"); }
+    catch { throw Error("空间切换失败，已留在当前空间。请检查 Daily 宿主连接。"); }
     enterSpace(id);
   },
   run: act, toast,
@@ -2594,7 +2614,7 @@ async function sourceRecordAction(name, key) {
   const [messageId, sourceId, offset] = key.split(":");
   const scope = sid + ":" + room().id + ":" + messageReader();
   if (name === "sourceRecords.original") {
-    if (!online) return toast("原件仍需连接宿主。已保存的摘录可在消息中回看。");
+    if (!online) return toast("查看原件需要连接 Daily 服务。已保存的摘录可在消息中回看。");
     await load({ allowDelivery: false });
     if (scope !== sid + ":" + room().id + ":" + messageReader()) return;
   }
@@ -2617,7 +2637,7 @@ async function sourceRecordAction(name, key) {
 
 async function pendingAction(name, key, fromIsland = false) {
   await load({ allowDelivery: false });
-  if (!online) throw Error("连接宿主后才能核对待处理项。");
+  if (!online) throw Error("请先连接 Daily 服务，再核对待处理项。");
   if (name === "pending.back") {
     if (key !== sid) enterSpace(key);
     messageView().returnPending = "";
@@ -2808,7 +2828,7 @@ async function act(name, id) {
       assertReferences(key, docs);
       return teamActions.preview(r, { body: raw.trim(), docs }, () => {
         if (currentDrafts.get(r.id) === raw) currentDrafts.delete(r.id);
-        attachmentDrafts.set(key, selectedDocs(key).filter(id => !docs.includes(id)));
+        removeSentRefs(currentDrafts, key, docs);
       });
     }
     case "team.open":
@@ -3208,7 +3228,7 @@ async function act(name, id) {
       render();
       return;
     case "unattach":
-      attachmentDrafts.delete(attachmentKey());
+      rememberDocs(attachmentKey(), []);
       render();
       return;
     case "origin":
@@ -3242,9 +3262,8 @@ async function act(name, id) {
       );
       return;
     case "detachRepo":
-      await cmd("workspace.detach");
-      d.close();
-      return;
+      return modal("解除工作区绑定", "<p>确认解除与“" + esc(s.repository?.name || "当前目录") +
+        "”的关联？后续任务将不再默认使用此目录。不会删除磁盘上的文件。</p>", () => cmd("workspace.detach"), "确认解除");
     case "crew-create":
     case "crew-edit":
       return teamMembers({ space:s, actor:{id:state.actorId,role:state.actorRole}, modal, cmd, goRoom, esc },
@@ -3372,7 +3391,7 @@ async function act(name, id) {
       return;
     case "key-help": {
       const shortcut = await window.dailyDesktopKeys?.windowShortcut();
-      settingsModal("键盘快捷键", "<dl><dt>Ctrl / ⌘ + K</dt><dd>查找页面、资料、消息与现场证据</dd>" +
+      settingsModal("键盘快捷键", "<dl><dt>Alt + Shift + I（桌面版）</dt><dd>聚焦已启用的灵动岛，Esc 返回</dd><dt>Ctrl / ⌘ + K</dt><dd>查找页面、资料、消息与现场证据</dd>" +
         (shortcut ? "<dt>" + esc(shortcut.key.replace("Control", "Ctrl")) + "</dt><dd>" +
           (shortcut.registered ? "从其他应用唤起或收起 Daily" : "全局唤起未能注册，请检查系统按键占用") + "</dd>" : "") +
         (shortcut ? "<dt>" + esc(shortcut.captureKey.replace("Control", "Ctrl")) + "</dt><dd>" +
@@ -3422,7 +3441,7 @@ async function act(name, id) {
                     '<label><input name="docs" type="checkbox" aria-label="' + esc(d.title) +
                     '" aria-describedby="ref-' + esc(d.id) + '" value="' + esc(d.id) +
                     '" ' +
-                    (inputDocs.includes(d.id) ? "checked" : "") +
+                    (inputDocs.includes(d.id) && !invalidReference(d.id,key) ? "checked" : "") +
                     ">" +
                     '<span id="ref-' + esc(d.id) + '">' + esc(documentIdentity(s,d)) +
                     "</span></label>" + (d.body && !d.blob ? '<details class="reference-preview"><summary>预览文字</summary><p>' +
@@ -3500,10 +3519,12 @@ async function act(name, id) {
       }, "保存转录");
       return;
     }
+    case "archive":
+      return modal("归档会话", "<p>“" + esc(t.title) + "”将移入已归档，仍可在会话筛选中查找历史记录。</p>",
+        () => cmd("task.archive", { id, expectedVersion: t.versions.at(-1) }), "确认归档");
     case "accept":
     case "pause":
     case "resume":
-    case "archive":
     case "prioritize":
       await cmd("task." + name, { id, expectedVersion: t?.versions.at(-1) });
       return;
@@ -4480,7 +4501,7 @@ async function importMessageFiles(files, space, key) {
   let count = 0;
   for (const f of input) {
     try {
-      if (f.size > 24 * 1024 * 1024) throw new Error("超过 24 MiB");
+      if (f.size > 24 * 1024 * 1024) throw new Error("文件过大，请选择不超过 24 MiB（约 25 MB）的文件。");
       let id;
       if (/\.(md|txt|csv|json|log)$/i.test(f.name) && f.size <= 200000) {
         id = await cmd("doc.save", {
@@ -4635,10 +4656,7 @@ document.addEventListener("submit", async (e) => {
       });
       webSources.sent(webDraft, sources, currentDrafts);
       if (currentDrafts.get(r.id) === raw) currentDrafts.delete(r.id);
-      attachmentDrafts.set(
-        key,
-        selectedDocs(key).filter((id) => !inputDocs.includes(id)),
-      );
+      removeSentRefs(currentDrafts, key, inputDocs);
       if (attachmentKey() === key && !task() && replyId === webDraft.reply) replyId = "";
     }
     render();

@@ -236,7 +236,7 @@ export function createWebSourcePane({ bridge, identity, context, reveal, esc }) 
     const idle = display.querySelector(".web-empty");
     const hideIdle = !!screenshot || (current && !state.error);
     if (idle.hidden !== hideIdle) idle.hidden = hideIdle;
-    assignText(idle, pendingTab || !state.activeId ? "输入 HTTPS 网址以打开网页。" : state.error ? "当前网页无法显示。" : "");
+    assignText(idle, pendingTab || !state.activeId ? "请输入以 https:// 开头的网址。" : state.error ? "当前网页无法显示。" : "");
     const shot = display.querySelector(".web-shot-host");
     if (shot.hidden !== !screenshot) shot.hidden = !screenshot;
     paintScreenshot(shot);
@@ -270,7 +270,7 @@ export function createWebSourcePane({ bridge, identity, context, reveal, esc }) 
         '<button type="button" data-web-capture data-web="link" disabled>引用链接</button>' +
         '<button type="button" data-web-capture data-web="screenshot" disabled>截屏</button>' +
         '<button type="button" data-web="read-task" disabled>批准读取两页</button></div>' +
-        '<div class="web-content"><p class="web-empty">输入 HTTPS 网址以打开网页。</p><div class="web-shot-host" hidden></div></div>' : "") +
+        '<div class="web-content"><p class="web-empty">请输入以 https:// 开头的网址。</p><div class="web-shot-host" hidden></div></div>' : "") +
       '</section>';
   }
 

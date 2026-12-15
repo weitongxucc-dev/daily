@@ -27,6 +27,14 @@ try{
  await shot("references");
  await p.locator('#dialog label').filter({hasText:'乙方'}).locator('input').check();await p.locator('#dialog footer .primary').click();
  await shot("selected");
+ if(stage.startsWith("S2")){
+  await p.locator("#draft").fill("核对乙方记录");await p.waitForTimeout(300);
+  await app.close();await launch();await shot("reopened");
+  console.log("draft",await p.locator("#draft").inputValue(),await p.locator("#main").innerText().then(s=>s.includes("乙方")));
+  if(stage==="S2") {assert.equal(await p.locator("#draft").inputValue(),"核对乙方记录");assert.match(await p.locator("#main").innerText(),/乙方/)}
+  console.log(await p.locator("#rail [data-id]").evaluateAll(ns=>ns.map(n=>n.dataset.id)));
+  if(await p.locator("#rail [data-id=plugins]").count()){await nav("plugins");await p.locator("#mkPluginSearch").fill("Slack");await p.waitForTimeout(350);await shot("slack");if(stage==="S2")assert.match(await p.locator("#main").innerText(),/不能发送/)}
+ }
  for(const mode of ["light","dark"]){
   await nav("automation");
   await p.evaluate(m=>document.documentElement.dataset.theme=m,mode);

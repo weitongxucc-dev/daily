@@ -9,11 +9,11 @@
 </head>
 <body>
   <main id="island" aria-label="Daily 灵动岛">
-    <div id="capsule" data-state="idle" role="status">
+    <button type="button" id="capsule" data-state="idle" aria-controls="panel" aria-expanded="false">
       <span class="signal" aria-hidden="true"></span>
-      <span id="headline">正在连接 Daily…</span>
+      <span id="headline" role="status">正在连接 Daily…</span>
       <span id="pending" hidden></span>
-    </div>
+    </button>
     <section id="panel" aria-label="后台任务与资料" hidden>
       <header>
         <h1>后台任务</h1>

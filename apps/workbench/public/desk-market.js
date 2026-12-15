@@ -540,6 +540,10 @@ export function createMarketPages(ctx) {
       "</span>"
     );
   }
+  const supported = c => c.auth === "open" && c.url;
+  const capability = c => c.id === "slack-official" || /slack/i.test(c.name)
+    ? "通过匿名只读 MCP 网关查询 Slack，不能发送消息或修改频道。"
+    : "仅可通过匿名只读 MCP 服务查询，不能写入或发送。";
   function connectorCard(c) {
     const linked = (S().connectors || []).find(
       (x) => (x.url === c.url && c.url) || x.name === labelFor(c),
@@ -551,9 +555,9 @@ export function createMarketPages(ctx) {
         "<strong>" +
           esc(labelFor(c)) +
           "</strong><small>" +
-          esc(c.description) +
+          esc(capability(c)) +
           "</small><small>" + esc(linked ? "已配置 · 可检查只读工具" :
-            c.auth === "open" && c.url ? "可配置只读服务" : "需自行提供只读 MCP 网关") +
+            c.auth === "open" && c.url ? "可配置只读服务" : "需提供允许匿名只读访问的 MCP 服务地址") +
           "</small>",
         "market.connector",
         c.id,
@@ -579,9 +583,14 @@ export function createMarketPages(ctx) {
     );
   }
   function connectors(v) {
-    const q = v.pluginQuery;
+    const q = v.pluginQuery, mode = v.accessFilter || "all";
+    const enabled = key => mode === "all" || mode === key;
+    const tabs = '<div class="mk-tabs" aria-label="接入状态">' +
+      [["all","全部"],["saved","已配置"],["setup","需配置"],["compatible","仅兼容"],["builtin","内置"]]
+        .map(([key,label])=>b(label,"market.access",key,mode === key ? "mk-link active" : "mk-link")
+          .replace("<button ", '<button aria-pressed="' + (key === mode) + '" ')).join("") + "</div>";
     const built = builtin
-      .filter((x) => isMatch(q, x.name, x.summary))
+      .filter((x) => enabled("builtin") && isMatch(q, x.name, x.summary))
       .map(
         (x) =>
           '<article class="mk-built"><div><span class="mk-brand">' +
@@ -597,7 +606,7 @@ export function createMarketPages(ctx) {
           "</article>",
       );
     const saved = (state().localClient ? S().connectors || [] : [])
-      .filter((x) => isMatch(q, x.name, x.url))
+      .filter((x) => enabled("saved") && isMatch(q, x.name, x.url))
       .map(
         (x) =>
           '<article class="mk-connector"><div class="mk-copy"><strong>' +
@@ -615,7 +624,7 @@ export function createMarketPages(ctx) {
         const list = directory
           .filter(
             (c) =>
-              c.group === group &&
+              c.group === group && enabled(supported(c) ? "setup" : "compatible") &&
               isMatch(q, label, labelFor(c), c.description, c.name),
           )
           .sort((a, b) => {
@@ -644,12 +653,12 @@ export function createMarketPages(ctx) {
         );
       })
       .join("");
-    return (
+    return tabs + (
       (saved.length ? section("已配置的服务", saved) : "") +
         (built.length ? section("内置", built) : "") +
         (groups
-          ? '<div class="mk-dir-heading"><h2>可以添加 <small>' +
-            directory.filter((c) =>
+          ? '<div class="mk-dir-heading"><h2>可查阅的接入方式 <small>' +
+            directory.filter((c) => enabled(supported(c) ? "setup" : "compatible") &&
               isMatch(
                 q,
                 c.name,
@@ -822,7 +831,7 @@ export function createMarketPages(ctx) {
     modal(
       labelFor(c),
       "<p>" +
-        esc(c.description) +
+        esc(capability(c)) +
         "</p><p>" +
         esc(notes) +
         "</p>" +
@@ -906,7 +915,7 @@ export function createMarketPages(ctx) {
           "添加" + title,
           "<p>将加入此空间：" +
             pending.map((r) => esc(r.name)).join("、") +
-            '</p><label for="mkEngine">助手引擎</label><select name="engine" id="mkEngine">' +
+            '</p><p>本地归档只整理材料。分析需要可用模型，派卡和提交提案还需单独授权。</p><label for="mkEngine">助手引擎</label><select name="engine" id="mkEngine">' +
             available
               .map(([k, n]) => '<option value="' + k + '">' + n + "</option>")
               .join("") +
@@ -926,6 +935,10 @@ export function createMarketPages(ctx) {
       }
       case "market.pluginTab":
         v.pluginTab = id;
+        render();
+        return;
+      case "market.access":
+        v.accessFilter = id;
         render();
         return;
       case "market.expand":

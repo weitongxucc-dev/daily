@@ -211,7 +211,7 @@ export function planningUI({
             "实际输入 " + r.input + "、输出 " + r.output + " token") + "</p>").join("") +
           (run?.budgetStop ? "<p>" + esc(run.budgetStop) + "</p>" : "") : "";
       const toolReceipts = (run?.mcpReceipts || []).map((r) =>
-        "<details><summary>工具回执 · " + esc(r.name) + "</summary><pre class='docbody'>" +
+        "<details><summary>工具回执 · " + esc(r.name) + (r.ticket ? " · 查询工单 " + esc(r.ticket) + " · 请核对归属" : "") + "</summary><pre class='docbody'>" +
         esc(r.text) + "</pre></details>").join("");
       return "<li><strong>" + esc(ownerName(review.assistant)) + "</strong> · " + esc(status) +
         "<p>" + esc(review.text) + "</p>" + receipt + toolReceipts + (evidence ? "<ul>" + evidence + "</ul>" : "") +
@@ -691,8 +691,9 @@ export function planningUI({
               const grants = (space().connectors || []).flatMap((c) => c.bindings || [])
                 .filter((b) => b.enabled && b.assistant === reviewer.id);
               const tools = grants.length ? select("本次审查调用的 MCP 工具", "mcpBinding",
-                [["", "不调用"], ...grants.map((b) => [b.id, b.name + " · " + JSON.stringify(b.args)])]) : "";
-              modal("邀请 " + reviewer.name + " 审查", "<p>" + esc(text) + "</p>" + evidence.html + tools + providerForm, async (form) => {
+                [["", "不调用"], ...grants.map((b) => [b.id, b.name + (b.args?.ticket ? " · 工单 " + b.args.ticket : "")])]) : "";
+              modal("邀请 " + reviewer.name + " 审查", "<p>" + esc(text) + "</p>" + evidence.html + tools + (tools ? '<div hidden id="tool-target"><p></p><label><input type="checkbox" name="confirmTarget">已核对目标。跨工单查询仅用于对比，不能作为本单证据。</label></div>' : "") + providerForm, async (form) => {
+                if (form.get("mcpBinding") && !form.has("confirmTarget")) throw Error("请先核对工具的查询目标和字段。");
                 await cmd("item.inviteReviewer", { id, assistant: reviewer.id, text,
                   ...(form.get("mcpBinding") && { mcpBinding: form.get("mcpBinding") }),
                   ...(form.get("provider") && { diagnostic: { provider: form.get("provider"), model: form.get("model").trim(),
@@ -701,6 +702,16 @@ export function planningUI({
                 detail(itemBy(id));
               }, "确认邀请");
               const controls = document.querySelector("#modalForm").elements;
+              if (controls.mcpBinding) controls.mcpBinding.onchange = () => {
+                const box = document.getElementById("tool-target");
+                const tool = grants.find(g => g.id === controls.mcpBinding.value);
+                box.hidden = !tool;
+                controls.confirmTarget.checked = false;
+                const fields = Object.entries(tool?.args || {}).map(([key,value]) =>
+                  key + " = " + (/^(ticket|start|end)$/.test(key) ? String(value) : "已设置"));
+                box.querySelector("p").textContent = tool ? "当前事项 “" + item.title + "” 将调用 " +
+                  tool.name + "。固定参数不会随事项改变。" + fields.join("，") : "";
+              };
               controls.provider.onchange = () => {
                 const fieldset = document.querySelector("#modalForm [data-diagnostic]");
                 fieldset.hidden = fieldset.disabled = !controls.provider.value;

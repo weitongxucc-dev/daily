@@ -26,3 +26,11 @@ test("T03 retries require real capacity",()=>{
   assert.match(summary(),/未交稿/);assert.doesNotMatch(summary(),/重试/);
   run.steps[1].result="draft";assert.match(summary(),/1.*稿/);
 });
+
+import { taskTraceSummary } from "../public/chat-trace.js";
+test("T01 separate human wait and local approval tool from generation",()=>{
+ const trace=[{kind:"model",epoch:1,started:"2026-01-01T00:00:00Z",finished:"2026-01-01T00:00:11Z"},
+ {kind:"approval",epoch:1,approvalRef:"w",started:"2026-01-01T00:00:20Z",finished:"2026-01-01T00:00:50Z"}];
+ const s=taskTraceSummary({trace,epoch:1},{completed:true}).label;
+ assert.match(s,/用时 11/);assert.match(s,/审批等待 30/);assert.match(s,/1 次模型调用/);
+});

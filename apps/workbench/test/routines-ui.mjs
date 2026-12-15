@@ -198,6 +198,24 @@ try {
   await button(failure, "回到原对话").click();
   await page.getByText(/限额|额度不足/).first().waitFor();
   await shot("06-provider-quota-original");
+  writeFileSync(configPath, JSON.stringify(config));
+  const finalRun = await reviewed("仅剩一次的合成日程", { at: new Date(Date.now() + 3600000).toISOString(), maxRuns: 1 });
+  await nav();
+  const finalCard = card("仅剩一次的合成日程");
+  await button(finalCard, "立即执行").click();
+  await dlg().getByText(/最后一次，原计划将停止/).waitFor();
+  await shot("07-last-run");
+  await page.keyboard.press("Escape");
+  assert.equal(jobOf(await snapshot(),finalRun).authorization.used, 0);
+  await button(finalCard, "立即执行").click();
+  await button(dlg(), "立即执行").click();
+  const last = await until(snapshot, space => jobOf(space,finalRun).runs.length === 1);
+  assert.equal(jobOf(last,finalRun).authorization.used, 1);
+  assert.equal(jobOf(last,finalRun).active, false);
+  assert.equal(jobOf(last,finalRun).runs[0].manual, true);
+  await nav();
+  assert.doesNotMatch(await finalCard.innerText(), /下次/);
+  console.log("T07 confirmed last authorization once");
   console.log(JSON.stringify({ packaged: Boolean(packaged), provider: "fixture", model: selection.modelId,
     once: 1, recovered: 1, skipped: 1, pausedRuns: 0, revokedRuns: 0, quotaRequests: 1, items: 0 }));
 } catch (error) {

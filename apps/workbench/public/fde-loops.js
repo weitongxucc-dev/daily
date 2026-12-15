@@ -167,7 +167,7 @@ export function loopPages({
       '<li id="fde-card-' + esc(card.id) + '"><div class="fde-meta"><strong>' + esc(card.title || label(kinds, card.kind)) +
       "</strong><small>" + esc(label(kinds, card.kind) + " · " + label(statuses, card.status)) + "</small></div>" +
       note(card.prompt) + '<p class="fde-muted">' + esc(card.why) + "</p>" +
-      note(card.responseText) + card.attachmentDocIds.filter(id => !card.recordings?.some(r => r.doc === id)).map((id) => docButton(id)).join(" ") +
+      (card.responseText ? '<small>人工回填 · 需核对原始证据</small>' : "") + note(card.responseText) + card.attachmentDocIds.filter(id => !card.recordings?.some(r => r.doc === id)).map((id) => docButton(id)).join(" ") +
       (card.recordings || []).map(recording => '<details><summary>' + esc(recording.title) + " · 转录 v" + recording.revision +
         " · " + (recording.source === "faster-whisper" ? "本地转写" : "手动转录") + "</summary>" +
         recording.entries.map((entry, index) => "<p>" + btn(esc(locationLabel({ kind: "audio", ...entry })),
@@ -516,12 +516,13 @@ export function loopPages({
         break;
       }
       case "fde.session": {
-        const assistants = S().assistants.map((a) => [a.id, a.name]);
+        const assistants = S().assistants.map((a) => [a.id, a.name + (a.engine === "local" ? " · 仅归档" : " · 可请求分析")]);
         const lead = S().assistants.find((a) => a.marketRole === "fde-lead");
         modal("请助手参与闭环",
+          note("本地归档只整理资料。其他助手可提出建议，只有现场采集卡列表新增记录才表示已派发。") +
           select("助手", "assistant", assistants, lead?.id) +
           select("共享频道", "channel", sharedRooms().map((room) => [room.id, room.name])) +
-          text("本轮要求", "text", "请结合本问题的共享线索与证据，指出最需要补充的现场信息，并给出下一张采集卡。", { required: true, lines: 4, max: 16000 }) + error,
+          text("本轮要求", "text", "请结合本问题的共享线索与证据，指出最需要补充的现场信息，并建议下一张采集卡的内容。", { required: true, lines: 4, max: 16000 }) + error,
         async (f) => goTask(await command("startSession", Object.fromEntries(f))), "创建会话");
         break;
       }

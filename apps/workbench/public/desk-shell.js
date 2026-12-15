@@ -255,11 +255,11 @@ export function createShell({
       "</section>";
     const repos = new Map();
     for (const t of rows) {
-      const k = t.externalSession?.cwd || t.repository?.name || "Default-Workspace";
+      const k = t.externalSession?.cwd || t.repository?.name || "默认工作区";
       if (!repos.has(k)) repos.set(k, []);
       repos.get(k).push(t);
     }
-    if (!repos.size) repos.set(S().repository?.name || "Default-Workspace", []);
+    if (!repos.size) repos.set(S().repository?.name || "默认工作区", []);
     const recents = folded.has("allRecent") ? rows : rows.slice(0, 3);
     return (
       sideHead(

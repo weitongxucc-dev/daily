@@ -500,6 +500,8 @@ try {
       await form.getByLabel("工单日志 W-17.xlsx · v1").check();
       await form.getByLabel("首次响应口径 · v1").check();
       await form.getByLabel("本次审查调用的 MCP 工具").selectOption(binding);
+      await form.locator("#tool-target").getByText(/ticket = W-17/).waitFor();
+      await form.getByLabel(/已核对目标/).check();
     }
     if (model) await selectDiagnostic(index ? 0.6 : 0.2, 2048, model);
     await form.getByRole("button", { name: "确认邀请" }).click();

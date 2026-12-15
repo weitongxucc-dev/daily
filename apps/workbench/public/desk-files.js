@@ -1,5 +1,5 @@
 import { userError } from "./user-error.js";
-import { documentIdentity } from "./document-identity.js";
+import { documentIdentity, workspaceLabel } from "./document-identity.js";
 import { wordDocument, excelWorkbook } from "./office-export.js";
 import { documentPresentation, fileName } from "./document-target.js";
 import { primaryDocumentFile } from "./document-reader.js";
@@ -530,7 +530,7 @@ export function createFilesPages({
     const v = current(),
       needle = v.wq.trim().toLowerCase(),
       r = S().repository;
-    const rows = wk().map((w) => ({ ...w, sub: "工作区 / " + w.name }));
+    const rows = wk().map((w) => ({ ...w, sub: "工作区 / " + workspaceLabel(w) }));
     if (local() && r)
       rows.push({ ...r, sub: "Git · " + r.head.slice(0, 9), repo: true });
     let seen = "";
@@ -549,7 +549,7 @@ export function createFilesPages({
             '<span class="df-pathicon">' +
               I("folder") +
               '</span><span class="df-summary"><strong>' +
-              E(w.name) +
+              E(workspaceLabel(w)) +
               "</strong><small>" +
               E(w.sub) +
               "</small></span>",
@@ -722,9 +722,9 @@ export function createFilesPages({
       '<section class="df-workspace"><div class="df-tree"><header><span class="df-pathicon">' +
       I("folder") +
       '</span><div class="df-summary"><h2>' +
-      E(w.name) +
+      E(workspaceLabel(w)) +
       "</h2><small>" +
-      E(repo ? "Git · " + w.head.slice(0, 9) : "工作区 / " + w.name) +
+      E(repo ? "Git · " + w.head.slice(0, 9) : "工作区 / " + workspaceLabel(w)) +
       "</small></div>" +
       (!repo && writes() ? action("files.new", "新建", "plus") : "") +
       action("files.search", "搜索", "search") +
@@ -1202,7 +1202,7 @@ export function createFilesPages({
               .map(([key, l]) => option(key, l, key === v.kind))
               .join("") +
             '</select></label><label>工作区<select name="workspace" aria-label="工作区">' +
-            choices([["", "全部工作区"], ...wk().map((w) => [w.id, w.name])], v.workspaceFilter) +
+            choices([["", "全部工作区"], ...wk().map((w) => [w.id, workspaceLabel(w)])], v.workspaceFilter) +
             '</select></label><label>来源会话<select name="session" aria-label="来源会话">' +
             choices([["", "全部会话"], ...sessions.map((t) => [t.id, t.title])], v.sessionFilter) +
             '</select></label><label><input type="checkbox" name="final"' +
