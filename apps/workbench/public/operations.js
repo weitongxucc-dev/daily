@@ -1,6 +1,6 @@
 import { settingsNavigation } from "./settings-search.js";
 import { providerSettings } from "./provider-settings.js";
-import { routineEditor, routineTime } from "./routine-ui.js";
+import { routineEditor, routineState, routineTime, routineTrigger } from "./routine-ui.js";
 const roles = {
   viewer: "访客",
   member: "协作者",
@@ -404,31 +404,41 @@ export function operationsUI({
         );
       case "ops.schedule":
         return schedule(id);
+      case "ops.scheduleReceipt":
       case "ops.history": {
-        const runs = job.runs?.length ? job.runs : job.lastTask ? [{ task: job.lastTask }] : [];
-        return modal("运行记录",
-          (job.blocked ? "<p>" + esc(job.blocked) + "</p>" : "") +
-          (job.condition === "pending-evidence" && job.lastCheck
-            ? "<p>最近检查 " + esc(date(job.lastCheck.at)) + " · 待采集 " + esc(job.lastCheck.count) + " 张</p>" : "") +
+        const selected = name === "ops.scheduleReceipt" && s.tasks.find(task => task.id === id);
+        const plan = selected ? s.schedules.find(row => row.id === selected.schedule) : job;
+        if (!plan || (selected && plan.lastTask !== selected.id && !plan.runs?.some(row => row.task === selected.id)))
+          return toast("此计划或运行记录已不可查看。");
+        const runs = plan.runs?.length ? plan.runs : plan.lastTask ? [{ task: plan.lastTask }] : [];
+        modal("运行记录",
+          '<div class="op-summary"><b>' + esc(plan.prompt) + '</b><small> · ' + esc(routineState(plan)) + '</small></div>' +
+          (plan.blocked ? "<p>" + esc(plan.blocked) + "</p>" : "") +
+          (plan.condition === "pending-evidence" && plan.lastCheck
+            ? "<p>最近检查 " + esc(date(plan.lastCheck.at)) + " · 待采集 " + esc(plan.lastCheck.count) + " 张</p>" : "") +
           (runs.length ? runs.map(run => {
             const task = s.tasks.find(row => row.id === run.task);
             const id = run.channel || task?.channel, origin = run.origin || task?.origin;
-            const hasOrigin = s.channels.find(row => row.id === id)?.messages.some(row => row.id === origin && !row.withdrawn);
+            const hasOrigin = s.channels.find(row => row.id === id)?.messages.some(row => row.id === origin && !row.withdrawn && !row.deleted);
             const status = task && ({
               queued: "已排队", running: "执行中", paused: "已暂停", waiting: "等待补充",
               failed: "失败", ready: "已回复", review: "已交付", accepted: "已验收", archived: "已归档",
             })[task.status];
-            return '<div class="op-line"><div><b>' + esc((run.manual ? "手动触发" : "定时触发") +
+            const pinned = selected && selected.id === run.task;
+            return '<div class="op-line"' + (pinned ? ' data-current-receipt tabindex="-1" aria-current="true"' : '') +
+              '><div><b>' + esc((run.manual ? "手动触发" : routineTrigger(run, task)) +
               " · " + (run.state === "skipped" ? "已跳过" : run.state === "blocked" ? "已阻止" : status || "已记录")) +
-              "</b><small>" + esc(run.at ? routineTime(run.at, job.timeZone || state().timezone) : "较早的记录") +
+              "</b><small>" + esc(run.at ? routineTime(run.at, plan.timeZone || state().timezone) : "较早的记录") +
               "</small><small>" + esc([run.reason, run.note, task?.events?.at(-1)?.body].filter(Boolean).join(" · ")) +
               "</small></div>" + (hasOrigin ? btn("回到原对话", "ops.scheduleOrigin", id + ":" + origin) : "") +
               (task ? btn("查看会话", "task", run.task) : "") + "</div>";
           }).join("") : "尚无执行记录。"));
+        if (selected) document.querySelector("#dialog [data-current-receipt]")?.focus();
+        return;
       }
       case "ops.scheduleOrigin": {
         const [channel, origin] = id.split(":");
-        if (s.channels.find(row => row.id === channel)?.messages.some(row => row.id === origin && !row.withdrawn))
+        if (s.channels.find(row => row.id === channel)?.messages.some(row => row.id === origin && !row.withdrawn && !row.deleted))
           return goRoutineOrigin(channel, origin);
         return toast("原消息已不在当前可见范围。");
       }

@@ -151,8 +151,8 @@ export function usageUI({
     }
     const summary = [
       rows.length + " 轮",
-      "输入 " + num(input) + " token",
-      "输出 " + num(output) + " token",
+      "已报告输入 " + (rows.length > unknown ? num(input) + " token" : "未知"),
+      "输出 " + (rows.length > unknown ? num(output) + " token" : "未知"),
       ...[...totals].map(([unit, n]) => "估算 " + unit + " " + num(n)),
       ...(unknown ? [unknown + " 轮用量未知"] : []),
       ...(unpriced ? [unpriced + " 轮未定价"] : []),

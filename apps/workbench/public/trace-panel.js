@@ -101,7 +101,7 @@ export function traceSnapshot(space, { taskId, origin } = {}) {
   entries.sort((a, b) => (a.started || Infinity) - (b.started || Infinity) ||
     (a.taskId === b.taskId ? (a.seq ?? 0) - (b.seq ?? 0) : 0));
   const visibleDocs = new Map((space.docs || []).filter(doc => !doc.deletedAt).map(doc => [doc.id, doc]));
-  return { entries, related, people, visibleDocs };
+  return { entries, related, people, visibleDocs, grouped: Boolean(group) };
 }
 
 function measureEpochs(entries, related) {
@@ -261,6 +261,20 @@ function meterView(view) {
     '</div>').join("");
 }
 
+function attemptMeter(view, row) {
+  const entries = view.entries.filter(event => event.taskId === row.taskId && event.epoch === row.epoch);
+  const related = view.related.filter(task => task.id === row.taskId);
+  const measurement = related[0]?.usage?.find(usage => usage.epoch === row.epoch);
+  const totals = traceTotals(entries, related);
+  const price = measurement && estimate(measurement);
+  const cost = Number.isFinite(price) ? measurement.rate.currency + " " +
+    price.toLocaleString("zh-CN", { maximumFractionDigits: 8 }) : "未提供估算";
+  const attempt = Number.isSafeInteger(row.epoch) ? "第 " + row.epoch + " 轮" : "历史记录";
+  return '<h3>本次尝试 · ' + text(performer(row)) + ' · ' + text(attempt) + '</h3>' +
+    '<p>已报告输入 ' + text(stat(totals.fields.input)) + ' · 输出 ' + text(stat(totals.fields.output)) +
+    ' · 费用估算 ' + text(cost) + ' · 实际扣费未报告</p>';
+}
+
 function breakdown(view) {
   const totals = traceTotals(view.entries, view.related);
   if (!view.entries.length) return "";
@@ -376,6 +390,7 @@ function eventDetails(view, row) {
     model && summary("实际模型", reportedModel || "未报告"),
     (model || Number.isFinite(row.firstTextAt)) && summary("首字延迟", duration(row.firstTextAt - row.started)),
     model && summary("用量来源", source),
+    model && counts && summary("用量范围", row.counts ? "本次模型事件" : "本次尝试汇总"),
     model && summary("响应次数", count(row.responseCount) ? countText(row.responseCount) : "未报告（按引擎轮次计）"),
     model && summary("费用估算", cost),
     model && Object.entries(metrics).map(([name, caption]) => summary(caption, countText(counts?.[name]))).join("")];
@@ -436,9 +451,10 @@ export function openTrace({ space, taskId, epoch, origin, focus, openDoc, docId 
   panel.setAttribute("aria-labelledby", "dailyTraceTitle");
   panel.innerHTML = '<header class="trace-head"><h2 id="dailyTraceTitle" tabindex="-1">处理过程</h2>' +
     '<button type="button" data-expand>详细轨迹</button><button type="button" data-close aria-label="关闭处理过程">×</button></header>' +
-    '<div class="trace-scroll"><div class="trace-stats" aria-label="本轮用量"></div>' +
+    '<div class="trace-scroll"><p class="trace-meter-scope"></p><div class="trace-stats" aria-label="本轮用量"></div>' +
     '<section class="trace-chart" aria-label="并行时间线"></section>' +
     '<details class="trace-usage"><summary>各助手用量</summary><div></div></details>' +
+    '<section class="trace-attempt-meter" aria-label="本次尝试用量"></section>' +
     '<div class="trace-work"><div class="trace-filter"><label>搜索事件<input type="search" data-filter="query" placeholder="动作、摘要或文件"></label>' +
     '<label>助手<select data-filter="assistant" aria-label="助手"></select></label><label>模型<select data-filter="model" aria-label="模型"></select></label>' +
     '<label>类别<select data-filter="kind" aria-label="类别"><option value="">全部类别</option><option value="tool">工具</option>' +
@@ -493,6 +509,8 @@ export function openTrace({ space, taskId, epoch, origin, focus, openDoc, docId 
     const actors = new Map(view.related.map(task => [task.assistant, view.people.get(task.assistant) || "助手"]));
     selectOptions("assistant", [...actors]);
     selectOptions("model", [...new Set(view.entries.flatMap(modelNames))].map(name => [name, name]));
+    const scope = view.grouped ? "整组用量 · 本次分工的所有已记录尝试" : "会话用量 · 所有已记录尝试";
+    setHTML($(".trace-meter-scope"), scope);
     setHTML($(".trace-stats"), meterView(view));
     setHTML($(".trace-usage > div"), breakdown(view));
     $(".trace-usage").hidden = !view.entries.length;
@@ -506,6 +524,9 @@ export function openTrace({ space, taskId, epoch, origin, focus, openDoc, docId 
     const row = !waitingForTarget && (tree.find(entry => entry.row.id === selected)?.row ||
       matches.find(entry => treeIds.has(entry.id)) || tree[0]?.row);
     selected = row?.id;
+    const attempt = $(".trace-attempt-meter");
+    attempt.hidden = !row;
+    setHTML(attempt, row ? attemptMeter(view, row) : "");
     const chart = $(".trace-chart");
     if (setHTML(chart, timeline(tree.map(node => node.row), view.entries, selected, Date.now()))) {
       for (const bar of chart.querySelectorAll("[data-x]")) {

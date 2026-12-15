@@ -94,6 +94,9 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
         : "";
     const active = ["active", "failed", "budget"].includes(run.status);
     const manage = active && writable() && [run.actor, room.team.creator, "owner"].includes(reader());
+    const canRetry = writable() && run.actor === reader() && active && run.used < run.budget;
+    const retryButton = step => button("重试" + esc(bot(step.assistant)?.name || "助手"),
+      "team.retry", entry.id + ":" + step.key, "textbtn");
     const live = [];
     const rows = run.steps
       .map((step) => {
@@ -104,8 +107,7 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
           /^\s*(?:[-*#]+\s*)?(?:分歧|待核实|待确认|证据缺口)\s*[：:]/.test(line));
         const model = step.modelSelection || entry.modelSelections?.[step.assistant] ||
           task?.modelSelection || run.providerBindings?.[step.assistant] || run.providerDefault;
-        const retry =
-          writable() && run.actor === reader() && active && step.status === "failed" && run.used < run.budget;
+        const retry = canRetry && step.status === "failed";
         const stop = manage && task && !step.result && ["queued", "ready", "running"].includes(task.status);
         if (task && !step.result && !task.replyMessage && active && (task.status === "running" || task.status === "waiting" && ownsInput))
           live.push('<div class="team-step team-live-reply"><b>' + esc(name) + '</b>' +
@@ -120,7 +122,7 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
           (step.result
             ? button("查看交稿", "doc", step.result, "textbtn")
             : esc(step.stoppedByUser ? "已停止" : labels[step.status] || step.status)) +
-          (retry ? button("重试" + esc(name), "team.retry", entry.id + ":" + step.key) : "") +
+          (retry ? retryButton(step) : "") +
           (stop ? button("停止" + esc(name) + "的" + subject, "team.stopStep", entry.id + ":" + step.key, "textbtn") : "") +
           "</span></div>" + (issue ? "<small class=\"team-review-notice\">" + esc(issue.trim().slice(0, 180)) + "</small>" : "") +
           (model ? chatModelReceipt?.({ [step.assistant]: model }) || "" : "") +
@@ -141,13 +143,14 @@ export function teamPlans({ getSpace, reader, writable, esc, button, modal, cmd,
         '<small>执行尝试 ' + run.used + ' / ' + run.budget + '</small></details>' + process + '</section>';
     }
     const summary = teamTraceSummary(run, bot) || labels[run.status];
+    const retries = canRetry ? run.steps.filter(step => step.status === "failed").map(retryButton).join("") : "";
     return (
       '<section class="team-status" aria-label="协作进度"><details class="turn-activity" data-log-view="' +
       esc(place + "-team-" + entry.id) + '"><summary>' + esc(summary) + '</summary>' +
       rows + rest + "<small>执行尝试 " + run.used + " / " + run.budget + "</small>" +
       (manage ? '<div class="team-controls">' + button("停止协作", "team.cancel", entry.id, "textbtn") +
         button("撤回授权", "team.revoke", entry.id, "textbtn") + "</div>" : "") + "</details>" +
-      process + live.join("") +
+      process + (retries ? '<div class="team-next-actions">' + retries + '</div>' : "") + live.join("") +
       (run.reason
         ? "<p>" + esc(run.reason) + "</p>"
         : run.status === "budget"

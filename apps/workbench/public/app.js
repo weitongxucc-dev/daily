@@ -8,13 +8,14 @@ import { documentTitle, openFileReader, readerHtml, readerVersion } from "./docu
 import { documentPresentation, documentTarget, fileName } from "./document-target.js";
 import { messageTools } from "./message-tools.js";
 import { plainReceipt } from "./messages.js";
-import { chatActivity } from "./chat-activity.js";
+import { announceChatPhases, chatActivity } from "./chat-activity.js";
 import { notepadCheck } from "./notepad-check.js";
 import { webSourceUI } from "./web-source-ui.js";
 import { runningPreviewUI } from "./running-preview-ui.js";
 import { refreshTraceWaits, traceKey, traceSelection } from "./chat-trace.js";
 import { captureReading, restoreReading, returnToLatest, paintLiveReplies } from "./chat-scroll.js";
 import { createChatModelPicker, modelDisplay, modelPickerScope, modelReceipt } from "./chat-model-picker.js";
+import { routineSource, routineState, routineTrigger } from "./routine-ui.js";
 import { firstModelState, turnRecovery } from "./first-routine.js";
 import { pendingActions } from "./pending-actions.js";
 import { teamMembers } from "./team-members.js";
@@ -851,6 +852,17 @@ async function showTrace(control) {
     return openDoc(id, options);
   } });
 }
+function routineSourceRow(room, message) {
+  const source = routineSource(S(), room, message);
+  if (!source) return "";
+  const { task, job, run, origin, isOrigin } = source;
+  const canOpen = job && (run || job.lastTask === task.id);
+  const label = (isOrigin ? "自动化计划" : "自动化回传") + " · " + routineTrigger(run, task);
+  return '<div class="routine-source"><span>' + esc(label) + '</span>' +
+    (canOpen ? button("查看来源计划", "ops.scheduleReceipt", task.id, "textbtn") : "") +
+    (!isOrigin && origin ? button("回计划原话题", "ops.scheduleOrigin", room.id + ":" + origin.id, "textbtn") : "") +
+    (job && !job.active ? '<small>' + esc(routineState(job)) + '</small>' : '') + '</div>';
+}
 function renderChatResult(m, delivery, place = "main") {
   const id = place === "main" ? m.id : "thread-" + m.id;
   if (m.runningObservation && !m.withdrawn && !m.deleted && !state.localClient)
@@ -877,7 +889,8 @@ function renderChatResult(m, delivery, place = "main") {
       }
       const epoch = messageTraceEpoch(m, related);
       return bubble({ ...m, id }) + (m.turnState === "answer" && Number.isSafeInteger(epoch)
-        ? activityUI.trace(related, place, null, { completed: true, epoch }) : "");
+        ? activityUI.completePhase(related, epoch) +
+          activityUI.trace(related, place, null, { completed: true, epoch, quiet: true, force: true }) : "");
     }
     return bubble({ ...m, id }) + (choices ? '<div class="actions">' + choices + '</div>' : "") + conversationLinks(m);
   }
@@ -897,8 +910,9 @@ function renderChatResult(m, delivery, place = "main") {
     }
   }
   const intro = fileRows ? body.split(/\r?\n\s*\r?\n/)[0].trim() : body;
-  const text = (run ? activityUI.trace(run, place, delivery) : "") +
-    bubble({ id, body: fileRows && intro.length > 140 ? intro.slice(0, 139) + "…" : intro || "写好了。" });
+  const text = bubble({ id, body: fileRows && intro.length > 140 ? intro.slice(0, 139) + "…" : intro || "写好了。" }) +
+    (run ? (Number.isSafeInteger(delivery.runEpoch) ? activityUI.completePhase(run, delivery.runEpoch) : "") +
+      activityUI.trace(run, place, delivery, { quiet: true }) : "");
   if (run?.writing && delivery.changes) {
     const target = run.writing.saved || run.writing.source;
     return text + (doc(target) && !doc(target).deletedAt && delivery.changes.length
@@ -932,7 +946,6 @@ function message(m, previous, topics) {
     return '<article id="msg-' + esc(m.id) + '" class="message chat-receipt" aria-hidden="true"></article>';
   const r = room(), own = isOwn(m, messageReader()),
     assigned = assignedTo(m),
-    scheduled = m.task && S().tasks.find(t => t.id === m.task && t.schedule && t.origin === m.id),
     replies = topics.get(m.id)?.length - 1,
     handoff = state.actorRole !== "viewer" && channelHandoff(r, m, messageReader(), assigned),
     parent = r.messages.find((x) => x.id === m.reply),
@@ -949,7 +962,6 @@ function message(m, previous, topics) {
     "</b><time>" +
     time(m.at) +
     "</time>" +
-    (scheduled && typeof scheduled.scheduleManual === "boolean" ? "<small>" + (scheduled.scheduleManual ? "手动触发" : "定时触发") + "</small>" : "") +
     (m.editedAt ? "<small>已编辑</small>" : "") +
     (m.resolved ? '<small class="msgresolved">已解决</small>' : "") +
     toolsUI.actions(m) +
@@ -975,7 +987,7 @@ function message(m, previous, topics) {
       ' 条消息</summary>' + m.bundle.ids.map((key, index) =>
         button("定位原消息 " + (index + 1), "mail.found", m.bundle.channel + ":" + key)
       ).join("") + '</details>' : "") +
-    renderChatResult(m, delivery) + pendingButtons(r.id, m.id) + webSources.snapshot(m, "main", state.localClient) +
+    routineSourceRow(r, m) + renderChatResult(m, delivery) + pendingButtons(r.id, m.id) + webSources.snapshot(m, "main", state.localClient) +
     polls.card(m) +
     bridges.card(m) +
     chatAttachments(m) +
@@ -4343,7 +4355,7 @@ function renderThreadDock() {
         toolsUI.actions(m,true) +
         (m.reply && m.reply !== key && rows.some(x => x.id === m.reply && !x.withdrawn && !x.deleted)
           ? button(icon("reply") + esc(visibleMessageBody(rows.find(x => x.id === m.reply)).slice(0,68)), "jump", m.reply, "quote") : "") +
-        renderChatResult(m,delivery,"thread") + pendingButtons(r.id, m.id) + webSources.snapshot(m, "thread", state.localClient) + toolsUI.chips(m) +
+        routineSourceRow(r, m) + renderChatResult(m,delivery,"thread") + pendingButtons(r.id, m.id) + webSources.snapshot(m, "thread", state.localClient) + toolsUI.chips(m) +
         chatAttachments(m) +
         assignedTo(m).map(t => activityUI.current(t,"thread")).join("") +
         (m.teamRun || m.teamSummary ? teamActions.card(r,m,"thread") : "") +
@@ -5147,6 +5159,8 @@ refreshLicense();
 
 function paintAnswers() {
   paintLiveReplies(answers || [], markdownPreview);
+  announceChatPhases(state && tab === "chat" && messageView().page === "room" &&
+    JSON.stringify([sid, roomId, messageReader(), state.actorRole]));
 }
 async function receiveAnswer() {
   if (!state?.localClient) return;

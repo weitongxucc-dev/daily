@@ -303,3 +303,11 @@
   .trace-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .trace-filter .trace-failed { align-self: end; padding-top: 0; }
 }
+
+.trace-meter-scope, .trace-attempt-meter p {
+  color: var(--mute);
+  font-size: .75rem;
+  margin-block: 3px 7px;
+  overflow-wrap: anywhere;
+}
+.trace-attempt-meter h3 { font-size: .8rem; margin-block: 3px; }

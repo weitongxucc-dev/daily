@@ -12,6 +12,7 @@ const executablePath = binary || process.env.DAILY_TEST_SOURCE_ELECTRON;
 assert.ok(executablePath, "请用 MIRADESK_TEST_EXE 指定正式包，或用 DAILY_TEST_SOURCE_ELECTRON 运行源码");
 const cwd = fileURLToPath(new URL("../", import.meta.url));
 const shots = process.env.DAILY_TRACE_SHOTS;
+const checkScopes = process.env.DAILY_ACTIVITY_141 === "1";
 if (shots) mkdirSync(shots, { recursive: true });
 const profile = mkdtempSync(join(tmpdir(), "daily-trace-electron-"));
 const packagedHost = binary && join(dirname(binary), "resources/app/host.mjs");
@@ -82,7 +83,8 @@ const update = next => page.evaluate(space => window.dispatchEvent(new CustomEve
 })), next);
 
 try {
-  app = await _electron.launch({ executablePath, cwd, args: [...(binary ? [] : ["."]), "--disable-gpu", "--user-data-dir=" + profile],
+  app = await _electron.launch({ executablePath, cwd, args: [...(binary ? [] : ["."]), "--disable-gpu", "--disable-background-networking",
+      "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1", "--user-data-dir=" + profile],
     env: { ...process.env, DAILY_WORKBENCH_PORT: new URL(h.base).port, DAILY_WORKBENCH_DATA: h.folder } });
   page = await workbenchWindow(app, h.base);
   for (const [file, contentType] of [["trace-panel.js", "text/javascript"], ["trace-panel.css", "text/css"]]) {
@@ -118,6 +120,25 @@ try {
   assert.match(await stats.innerText(), /输入\s*350/);
   assert.equal(await draft.inputValue(), "未发出的合成草稿");
   await checkLanes();
+  if (checkScopes) {
+    await panel().getByText(/整组用量/).waitFor();
+    const attempt = panel().getByRole("region", { name: "本次尝试用量" });
+    await attempt.getByText(/已报告输入 120 · 输出 40 · 费用估算 未提供估算/).waitFor();
+    const people = panel().getByText("各助手用量", { exact: true });
+    await people.focus();
+    await page.keyboard.press("Enter");
+    assert.equal(await people.evaluate(node => node.parentElement.open), true);
+    const reviewLine = panel().getByRole("rowheader", { name: "研究助手", exact: true });
+    await reviewLine.waitFor();
+    const missing = { ...space, tasks: space.tasks.map(task => task.id === reviewer.id
+      ? { ...task, usage: [], trace: task.trace.map(row => ({ ...row, counts: undefined })) } : task) };
+    await update(missing);
+    assert.match(await reviewLine.locator("..").innerText(), /未报告/);
+    assert.match(await stats.innerText(), /输入\s*270（部分已报）/);
+    await update(space);
+    await page.keyboard.press("Enter");
+    assert.equal(await people.evaluate(node => node.parentElement.open), false);
+  }
   await chart().getByRole("button", { name: /复核 · 研究助手 · 等待执行复核/ }).click();
   await detail().getByRole("heading", { name: "等待执行复核", exact: true }).waitFor();
   await pressMarker(/写作 · 写作助手 · 等待执行写作/, "等待执行写作");
@@ -125,7 +146,9 @@ try {
   await shot("01-trace-side");
 
   stage = "全屏、过滤、父子折叠、从失败到后续尝试";
-  await button(panel(), "详细轨迹").click();
+  const detailed = button(panel(), "详细轨迹");
+  await detailed.focus();
+  await page.keyboard.press("Enter");
   await checkLanes();
   await pressMarker(/汇总 · 写作助手 · 首字 · 汇总两份原稿 · 延迟 1 秒/, "汇总两份原稿");
   await detail().getByText("响应次数", { exact: true }).waitFor();
@@ -197,6 +220,10 @@ try {
   await checkLanes();
   await pressMarker(/写作 · 写作助手 · 交付春天作文/, "交付春天作文");
   await shot("03-trace-narrow");
+  if (checkScopes) {
+    await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
+    await shot("06-trace-dark-narrow");
+  }
   await page.keyboard.press("Escape");
   assert.equal(await editor.evaluate(node => document.activeElement === node), true);
   assert.equal(await page.evaluate(() => getSelection().toString()), "原稿");

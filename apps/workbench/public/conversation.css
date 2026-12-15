@@ -310,3 +310,28 @@ section.model-picker-popup .model-picker-actions button:not(.primary):hover { ba
 .team-plan .team-brief { background:var(--panel); }
 .team-plan .team-brief .team-estimate { font-size:var(--type-reading); }
 .team-plan .team-people [data-team-role] { white-space:nowrap; }
+
+.chat-phase-announcer {
+  position: fixed;
+  inset: 0 auto auto 0;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.timeline .chat-trace-quiet, .threadpane .chat-trace-quiet { margin-block: 1px 3px; }
+.routine-source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  margin-block: 2px;
+  color: var(--mute);
+  font-size: var(--type-secondary);
+}
+.routine-source button { color: var(--accent); }
+.op-line[data-current-receipt] { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+.team-next-actions { display: flex; flex-wrap: wrap; gap: 4px 8px; }
+.team-status > details[open] ~ .team-next-actions { display: none; }
