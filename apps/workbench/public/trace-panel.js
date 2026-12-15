@@ -36,6 +36,14 @@ function eventsFor(task, name, plan) {
   }
   const projected = [...events.values()];
   const modeled = new Set(projected.filter(row => row.kind === "model").map(row => row.epoch));
+  const localStarts = new Set();
+  for (const event of task.events || []) {
+    if (event.kind !== "event" || event.body !== "宿主已开始执行 · local" ||
+        !event.id || !Number.isSafeInteger(event.runEpoch) || localStarts.has(event.runEpoch)) continue;
+    localStarts.add(event.runEpoch);
+    projected.push({ id: event.id, epoch: event.runEpoch, kind: "control",
+      label: event.body, status: "completed", started: event.at, finished: event.at });
+  }
   for (const [epoch, measurement] of usage) {
     if (!modeled.has(epoch)) projected.push({ ...measurement,
       id: "usage", epoch, kind: "model", label: "模型用量记录", legacy: true });
@@ -511,7 +519,8 @@ export function openTrace({ space, taskId, epoch, origin, focus, openDoc, docId 
       '<p class="trace-empty">' + (view.entries.length ? '所选尝试暂无事件，可核对同一话题的其他尝试。' : '这一轮暂无结构化轨迹或已报告用量。') + '</p>');
     if (focused && !focused.isConnected) {
       const data = ["chartAction", "event", "fold", "attempt", "traceFile"].find(name => focusData?.[name] != null);
-      const target = data && [...panel.querySelectorAll("button")].find(node => node.dataset[data] === focusData[data]);
+      const target = data && [...panel.querySelectorAll("button")].find(node => node.dataset[data] === focusData[data] &&
+        (data !== "event" || node.classList.contains("trace-event")));
       (target || $("#dailyTraceTitle")).focus({ preventScroll: true });
     }
   }
