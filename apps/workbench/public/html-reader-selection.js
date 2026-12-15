@@ -109,7 +109,7 @@ export function mountHtmlSelection({ preview, toggle, source, title, signal, can
   const opts = { signal };
   const capture = { signal, capture: true };
   const frameUrl = new URL("/html-review-frame", window.location.href);
-  const idle = "原版预览";
+  let idle = "原版预览";
   const guide = "点一个元素，或拖出一块区域。按 Esc 退出。";
   const hasFrame = () => !signal.aborted && !!doc && !!currentTarget();
   const part = ({ index, text }) => ({ index, text });
@@ -276,6 +276,8 @@ export function mountHtmlSelection({ preview, toggle, source, title, signal, can
     doc = next;
     win = frame.contentWindow;
     indexed = entries(doc);
+    const omitted = doc.querySelectorAll("[data-daily-image-omitted]").length;
+    if (omitted) idle = "静态预览 · " + omitted + " 张图片未加载，仅显示文件包内可用的图片。";
     status.textContent = idle;
     syncToggle();
     for (const type of ["click", "auxclick", "submit", "dragstart"]) doc.addEventListener(type, preventNavigation, capture);

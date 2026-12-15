@@ -110,20 +110,50 @@ try {
     if (request.url().includes("/test-preview-image")) previewRequests.push(request.url());
   });
   await page.locator('#toolrail [data-id="browser"]').click();
-  const preview = page.frameLocator('iframe[title="交付网页预览"]');
+  // The static file is opened explicitly in the shared reader since 0.4.16.
+  const shot = async name => {
+    if (!process.env.DAILY_PHASE2_SHOTS) return;
+    await page.screenshot({path:join(process.env.DAILY_PHASE2_SHOTS,name+".png"),animations:"disabled"});
+  };
+  await page.setViewportSize({width:1360,height:900});
+  await page.locator("#deskPreviewFile").waitFor();
+  await shot("01-select");
+  const openPage = () => btn("在右栏打开 HTML").click();
+  const closePage = () => reader.getByRole("button", { name: "关闭预览" }).click();
+  await openPage();
+  const frame = reader.locator('iframe[title$="原版预览"]');
+  const preview = frame.contentFrame();
   await preview.getByRole("heading", { name: "复核现场" }).waitFor();
   assert.equal(await preview.locator("script, form, input, img, [href], [src]").count(), 0);
-  assert.equal(await page.locator('iframe[title="交付网页预览"]').getAttribute("sandbox"), "");
+  // DOM selection requires same-origin access from the host. No script,
+  // form, navigation or network permissions may be granted to the document.
+  assert.equal(await frame.getAttribute("sandbox"), "allow-same-origin");
+  assert.equal(new URL(await frame.getAttribute("src"), page.url()).href, base + "/html-review-frame");
+  const policy = await preview.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute("content");
+  for (const rule of ["default-src 'none'", "script-src 'none'", "form-action 'none'", "object-src 'none'", "img-src data:"])
+    assert.ok(policy.split(";").map(s=>s.trim()).includes(rule),rule);
+  await reader.getByRole("status").filter({hasText:"1 张图片未加载"}).waitFor();
+  assert.equal(await preview.locator("[data-daily-image-omitted]").count(),1);
+  await shot("02-preview");
+  assert.equal(await preview.locator("[onclick],[onload],object,embed,iframe").count(),0);
+  await closePage();
   const choices = page.getByLabel("交付网页", { exact: true });
   assert.equal(await choices.locator("option").count(), 3);
   await choices.selectOption({ label: "第 1 稿 · index.html" });
+  await openPage();
   await preview.getByRole("heading", { name: "初稿现场" }).waitFor();
+  assert.equal(await reader.getByText(/图片未加载/).count(),0);
+  await closePage();
   await choices.selectOption({ label: "第 2 稿 · details.htm" });
+  await openPage();
   await preview.getByRole("heading", { name: "明细页" }).waitFor();
+  await closePage();
   assert.deepEqual(previewRequests, []);
   assert.equal(await btn("登记验收观察").count(), 0);
   await page.locator('#side [data-act="task"][data-id="' + other.id + '"]').first().click();
+  await openPage();
   await preview.getByText("修改后的网页").waitFor();
+  await closePage();
   await choices.selectOption({ label: "第 1 稿 · elsewhere.html" });
   await btn("登记验收观察").click();
   await dialog.getByLabel("写入公开问题").selectOption(issue);
@@ -134,6 +164,7 @@ try {
   await page.getByText("实测 · 初稿只显示会话名称", { exact: true }).waitFor();
   await page.locator('#main [data-act="fde.locate"]').filter({ hasText: "第 1 稿 · elsewhere.html" }).click();
   await preview.getByText("其他会话", { exact: true }).waitFor();
+  await closePage();
   assert.equal(await choices.locator("option:checked").innerText(), "第 1 稿 · elsewhere.html");
   await btn("在系统浏览器打开").waitFor();
   await page.locator('#rail [data-id="docs"]').click();

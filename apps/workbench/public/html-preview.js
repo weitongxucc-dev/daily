@@ -250,6 +250,20 @@ export function htmlPreviewSource(doc, fileIndex) {
     if (source && (tag === "img" || tag === "image")) {
       const image = loadImage(base, source);
       if (image) node.setAttribute(isSvg ? "href" : "src", image);
+      else if (!isSvg) {
+        // Preserve layout hooks and accessible alternatives without adding a
+        // text node. Extra text would shift the source offsets for comments.
+        const replacement = owner.createElement("span");
+        for (const attr of ["id", "class", "style", "lang", "dir", "hidden"])
+          if (node.hasAttribute(attr)) replacement.setAttribute(attr, node.getAttribute(attr));
+        const alt = node.getAttribute("alt") || node.getAttribute("aria-label");
+        replacement.setAttribute("data-daily-image-omitted", "");
+        if (alt) {
+          replacement.setAttribute("role", "img");
+          replacement.setAttribute("aria-label", alt);
+        } else replacement.setAttribute("aria-hidden", "true");
+        node.replaceWith(replacement);
+      }
     } else if (source && isSvg && safeSvgReference.has(tag) && safeLocalId.test(source)) {
       node.setAttribute("href", source);
     }
