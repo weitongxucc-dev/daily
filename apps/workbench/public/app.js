@@ -401,6 +401,7 @@ async function load({ allowDelivery = true } = {}) {
   ) {
     if (state && !state.localClient) chatModels.clear([messageReader(), sid]);
     publishTraceSpace(null);
+    announceChatPhases(null);
     webSources.cancel();
     location.replace("/pair");
     throw new Error("设备授权已结束");
@@ -2693,6 +2694,7 @@ function resetSpaceContext({ keepSpaceReader = false } = {}) {
   closeReader(false, keepSpaceReader);
   turnModes.clear();
   publishTraceSpace(null);
+  announceChatPhases(null);
 }
 
 function enterSpace(id) {
@@ -5214,6 +5216,7 @@ stream.onerror = () => {
   disconnected = true;
   if (state && !state.localClient) {
     publishTraceSpace(null);
+    announceChatPhases(null);
     spaceSwitcher.close();
     chatModels.close();
     $("#dialog").close();

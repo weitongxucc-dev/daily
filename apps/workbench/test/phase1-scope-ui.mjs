@@ -114,6 +114,13 @@ try {
   assert.doesNotMatch(await p.evaluate(()=>JSON.stringify(localStorage)),/临时的编辑草稿/);
   await shot("readonly");
   console.log("TLS member, live version update, viewer downgrade, selection cleared OK");
+  // Simulate the last spoken phase, then break the paired connection at the host.
+  const live=q(".chat-phase-announcer");
+  await live.evaluate(el=>{el.textContent="甲方助手，正在回复";});
+  await h.stop();
+  await q("#spaceReconnect").waitFor({state:"visible"});
+  assert.equal(await live.textContent(),"","stale assistant announcement on disconnect");
+  console.log("paired disconnect cleared announcements OK");
 } catch(error) {
   await shot("failure").catch(()=>{});
   throw error;

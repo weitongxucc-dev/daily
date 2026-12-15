@@ -76,6 +76,13 @@ export function chatActivity({ esc, assistant, button, writable, drafts, reader 
 
 // Keep the live region outside the chat tree so renderer pushes never reannounce it.
 export function announceChatPhases(scope) {
+  if (!scope) {
+    announceChatPhases.scope = null;
+    announceChatPhases.previous = null;
+    const region = announceChatPhases.region;
+    if (region?.textContent) region.replaceChildren();
+    return;
+  }
   if (!announceChatPhases.region) {
     const region = document.createElement("div");
     region.className = "chat-phase-announcer";
@@ -92,7 +99,7 @@ export function announceChatPhases(scope) {
   const previous = announceChatPhases.scope === scope && announceChatPhases.previous;
   announceChatPhases.scope = scope;
   announceChatPhases.previous = previous ? new Map([...previous, ...phases]) : phases;
-  if (!previous || !scope) {
+  if (!previous) {
     if (region.textContent) region.textContent = "";
     return;
   }
