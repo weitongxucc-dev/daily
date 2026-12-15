@@ -426,7 +426,10 @@ export function createChatModelPicker({ catalog, openSettings, engines = () => (
         if ((term || filter) && !match.length) results.append(make("p", filter === "starred" ? "这里还没有可见收藏。" : "没有匹配的模型。"),
           button("清空搜索", () => { search.value = ""; filter = ""; draw(); search.focus(); }));
         if (!rows.some(row => row.available)) {
-          if (canManage()) results.append(button("打开供应商设置", () => { close(); openSettings(); }, "btn model-picker-settings"));
+          if (canManage()) results.append(button("打开供应商设置", () => {
+            close();
+            (context.openSettings || openSettings)();
+          }, "btn model-picker-settings"));
           else results.append(make("p", "当前没有可用的托管模型。请联系空间管理员。"));
         }
       }

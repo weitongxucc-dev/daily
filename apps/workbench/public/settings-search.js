@@ -36,15 +36,17 @@ export function settingFields(state, space, hasIsland, hasProviders) {
   function add(section, scope, label, aliases, action, target, id = "") {
     fields.push({ section, scope, label, aliases, action, target, id });
   }
-  const appearance = "外观与引擎", usage = "用量与费用估算", devices = "配对与设备";
-  add(appearance, "本机", "界面字号", "字体大小 文字大小 缩放 font size", "appearance", '[name="fontSize"]');
-  add(appearance, "本机", "外观主题", "深色 浅色 跟随系统 theme", "appearance", '[name="theme"]');
+  const appearance = "外观", usage = "用量与费用估算", devices = "配对与设备";
+  add(appearance, "此设备", "界面字号", "字体大小 文字大小 缩放 font size", "appearance", '[name="fontSize"]');
+  add(appearance, "此设备", "外观主题", "深色 浅色 跟随系统 theme", "appearance", '[name="theme"]');
+  add("账号与空间角色", "个人", "当前身份", "账号 登录 当前用户 account", "ops.account", "[data-account-identity]");
+  add("账号与空间角色", "空间", "当前空间角色", "我的身份 所有者 访客 管理员", "ops.account", "[data-account-role]");
   if (["owner", "admin"].includes(state.actorRole)) {
     add("空间名称与说明", "空间", "空间名称", "工作区名字 workspace name", "ops.profile", '[name="name"]');
     add("空间名称与说明", "空间", "空间说明", "描述 简介 description", "ops.profile", '[name="description"]');
     for (const assistant of space.assistants.filter(a => a.engine !== "local")) {
-      add("助手设置", "空间", assistant.name + " · 模型名称", "默认模型 模型设置 model " + assistant.engine,
-        "agent", '[name="model"], #assistantDefaultModel .model-picker-model', assistant.id);
+      add("助手设置", "此空间的助手", assistant.name + " · 默认模型", "模型名称 模型设置 model " + assistant.engine,
+        "agent", '[data-setting-field="assistant.defaultModel"]', assistant.id);
     }
   }
   add(usage, "空间", "用量摘要", "token 用量统计 费用 成本", "usage.open", "[data-usage-summary]");
@@ -66,7 +68,7 @@ export function settingFields(state, space, hasIsland, hasProviders) {
     if (hasProviders && state.actorRole === "owner")
       add("模型供应商", "空间", "管理模型供应商", "DeepSeek API 密钥 模型目录 第三方 接入",
         "ops.providers", '[data-act="ops.providers-new"]');
-    add(appearance, "本机", "本机引擎状态", "安装 检测 CLI", "appearance", "[data-engine-status]");
+    add("本机引擎", "此宿主", "本机引擎状态", "安装 检测 CLI", "engine.settings", "[data-engine-status]");
     add("邀请码与有效期", "全局", "兑换邀请码", "激活码", "license.open", '[name="code"]');
     add(usage, "空间", "模型费率", "价格 单价 定价", "usage.rates", '[data-act="usage.editRate"]');
     for (const [key, label] of [["input", "输入"], ["output", "输出"]]) {
@@ -101,18 +103,47 @@ export function settingsNavigation({ state, space, modal, run, home, esc, btn, t
   const dialog = document.getElementById("dialog");
   const fields = () => settingFields(state(), space(), Boolean(window.dailyIslandSettings), Boolean(window.dailyDesktopKeys?.providerSettings));
   const currentQuery = () => dialog.open ? dialog.querySelector("#settingsQuery")?.value || "" : "";
-  async function openField(row) {
-    const allowed = fields().some(field =>
-      field.action === row.action && field.target === row.target && field.id === row.id);
-    if (!allowed) return home(currentQuery());
+  const key = row => JSON.stringify([row.action, row.id, row.target]);
+  const scope = () => JSON.stringify([state().actorId, space().id]);
+  let origin, draft;
+  function restoreDraft() {
+    if (!draft) return false;
+    const { form, anchor, refresh, identity, role, scroll } = draft;
+    draft = undefined;
+    if (identity !== scope() || role !== state().actorRole) return false;
+    dialog.querySelector("#dialogContent").replaceChildren(form);
+    const fallback = refresh();
+    (anchor?.isConnected ? anchor : fallback)?.focus({ preventScroll: true });
+    dialog.scrollTop = scroll;
+    return true;
+  }
+  async function openFromDraft(open, anchor, refresh) {
+    const form = dialog.querySelector("#modalForm");
+    if (!form || !dialog.open || draft) return;
+    draft = { form, anchor, refresh, identity: scope(), role: state().actorRole, scroll: dialog.scrollTop };
+    try { await open(); }
+    catch (error) {
+      restoreDraft();
+      toast(userError(error));
+    }
+  }
+  async function openField(row, query) {
+    if (!fields().some(field => key(field) === key(row))) return home(query);
+    const opened = { key: key(row), query, scope: scope(), scroll: dialog.scrollTop };
+    origin = opened;
     await run(row.action, row.id);
-    const target = dialog.querySelector(row.target);
-    if (!target || target.disabled) return home(currentQuery());
+    if (origin !== opened || scope() !== opened.scope) return;
+    const allowed = fields().some(field => key(field) === key(row));
+    const target = allowed && dialog.querySelector(row.target);
+    if (!target || target.matches(":disabled, [aria-disabled=true], [hidden]")) {
+      toast("此设置已不可用，请重新选择。");
+      return home(query);
+    }
     if (!target.matches("input, select, textarea, button, a[href], [tabindex]")) target.tabIndex = -1;
     for (let node = target.parentElement; node && node !== dialog; node = node.parentElement)
       if (node.matches("details")) node.open = true;
-    target.focus();
-    target.scrollIntoView({ block: "nearest" });
+    target.focus({ preventScroll: true });
+    (target.closest("[data-setting-group]") || target).scrollIntoView({ block: "nearest" });
   }
   function mount(query, atHome, fromSettings = false) {
     const bar = document.createElement("div");
@@ -149,7 +180,7 @@ export function settingsNavigation({ state, space, modal, run, home, esc, btn, t
         return;
       }
       const choice = e.target.closest("[data-setting-result]");
-      if (choice) openField(matches[Number(choice.dataset.settingResult)]).catch(err => toast(userError(err)));
+      if (choice) openField(matches[Number(choice.dataset.settingResult)], input.value).catch(err => toast(userError(err)));
     };
     bar.onkeydown = event => {
       if (event.isComposing) return;
@@ -168,22 +199,52 @@ export function settingsNavigation({ state, space, modal, run, home, esc, btn, t
     };
     if (atHome) {
       update();
-      input.focus();
+      const returning = origin?.scope === scope() && origin.query === query ? origin : null;
+      origin = undefined;
+      const index = returning ? matches.findIndex(row => key(row) === returning.key) : -1;
+      const result = index >= 0 && results.querySelector(`[data-setting-result="${index}"]`);
+      if (result) {
+        result.focus({ preventScroll: true });
+        dialog.scrollTop = returning.scroll;
+      } else input.focus();
     } else if (fromSettings) {
       bar.dataset.section = "";
     }
   }
   dialog.addEventListener("cancel", event => {
+    if (event.defaultPrevented) return;
+    if (restoreDraft()) {
+      event.preventDefault();
+      return;
+    }
     if (dialog.querySelector(".settings-search[data-section]")) {
       event.preventDefault();
       home(currentQuery());
     }
   });
+  dialog.addEventListener("click", event => {
+    if (!event.target.closest('[data-act="dismiss"]')) return;
+    if (restoreDraft()) {
+      event.stopPropagation();
+      return;
+    }
+    if (!origin || !dialog.querySelector(".settings-search[data-section]")) return;
+    event.stopPropagation();
+    home(currentQuery()).catch(err => toast(userError(err)));
+  });
+  dialog.addEventListener("close", () => { if (!dialog.open) { origin = undefined; draft = undefined; } });
   function section(...args) {
     const query = currentQuery();
     const fromSettings = dialog.open && Boolean(dialog.querySelector("#settingsQuery"));
     modal(...args);
-    mount(query, false, fromSettings);
+    if (draft) {
+      const back = document.createElement("button");
+      back.type = "button";
+      back.className = "textbtn";
+      back.textContent = "返回助手草稿";
+      back.onclick = restoreDraft;
+      dialog.querySelector("#modalForm > header").after(back);
+    } else mount(query, false, fromSettings);
   }
-  return { mount, section, currentQuery };
+  return { mount, section, currentQuery, openFromDraft };
 }

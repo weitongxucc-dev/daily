@@ -26,7 +26,9 @@ export function providerSettings({ state, space, section, esc, btn, field, selec
     return receipt("连接", check);
   }
   async function open(active) {
+    const openedSpace = space().id;
     const rows = await call("list");
+    if (!available() || space().id !== openedSpace) return;
     if (!active) return section("模型供应商", action("新增供应商", "new") +
       (rows.map(p => '<div class="op-line"><span>' + identity(p, p.name) + "<small>" +
         esc([p.enabled ? "已启用" : "已停用", providerIdentity(p).host, providerSource(p).scope, p.models.length + " 个模型"].join(" · ")) + "</small></span>" +

@@ -69,8 +69,10 @@ export function operationsUI({
         (local() && window.dailyDesktopKeys?.transcription ? btn("本地转写设置", "asr.setup") : "") +
         (local() ? btn("配对与设备", "ops.devices") : "") +
         btn("邀请码与有效期", "license.open") +
-        "<h3>偏好与模型</h3>" + btn("外观与引擎", "appearance") +
+        "<h3>偏好与模型</h3>" + btn("外观 · 此设备", "appearance") +
+        (local() ? btn("本机引擎", "engine.settings") : "") +
         (providers.available() ? btn("模型供应商", "ops.providers") : "") +
+        btn("账号与空间角色", "ops.account") +
         btn("键盘快捷键", "key-help") +
         (typeof islandEnabled === "boolean"
           ? btn(islandEnabled ? "隐藏灵动岛" : "显示灵动岛", "ops.island-toggle", islandEnabled ? "off" : "on")
@@ -321,6 +323,12 @@ export function operationsUI({
         return settings(navigation.currentQuery());
       case "ops.settings":
         return settings();
+      case "ops.account":
+        return section("账号与空间角色", '<div class="op-line" data-account-identity><b>当前身份</b><span>' +
+          esc(memberName(state().actorId)) + '</span></div><div class="op-line" data-account-role><b>当前空间角色</b><span>' +
+          esc(s.name) + ' · ' + esc(roles[state().actorRole]) + '</span></div>' +
+          '<p>同一身份在不同空间可有不同角色。用量与费用来源按当前空间和所选模型显示。</p>' +
+          btn("查看当前空间用量", "usage.open"));
       case "ops.island": {
         const visible = await window.dailyIslandSettings.visible();
         return section("灵动岛", btn(visible ? "隐藏灵动岛" : "显示灵动岛",
@@ -469,5 +477,6 @@ export function operationsUI({
         );
     }
   }
-  return { act, scheduleView, schedule, settings, section, reflectPermissions };
+  return { act, scheduleView, schedule, settings, section, reflectPermissions,
+    openProvidersFromDraft: (anchor, refresh) => navigation.openFromDraft(() => providers.act("ops.providers"), anchor, refresh) };
 }

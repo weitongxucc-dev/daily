@@ -3377,35 +3377,60 @@ async function act(name, id) {
       return;
     case "agent": {
       const a = assistant(id);
+      if (id && (!a || !["owner", "admin"].includes(state.actorRole))) return;
       const look = appearance(a || { id: crypto.randomUUID() });
       const originalPermissions = a ? allowedFieldActions(a) : [];
       const profileSpace = S().id, profileActor = messageReader(), profileRole = state.actorRole;
       let selectedDefault = a?.modelSelection || null, defaultChanged = false, resetLegacyModel = false;
       const defaultBot = { ...a, ...look, id: a?.id || "new", name: a?.name || "新助手", engine: a?.engine || "codex" };
       const legacyFields = (engine, value) => engine === "local" || modelCatalog().length ? "" : modelFields(engine, value);
-      const bindDefaultModel = () => chatModels.mount($("#assistantDefaultModel"), {
-        scope: modelPickerScope(messageReader(), S().id, "assistant", defaultBot.id),
-        label: "助手默认模型 · 保存配置后生效", title: "选择助手默认模型",
-        resetLabel: "恢复引擎默认", bots: [defaultBot],
-        get: () => selectedDefault,
-        set: (_, value) => {
-          selectedDefault = value;
-          defaultChanged = true;
-          resetLegacyModel = value === null;
-          if (resetLegacyModel)
-            for (const input of $("#assistantModelFields").querySelectorAll('[name="model"],[name="effort"]')) input.value = "";
-          $("#modalForm [data-dirty]").textContent = "改动还没保存";
-        },
+      function describeDefault() {
+        const picker = $("#assistantDefaultModel .model-picker-model");
+        const manual = $('#assistantModelFields [name="model"]');
+        const target = selectedDefault || modelCatalog().length || !manual ? picker : manual;
+        for (const control of [picker, manual].filter(Boolean)) {
+          if (control === target) control.dataset.settingField = "assistant.defaultModel";
+          else delete control.dataset.settingField;
+        }
+        const { invalid } = modelDisplay(modelCatalog(), selectedDefault);
+        $("#assistantDefaultStatus").textContent = invalid ? invalid + " 请选择可用来源，或仅恢复模型默认值。" : "";
+      }
+      const configureSources = anchor => operations.openProvidersFromDraft(anchor, () => {
+        bindDefaultModel();
+        return $("#assistantDefaultModel .model-picker-model");
       });
+      const bindDefaultModel = () => {
+        chatModels.mount($("#assistantDefaultModel"), {
+          scope: modelPickerScope(messageReader(), S().id, "assistant", defaultBot.id),
+          label: "助手默认模型 · 保存配置后生效", title: "选择助手默认模型",
+          resetLabel: "恢复引擎默认", bots: [defaultBot],
+          get: () => selectedDefault,
+          ...(a && { openSettings: () => configureSources($("#assistantDefaultModel .model-picker-model")) }),
+          set: (_, value) => {
+            selectedDefault = value;
+            defaultChanged = true;
+            resetLegacyModel = value === null;
+            if (resetLegacyModel)
+              for (const input of $("#assistantModelFields").querySelectorAll('[name="model"],[name="effort"]')) input.value = "";
+            describeDefault();
+            $("#modalForm [data-dirty]").textContent = "改动还没保存";
+          },
+        });
+        describeDefault();
+      };
       (a ? settingsModal : modal)(
-        a ? "编辑助手" : "新建助手",
+        a ? "编辑助手 · " + a.name : "新建助手",
         portraitEditor(look) + field("名字", "name", a?.name) +
           field("职责", "role", a?.role, true) +
+          '<fieldset data-setting-group><legend>默认模型</legend><small>保存后用于此空间内此助手的新消息。对话临时选择和已排队消息保留原来源。</small>' +
           assistantEngineField(a) +
           '<span id="assistantDefaultModel"></span>' +
           '<div id="assistantModelFields">' +
           legacyFields(a?.engine || "codex", a) +
-          "</div>" +
+          '</div><p id="assistantDefaultStatus" role="status"></p>' +
+          (a && state.localClient && profileRole === "owner" && window.dailyDesktopKeys?.providerSettings
+            ? '<button type="button" class="textbtn" id="assistantSourceSettings">管理模型供应商</button>' : "") +
+          '</fieldset>' +
           '<fieldset><legend>现场操作权限</legend>' + Object.entries(fieldPermissions).map(([key, label]) =>
             '<label class="mk-permission"><input type="checkbox" name="fieldAction" value="' + key + '"' +
             (originalPermissions.includes(key) ? " checked" : "") + '>' + label + '</label>').join("") +
@@ -3441,6 +3466,8 @@ async function act(name, id) {
         },
       );
       bindDefaultModel();
+      const sourceSettings = $("#assistantSourceSettings");
+      if (sourceSettings) sourceSettings.onclick = () => configureSources(sourceSettings);
       const profileForm = $("#modalForm");
       function reflectGrant() {
         const added = addedFieldActions(originalPermissions, new FormData(profileForm).getAll("fieldAction"));
@@ -3478,9 +3505,11 @@ async function act(name, id) {
           selectedDefault = null;
           defaultChanged = true;
           $("#assistantDefaultModel").replaceChildren();
-        } else bindDefaultModel();
+        }
         $("#assistantModelFields").innerHTML =
           legacyFields(e.target.value);
+        if (defaultBot.engine !== "local") bindDefaultModel();
+        else describeDefault();
       };
       return;
     }
@@ -3739,7 +3768,7 @@ async function act(name, id) {
       return operations.settings();
     case "appearance":
       settingsModal(
-        "外观与引擎",
+        "外观 · 此设备",
         select(
           "外观",
           "theme",
@@ -3749,10 +3778,9 @@ async function act(name, id) {
             ["dark", "深色"],
           ],
           localStorage.theme || "auto",
-        ) + select("界面字号", "fontSize", fontSizes, selectedFontSize()) +
-          (state.localClient
-            ? '<h3>本机引擎</h3><div data-engine-status>正在检测本机引擎…</div>'
-            : ""),
+        ) + select("界面字号 · 此设备", "fontSize", fontSizes, selectedFontSize()) +
+          "<p>外观和字号保存在此设备的当前客户端，切换空间时继续使用。</p>" +
+          (state.localClient ? button("查看本机引擎状态", "engine.settings") : ""),
         (f) => {
           localStorage.fontSize = f.get("fontSize");
           applyFontSize();
@@ -3760,8 +3788,14 @@ async function act(name, id) {
           document.documentElement.dataset.theme = f.get("theme");
         },
       );
-      if (state.localClient) discovery.settings($("[data-engine-status]"));
       return;
+    case "engine.settings":
+      if (!state.localClient) return;
+      settingsModal("本机引擎 · 此宿主", '<div data-engine-status>正在检测本机引擎…</div>' +
+        '<p>未发现的引擎可在宿主安装或登录后重新检测。使用托管模型时，可在助手配置中改选已获授权的来源。</p>' +
+        button("重新检测本机引擎", "engine.settings") +
+        (state.actorRole === "owner" && window.dailyDesktopKeys?.providerSettings ? button("打开模型供应商", "ops.providers") : ""));
+      return discovery.settings($("[data-engine-status]"), true);
   }
 }
 function forwardOriginAvailable(rid, mid) {
