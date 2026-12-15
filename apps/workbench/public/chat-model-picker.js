@@ -2,7 +2,9 @@ import { userError } from "./user-error.js";
 import { engineIdentity, identityMark, modelIdentity, sourceIdentity } from "./model-identity.js";
 import { portrait } from "./bot-portrait.js";
 
-const modelKey = row => JSON.stringify([row?.providerId, row?.engine, row?.modelId]);
+const sourceKey = row => [row?.providerId, row?.engine, row?.modelId];
+const modelKey = row => JSON.stringify([...sourceKey(row), ...(row?.sourceRevision ? [row.sourceRevision] : [])]);
+const favoriteModelKey = row => JSON.stringify(sourceKey(row));
 const preferencePrefix = "daily.chat-model:";
 const preferenceKey = (context, bot) => preferencePrefix + JSON.stringify([...context.scope, bot.id]);
 const favoriteKey = scope => "daily.model-favorites:" + JSON.stringify(scope.slice(0, 2));
@@ -16,8 +18,9 @@ export function modelPickerScope(actor, space, channel, topic = "", session = ""
   return [actor, space, channel, topic, session];
 }
 export function modelReferenceFor(row, effort, source) {
-  const { providerId, engine, modelId } = row;
+  const { providerId, engine, modelId, sourceRevision } = row;
   return { providerId, engine, modelId,
+    ...(sourceRevision && { sourceRevision }),
     ...(row.efforts?.includes(effort) && { effort }),
     ...(row.sources?.includes(source) && { source }),
   };
@@ -25,11 +28,18 @@ export function modelReferenceFor(row, effort, source) {
 export function modelDisplay(catalog, ref) {
   if (!ref) return { label: "引擎默认" };
   const row = catalog.find(item => modelKey(item) === modelKey(ref));
-  const invalid = !row ? "模型或供应商已不可用，请重新选择。" : !row.available
+  const changed = !row && catalog.some(item => item.providerId === ref.providerId && item.engine === ref.engine &&
+    item.sourceRevision !== ref.sourceRevision);
+  const invalid = changed ? "供应商端点或凭据已变更，请在新消息中重新选择模型。" :
+    !row ? "模型或供应商已不可用，请重新选择。" : !row.available
     ? row.unavailableReason || "这个模型当前不可用。"
     : ref.effort && !row.efforts?.includes(ref.effort) ? "所选推理档位已不可用。"
     : ref.source && !row.sources?.includes(ref.source) ? "所选费用来源已不可用。" : "";
   return { row, label: row ? row.displayName + " · " + row.providerName : "已选模型", invalid };
+}
+
+function verificationLabel(row) {
+  return row.verification === "passed" ? "上次实测通过" : row.verification === "failed" ? "上次实测失败" : "未实测";
 }
 
 function make(tag, text, cls) {
@@ -131,7 +141,8 @@ export function createChatModelPicker({ catalog, openSettings, engines = () => (
     const source = sourceIdentity(row, selection), oneShot = selection && once.get(preferenceKey(context, bot)) === selection;
     const detail = [source.label, oneShot && "仅下一条"].filter(Boolean).join(" · ");
     modelBadge(controls.model, modelIdentity(row).mark, (row?.displayName || model) + (invalid ? " · 不可用" : ""), detail);
-    controls.model.title = [invalid, detail, source.payer, modelIdentity(row).host, context.label].filter(Boolean).join(" · ");
+    controls.model.title = [invalid, detail, source.payer, modelIdentity(row).host,
+      row && verificationLabel(row), context.label].filter(Boolean).join(" · ");
     controls.model.setAttribute("aria-description", controls.model.title);
     controls.model.setAttribute("aria-label", context.title || "选择模型 · " + bot.name);
     if (binding.portrait) binding.portrait.innerHTML = portrait(bot);
@@ -361,7 +372,7 @@ export function createChatModelPicker({ catalog, openSettings, engines = () => (
       }
       rail.hidden = !rows.length;
       if (!rows.length) rail.replaceChildren();
-      const match = rows.filter(row => (!filter || (filter === "starred" ? starred.has(modelKey(row)) : row.engine === filter)) &&
+      const match = rows.filter(row => (!filter || (filter === "starred" ? starred.has(favoriteModelKey(row)) : row.engine === filter)) &&
         [row.displayName, row.modelId, row.providerName, engineIdentity(row.engine).label, row.providerHost,
           sourceIdentity(row).scope].some(value => typeof value === "string" && value.toLocaleLowerCase().includes(term)));
       const selectedKey = modelKey(get(active.context, bot));
@@ -389,9 +400,9 @@ export function createChatModelPicker({ catalog, openSettings, engines = () => (
         const title = make("span", "", "model-picker-row-title");
         modelBadge(title, modelIdentity(row).mark, row.displayName, "", "row");
         const source = sourceIdentity(row, modelKey(row) === modelKey(picked) ? picked : undefined);
-        option.append(title, check, make("small", [source.label, modelIdentity(row).host, source.payer,
+        option.append(title, check, make("small", [source.label, modelIdentity(row).host, source.payer, verificationLabel(row),
           !row.available && (row.unavailableReason || "不可用")].filter(Boolean).join(" · ")));
-        const key = modelKey(row), isStarred = starred.has(key);
+        const key = favoriteModelKey(row), isStarred = starred.has(key);
         const item = make("div", "", "model-picker-row");
         const star = button(isStarred ? "★" : "☆", () => {
           try {
