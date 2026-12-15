@@ -198,7 +198,8 @@ export function modelProviders({ folder, state, change, devices, canExecute, uns
         return {
           providerId: p.id, providerName: p.name, engine, modelId: m.id, displayName: m.name,
           providerHost: endpoint?.host, providerHttps: endpoint?.protocol === "https:", providerAccess: p.access,
-          efforts: m.efforts, ...(m.efforts?.length && { effortCapability: "selectable" }),
+          efforts: m.efforts, ...(m.efforts?.length ? { effortCapability: "selectable" } :
+            m.effortCapability === "fixed" ? { effortCapability: "fixed" } : {}),
           sourceRevision: p.sourceRevision, verification: !probe ? "untested" : probe.code === "ok" ? "passed" : "failed",
           sources: [source], available: !reason, unavailableReason: reason,
         };
@@ -210,6 +211,7 @@ export function modelProviders({ folder, state, change, devices, canExecute, uns
       const { credential, generation, checkGeneration, ...p } = provider;
       return {
         ...p, hasCredential: Boolean(credential && existsSync(vaultPath(credential))),
+        unavailableReason: available(provider),
         checks: hasCurrentChecks(provider) ? p.checks : {},
         models: p.models.map(({ probe, ...model }) => ({ ...model, ...(hasCurrentChecks(provider) && { probe }) })),
       };

@@ -778,17 +778,17 @@ function emotePicker() {
 }
 const activityUI = chatActivity({ esc, assistant, button, drafts, reader: messageReader, writable: () => state.actorRole !== "viewer" });
 const modelCatalog = () => S().modelCatalog || state.modelCatalog || [];
-async function openModelSettings() {
+async function openModelSettings(view) {
   if (state.localClient && state.actorRole === "owner" && window.dailyDesktopKeys?.providerSettings)
-    return operations.act("ops.providers");
+    return operations.act(view === "directory" ? "ops.providers-directory" : "ops.providers");
   return operations.settings("模型供应商");
 }
 const chatModels = createChatModelPicker({
   catalog: modelCatalog,
   engines: () => state.engines || {},
   canManage: () => state.localClient && state.actorRole === "owner",
-  openSettings: async () => {
-    try { await openModelSettings(); } catch (error) { toast(userError(error)); }
+  openSettings: async view => {
+    try { await openModelSettings(view); } catch (error) { toast(userError(error)); }
   },
 });
 function webMessageOptions(form, sources, channel, root) {

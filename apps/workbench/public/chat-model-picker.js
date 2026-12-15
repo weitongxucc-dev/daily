@@ -4,15 +4,40 @@ import { portrait } from "./bot-portrait.js";
 
 const sourceKey = row => [row?.providerId, row?.engine, row?.modelId];
 const modelKey = row => JSON.stringify([...sourceKey(row), ...(row?.sourceRevision ? [row.sourceRevision] : [])]);
-const favoriteModelKey = row => JSON.stringify(sourceKey(row));
+export const modelPreferenceId = row => JSON.stringify(sourceKey(row));
 const preferencePrefix = "daily.chat-model:";
 const preferenceKey = (context, bot) => preferencePrefix + JSON.stringify([...context.scope, bot.id]);
-const favoriteKey = scope => "daily.model-favorites:" + JSON.stringify(scope.slice(0, 2));
+const modelPreferenceKey = (scope, kind) => "daily.model-" + kind + ":" + JSON.stringify(scope.slice(0, 2));
 const referenceKey = row => JSON.stringify([modelKey(row), row?.effort || "", row?.source || ""]);
 const effortNames = { low: "低", medium: "中", high: "高", xhigh: "很高", max: "最高", none: "关闭" };
 const sourceNames = { provider: "供应商计费" };
 const labelOption = (option, labels = {}) => labels[option] || option;
 const eligible = bot => bot && bot.engine !== "local";
+
+export function displayPreferences(scope, kind, storage = localStorage) {
+  try {
+    const saved = JSON.parse(storage.getItem(modelPreferenceKey(scope, kind)) || "[]");
+    return new Set(Array.isArray(saved) ? saved.filter(value => typeof value === "string") : []);
+  } catch { return new Set(); }
+}
+
+export function setDisplayPreference(scope, kind, id, value, storage = localStorage) {
+  const saved = displayPreferences(scope, kind, storage);
+  if (value) saved.add(id);
+  else saved.delete(id);
+  storage.setItem(modelPreferenceKey(scope, kind), JSON.stringify([...saved]));
+}
+
+export function modelEffortCapability(row) {
+  if (row.efforts?.length) return "selectable";
+  return row.effortCapability === "fixed" ? "fixed" : "unknown";
+}
+
+export function modelEffortLabel(row) {
+  const capability = modelEffortCapability(row);
+  if (capability === "selectable") return "推理可调 · " + row.efforts.map(value => labelOption(value, effortNames)).join("、");
+  return capability === "fixed" ? "推理不可调" : "推理能力未提供";
+}
 
 export function modelPickerScope(actor, space, channel, topic = "", session = "") {
   return [actor, space, channel, topic, session];
@@ -38,7 +63,7 @@ export function modelDisplay(catalog, ref) {
   return { row, label: row ? row.displayName + " · " + row.providerName : "已选模型", invalid };
 }
 
-function verificationLabel(row) {
+export function verificationLabel(row) {
   return row.verification === "passed" ? "上次实测通过" : row.verification === "failed" ? "上次实测失败" : "未实测";
 }
 
@@ -101,12 +126,6 @@ export function createChatModelPicker({ catalog, openSettings, engines = () => (
       updateBindings();
     };
   }
-  function favorites(scope) {
-    try {
-      const saved = JSON.parse(store().getItem(favoriteKey(scope)) || "[]");
-      return new Set(Array.isArray(saved) ? saved.filter(value => typeof value === "string") : []);
-    } catch { return new Set(); }
-  }
   function payload(context, bots = context?.bots || [], grouped = false) {
     if (!context) return {};
     const entries = bots.filter(eligible).map(bot => [bot.id, get(context, bot)]).filter(([, selection]) => selection);
@@ -141,7 +160,8 @@ export function createChatModelPicker({ catalog, openSettings, engines = () => (
     const source = sourceIdentity(row, selection), oneShot = selection && once.get(preferenceKey(context, bot)) === selection;
     const detail = [source.label, oneShot && "仅下一条"].filter(Boolean).join(" · ");
     modelBadge(controls.model, modelIdentity(row).mark, (row?.displayName || model) + (invalid ? " · 不可用" : ""), detail);
-    controls.model.title = [invalid, detail, source.payer, modelIdentity(row).host,
+    const hidden = row && !context.set && displayPreferences(context.scope, "hidden", store()).has(modelPreferenceId(row));
+    controls.model.title = [invalid, detail, hidden && "已从聊天候选隐藏", source.payer, modelIdentity(row).host,
       row && verificationLabel(row), context.label].filter(Boolean).join(" · ");
     controls.model.setAttribute("aria-description", controls.model.title);
     controls.model.setAttribute("aria-label", context.title || "选择模型 · " + bot.name);
@@ -355,8 +375,9 @@ export function createChatModelPicker({ catalog, openSettings, engines = () => (
       describeChange();
     }
     function draw() {
-      const rows = eligible(bot) ? catalog() : [], term = search.value.trim().toLocaleLowerCase();
-      const starred = favorites(active.context.scope);
+      const term = search.value.trim().toLocaleLowerCase();
+      const rows = visibleOptions();
+      const starred = displayPreferences(context.scope, "favorites", store());
       const engines = [...new Set([bot.engine, ...rows.map(row => row.engine)])];
       rail.replaceChildren();
       for (const [value, label, mark] of [["", "全部", ""], ["starred", "收藏", ""], ...engines.map(value => {
@@ -372,11 +393,12 @@ export function createChatModelPicker({ catalog, openSettings, engines = () => (
       }
       rail.hidden = !rows.length;
       if (!rows.length) rail.replaceChildren();
-      const match = rows.filter(row => (!filter || (filter === "starred" ? starred.has(favoriteModelKey(row)) : row.engine === filter)) &&
+      const match = rows.filter(row => (!filter || (filter === "starred" ? starred.has(modelPreferenceId(row)) : row.engine === filter)) &&
         [row.displayName, row.modelId, row.providerName, engineIdentity(row.engine).label, row.providerHost,
           sourceIdentity(row).scope].some(value => typeof value === "string" && value.toLocaleLowerCase().includes(term)));
       const selectedKey = modelKey(get(active.context, bot));
-      match.sort((left, right) => Number(modelKey(right) === selectedKey) - Number(modelKey(left) === selectedKey));
+      match.sort((left, right) => Number(modelKey(right) === selectedKey) - Number(modelKey(left) === selectedKey) ||
+        Number(starred.has(modelPreferenceId(right))) - Number(starred.has(modelPreferenceId(left))));
       results.replaceChildren();
       for (const row of match) {
         const option = button("", () => {
@@ -400,15 +422,13 @@ export function createChatModelPicker({ catalog, openSettings, engines = () => (
         const title = make("span", "", "model-picker-row-title");
         modelBadge(title, modelIdentity(row).mark, row.displayName, "", "row");
         const source = sourceIdentity(row, modelKey(row) === modelKey(picked) ? picked : undefined);
-        option.append(title, check, make("small", [source.label, modelIdentity(row).host, source.payer, verificationLabel(row),
+        option.append(title, check, make("small", [source.label, modelIdentity(row).host, source.payer, modelEffortLabel(row), verificationLabel(row),
           !row.available && (row.unavailableReason || "不可用")].filter(Boolean).join(" · ")));
-        const key = favoriteModelKey(row), isStarred = starred.has(key);
+        const key = modelPreferenceId(row), isStarred = starred.has(key);
         const item = make("div", "", "model-picker-row");
         const star = button(isStarred ? "★" : "☆", () => {
           try {
-            if (starred.has(key)) starred.delete(key);
-            else starred.add(key);
-            store().setItem(favoriteKey(active.context.scope), JSON.stringify([...starred]));
+            setDisplayPreference(context.scope, "favorites", key, !isStarred, store());
             draw();
             const currentStar = [...results.querySelectorAll("[data-favorite]")].find(node => node.dataset.favorite === key);
             (currentStar || search).focus({ preventScroll: true });
@@ -423,17 +443,27 @@ export function createChatModelPicker({ catalog, openSettings, engines = () => (
       }
       if (!eligible(bot)) results.append(make("p", "此助手的权限仅允许本地归档。"));
       else {
+        if (rows.length < catalog().length && canManage()) results.append(button("管理隐藏型号", () => {
+          close(true);
+          openSettings("directory");
+        }, "btn model-picker-settings"));
         if ((term || filter) && !match.length) results.append(make("p", filter === "starred" ? "这里还没有可见收藏。" : "没有匹配的模型。"),
           button("清空搜索", () => { search.value = ""; filter = ""; draw(); search.focus(); }));
-        if (!rows.some(row => row.available)) {
+        if (!rows.some(row => row.available) && !catalog().some(row => row.available)) {
           if (canManage()) results.append(button("打开供应商设置", () => {
-            close();
+            close(true);
             (context.openSettings || openSettings)();
           }, "btn model-picker-settings"));
           else results.append(make("p", "当前没有可用的托管模型。请联系空间管理员。"));
         }
       }
       position();
+    }
+    function visibleOptions() {
+      if (!eligible(bot)) return [];
+      if (context.set) return catalog();
+      const hidden = displayPreferences(context.scope, "hidden", store());
+      return catalog().filter(row => !hidden.has(modelPreferenceId(row)));
     }
     function pickAssistant() {
       bot = bots.find(item => item.id === agent.value) || bots[0];
@@ -444,9 +474,12 @@ export function createChatModelPicker({ catalog, openSettings, engines = () => (
       picked = get(active.context, bot);
       const view = modelDisplay(catalog(), picked);
       chosenRow = view.invalid ? undefined : view.row;
-      const available = eligible(bot) && catalog().some(row => row.available);
+      const rows = visibleOptions();
+      const hiddenCurrent = view.row && !rows.some(row => modelKey(row) === modelKey(view.row));
+      if (hiddenCurrent) chosenRow = undefined;
+      const available = rows.some(row => row.available);
       const hasOnce = eligible(bot) && !context.set && once.has(preferenceKey(active.context, bot));
-      search.hidden = !eligible(bot) || !catalog().length;
+      search.hidden = !rows.length;
       actions.replaceChildren(...(eligible(bot) && picked ? [reset] : []), ...(hasOnce ? [cancelOnce] : []), ...(available ? [use] : []));
       if (available && !context.set) {
         if (!scopeChoice.isConnected) current.after(scopeChoice);
@@ -456,6 +489,7 @@ export function createChatModelPicker({ catalog, openSettings, engines = () => (
       engineDetail.textContent = "助手默认引擎 · " + engineIdentity(bot.engine).label + " · " + engineStatus(bot.engine) +
         "。选择已授权的直连模型可覆盖此引擎。";
       current.textContent = "当前使用 · " + (eligible(bot) ? view.label : "本地归档") +
+        (hiddenCurrent ? " · 已从聊天候选隐藏" : "") +
         (picked?.effort ? " · " + labelOption(picked.effort, effortNames) : "") +
         (picked?.source ? " · " + labelOption(picked.source, sourceNames) : "");
       status.textContent = view.invalid || "";
@@ -504,7 +538,8 @@ export function createChatModelPicker({ catalog, openSettings, engines = () => (
     try {
       const storage = store();
       const prefix = preferencePrefix + JSON.stringify(pairedScope).slice(0, -1) + ",";
-      storage.removeItem(favoriteKey(pairedScope));
+      storage.removeItem(modelPreferenceKey(pairedScope, "favorites"));
+      storage.removeItem(modelPreferenceKey(pairedScope, "hidden"));
       for (const key of once.keys()) if (key.startsWith(prefix)) once.delete(key);
       for (let index = storage.length - 1; index >= 0; index--) {
         const key = storage.key(index);
