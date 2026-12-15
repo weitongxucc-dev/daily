@@ -1858,6 +1858,39 @@ const library = createLibrary({
   finalDeliveryButton: publisher.finalDeliveryButton,
 });
 const reviewDock = createReview({ modal, toast, openDoc, getSpace: S });
+// A push may rebuild a message, but must not move a selection onto changed text.
+function messageSelection() {
+  const selection = getSelection();
+  if (!selection?.rangeCount || selection.isCollapsed) return;
+  const range = selection.getRangeAt(0);
+  const root = range.startContainer.parentElement?.closest("#main article.message[id]");
+  if (!root?.contains(range.endContainer)) return;
+  const path = node => {
+    const indices = [];
+    while (node !== root) {
+      indices.unshift([...node.parentNode.childNodes].indexOf(node));
+      node = node.parentNode;
+    }
+    return indices;
+  };
+  const start = path(range.startContainer), end = path(range.endContainer);
+  const before = range.toString(), startOffset = range.startOffset, endOffset = range.endOffset;
+  return () => {
+    const current = document.getElementById(root.id);
+    const find = indices => indices.reduce((el,i) => el?.childNodes[i], current);
+    const a = find(start), b = find(end);
+    if (!a || !b) return;
+    try {
+      const copy = new Range();
+      copy.setStart(a, startOffset);
+      copy.setEnd(b, endOffset);
+      if (copy.toString() === before) {
+        selection.removeAllRanges();
+        selection.addRange(copy);
+      }
+    } catch { /* Updated or withdrawn content is not reselected. */ }
+  };
+}
 function render() {
   if (!state) return;
   webSources.contextChanged();
@@ -1884,6 +1917,7 @@ function render() {
   const area = $("#main .scrollarea"), priorView = captureReading(area);
   const key = JSON.stringify([messageReader(), state.actorRole, sid, tab, roomId, tid, messageView().page]),
     same = render.last === key;
+  const restoreSelection = same && messageSelection();
   render.last = key;
   if (answers?.length) answers = answers.filter(a=>S().tasks.some(t=>t.id===a.id && t.status==="running" && t.epoch===a.epoch && !t.revokedInputs?.length));
   if (reading) {
@@ -1906,7 +1940,7 @@ function render() {
       "beforeend",
       '<div class="desk-resizer" role="separator" tabindex="0" aria-orientation="vertical" aria-label="调整列表宽度" aria-valuemin="200" aria-valuemax="490"></div>',
     );
-  $("#main").innerHTML = task()
+  const content = task()
     ? desk.tabstrip(task()) + study.renderPair(task(), taskView())
     : tab === "chat"
       ? chatView()
@@ -1915,6 +1949,22 @@ function render() {
         : pages[tab]
           ? pages[tab].main(tab)
           : listView();
+  const main = $("#main");
+  const typing = same && active?.matches("#main #draft") && main.moveBefore;
+  if (typing) {
+    // Keep Chromium's active text editor connected throughout the update, including IME composition.
+    const old = [...main.childNodes];
+    const fragment = document.createElement("template");
+    fragment.innerHTML = content;
+    const replacement = fragment.content.querySelector("#draft");
+    if (replacement && !replacement.disabled && replacement.value === active.value) {
+      main.append(fragment.content);
+      replacement.parentNode.moveBefore(active, replacement);
+      active.placeholder = replacement.placeholder;
+      replacement.remove();
+      for (const child of old) child.remove();
+    } else main.replaceChildren(fragment.content);
+  } else main.innerHTML = content;
   if (!$("#main .composer") && (task() || ["automation", "items", "tasks"].includes(tab))) {
     const notice = licenseUI.banner();
     if (notice)
@@ -2015,7 +2065,7 @@ function render() {
     same
   ) {
     const el = document.getElementById(focus);
-    if (el) {
+    if (el && el !== active) {
       el.focus({ preventScroll: true });
       el.setSelectionRange(sel, end);
     }
@@ -2031,6 +2081,7 @@ function render() {
       ) || document.querySelector("#main .panehead button:last-child")
     )?.focus({ preventScroll: true });
   }
+  if (restoreSelection) restoreSelection();
 }
 function changeTab(name) {
   if ($("#dialog").open) $("#dialog").close();

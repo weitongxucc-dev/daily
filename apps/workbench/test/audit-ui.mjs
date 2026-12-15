@@ -22,6 +22,32 @@ try{
   await h.command("filedesk.file",{workspace,path:"材料/签收记录.md",body});
  }
  await launch();await shot("chat");
+ if(stage.startsWith("S3") || stage.startsWith("S4")){
+  const channel=(await h.snapshot()).channels[0].id;
+  const post=text=>h.command("message.send",{channel,text,docs:[]});
+  await post("春天里的一次观察");await p.getByText("春天里的一次观察",{exact:true}).last().waitFor();
+  const draft=p.locator("#draft");await draft.fill("草稿不会消失");
+  await draft.evaluate(el=>{window.beforeNode=el;el.setSelectionRange(1,3);el.dispatchEvent(new CompositionEvent("compositionstart",{bubbles:true,data:"中"}))});
+  await post("推送一");await p.waitForTimeout(650);
+  const sameNode=await draft.evaluate(el=>{const same=el===window.beforeNode;el.dispatchEvent(new CompositionEvent("compositionend",{bubbles:true}));return same});
+  await p.waitForTimeout(400);
+  const msg=p.locator("#main article.message").filter({hasText:"春天里的一次观察"}).last();
+  await msg.evaluate(el=>{const walker=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);let t;while(t=walker.nextNode())if(t.textContent.includes("春天里")){let s=getSelection(),r=document.createRange();r.selectNodeContents(t);s.removeAllRanges();s.addRange(r);break}});
+  await post("推送二");await post("推送三");await p.getByText("推送三",{exact:true}).last().waitFor();
+  const selected=await p.evaluate(()=>getSelection().toString());console.log("T15",sameNode,selected,await draft.inputValue());
+  if(stage==="S3-push"||stage==="S3"||stage==="S4"){assert.ok(sameNode);assert.match(selected,/春天里/);assert.equal(await draft.inputValue(),"草稿不会消失")}
+  for(const width of [1360,761,760,759,390]){
+   await p.setViewportSize({width,height:width===1360?900:width===390?844:800});
+   for (const size of ["87.5%","100%","125%"]) {
+    await p.evaluate(s=>document.documentElement.style.fontSize=s,size);await p.waitForTimeout(80);
+    const metrics=await p.evaluate(()=>{const $=s=>document.querySelector(s),fields=["#main","#composer","#draft","#composer [type=submit]"];return [innerWidth,document.documentElement.scrollWidth,...fields.map(s=>{const b=$(s)?.getBoundingClientRect();return b?[Math.round(b.left),Math.round(b.right),Math.round(b.bottom),getComputedStyle($(s)).fontSize]:null}),!!document.querySelector("#toolrail [data-id=browser]")?.offsetWidth,!!$("#rail [data-act='quick-tools']")?.offsetWidth]});
+    console.log("T14",width,size,JSON.stringify(metrics));
+    if(size==="125%"||size==="100%")await shot("chat-"+width+"-"+parseFloat(size));
+   }
+  }
+  assert.deepEqual(errors,[]);console.log(stage,"push and resize OK");
+ }
+ await p.evaluate(()=>document.documentElement.style.fontSize="100%");await p.setViewportSize({width:1360,height:900});
  await act("attach").click();
  let labels=await p.locator("#dialog .checks label").allTextContents();console.log("T02",labels);
  await shot("references");
