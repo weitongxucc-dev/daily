@@ -3,6 +3,7 @@ import { documentIdentity, revisionOf } from "./document-identity.js";
 import { writingReview } from "./writing-review.js";
 import { deliveryFiles, deliveryVersions, incomingDelivery } from "./chat-deliveries.js";
 import { editDraft, readerEditTarget } from "./draft-editor.js";
+import { engineIdentity, identityMark } from "./model-identity.js";
 import { mountUpload } from "./upload-reader.js";
 import { documentTitle, openFileReader, readerHtml, readerVersion } from "./document-reader.js";
 import { documentPresentation, documentTarget, fileName } from "./document-target.js";
@@ -556,7 +557,7 @@ function modal(title, body, submit, label = "保存") {
     const error = form.querySelector("[data-form-error]");
     if (error) error.textContent = "";
     try {
-      await submit(new FormData(form));
+      await submit(new FormData(form), e.submitter);
       if (d.open && document.getElementById("modalForm") === form) d.close();
       render();
     } catch (err) {
@@ -3406,6 +3407,11 @@ async function act(name, id) {
       const a = assistant(id);
       if (id && (!a || !["owner", "admin"].includes(state.actorRole))) return;
       const look = appearance(a || { id: crypto.randomUUID() });
+      const taken = new Set(S().assistants.map(row => row.name));
+      let number = 1;
+      while (taken.has("新助手 " + number)) number++;
+      const suggested = "新助手 " + number;
+      const canConfigure = state.localClient && state.actorRole === "owner" && window.dailyDesktopKeys?.providerSettings;
       const originalPermissions = a ? allowedFieldActions(a) : [];
       const profileSpace = S().id, profileActor = messageReader(), profileRole = state.actorRole;
       let selectedDefault = a?.modelSelection || null, defaultChanged = false, resetLegacyModel = false;
@@ -3419,7 +3425,19 @@ async function act(name, id) {
           if (control === target) control.dataset.settingField = "assistant.defaultModel";
           else delete control.dataset.settingField;
         }
-        const { invalid } = modelDisplay(modelCatalog(), selectedDefault);
+        const { invalid, row } = modelDisplay(modelCatalog(), selectedDefault);
+        const local = !selectedDefault && defaultBot.engine === "local";
+        const engine = selectedDefault?.engine || defaultBot.engine;
+        const reachable = selectedDefault ? Boolean(row?.available && !invalid) : local || Boolean(state.engines?.[engine]);
+        const summary = $("#assistantExecution");
+        summary.innerHTML = identityMark(engineIdentity(engine).mark, "manage") + "<b>" + esc(engineNames[engine] || engine) + "</b>";
+        $("#assistantReadiness").textContent = local ? "只归档材料，不调用模型。" :
+          invalid ? "请先检查模型来源。" :
+          selectedDefault ? "将使用下面选定的模型来源。" :
+          reachable ? "已检测到本机引擎，登录状态以实际调用为准。" :
+          state.localClient ? "本机未检测到引擎。可先保存助手，或选择已连接的模型。" : "可先保存，执行能力由工作台所在设备提供。";
+        const trial = $("#assistantTrial");
+        if (trial) trial.disabled = !reachable;
         $("#assistantDefaultStatus").textContent = invalid
           ? invalid.replace(/，请在新消息中重新选择模型。?$/, "").replace(/[。！]$/, "") +
             "。请选择可用来源，或点击「仅恢复模型默认值」。"
@@ -3435,7 +3453,7 @@ async function act(name, id) {
           label: "助手默认模型 · 保存配置后生效", title: "选择助手默认模型",
           resetLabel: "恢复引擎默认", bots: [defaultBot],
           get: () => selectedDefault,
-          ...(a && { openSettings: () => configureSources($("#assistantDefaultModel .model-picker-model")) }),
+          ...(canConfigure && { openSettings: () => configureSources($("#assistantDefaultModel .model-picker-model")) }),
           set: (_, value) => {
             selectedDefault = value;
             defaultChanged = true;
@@ -3450,33 +3468,43 @@ async function act(name, id) {
       };
       (a ? settingsModal : modal)(
         a ? "编辑助手 · " + a.name : "新建助手",
-        portraitEditor(look) + field("名字", "name", a?.name) +
-          field("职责", "role", a?.role, true) +
-          '<fieldset data-setting-group><legend>默认模型</legend><small>保存后用于此空间内此助手的新消息。对话临时选择和已排队消息保留原来源。</small>' +
+        '<div class="assistant-content"><section class="assistant-identity">' +
+          '<div class="assistant-purpose"><label>名字<input name="name" maxlength="48" ' +
+          (a ? 'required value="' + esc(a.name) + '"' : 'placeholder="' + suggested + '" aria-describedby="assistantNameHint"') + '></label>' +
+          (a ? "" : '<small id="assistantNameHint">留空时使用「' + suggested + '」，之后可改。</small>') +
+          '<label>职责<textarea name="role" required maxlength="3000" rows="2" placeholder="例如，核对材料并整理每周进展">' +
+          esc(a?.role) + '</textarea></label></div>' + portraitEditor(look) + '</section>' +
+          '<div class="assistant-columns"><fieldset data-setting-group><legend>默认模型</legend>' +
+          '<div id="assistantExecution" class="model-provider-identity"></div><small id="assistantReadiness"></small>' +
           assistantEngineField(a) +
           '<span id="assistantDefaultModel"></span>' +
           '<div id="assistantModelFields">' +
           legacyFields(a?.engine || "codex", a) +
           '</div><p id="assistantDefaultStatus" role="status"></p>' +
-          (a && state.localClient && profileRole === "owner" && window.dailyDesktopKeys?.providerSettings
+          '<div class="assistant-actions">' + (canConfigure
             ? '<button type="button" class="textbtn" id="assistantSourceSettings">管理模型供应商</button>' : "") +
-          '</fieldset>' +
-          '<fieldset><legend>现场操作权限</legend>' + Object.entries(fieldPermissions).map(([key, label]) =>
+          '<button type="button" class="textbtn" id="agentDefaults">仅恢复模型默认值</button></div>' +
+          '<small>仅用于此空间内此助手的新消息。临时选择和已排队消息保留原来源。</small></fieldset>' +
+          '<section class="assistant-scope"><h2>权限与记忆</h2>' +
+          '<small>仅在「' + esc(S().name) + '」生效。模型设置不会更改授权。</small>' +
+          '<details class="assistant-field"' + (a ? " open" : "") + '><summary>现场操作权限 <span id="assistantGrantCount"></span></summary>' +
+          '<fieldset><legend>授权范围</legend>' + Object.entries(fieldPermissions).map(([key, label]) =>
             '<label class="mk-permission"><input type="checkbox" name="fieldAction" value="' + key + '"' +
             (originalPermissions.includes(key) ? " checked" : "") + '>' + label + '</label>').join("") +
           '<small>新任务按此授权。收回权限后，已排队和运行中的任务也会在写入前重新检查。</small>' +
           '<button type="button" class="btn" id="resetFieldActions">关闭全部现场权限</button>' +
           '<div id="fieldGrant" hidden><p data-added-permissions></p><label class="mk-permission"><input type="checkbox" name="confirmGrant">' +
-          '确认授予所列新增权限</label></div></fieldset>' +
+          '确认授予所列新增权限</label></div></fieldset></details>' +
           '<details class="assistant-context"' + (a ? " open" : "") + '><summary>长期记忆与经验 · 对空间成员可见</summary><label>空间背景（长期记忆）<textarea name="memory" maxlength="8000" rows="3">' +
           esc(a?.memory) +
           "</textarea></label>" +
           '<label>工作经验（已确认的纠正）<textarea name="lessons" maxlength="8000" rows="3">' +
           esc(a?.lessons) + '</textarea></label><small>背景和经验对空间成员可见，供新任务使用。</small></details>' +
           rulesSelection(a) +
-          '<button type="button" class="btn" id="agentDefaults">仅恢复模型默认值</button>' +
-          '<p data-dirty role="status"></p><p data-form-error role="alert"></p>',
-        async (f) => {
+          '</section></div></div><p data-dirty role="status"></p><p data-form-error role="alert"></p>',
+        async (f, submitter) => {
+          const tryChat = !a && submitter?.id === "assistantTrial";
+          if (!a && !f.get("name").trim()) f.set("name", suggested);
           if (S().id !== profileSpace || messageReader() !== profileActor || state.actorRole !== profileRole)
             throw Error("空间或身份已变化，请重新打开助手配置");
           const fieldActions = f.getAll("fieldAction"), added = addedFieldActions(originalPermissions, fieldActions);
@@ -3492,21 +3520,39 @@ async function act(name, id) {
             ...(added.length && { confirmFieldActions: added }),
             skillIds: f.getAll("selectedSkill"),
           });
-          if (tab === "members") await marketPages.act("market.assistant", saved);
+          if (S().id !== profileSpace || messageReader() !== profileActor || state.actorRole !== profileRole) return;
+          const dm = tryChat && S().channels.find(channel => channel.assistantId === saved);
+          if (dm) {
+            const example = values.engine === "local" && !selectedDefault
+              ? "请归档这条记录，周五下午核对本周的观察结果。"
+              : "请用一句话介绍你的职责，并告诉我需要准备什么材料。";
+            if (!drafts.get(dm.id)) drafts.set(dm.id, example);
+            goRoom(dm.id);
+            requestAnimationFrame(() => { if (roomId === dm.id) $("#draft")?.focus(); });
+          } else if (tab === "members") await marketPages.act("market.assistant", saved);
         },
       );
+      if (!a) {
+        const primary = $("#modalForm footer .primary");
+        primary.insertAdjacentHTML("afterend", '<button class="btn" type="submit" id="assistantTrial" aria-describedby="assistantTrialHint">保存并试聊</button>');
+        $("#modalForm footer").insertAdjacentHTML("beforebegin", '<small id="assistantTrialHint">试聊只填写私信草稿，由你发送。</small>');
+      }
       bindDefaultModel();
       const sourceSettings = $("#assistantSourceSettings");
       if (sourceSettings) sourceSettings.onclick = () => configureSources(sourceSettings);
       const profileForm = $("#modalForm");
       function reflectGrant() {
-        const added = addedFieldActions(originalPermissions, new FormData(profileForm).getAll("fieldAction"));
+        const current = new FormData(profileForm).getAll("fieldAction");
+        $("#assistantGrantCount").textContent = current.length ? "已选 " + current.length + " 项" : "未授权";
+        const added = addedFieldActions(originalPermissions, current);
         const grant = profileForm.querySelector("#fieldGrant");
         grant.hidden = !added.length;
         grant.querySelector("input").checked = false;
         grant.querySelector("[data-added-permissions]").textContent = added.length ?
           `新增${added.map(key => fieldPermissions[key]).join("、")}。保存后仅本空间此助手的新任务可用，图谱提案仍需人工确认。` : "";
       }
+      reflectGrant();
+      if (!a) profileForm.elements.role.focus({ preventScroll: true });
       profileForm.addEventListener("change", event => { if (event.target.name === "fieldAction") reflectGrant(); });
       $("#resetFieldActions").onclick = () => {
         for (const input of profileForm.querySelectorAll('[name="fieldAction"]')) input.checked = false;
