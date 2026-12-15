@@ -179,7 +179,7 @@ try {
   assert.equal(calls.slice(before).filter(call => call.path.endsWith("/chat/completions")).length, 1);
   const second = space.assistants.find(row => row.engine === "claude");
   const group = await command("message.post", {
-    channel: channel.id, text: "@" + legacy.name + " 请核对材料。 @" + second.name + " 请起草短句。",
+    channel: channel.id, text: "@" + legacy.name + " 请写一份材料核对报告。 @" + second.name + " 请起草短句。",
     modelSelections: { [legacy.id]: model, [second.id]: { ...model, modelId: "fixture-other" } },
   });
   assert.equal(group.status, 200, group.error);
@@ -195,7 +195,7 @@ try {
   await h.command("assistant.save", { ...second, modelSelection: { ...model, modelId: "fixture-other" } });
   const live = async () => (await (await fetch(h.base + "/api/live-answers?space=" + space.id)).json());
   condition = "sse-preview";
-  const streaming = await command("message.post", { channel: direct.id, text: "生成真实流式回执" });
+  const streaming = await command("message.post", { channel: direct.id, text: "请生成真实流式回执文档" });
   assert.equal(streaming.status, 200, streaming.error);
   const activeStream = await until(() => record(streaming.id), task => task?.status === "running");
   const partial = await until(live, rows => rows.some(row => row.id === activeStream.id));
@@ -303,7 +303,7 @@ try {
   await settings();
   await btn("管理").click();
   await seen("凭据已保存");
-  const afterRestart = await command("message.post", { ...post, text: "重启后核对密钥" });
+  const afterRestart = await command("message.post", { ...post, text: "请写一份重启后的核对报告" });
   await until(() => record(afterRestart.id), task => task?.status === "review");
   await btn("返回供应商列表").click();
   await btn("新增供应商").click();
