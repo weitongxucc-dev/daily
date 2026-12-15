@@ -1,3 +1,5 @@
+import { userError } from "./user-error.js";
+import { documentIdentity } from "./document-identity.js";
 import { locationLabel, openOriginal } from "./original-evidence.js";
 
 const states = {
@@ -116,8 +118,7 @@ export function planningUI({
     const rows = docs.map((d) => {
       const key = "grant-" + esc(d.id);
       return '<label for="' + key + '"><input id="' + key + '" type="checkbox" name="doc" value="' +
-        esc(d.id) + '"' + (selected.has(d.id) ? " checked" : "") + "> " + esc(d.title) +
-        " · v" + esc(String(versions.get(d.id))) + (selected.has(d.id) ? " · 诊断引用" : "") + "</label>";
+        esc(d.id) + '"' + (selected.has(d.id) ? " checked" : "") + "> " + esc(documentIdentity(space(),d)) + (selected.has(d.id) ? " · 诊断引用" : "") + "</label>";
     }).join("");
     return {
       html: '<fieldset class="checks"><legend>本次授权的证据</legend>' + (rows || "没有可选资料") +
@@ -163,7 +164,7 @@ export function planningUI({
           result.minutes + " 分钟 / 时限 " + result.limit + " 分钟") + "</p><p>" +
         esc((doc?.title || "工作簿") + " v" + source.revision + " · " + source.sheet + "!" + source.cells.join("、")) +
         "</p><small>写入编号 " + esc(write.id) + "</small>" +
-        (write.error ? '<p role="status">' + esc(write.error.code + " · " + write.error.message) + "</p>" : "") +
+        (write.error ? '<p role="status">' + esc(userError(write.error)) + (/^REVIEW_[A-Z_]+$/.test(write.error.code) ? '<small> · 诊断编号 ' + esc(write.error.code) + '</small>' : '') + '</p>' : "") +
         (write.evidence ? '<div>' + btn("查看证据", "doc", write.evidence) +
           btn("查看原话题回执", "plan.writeReceipt", key) + "</div>" : "") +
         (controls ? '<div class="actionrow">' + controls + "</div>" : "") +

@@ -1,3 +1,4 @@
+import { userError } from "./user-error.js";
 export function pollsUI({
   state,
   room,
@@ -22,7 +23,7 @@ export function pollsUI({
         }
     if (Number.isFinite(due))
       timer = setTimeout(
-        () => load().catch((e) => toast(e.message)),
+        () => load().catch((e) => toast(userError(e))),
         Math.min(2147483600, Math.max(100, due - Date.now() + 100)),
       );
   }

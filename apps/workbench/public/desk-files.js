@@ -1,3 +1,5 @@
+import { userError } from "./user-error.js";
+import { documentIdentity } from "./document-identity.js";
 import { wordDocument, excelWorkbook } from "./office-export.js";
 import { documentPresentation, fileName } from "./document-target.js";
 import { primaryDocumentFile } from "./document-reader.js";
@@ -147,7 +149,7 @@ export function createFilesPages({
       S().id,
       work().id,
       current().dir,
-    ).catch((err) => toast(err.message));
+    ).catch((err) => toast(userError(err)));
   });
   const local = () => state().localClient;
   const wk = () => S().fileWorkspaces || baseline;
@@ -440,7 +442,7 @@ export function createFilesPages({
                     '</span><span class="df-summary"><strong>' +
                     E(displayName) +
                     "</strong><small>" +
-                    E([format.type, "v" + rev, status, source?.title || (d.blob ? "上传原件" : "资料库"), mode]
+                    E([format.type, "v" + rev, status, source?.title || (d.fileWorkspace ? documentIdentity(S(),d) : d.blob ? "上传原件" : "资料库"), mode]
                       .filter(Boolean).join(" · ")) +
                     "</small>" +
                     (showPath ? "<small>" + E(path) + "</small>" : "") +
@@ -785,7 +787,7 @@ export function createFilesPages({
       v.repoError = "";
     } catch (e) {
       if (seq !== repoSerial) return;
-      v.repoError = e.message;
+      v.repoError = userError(e);
       v.repoRows = null;
     }
     const box = document.getElementById("dfTreeItems");
@@ -1472,7 +1474,7 @@ export function createFilesPages({
             await importTexts(files, sid, w.id, base);
             document.querySelector("#dialog")?.close();
           } catch (e) {
-            toast(e.message);
+            toast(userError(e));
           }
         };
         input.click();

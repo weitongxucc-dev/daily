@@ -1,3 +1,4 @@
+import { userError } from "./user-error.js";
 const bridge = window.dailyIsland;
 const capsule = document.getElementById("capsule");
 const headline = document.getElementById("headline");
@@ -9,7 +10,7 @@ const destination = document.getElementById("destination");
 const dropZone = document.getElementById("drop-zone");
 const feedback = document.getElementById("feedback");
 const statusNames = {
-  approval: "待审批 · 企业图谱", question: "等你回复", collect: "待补采集卡",
+  write: "待审批 · 本机写入", approval: "待审批 · 企业图谱", question: "等你回复", collect: "待补采集卡",
   handoff: "待本人操作", receipt: "待核对回执",
   running: "推进中", done: "刚完成", failed: "执行异常",
 };
@@ -74,7 +75,7 @@ async function reply(item, response, controls) {
     renderPanel();
     await refresh();
   } catch (error) {
-    tell(error.message, true);
+    tell(userError(error), true);
   } finally {
     for (const control of controls.elements || controls.querySelectorAll("button"))
       control.disabled = false;
@@ -111,7 +112,7 @@ function makeItem(item) {
     });
     row.append(form);
   }
-  const label = item.targetRoute.action ? "回原话题" :
+  const label = item.kind === "write" ? "核对写入" : item.targetRoute.action ? "回原话题" :
     item.kind === "question" && !item.canQuickReply ? "去窗口回答" : "进窗口查看";
   row.append(button(label, () => bridge?.open(item.targetRoute), "link"));
   return row;
@@ -200,7 +201,7 @@ bridge?.onInputBlurred(() => {
 });
 document.getElementById("hide").addEventListener("click", async () => {
   try { await bridge?.visible(false); }
-  catch (error) { tell(error.message, true); }
+  catch (error) { tell(userError(error), true); }
 });
 document.addEventListener("pointerdown", (event) => {
   pointerPressed = true;
@@ -241,7 +242,7 @@ material.addEventListener("submit", async (event) => {
     tell("已保存备忘");
     await refresh();
   } catch (error) {
-    tell(error.message, true);
+    tell(userError(error), true);
   } finally {
     submit.disabled = false;
   }

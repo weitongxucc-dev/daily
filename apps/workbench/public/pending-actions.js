@@ -1,5 +1,5 @@
-const labels = { question: "待答复", handoff: "待本人操作", approval: "待审批", receipt: "待核对引导回执" };
-const priority = { approval: 0, question: 1, handoff: 1, receipt: 2 };
+const labels = { write: "待审批 · 本机写入", question: "待答复", handoff: "待本人操作", approval: "待审批", receipt: "待核对引导回执" };
+const priority = { write: 0, approval: 0, question: 1, handoff: 1, receipt: 2 };
 
 // Consume the same permission-scoped space used by the message and session views.
 export function pendingActions(space, { id = "owner", role = "owner" } = {}) {
@@ -43,6 +43,21 @@ export function pendingActions(space, { id = "owner", role = "owner" } = {}) {
       if (followup.steerUncertain)
         add("receipt", followup.id, task, source, task.title, "接收情况未知，请先核对处理过程。", followup.at,
           followup.receiptEpoch ?? (task.steerReceipt?.id === followup.id ? task.steerReceipt.epoch : task.epoch));
+  }
+  // mayDecideReview comes from the server's scoped item, never infer it from assignment.
+  for (const issue of space.items || []) {
+    if (!issue.mayDecideReview || ["done", "canceled"].includes(issue.status)) continue;
+    for (const write of issue.reviewWrites || []) {
+      if (write.status !== "awaiting_approval" || write.origin !== issue.message || write.channel !== issue.channel) continue;
+      const task = tasks.get(write.run);
+      const source = origin({ channel: write.channel, origin: write.origin });
+      if (!source || !task || task.revokedInputs?.length) continue;
+      const key = JSON.stringify([space.id, "write", issue.id, write.id]);
+      actions.set(key, { key, kind: "write", label: labels.write, item: write.id, issue: issue.id,
+        space: space.id, spaceName: space.name, task: task.id, channel: write.channel, room: source.room.name,
+        origin: write.origin, topic: source.root, title: "T-" + issue.seq + " · " + write.ticket,
+        detail: "核对工作簿与写入范围，再批准或取消。", at: write.history?.at(-1)?.at });
+    }
   }
   for (const proposal of space.pendingProposals || []) {
     const task = tasks.get(proposal.sourceRunId);

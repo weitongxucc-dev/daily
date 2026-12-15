@@ -1,3 +1,4 @@
+import { userError } from "./user-error.js";
 function element(tag, cls, text) {
   const el = document.createElement(tag);
   if (cls) el.className = cls;
@@ -123,7 +124,7 @@ export function mountDocumentAnnotations({ panel, target, liveDoc, task, bots, c
       const id = await cmd(op, { target: reference, ...params });
       success?.(id);
     } catch (e) {
-      error = e.message;
+      error = userError(e);
     } finally {
       busy = false;
       panel.removeAttribute("aria-busy");

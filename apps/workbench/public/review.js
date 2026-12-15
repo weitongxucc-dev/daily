@@ -1,3 +1,4 @@
+import { userError } from "./user-error.js";
 function el(tag, text, cls) {
   const node = document.createElement(tag);
   if (text !== undefined) node.textContent = text;
@@ -352,7 +353,7 @@ export function createReview({ modal, toast, openDoc, getSpace }) {
         detail.replaceChildren(el("h2", file.path));
         diffRows(detail, result.sections);
       } catch (e) {
-        if (version === detailSeq) detail.replaceChildren(el("p", e.message));
+        if (version === detailSeq) detail.replaceChildren(el("p", userError(e)));
       }
     }
     async function update() {
@@ -386,7 +387,7 @@ export function createReview({ modal, toast, openDoc, getSpace }) {
         );
       } catch (e) {
         if (request === seq) {
-          list.replaceChildren(el("p", e.message));
+          list.replaceChildren(el("p", userError(e)));
           detail.replaceChildren();
         }
       }
@@ -601,7 +602,7 @@ export function createReview({ modal, toast, openDoc, getSpace }) {
                       preview.body;
                   }
                 } catch (e) {
-                  toast(e.message);
+                  toast(userError(e));
                 }
               },
               "reviewFile",
@@ -611,7 +612,7 @@ export function createReview({ modal, toast, openDoc, getSpace }) {
           }
         } catch (e) {
           if (request === seq && q === count)
-            results.replaceChildren(el("p", e.message));
+            results.replaceChildren(el("p", userError(e)));
         } finally {
           if (request === seq && q === count)
             results.removeAttribute("aria-busy");

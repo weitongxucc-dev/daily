@@ -1,3 +1,4 @@
+import { userError } from "./user-error.js";
 import { deliveryPage } from "./delivery-pages.js";
 import { openOriginal, locationLabel } from "./original-evidence.js";
 
@@ -334,7 +335,7 @@ export function loopPages({
         render();
         toast("诊断方案已保存");
       } catch (err) {
-        form.querySelector("[data-form-error]").textContent = err.message;
+        form.querySelector("[data-form-error]").textContent = userError(err);
         form.querySelector('button[type="submit"]').disabled = false;
       }
     };

@@ -1,3 +1,4 @@
+import { userError } from "./user-error.js";
 import { markdownPreview, diffRows } from "./review.js";
 
 export function createLibrary({
@@ -197,7 +198,7 @@ export function createLibrary({
     );
     const box = document.getElementById("libraryHistory");
     const fail = (err) => {
-      if (box.isConnected) toast(err.message);
+      if (box.isConnected) toast(userError(err));
     };
     read(sid, d.id)
       .then((rows) => {

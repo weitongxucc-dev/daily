@@ -1,3 +1,5 @@
+import { userError, uncertain } from "./user-error.js";
+import { documentIdentity, revisionOf } from "./document-identity.js";
 import { writingReview } from "./writing-review.js";
 import { deliveryFiles, deliveryVersions, incomingDelivery } from "./chat-deliveries.js";
 import { editDraft, readerEditTarget } from "./draft-editor.js";
@@ -170,6 +172,21 @@ const drafts = {
 };
 let assistantEntry;
 const attachmentDrafts = new Map();
+const attachmentVersions = new Map();
+function rememberDocs(key, ids, confirmed = false) {
+  const prior = attachmentVersions.get(key) || {};
+  const versions = Object.fromEntries(ids.map(id => [id, (!confirmed && prior[id]) || (doc(id) ? revisionOf(doc(id)) : -1)]));
+  attachmentDrafts.set(key, ids);
+  attachmentVersions.set(key, versions);
+}
+function invalidReference(id, key = attachmentKey()) {
+  const d = doc(id);
+  return !d || d.deletedAt || (d.privateOwner && d.privateOwner !== room().privateOwner) ||
+    attachmentVersions.get(key)?.[id] !== revisionOf(d);
+}
+function assertReferences(key, ids) {
+  if (ids.some(id => invalidReference(id,key))) throw Error("引用已更新或失去访问权，请移除引用或重新选择。");
+}
 const attachmentKey = () => sid + ":" + room().id + ":" + messageReader() + ":" + state.actorRole;
 const selectedDocs = (key = attachmentKey()) => attachmentDrafts.get(key) || [];
 let skillShelf = false;
@@ -383,7 +400,7 @@ async function load({ allowDelivery = true } = {}) {
     render.rememberScroll = undefined;
     messageViews.clear();
     workspaceViews.clearMemory();
-    attachmentDrafts.clear();
+    attachmentDrafts.clear(); attachmentVersions.clear();
     chatModels.clear(!state.localClient ? [messageReader(), sid] : undefined);
     spaceSwitcher.close();
     if (!spaceLost && state.actorId === next.actorId && $("#dialog").open) {
@@ -400,6 +417,18 @@ async function load({ allowDelivery = true } = {}) {
   const readerWasBusy = previousRoom && readerAutoOpenBlocked();
   appliedStateRequest = request;
   state = next;
+  if (previousSpace && $("#dialog").open && $("#dialog [name=docs],#dialog [name=grant],#dialog [name=doc]")) {
+    const current = S();
+    if (previousSpace.docs.some(d => {
+      const now = current.docs.find(x => x.id === d.id);
+      return (!now || now.deletedAt || revisionOf(now) !== revisionOf(d)) && !d.deletedAt &&
+        [...$("#dialog").querySelectorAll("input,option")].some(el => el.value === d.id);
+    })) {
+      $("#dialog").close();
+      $("#dialogContent").replaceChildren();
+      toast("引用版本或权限已变化，请重新选择。");
+    }
+  }
   $("#shell").hidden = false;
   $("#spaceReconnect").hidden = true;
   polls.schedule();
@@ -437,16 +466,15 @@ async function cmd(op, p = {}) {
       headers: { "content-type": "application/json" },
       body,
     });
-  let res;
+  let res, result;
   try {
     res = await send();
-  } catch {
-    res = await send();
-  }
-  const result = await res.json();
+    result = await res.json();
+    if (!result || typeof result !== "object") throw Error();
+  } catch { throw Error(uncertain); }
   if (!res.ok) {
     if (result.license) licenseUI.update(result.license);
-    throw new Error(result.error);
+    throw new Error(userError(result.error));
   }
   if (modelUse && !modelUse.groupPost) modelUse.accept(modelUse.ids);
   await load();
@@ -459,6 +487,19 @@ async function cmd(op, p = {}) {
 }
 function modal(title, body, submit, label = "保存") {
   const d = $("#dialog");
+  if (!d.open && !d.contains(document.activeElement)) {
+    const trigger = document.activeElement;
+    const action = trigger?.dataset.act, id = trigger?.dataset.id;
+    d.onclose = () => {
+      if (d.open) return;
+      requestAnimationFrame(() => {
+        if (d.open || document.activeElement !== document.body) return;
+        const next = action && [...document.querySelectorAll("[data-act]")].find(el =>
+          el.dataset.act === action && el.dataset.id === id && el.getClientRects().length);
+        (trigger?.isConnected && trigger !== document.body ? trigger : next || $("#draft") || $("#rail button"))?.focus();
+      });
+    };
+  }
   if (d.open) d.close();
   $("#dialogContent").innerHTML =
     '<form id="modalForm" aria-labelledby="dialogTitle"><header><h1 id="dialogTitle">' +
@@ -467,6 +508,7 @@ function modal(title, body, submit, label = "保存") {
     ib("close", "关闭", "dismiss") +
     "</header>" +
     body +
+    (submit && !body.includes("data-form-error") ? '<p role="alert" data-form-error></p>' : "") +
     (submit
       ? '<footer><button type="button" data-act="dismiss" class="btn">取消</button><button class="btn primary">' +
         esc(label) +
@@ -487,8 +529,14 @@ function modal(title, body, submit, label = "保存") {
       if (d.open && document.getElementById("modalForm") === form) d.close();
       render();
     } catch (err) {
-      if (error) error.textContent = err.message;
-      else toast(err.message);
+      if (!form.isConnected) return;
+      if (error) {
+        error.setAttribute("role", "alert");
+        error.textContent = userError(err);
+        error.tabIndex = -1;
+        error.focus();
+        error.scrollIntoView({block:"nearest"});
+      } else toast(userError(err));
     } finally {
       btn.disabled = false;
     }
@@ -698,7 +746,7 @@ const chatModels = createChatModelPicker({
   engines: () => state.engines || {},
   canManage: () => state.localClient && state.actorRole === "owner",
   openSettings: async () => {
-    try { await openModelSettings(); } catch (error) { toast(error.message); }
+    try { await openModelSettings(); } catch (error) { toast(userError(error)); }
   },
 });
 function webMessageOptions(form, sources, channel, root) {
@@ -1051,7 +1099,7 @@ function chatView() {
       : "") +
     (inputDocs.length
       ? '<div class="contextchip">引用 ' +
-        inputDocs.map((i) => esc(doc(i)?.title)).join("、") +
+        inputDocs.map(i => !invalidReference(i) ? esc(documentIdentity(S(),doc(i))) : "引用已失效，请重新选择").join("、") +
         ib("close", "移除引用", "unattach") +
         "</div>"
       : "") +
@@ -1162,7 +1210,7 @@ function mailboxPage() {
     (actionList ? (pending.map(row => '<article class="record mailrecord pending-action"><div><small>' +
         esc([row.spaceName, row.room, row.assistant, row.label].filter(Boolean).join(" · ")) +
         '</small><p>' + esc(row.title) + '</p><small>' + esc(row.detail) + '</small></div>' +
-        button(row.origin ? "回原话题" : "查看待处理项", "pending.open", row.key, "btn") + '</article>').join("") ||
+        button(row.kind === "write" ? "核对写入" : row.origin ? "回原话题" : "查看待处理项", "pending.open", row.key, "btn") + '</article>').join("") ||
         empty("chat", "没有需要你处理的事项", "待答复、审批和待核对的回执会留在这里，处理后自动移除。")) :
       items.length
       ? items
@@ -1255,7 +1303,7 @@ function queueVisibleRead() {
     try {
       await cmd("mailbox.read", { channel: r.id, id, epoch: p.epoch || 0 });
     } catch (e) {
-      toast(e.message);
+      toast(userError(e));
     } finally {
       readBusy = false;
     }
@@ -2110,7 +2158,7 @@ function editInReader(title, html, submit, label) {
     send.disabled = true;
     error.textContent = "";
     try { await submit(new FormData(form)); }
-    catch (err) { error.textContent = err.message; }
+    catch (err) { error.textContent = userError(err); }
     finally { send.disabled = form.querySelector(".draft-conflict")?.hidden === false; }
   };
   return form;
@@ -2128,7 +2176,7 @@ function openLegacyReaderReview(target) {
       event.preventDefault();
       event.stopPropagation();
       try { await filePages.act(action.dataset.act, action.dataset.id, present); }
-      catch (error) { returnOrReview.querySelector("[data-form-error]").textContent = error.message; }
+      catch (error) { returnOrReview.querySelector("[data-form-error]").textContent = userError(error); }
     });
     return returnOrReview;
   };
@@ -2372,7 +2420,7 @@ function handoffMessage(r, id) {
       " 稿。稿件可能包含引文，不另发原件，不变更主责。</p>" :
       attachments.length ? '<div class="checks"><b>只分享这条消息和勾选的附件</b>' +
         attachments.map(d => '<label><input type="checkbox" name="docs" value="' + esc(d.id) + '">' +
-          esc(d.title) + " · v" + revisions[d.id] + "</label>").join("") + "</div>" :
+          esc(documentIdentity(S(),d)) + "</label>").join("") + "</div>" :
         "<p>仅转交这条消息正文。</p>") +
     "<p>结果回到「" + esc(r.name) + "」原话题，频道成员可见。不会创建事项。</p>" +
     '<p data-form-error role="alert"></p>',
@@ -2417,7 +2465,7 @@ function assign(origin) {
       ? '<label>引用资料（可多选）<select name="docs" multiple size="3">' +
         S()
           .docs.filter(
-            (d) => !d.privateOwner || d.privateOwner === r.privateOwner,
+            (d) => !d.deletedAt && (!d.privateOwner || d.privateOwner === r.privateOwner),
           )
           .map(
             (d) =>
@@ -2426,7 +2474,7 @@ function assign(origin) {
               '" ' +
               ((m?.docs || inputDocs).includes(d.id) ? "selected" : "") +
               ">" +
-              esc(d.title) +
+              esc(documentIdentity(S(),d)) +
               "</option>",
           )
           .join("") +
@@ -2487,7 +2535,7 @@ function groupSendHint(room, text) {
     if (recipients.length > 1) return "已点名多位助手 · 请点「安排分工」";
     return recipients[0] ? "Enter 发到群里，并请「" + recipients[0].name + "」答复" : plain;
   } catch (error) {
-    return error.message;
+    return userError(error);
   }
 }
 function suggestMentions(box) {
@@ -2581,6 +2629,14 @@ async function pendingAction(name, key, fromIsland = false) {
   if (!row) throw Error("这条待处理项已处理或不再可访问。");
   const back = sid;
   if (target.id !== sid) enterSpace(target.id);
+  if (row.kind === "write") {
+    goRoom(row.channel);
+    if (!fromIsland) messageView().returnPending = back;
+    await planning.act("plan.detail", row.issue);
+    const card = document.querySelector('#dialog [data-review-write="' + CSS.escape(row.item) + '"]');
+    if (card) { card.tabIndex = -1; card.focus(); card.scrollIntoView({ block: "center" }); }
+    return;
+  }
   if (name === "pending.open" && row.origin) {
     goRoom(row.channel);
     const view = messageView();
@@ -2669,7 +2725,7 @@ async function act(name, id) {
     const d = target && doc(target.docId);
     if (!d || target.fileIndex !== -1 || state.actorRole === "viewer" || !room()?.assistantId ||
         d.privateOwner !== room().privateOwner || !$("#draft") || messageView().thread) return;
-    attachmentDrafts.set(attachmentKey(), [...new Set([...selectedDocs(),d.id])]);
+    rememberDocs(attachmentKey(), [...new Set([...selectedDocs(),d.id])]);
     render();
     $("#draft")?.focus();
     return;
@@ -2749,6 +2805,7 @@ async function act(name, id) {
         $("#draft").focus();
         return toast("先写一句想让大家一起做的事");
       }
+      assertReferences(key, docs);
       return teamActions.preview(r, { body: raw.trim(), docs }, () => {
         if (currentDrafts.get(r.id) === raw) currentDrafts.delete(r.id);
         attachmentDrafts.set(key, selectedDocs(key).filter(id => !docs.includes(id)));
@@ -3044,7 +3101,7 @@ async function act(name, id) {
             )
             .join("");
       }
-      input.oninput = () => update().catch((e) => toast(e.message));
+      input.oninput = () => update().catch((e) => toast(userError(e)));
       await update();
       return;
     }
@@ -3358,23 +3415,28 @@ async function act(name, id) {
             ? '<div class="checks">' +
               s.docs
                 .filter(
-                  (d) => !d.privateOwner || d.privateOwner === r.privateOwner,
+                  (d) => !d.deletedAt && (!d.privateOwner || d.privateOwner === r.privateOwner),
                 )
                 .map(
                   (d) =>
-                    '<label><input name="docs" type="checkbox" value="' +
-                    d.id +
+                    '<label><input name="docs" type="checkbox" aria-label="' + esc(d.title) +
+                    '" aria-describedby="ref-' + esc(d.id) + '" value="' + esc(d.id) +
                     '" ' +
                     (inputDocs.includes(d.id) ? "checked" : "") +
                     ">" +
-                    esc(d.title) +
-                    "</label>",
+                    '<span id="ref-' + esc(d.id) + '">' + esc(documentIdentity(s,d)) +
+                    "</span></label>" + (d.body && !d.blob ? '<details class="reference-preview"><summary>预览文字</summary><p>' +
+                      esc(d.body.slice(0, 500)) + '</p></details>' : ""),
                 )
                 .join("") +
               "</div>"
             : ""),
         (f) => {
-          attachmentDrafts.set(key, f.getAll("docs"));
+          const ids = f.getAll("docs");
+          if (key !== attachmentKey() || ids.some(id => !doc(id) || doc(id).deletedAt ||
+            revisionOf(doc(id)) !== revisionOf(s.docs.find(d => d.id === id))))
+            throw Error("资料已变化，请关闭后重新选择。");
+          rememberDocs(key, ids, true);
         },
         "确定",
       );
@@ -4163,7 +4225,7 @@ function renderThreadDock() {
       render();
       $("#threadReply")?.focus();
     } catch (err) {
-      toast(err.message);
+      toast(userError(err));
       el.disabled = false;
     } finally {
       sending.delete(sendKey);
@@ -4298,7 +4360,7 @@ async function rulesAction(name, id) {
             .replace(/\.(md|markdown|txt)$/i, "")
             .slice(0, 80);
       } catch (err) {
-        toast(err.message);
+        toast(userError(err));
       }
     };
     return;
@@ -4399,7 +4461,7 @@ document.addEventListener("click", async (e) => {
     }
     await act(b.dataset.act, b.dataset.id || "");
   } catch (err) {
-    toast(err.message);
+    toast(userError(err));
   }
 });
 document.addEventListener("input", (e) => {
@@ -4442,19 +4504,19 @@ async function importMessageFiles(files, space, key) {
           },
         );
         const result = await res.json();
-        if (!res.ok) throw new Error(result.error);
+        if (!res.ok) throw new Error(userError(result.error));
         id = result.id;
       }
-      if (key) attachmentDrafts.set(key, [...selectedDocs(key), id]);
+      if (key) rememberDocs(key, [...selectedDocs(key), id]);
       count++;
     } catch (error) {
-      errors.push(f.name + " · " + error.message);
+      errors.push(f.name + " · " + userError(error));
     }
   }
   try {
     if (count) await load();
   } catch (error) {
-    errors.push(error.message);
+    errors.push(userError(error));
   }
   toast(
     [
@@ -4521,7 +4583,7 @@ document.addEventListener("submit", async event => {
     await cmd("task.answer", { id:form.dataset.task, question:key, text, inChat:true });
     currentDrafts.delete("answer:" + key);
   } catch (error) {
-    toast(error.message);
+    toast(userError(error));
     form.querySelector("button").disabled = false;
   } finally {
     answering.delete(key);
@@ -4562,7 +4624,9 @@ document.addEventListener("submit", async (e) => {
       }
       if (currentDrafts.get(study.draftKey(t.id)) === raw) currentDrafts.delete(study.draftKey(t.id));
     } else {
+      assertReferences(key, inputDocs);
       await cmd("message.post", {
+        expectedDocuments: attachmentVersions.get(key),
         channel: r.id,
         text: sources.length ? raw : text || (r.assistantId ? "整理所附资料" : "分享资料"),
         docs: inputDocs,
@@ -4581,7 +4645,7 @@ document.addEventListener("submit", async (e) => {
     const timeline = !t && attachmentKey() === key && $("#main .timeline");
     if (timeline) timeline.scrollTop = timeline.scrollHeight;
   } catch (err) {
-    toast(err.message);
+    toast(userError(err));
   } finally {
     sending.delete(sendKey);
   }
@@ -4596,12 +4660,12 @@ document.addEventListener("keydown", (e) => {
   if (task() && !$("#dialog").open && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey &&
       ["f", "t"].includes(e.key.toLowerCase())) {
     e.preventDefault();
-    act(e.key.toLowerCase() === "f" ? "study.find" : "study.save", "").catch((err) => toast(err.message));
+    act(e.key.toLowerCase() === "f" ? "study.find" : "study.save", "").catch((err) => toast(userError(err)));
     return;
   }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f" && tab === "chat" && !$("#dialog").open) {
     e.preventDefault();
-    act("mail.search", "").catch((err) => toast(err.message));
+    act("mail.search", "").catch((err) => toast(userError(err)));
     return;
   }
   if (["draft", "threadReply"].includes(e.target.id) && !e.isComposing) {
@@ -4820,7 +4884,7 @@ window.dailyDesktopKeys?.onCapture(async (bytes) => {
         if (!result.count) throw Error(result.errors.join("；") || "截图未能加入草稿，请重试");
         if (sid === spaceId && messageReader() === actor) goRoom(channel);
       } });
-  } catch (error) { toast(error.message); }
+  } catch (error) { toast(userError(error)); }
 });
 window.dailyIslandSettings?.onRoute(async (route) => {
   try {
@@ -4849,7 +4913,7 @@ window.dailyIslandSettings?.onRoute(async (route) => {
     const anchor = route.view === "loop" ? "fde-card-" + route.item : "graph-proposal-" + route.id;
     requestAnimationFrame(() => document.getElementById(anchor)?.scrollIntoView({ block: "center" }));
   } catch (error) {
-    toast(error.message);
+    toast(userError(error));
   }
 });
 const pages = {
@@ -4978,7 +5042,7 @@ stream.onerror = () => {
 };
 function workspaceReadFailed(error) {
   if (state) {
-    if (error) toast(error.message);
+    if (error) toast(userError(error));
     return;
   }
   $("#main").innerHTML = '<section class="loading"><p role="status">暂时无法读取工作空间。请确认本地宿主已启动，再重新连接。</p>' +

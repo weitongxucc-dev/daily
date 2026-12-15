@@ -1,6 +1,6 @@
 .mk-page,
 .mk-sidebar {
-  --mk-blue: #3159b9;
+  --mk-blue: var(--accent);
   --mk-faint: color-mix(in srgb, var(--mk-blue) 9%, var(--paper));
   --mk-line: var(--border);
   color: var(--ink);
@@ -289,8 +289,8 @@
   white-space: nowrap;
 }
 .mk-add {
-  background: var(--mk-blue, #3159b9);
-  color: white;
+  background: var(--accent);
+  color: var(--accent-ink);
   font-weight: 600;
 }
 .mk-button {
@@ -441,7 +441,7 @@
 }
 .mk-brand-qq-mail {
   background: #f4be26;
-  color: white;
+  color: #302308;
 }
 .mk-connector {
   align-items: center;

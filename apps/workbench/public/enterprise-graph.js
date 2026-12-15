@@ -1,3 +1,4 @@
+import { userError } from "./user-error.js";
 const nodeNames = {
   role: "岗位职责", process: "流程步骤", rule: "制度约束",
   system_form: "系统与表单", kpi: "业务指标", term: "专有名词",
@@ -199,7 +200,7 @@ export function graphPages({ S, state, esc, button: btn, ib, sideHead, select, m
       if (!response.ok) throw Error(result.error);
       if (view.traceRequest === generation) view.trace = result;
     } catch (error) {
-      if (view.traceRequest === generation) view.error = error.message;
+      if (view.traceRequest === generation) view.error = userError(error);
     } finally {
       if (view.traceRequest === generation) {
         view.loading = false;

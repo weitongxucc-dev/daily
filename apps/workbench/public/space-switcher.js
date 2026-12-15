@@ -1,3 +1,4 @@
+import { userError } from "./user-error.js";
 const roles = { owner: "所有者", admin: "管理员", member: "成员", viewer: "只读访客" };
 
 function element(tag, text, className) {
@@ -45,7 +46,7 @@ export function createSpaceSwitcher({ snapshot, current, connection, select, run
   }
   function go(op) {
     close(true);
-    Promise.resolve(run(op)).catch(error => toast(error.message));
+    Promise.resolve(run(op)).catch(error => toast(userError(error)));
   }
   function row(space) {
     const checked = space.id === current();
@@ -59,7 +60,7 @@ export function createSpaceSwitcher({ snapshot, current, connection, select, run
         close(true);
         anchor?.focus({ preventScroll: true });
       } catch (error) {
-        toast(error.message);
+        toast(userError(error));
       } finally {
         choosing = false;
       }

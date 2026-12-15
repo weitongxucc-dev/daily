@@ -1,3 +1,4 @@
+import { parseEntry } from "./user-error.js";
 export const networkAdmin = (state) => ["admin", "owner"].includes(state.actorRole);
 export const networkRooms = (space) => space.channels.filter((room) =>
   !room.privateOwner && !room.assistantId && !room.private && !room.participantIds);
@@ -103,7 +104,7 @@ export function spaceNetworkUI({ state, space, room, goRoom, modal, settingsModa
       select("允许派单的成员", "member", [["owner", "空间所有者"], ...(space().members || []).filter((m) => m.role !== "viewer").map((m) => [m.id, m.name])]) +
       scopes("允许指定成员向此项目派单", "允许汇总回到来源话题"),
       async (f) => {
-        await cmd(op, { peer: JSON.parse(f.get("peer")), channel: f.get("channel"),
+        await cmd(op, { peer: parseEntry(f.get("peer"), "空间连接信息格式不正确，请重新复制完整的邀请或连接信息。"), channel: f.get("channel"),
           member: f.get("member"), ...selectedScopes(f) });
         panel();
       }, "生成邀请");
@@ -116,7 +117,7 @@ export function spaceNetworkUI({ state, space, room, goRoom, modal, settingsModa
         select("工单工作簿", "sheet", docs.filter((d) => /\.xlsx$/i.test(d.title)).map((d) => [d.id,d.title])) +
         field("工作簿证据编号", "sheetRef") + scopes("允许受托助手只读核对", "允许管理员逐单批准回传") +
         "<p>两份原件须已附在本项目频道。回传仅含首次响应耗时、时限和证据编号。</p>",
-        async (f) => { await cmd(op, { invitation: JSON.parse(f.get("invitation")), channel: f.get("channel"), assistant: f.get("assistant"),
+        async (f) => { await cmd(op, { invitation: parseEntry(f.get("invitation"), "空间连接信息格式不正确，请重新复制完整的邀请或连接信息。"), channel: f.get("channel"), assistant: f.get("assistant"),
           interview: { doc: f.get("audio"), ref: f.get("audioRef") }, workbook: { doc: f.get("sheet"), ref: f.get("sheetRef") }, ...selectedScopes(f) }); panel(); }, "授权接收");
     }
     if (op === "mesh.dispatch") return modal("跨宿主派单", select("执行空间", "link", allowed().map((l) => [l.id,l.peer])) +

@@ -70,6 +70,13 @@ export function taskTraceSummary(task, { epoch = task.epoch, completed = false, 
 }
 
 export function teamTraceSummary(run, assistant) {
+  const remaining = run.budget - run.used;
+  const missing = run.steps.filter(s => !s.result && !["running", "waiting", "queued"].includes(s.status)).length;
+  const drafts = run.steps.filter(s => s.result).length;
+  if (["failed", "budget"].includes(run.status) && remaining <= 0)
+    return (drafts ? "已有 " + drafts + " 份稿件" : "尚未交稿") + " · " + run.used + " 次执行机会已用完";
+  if (run.status === "failed" && remaining < missing)
+    return "还剩 " + remaining + " 次，不足以完成余下 " + missing + " 步";
   const waiting = run.steps.filter(step => step.status === "waiting");
   const failed = run.steps.filter(step => step.status === "failed");
   const running = run.steps.filter(step => step.status === "running");

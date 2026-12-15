@@ -109,6 +109,7 @@ import { recordSourceReads } from "./source-records.mjs";
 import { advanceTeams, summarizeTeam, checkedResponseTimes } from "./team-runs.mjs";
 import { createLicense } from "./license.mjs";
 import { turnIslandState, validQuickAnswer } from "./turn-island-state.mjs";
+import { userError } from "./public/user-error.js";
 import { pendingActions } from "./public/pending-actions.js";
 
 const root = dirname(fileURLToPath(import.meta.url));
@@ -774,6 +775,8 @@ const assets = new Map([
   ["/island.html", ["island.html", "text/html"]],
   ...[
     "island.js",
+    "user-error.js",
+    "document-identity.js",
     "workspace-search.js",
     "settings-search.js",
     "session-study.js",
@@ -1803,11 +1806,11 @@ async function handle(req, res, paired = false) {
   } catch (e) {
     if (paired?.clientLink && !res.headersSent) {
       res.writeHead(e.httpStatus || 400, { "Content-Type": "text/plain; charset=utf-8" });
-      return res.end(e.message);
+      return res.end(userError(e));
     }
     if (!res.headersSent)
       json(res, e.httpStatus || 400, {
-        error: e.message,
+        error: userError(e),
         ...(e.httpStatus && e.code ? { code: e.code } : {}),
         ...(e.code === "doc_revision_conflict" && e.draftConflict ? { draftConflict: e.draftConflict } : {}),
         ...(e.httpStatus === 402 ? { license: license.status() } : {}),

@@ -1,3 +1,4 @@
+import { userError } from "./user-error.js";
 // Paths and the file picker live exclusively in the desktop main process.
 export async function setupTranscription({ modal, esc, button, select }, id) {
   const configure = window.dailyDesktopKeys?.transcription;
@@ -71,7 +72,7 @@ export function transcribeAudio({ modal, cmd, button, openDoc, space }, recordin
           document.querySelector("#modalForm details")?.setAttribute("open", "");
         }
       } catch (error) {
-        throw Error("未生成转录。可检查设置后重试，或手动补充时间戳转录。" + error.message);
+        throw Error("未生成转录。可检查设置后重试，或手动补充时间戳转录。" + userError(error));
       } finally {
         dialog.removeEventListener("close", cancel);
         if (settings) settings.disabled = false;

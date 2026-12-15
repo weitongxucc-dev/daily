@@ -3,6 +3,10 @@
 }
 :root {
   color-scheme: light dark;
+  --muted: var(--mute);
+  --danger: #a42f25;
+  --red: var(--danger);
+  --bad: var(--danger);
   --bg: #f5f5f4;
   --paper: #fff;
   --panel: #f8f8f7;
@@ -55,6 +59,7 @@
   --ink: #f1f1f3;
   --mute: #b6b7be;
   --soft: #34353c;
+  --danger: #ffaaa3;
   --accent: #a6bfff;
   --accent-ink: #1d1e20;
   --accent2: #2c3747;
@@ -73,7 +78,8 @@
     --ink: #f1f1f3;
     --mute: #b6b7be;
     --soft: #34353c;
-    --accent: #a6bfff;
+    --danger: #ffaaa3;
+  --accent: #a6bfff;
     --accent-ink: #1d1e20;
     --accent2: #2c3747;
     --line: #5e4a70;
@@ -104,7 +110,7 @@ button {
   background: transparent;
 }
 button:disabled {
-  cursor: wait;
+  cursor: not-allowed;
   opacity: 0.6;
 }
 button,
@@ -114,6 +120,9 @@ textarea,
 select {
   outline-offset: 3px;
 }
+[aria-busy="true"] { cursor: progress; }
+[data-form-error]:not(:empty) { color: var(--danger); overflow-wrap: anywhere; padding: 6px; }
+:is(input,textarea,select,summary,[tabindex]):focus-visible,
 button:focus-visible,
 a:focus-visible {
   outline: 2px solid var(--accent);
@@ -732,7 +741,7 @@ textarea {
   overflow-wrap: anywhere;
 }
 .events .error {
-  color: #a54331;
+  color: var(--danger);
 }
 .events .user {
   background: var(--accent2);

@@ -492,6 +492,9 @@ export function runCommand(state, op, p, requireExecution, models, routineRuntim
     check(!reply?.withdrawn && !reply?.deleted, "原消息已经撤回");
     check(!reply?.privateOwner || reply.privateOwner === audience, "原消息不可用");
     const docs = [...new Set(p.docs || [])].map((key) => find(s.docs, key));
+    if (op === "message.post" && p.expectedDocuments)
+      check(docs.every(d => !d.deletedAt && p.expectedDocuments[d.id] === (d.version || d.revision || 1)),
+        "资料版本或访问权限已变化，请重新选择引用。");
     const sourceRecords = freezeDocumentSources(docs);
     const references = sourceRecords.length ? { sourceRecords } : {};
     if (p.webSources !== undefined) {

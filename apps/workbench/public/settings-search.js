@@ -1,3 +1,4 @@
+import { userError } from "./user-error.js";
 import { canReleaseNetworkJob, canSetUpNetwork, networkAdmin, networkLinkActions } from "./space-network.js";
 
 function addNetworkFields(add, state, space) {
@@ -146,7 +147,7 @@ export function settingsNavigation({ state, space, modal, run, home, esc, btn, t
         return;
       }
       const choice = e.target.closest("[data-setting-result]");
-      if (choice) openField(matches[Number(choice.dataset.settingResult)]).catch(err => toast(err.message));
+      if (choice) openField(matches[Number(choice.dataset.settingResult)]).catch(err => toast(userError(err)));
     };
     bar.onkeydown = event => {
       if (event.isComposing) return;

@@ -1,3 +1,4 @@
+import { documentIdentity } from "./document-identity.js";
 import { places } from "./desk-shell.js";
 
 // Consume only the current client's scoped space snapshot.
@@ -36,7 +37,7 @@ export function searchWorkspace(space, query, limit = 60) {
     match("task", task.id, "会话", task.title,
       [task.prompt, ...(task.notes || [])].join(" "));
   }
-  for (const doc of space.docs || []) match("doc", doc.id, "资料", doc.title, doc.body);
+  for (const doc of space.docs || []) !doc.deletedAt && match("doc", doc.id, "资料", documentIdentity(space,doc), doc.body);
   for (const room of space.channels) {
     for (const message of room.messages || []) {
       if (!message.withdrawn && message.body) {

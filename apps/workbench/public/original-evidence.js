@@ -1,3 +1,4 @@
+import { userError } from "./user-error.js";
 export function locationLabel(cite) {
   if (cite.kind === "audio") return cite.endStamp ? cite.stamp + " – " + cite.endStamp : cite.stamp;
   if (cite.kind === "sheet") return cite.sheet + "!" + cite.cell;
@@ -72,6 +73,6 @@ export async function openOriginal(cite, space, { modal, esc, back }) {
     view.innerHTML = sheetContext(result.entries, cite, esc);
     view.querySelector("[data-selected-cell]").focus();
   } catch (error) {
-    view.textContent = error.message;
+    view.textContent = userError(error);
   }
 }

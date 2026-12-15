@@ -373,6 +373,7 @@ export function createPlanPages({
       if (key === "mine") return i.owner === state().actorId;
       if (key === "action")
         return (
+          (i.mayDecideReview && i.reviewWrites?.some(w => w.status === "awaiting_approval")) ||
           (i.owner === actor && i.status === "todo") ||
           (i.status === "review" &&
             (!i.owner ||

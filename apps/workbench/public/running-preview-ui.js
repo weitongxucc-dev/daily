@@ -1,3 +1,4 @@
+import { userError } from "./user-error.js";
 const statuses = {
   available: "运行中 · 本机可访问",
   offline: "服务已关闭或端口不可达",
@@ -154,7 +155,7 @@ export function runningPreviewUI({ bridge, active, modal, command, button, esc, 
         status.textContent = "本次将附上运行预览截图";
         draft.screenshot = data;
       } finally { image.close(); }
-    } catch (error) { if (pending === draft && revision === draft.shotRevision) status.textContent = error.message; }
+    } catch (error) { if (pending === draft && revision === draft.shotRevision) status.textContent = userError(error); }
   }
 
   async function act(action, id) {
@@ -191,7 +192,7 @@ export function runningPreviewUI({ bridge, active, modal, command, button, esc, 
           confirmation(context, run, form.get("expected").trim(), form.get("actual").trim());
         }, "核对回传内容");
       }
-    } catch (error) { toast(error.message); }
+    } catch (error) { toast(userError(error)); }
   }
 
   if (bridge) {

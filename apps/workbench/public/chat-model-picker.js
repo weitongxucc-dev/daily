@@ -1,3 +1,4 @@
+import { userError } from "./user-error.js";
 import { engineIdentity, identityMark, modelIdentity, sourceIdentity } from "./model-identity.js";
 import { portrait } from "./bot-portrait.js";
 
@@ -304,7 +305,7 @@ export function createChatModelPicker({ catalog, openSettings, engines = () => (
         if (latest?.picker) latest.picker.value = bot.id;
         updateBindings();
         close(true);
-      } catch (error) { status.textContent = error.message; }
+      } catch (error) { status.textContent = userError(error); }
     }
     function describeChange() {
       const selected = get(active.context, bot);
