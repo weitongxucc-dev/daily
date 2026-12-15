@@ -10,6 +10,7 @@ import { _electron } from "playwright-core";
 import { host, until } from "./network-fixture.mjs";
 import { workbenchWindow } from "./main-window.mjs";
 import { teamSignature } from "../public/team-plans.js";
+import { modelReferenceFor } from "../public/chat-model-picker.js";
 
 const executablePath = process.env.MIRADESK_TEST_EXE;
 assert.ok(executablePath && process.platform === "win32", "需要 Windows 便携版及 MIRADESK_TEST_EXE");
@@ -117,7 +118,7 @@ try {
 
   stage = "连通、原生录入、枚举和模型实测";
   await btn("测试连接").click();
-  await seen(/连接.*通过.*HTTP 401/);
+  await seen(/连接.*可达.*HTTP 401/);
   await seen(/模型枚举.*未测试/);
   assert.ok(calls.some(call => !call.auth && call.path === "/models"));
   assert.equal(await dialog().locator('input[type="password"]').count(), 0);
@@ -135,10 +136,10 @@ try {
   condition = "";
   await btn("发现模型").click();
   await dialog().getByRole("list", { name: "已配置模型" }).getByText(/合成聊天模型/).waitFor();
-  await seen(/连接.*通过.*HTTP 401/);
+  await seen(/连接.*未测试/);
   const snapshot = await h.snapshot();
   const row = snapshot.modelCatalog.find(m => m.modelId === "fixture-chat");
-  const model = { providerId: row.providerId, engine: row.engine, modelId: row.modelId, source: row.sources[0] };
+  const model = modelReferenceFor(row, undefined, row.sources[0]);
   assert.equal(row.available, true);
   assert.equal(snapshot.modelProviders, undefined);
   const probe = async () => {
@@ -319,7 +320,7 @@ try {
   await seen("未录入凭据");
   assert.equal((await command("message.post", post)).status, 409);
   await btn("测试连接").click();
-  await seen(/连接.*通过.*HTTP 401/);
+  await seen(/连接.*可达.*HTTP 401/);
   assert.ok(calls.some(call => call.path === "/other/models" && !call.auth));
   assert.ok(!calls.some(call => call.path.startsWith("/other/") && call.auth));
   await btn("删除供应商").click();
