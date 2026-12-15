@@ -22,7 +22,23 @@ try{
   await h.command("filedesk.file",{workspace,path:"材料/签收记录.md",body});
  }
  await launch();await shot("chat");
- if(stage.startsWith("S3") || stage.startsWith("S4")){
+ if(stage.startsWith("S4")){
+  await p.emulateMedia({reducedMotion:"reduce"});
+  for(const id of ["automation","workspace","loops","graph","chat"]) {await nav(id);await shot("empty-"+id)}
+  let fail=true;
+  await p.route("**/api/state",async route=>{
+    if(!fail)return route.continue();
+    await new Promise(r=>setTimeout(r,1350));
+    await route.fulfill({status:503,body:"service unavailable"});
+  });
+  await p.reload({waitUntil:"domcontentloaded"});await p.waitForTimeout(800);
+  if(stage==="S4")assert.match(await p.locator("#main").innerText(),/连接较慢/);console.log("T16 slow",await p.locator("#main").innerText());await shot("slow");
+  await act("retry-load").waitFor();await shot("failed");
+  fail=false;
+  await act("retry-load").click();await p.locator("#draft").waitFor();await shot("recovered");
+  console.log("T16 recovered");
+ }
+ if(stage.startsWith("S3") || stage==="S4"){
   const channel=(await h.snapshot()).channels[0].id;
   const post=text=>h.command("message.send",{channel,text,docs:[]});
   await post("春天里的一次观察");await p.getByText("春天里的一次观察",{exact:true}).last().waitFor();
@@ -36,8 +52,8 @@ try{
   await post("推送二");await post("推送三");await p.getByText("推送三",{exact:true}).last().waitFor();
   const selected=await p.evaluate(()=>getSelection().toString());console.log("T15",sameNode,selected,await draft.inputValue());
   if(stage==="S3-push"||stage==="S3"||stage==="S4"){assert.ok(sameNode);assert.match(selected,/春天里/);assert.equal(await draft.inputValue(),"草稿不会消失")}
-  for(const width of [1360,761,760,759,390]){
-   await p.setViewportSize({width,height:width===1360?900:width===390?844:800});
+  for(const width of [1442,1360,761,760,759,390]){
+   await p.setViewportSize({width,height:width===1442?824:width===1360?900:width===390?844:800});
    for (const size of ["87.5%","100%","125%"]) {
     await p.evaluate(s=>document.documentElement.style.fontSize=s,size);await p.waitForTimeout(80);
     const metrics=await p.evaluate(()=>{const $=s=>document.querySelector(s),fields=["#main","#composer","#draft","#composer .send"];return [innerWidth,document.documentElement.scrollWidth,...fields.map(s=>{const b=$(s)?.getBoundingClientRect();return b?[Math.round(b.left),Math.round(b.right),Math.round(b.bottom),getComputedStyle($(s)).fontSize]:null}),!!document.querySelector("#toolrail [data-id=browser]")?.offsetWidth,!!$("#rail [data-act='quick-tools']")?.offsetWidth]});
@@ -83,6 +99,62 @@ try{
  await shot("references");
  await p.locator('#dialog label').filter({hasText:'乙方'}).locator('input').check();await p.locator('#dialog footer .primary').click();
  await shot("selected");
+ if(stage==="S4-check"){
+  const input=p.locator("#draft");
+  await input.fill("请核对签收记录");
+  const current=await h.snapshot(),doc=current.docs.find(d=>d.body==="700");
+  assert.ok(doc);
+  await h.command("doc.edit",{id:doc.id,expectedRevision:1,title:doc.title,body:"701"});
+  await p.locator("#composer .contextchip").filter({hasText:"已失效"}).waitFor();
+  await p.reload();await p.locator("#composer .contextchip").filter({hasText:"已失效"}).waitFor();
+  await input.press("Enter");
+  await p.locator("#toast").filter({hasText:/引用已更新|失去访问权/}).waitFor();
+  assert.equal((await h.snapshot()).channels[0].messages.length,current.channels[0].messages.length);
+  await shot("stale");await act("attach").click();
+  const choice=p.locator("#dialog label").filter({hasText:"乙方"}).locator("input");
+  assert.equal(await choice.isChecked(),false);await choice.check();await p.locator('#dialog footer .primary').click();
+  await p.locator("#composer .contextchip").filter({hasText:/乙方.*v2/}).waitFor();
+  // Model a scoped snapshot in which access has been withdrawn. The host remains unmodified.
+  await p.route("**/api/state",async route=>{
+    const response=await route.fetch(),json=await response.json();
+    json.spaces[0].docs=json.spaces[0].docs.filter(d=>d.id!==doc.id);
+    await route.fulfill({response,json});
+  });
+  await p.reload();await p.locator("#composer .contextchip").filter({hasText:"已失效"}).waitFor();
+  assert.doesNotMatch(await p.locator("#composer").innerText(),/乙方|签收记录.md/);
+  await act("attach").click();assert.equal(await choice.count(),0);await p.keyboard.press("Escape");
+  await p.unroute("**/api/state");await p.reload();await p.locator("#composer .contextchip").filter({hasText:/乙方.*v2/}).waitFor();
+  await input.press("Enter");
+  await p.waitForTimeout(700);
+  const latest=(await h.snapshot()).channels[0].messages.at(-1);
+  assert.deepEqual(latest.docs,[doc.id]);await shot("sent-v2");
+  console.log("T02/T06 real edit, simulated scope loss, v2 explicit grant and one selected id OK");
+  let uploads=0;
+  await p.route("**/api/upload?*",async route=>{uploads++;await route.fulfill({status:400,json:{error:"测试接收处拒绝"+uploads}})});
+  for(const delta of [-1,0,1]){
+   await p.evaluate(delta=>{let dt=new DataTransfer();dt.items.add(new File([new Uint8Array(24*1024*1024+delta)],"合成测试.dat"));document.querySelector("#composer").dispatchEvent(new DragEvent("drop",{bubbles:true,dataTransfer:dt}))},delta);
+   await p.locator("#toast").filter({hasText:delta>0?/24 MiB/:"测试接收处拒绝"+(delta+2)}).waitFor();
+   await p.waitForTimeout(220);
+  }
+  assert.equal(uploads,2);console.log("T12 boundary client upload requests",uploads);await p.unroute("**/api/upload?*");
+  await nav("workspace");
+  await act("repository").click();let attempts=0;
+  await p.route("**/api/command",async route=>{
+   if (route.request().postDataJSON().op!=="workspace.attach")return route.continue();
+   attempts++;await new Promise(r=>setTimeout(r,580));
+   return route.fulfill({status:502,body:"<html>SECRET_SYNTHETIC</html>"});
+  });
+  await p.locator("#modalForm [name=path]").fill("Q:/audit-only");
+  await p.evaluate(()=>{const f=document.querySelector("#modalForm");f.requestSubmit();f.requestSubmit()});
+  await p.locator("#modalForm [role=alert]").filter({hasText:/无法确认/}).waitFor();
+  assert.equal(attempts,1);assert.doesNotMatch(await p.locator("#modalForm").innerText(),/SECRET_SYNTHETIC/);
+  await shot("binding");await p.keyboard.press("Escape");
+  await act("files.work-new").click();const field=p.locator("#modalForm [name=title]");
+  await field.fill("乙方");await field.press("Enter");await p.locator("#modalForm [role=alert]").filter({hasText:/重复/}).waitFor();
+  await field.fill("验证组");await field.press("Enter");await p.locator("#dialog").waitFor({state:"hidden"});
+  assert.equal((await h.snapshot()).fileWorkspaces.filter(w=>w.name==="验证组").length,1);
+  console.log("T05 double submit isolated, non-JSON error, once after correction OK");
+ }
  if(stage.startsWith("S2")){
   await p.locator("#draft").fill("核对乙方记录");await p.waitForTimeout(300);
   await app.close();await launch();await shot("reopened");

@@ -295,6 +295,7 @@ try {
   await form.getByLabel("名字").fill("回执核查助手");
   await form.getByLabel("职责").fill("核对交付回执与现场签收人。");
   await form.getByLabel("执行引擎").selectOption("codex");
+  await form.locator(".assistant-context summary").click();
   await form.getByLabel("工作经验", { exact: false }).fill("以现场签收日期为准。");
   await form.getByLabel("提交企业图谱提案").uncheck();
   await form.getByRole("button", { name: "保存", exact: true }).click();

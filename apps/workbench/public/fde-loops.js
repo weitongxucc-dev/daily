@@ -286,8 +286,8 @@ export function loopPages({
       '</small></div><div class="headright">' + actions + "</div></header>";
     if (!loop) return header("问题闭环", S().name) +
       '<div class="fde-empty"><h2>' + (allLoops().length ? "当前没有匹配的闭环" : "从一条客户线索开始") +
-      '</h2><p>在同一空间并行跟进采集、方案和业务验收。</p>' +
-      (writable() ? primary("新建问题闭环", "fde.create") : "") + "</div>";
+      '</h2><p>先记录现场原话和出处，再跟进采集、方案和业务验收。</p>' +
+      (writable() ? primary("新建问题闭环", "fde.create") : "<p>请联系有编辑权限的成员添加问题。</p>") + "</div>";
     const canEdit = writable() && loop.stage !== "closed";
     const sessions = [...new Set([...loop.linkedSessionIds,
       ...S().items.filter((item) => loop.linkedIssueIds.includes(item.id) && item.task)

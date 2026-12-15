@@ -211,7 +211,7 @@ export function planningUI({
             "实际输入 " + r.input + "、输出 " + r.output + " token") + "</p>").join("") +
           (run?.budgetStop ? "<p>" + esc(run.budgetStop) + "</p>" : "") : "";
       const toolReceipts = (run?.mcpReceipts || []).map((r) =>
-        "<details><summary>工具回执 · " + esc(r.name) + (r.ticket ? " · 查询工单 " + esc(r.ticket) + " · 请核对归属" : "") + "</summary><pre class='docbody'>" +
+        "<details><summary><span>工具回执 · " + esc(r.name) + "</span>" + (r.ticket ? " <small>查询工单 " + esc(r.ticket) + " · 跨工单仅供对比</small>" : "") + "</summary><pre class='docbody'>" +
         esc(r.text) + "</pre></details>").join("");
       return "<li><strong>" + esc(ownerName(review.assistant)) + "</strong> · " + esc(status) +
         "<p>" + esc(review.text) + "</p>" + receipt + toolReceipts + (evidence ? "<ul>" + evidence + "</ul>" : "") +

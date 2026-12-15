@@ -93,7 +93,7 @@ export function graphPages({ S, state, esc, button: btn, ib, sideHead, select, m
       ib("close", "关闭追溯", "graph.closeTrace") + "</header>" +
       '<div class="fde-pad">' + nodeDetails(node) +
       (view.loading ? '<p role="status">正在查询上下游…</p>' : "") +
-      (view.error ? '<p class="fde-error" role="alert">' + esc(view.error) + "</p>" : "") +
+      (view.error ? '<p class="fde-error" role="alert">' + esc(view.error) + "</p>" + btn("重新查询", "graph.focus", node.id) : "") +
       (trace ? [["upstream", "上游"], ["downstream", "下游"]].map(([key, label]) =>
         "<section><h3>" + label + "</h3>" + (trace[key].length
           ? '<ul class="fde-rows">' + trace[key].map(({ id, distance }) =>
@@ -125,12 +125,13 @@ export function graphPages({ S, state, esc, button: btn, ib, sideHead, select, m
       (proposals ? pending() :
         '<div class="fde-graph-toolbar"><label class="desk-query"><input id="enterpriseGraphQuery" type="search" ' +
         'aria-label="搜索图谱" placeholder="搜索图谱" value="' + esc(view.q) + '"></label>' +
-        '<a class="btn" href="/api/graph/export?' + esc(query + "&format=markdown") + '">Markdown</a>' +
-        '<a class="btn" href="/api/graph/export?' + esc(query + "&format=json") + '">JSON</a></div>' +
+        '<a class="btn" href="/api/graph/export?' + esc(query + "&format=markdown") + '">导出 Markdown</a>' +
+        '<a class="btn" href="/api/graph/export?' + esc(query + "&format=json") + '">导出 JSON</a></div>' +
         (visible.map((node) => '<article class="fde-graph-row">' + nodeDetails(node) +
           '<div class="fde-row-actions">' + btn("追溯上下游", "graph.focus", node.id) +
           (write() ? btn("编辑节点", "graph.nodeEdit", node.id) : "") + "</div></article>").join("") ||
-          '<p class="fde-muted">' + (q ? "没有找到匹配的节点。" : "从有原文出处的业务节点开始。") + "</p>") +
+          '<p class="fde-muted">' + (q ? "没有找到匹配的节点。" : !write() ? "这里还没有可见记录，请联系空间编辑者。" :
+            sharedDocs().length ? "点「新增节点」，把业务步骤和原文出处关联起来。" : "先在资料库添加共享原文，再新增节点。") + "</p>") +
         (view.kind === "process" && relations.length
           ? '<section class="fde-section"><h2>节点关系</h2>' +
             edges(relations.filter((edge) => !q || visible.some((node) =>
@@ -195,12 +196,13 @@ export function graphPages({ S, state, esc, button: btn, ib, sideHead, select, m
     view.traceRequest = generation;
     render();
     try {
-      const response = await fetch("/api/graph/trace?" + new URLSearchParams({ space, node: id }));
+      const response = await fetch("/api/graph/trace?" + new URLSearchParams({ space, node: id }), { signal: AbortSignal.timeout(12000) });
       const result = await response.json();
       if (!response.ok) throw Error(result.error);
       if (view.traceRequest === generation) view.trace = result;
     } catch (error) {
-      if (view.traceRequest === generation) view.error = userError(error);
+      if (view.traceRequest === generation) view.error = error.name === "TimeoutError"
+        ? "查询超时，请重新查询。" : "无法读取上下游关系，请检查连接或访问权限。";
     } finally {
       if (view.traceRequest === generation) {
         view.loading = false;
@@ -211,12 +213,14 @@ export function graphPages({ S, state, esc, button: btn, ib, sideHead, select, m
   async function act(name, id) {
     switch (name) {
       case "graph.view":
-        Object.assign(panel(), { kind: id, q: "", root: "" });
+        Object.assign(panel(), { kind: id, q: "", root: "", loading: false, traceRequest: null, trace: null });
         document.body.classList.remove("menuopen");
         render();
         break;
       case "graph.focus": return focus(id);
-      case "graph.closeTrace": panel().root = ""; render(); break;
+      case "graph.closeTrace":
+        Object.assign(panel(), { root: "", loading: false, traceRequest: null, trace: null });
+        render(); break;
       case "graph.nodeAdd":
         if (!sharedDocs().length) throw Error("请先在资料库添加可引用的共享资料");
         if (["rule", "term"].includes(panel().kind)) return nodeModal(panel().kind);

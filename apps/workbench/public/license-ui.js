@@ -41,8 +41,8 @@ export function createLicenseUI({ local, esc, button, modal, render, toast }) {
       return "授权还有 " + current.remainingDays + " 天到期。";
     if (!blocked()) return "";
     const status = current.state === "expired" ? "当前授权已到期" : "尚未激活 Daily";
-    return status + "，历史记录与资料仍可查看和导出。" +
-      (local() ? "输入新邀请码即可恢复助手执行。" : "请在宿主电脑上激活。");
+    return status + "，历史和资料可查看、导出。" +
+      (local() ? "助手执行需激活。" : "请在运行 Daily 的电脑上激活。");
   }
 
   function banner() {

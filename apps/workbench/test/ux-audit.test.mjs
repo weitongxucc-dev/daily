@@ -34,3 +34,30 @@ test("T01 separate human wait and local approval tool from generation",()=>{
  const s=taskTraceSummary({trace,epoch:1},{completed:true}).label;
  assert.match(s,/用时 11/);assert.match(s,/审批等待 30/);assert.match(s,/1 次模型调用/);
 });
+
+import {readFileSync} from "node:fs";
+test("T04/T16 workbench component colors and design references agree in both themes", () => {
+  const read = path => readFileSync(new URL("../" + path, import.meta.url), "utf8");
+  const css = read("public/style.css");
+  const design = read("DESIGN.md");
+  const examples = read(".impeccable/design.json");
+  JSON.parse(examples);
+  const luminance = hex => {
+    const rgb = hex.slice(1).replace(/^(.)(.)(.)$/, "$1$1$2$2$3$3").match(/../g).map(n => parseInt(n,16)/255)
+      .map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
+    return .2126 * rgb[0] + .7152 * rgb[1] + .0722 * rgb[2];
+  };
+  for (const [index,prefix] of ["","dark-"].entries()) {
+    const color = token => {
+      const hex = [...css.matchAll(new RegExp("--" + token + ": *(#[0-9a-f]+);", "g"))][index][1];
+      assert.ok(design.includes('  ' + prefix + token + ': "' + hex + '"'), token);
+      return luminance(hex);
+    };
+    for (const [fg,bg] of [["accent-ink","accent"],["danger","paper"],["mute","paper"],["accent","paper"]]) {
+      const a=color(fg), b=color(bg);
+      assert.ok((Math.max(a,b)+.05)/(Math.min(a,b)+.05) >= 4.5, prefix + fg + "/" + bg);
+    }
+  }
+  assert.ok(examples.includes("var(--accent, #2454bd)"));
+  assert.ok(examples.includes("outline-offset:-2px"));
+});

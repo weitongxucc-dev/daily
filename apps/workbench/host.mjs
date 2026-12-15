@@ -446,7 +446,8 @@ async function run(sid, tid, pendingItem, reviewId) {
           (current.mcpReceipts ??= []).push(receipt);
           log(current, "已调用 MCP · " + receipt.name, "event", epoch);
         });
-        t.inputs.push({ title: receipt.name + " · MCP 回执", body: receipt.text });
+        const scope = receipt.ticket ? " · 查询工单 " + receipt.ticket + "（仅对该工单有效，跨工单只供对比，禁止当作本单证据）" : "";
+        t.inputs.push({ title: receipt.name + " · MCP 回执" + scope, body: receipt.text });
       }
       if (t.modelBinding) {
         const record = receipt => {

@@ -586,7 +586,7 @@ export function createFilesPages({
             "repository",
             "",
             "从其他工具导入",
-            I("out") + " 从其他工具导入…",
+            I("out") + " 从其他工具导入 · 绑定 Git 仓库…",
             "df-navrow",
           )
         : "") +

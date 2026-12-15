@@ -101,7 +101,7 @@ const builtin = [
     name: "Computer Use",
     sub: "Windows 系统审稿",
     summary: "在桌面打开文本资料，用系统记事本编辑和比对草稿。",
-    foot: "浏览器和应用权限",
+    foot: "查看 Windows 审稿方式",
     glyph: "out",
   },
   {

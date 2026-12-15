@@ -1538,7 +1538,16 @@ dialog label[hidden] {
   font-size: var(--type-caption);
 }
 .composer .license-notice {
-  margin-bottom: 8px;
+  margin-bottom: 5px;
+  padding: 4px 6px;
+  gap: 4px 8px;
+  line-height: 1.4;
+}
+.composer .license-notice span { flex: 1 1 10rem; }
+.composer .license-notice button { min-height: 32px; }
+.btn[aria-busy=true] { cursor: progress; }
+@media (prefers-reduced-motion: reduce) {
+  .loading, .loading::before, .license-notice, .btn[aria-busy=true] { animation: none; transition: none; }
 }
 #main > .license-notice {
   margin: 8px clamp(14px, 2.6vw, 36px);

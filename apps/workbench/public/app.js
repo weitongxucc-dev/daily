@@ -393,7 +393,7 @@ async function load({ allowDelivery = true } = {}) {
   const priorContext = allowDelivery && online && state && tab === "chat" && messageView().page === "room" &&
     document.hasFocus() && document.visibilityState === "visible" && readerContext();
   const request = ++stateRequest;
-  const res = await fetch("/api/state");
+  const res = await fetch("/api/state", { signal: AbortSignal.timeout(15000) });
   if (
     (res.status === 401 || res.status === 403) &&
     location.protocol === "https:"
@@ -406,7 +406,7 @@ async function load({ allowDelivery = true } = {}) {
   }
   if (!res.ok) throw new Error("宿主连接失败");
   const next = await res.json();
-  if (request < appliedStateRequest) return;
+  if (request < appliedStateRequest || (state && next.revision < state.revision && request < stateRequest)) return;
   const identityChanged = state && (next.actorId !== state.actorId ||
     next.actorRole !== state.actorRole || next.localClient !== state.localClient);
   const spaceLost = state && !next.spaces.some(space => space.id === sid);
@@ -540,6 +540,13 @@ function modal(title, body, submit, label = "保存") {
       btn = form.querySelector("footer .primary");
     if (btn.disabled) return;
     btn.disabled = true;
+    const labelText = btn.textContent;
+    const slowSubmit = setTimeout(() => {
+      if (btn.isConnected && btn.disabled) {
+        btn.setAttribute("aria-busy", "true");
+        btn.textContent = "正在处理…";
+      }
+    }, 450);
     const error = form.querySelector("[data-form-error]");
     if (error) error.textContent = "";
     try {
@@ -556,6 +563,11 @@ function modal(title, body, submit, label = "保存") {
         error.scrollIntoView({block:"nearest"});
       } else toast(userError(err));
     } finally {
+      clearTimeout(slowSubmit);
+      if (btn.hasAttribute("aria-busy")) {
+        btn.removeAttribute("aria-busy");
+        btn.textContent = labelText;
+      }
       btn.disabled = false;
     }
   };
@@ -1100,7 +1112,7 @@ function chatView() {
       : empty(
           a ? "agents" : "hash",
           r.team ? "想让大家一起做什么？" : a ? "给" + a.name + "发条消息" : showAssistantEntry ? "要请哪位助手帮忙？" : r.name,
-          r.team ? "写下需求，点「安排分工」。确认后助手会分别交稿，由总控在这里汇总。" : a ? a.role + " 用一句话说清需要什么，有原件可一并发送。" : showAssistantEntry ? "想单独聊，选一位助手。需要几位一起完成，就建一个群。" : "这个频道还没有消息。",
+          r.team ? "写下需求，点「安排分工」。确认后助手会分别交稿，由总控在这里汇总。" : a ? a.role + " 用一句话说清需要什么，有原件可一并发送。" : showAssistantEntry ? "想单独聊，选一位助手。需要几位一起完成，就建一个群。" : state.actorRole === "viewer" ? "当前仅可查看。成员发言后，消息会显示在这里。" : "在下方发送第一条消息，或点 @ 助手请它回答。",
           showAssistantEntry
             ? (assistantsWithPrivateChat().length
               ? button(icon("agents") + " 按职责找助手", "assistant-open", "", "btn primary") +
@@ -4569,7 +4581,7 @@ document.addEventListener("input", (e) => {
   }
 });
 async function importMessageFiles(files, space, key) {
-  const channel = key?.split(":")[1];
+  const channel = key?.split(":")[1], pendingFiles = [];
   const input = Array.from(files),
     errors = [];
   let count = 0;
@@ -4602,7 +4614,7 @@ async function importMessageFiles(files, space, key) {
         if (!res.ok) throw new Error(userError(result.error));
         id = result.id;
       }
-      if (key) rememberDocs(key, [...selectedDocs(key), id]);
+      if (key) pendingFiles.push(id);
       count++;
     } catch (error) {
       errors.push(f.name + " · " + userError(error));
@@ -4610,6 +4622,13 @@ async function importMessageFiles(files, space, key) {
   }
   try {
     if (count) await load();
+    if (pendingFiles.length) {
+      if (key !== attachmentKey() || pendingFiles.some(id => !doc(id) || doc(id).deletedAt)) {
+        return toast("资料已导入。对话或访问权限已变化，请在原对话重新选择引用。");
+      }
+      rememberDocs(key, [...new Set([...selectedDocs(key), ...pendingFiles])]);
+      render();
+    }
   } catch (error) {
     errors.push(userError(error));
   }
@@ -5137,11 +5156,15 @@ function workspaceReadFailed(error) {
     if (error) toast(userError(error));
     return;
   }
-  $("#main").innerHTML = '<section class="loading"><p role="status">暂时无法读取工作空间。请确认本地宿主已启动，再重新连接。</p>' +
+  $("#main").innerHTML = '<section class="loading"><p role="status">暂时无法读取工作空间。请确认 Daily 服务已启动，再重新连接。</p>' +
     button("重新连接", "retry-load") + "</section>";
 }
 async function connectWorkspace() {
-  if (!state) $("#main").innerHTML = '<p class="loading" role="status">正在连接本地宿主…</p>';
+  if (!state) $("#main").innerHTML = '<p class="loading" role="status" data-opening>正在连接 Daily 服务…</p>';
+  const opening = $("#main [data-opening]");
+  const slow = setTimeout(() => {
+    if (!state && opening?.isConnected) opening.textContent = "正在读取工作空间，连接较慢。请稍候，超时后可以重连。";
+  }, 600);
   try {
     await load();
     restoreReader();
@@ -5151,6 +5174,8 @@ async function connectWorkspace() {
     }
   } catch (error) {
     workspaceReadFailed(error);
+  } finally {
+    clearTimeout(slow);
   }
 }
 setInterval(() => refreshTraceWaits(document), 1000);
