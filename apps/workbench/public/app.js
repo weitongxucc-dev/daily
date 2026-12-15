@@ -2212,7 +2212,7 @@ function jump(id) {
 // Keep the reader mounted outside the live-updating message and thread trees.
 const readerPane = $("#readerDock");
 const activeReaderKey = "daily.reader.active";
-let reading;
+let reading, readerReturn;
 function readerContext() {
   return [sid, messageReader(), state.actorRole, tab, roomId, tid, messageView().thread || ""].join("|");
 }
@@ -2227,6 +2227,95 @@ function currentReaderTarget(target) {
   if (!next || next.revision !== target.revision || next.path !== target.path) return null;
   if (readerHtml(next.path) && (next.text !== target.text || findTask(live.task)?.revokedInputs?.length)) return null;
   return next;
+}
+function readerTrigger(trigger) {
+  if (!trigger?.matches("[data-act]")) return null;
+  const section = trigger.closest("article[id], #main, #inspect, #side");
+  if (!section) return null;
+  const selector = ["act", "id", "file-index"].filter(key => trigger.hasAttribute("data-" + key))
+    .map(key => '[data-' + key + '="' + CSS.escape(trigger.getAttribute("data-" + key)) + '"]').join("");
+  return { section: section.id, selector };
+}
+function focusReaderTrigger(target) {
+  const trigger = target && document.getElementById(target.section)?.querySelector(target.selector);
+  const fallback = messageView().thread ? $("#threadReply") : $("#draft");
+  (trigger?.getClientRects().length ? trigger : fallback?.getClientRects().length ? fallback :
+    $("#rail .railitem.on"))?.focus({ preventScroll: true });
+}
+function returnFromDocumentSourceButton() {
+  return readerReturn && readerReturn.destination === readerContext()
+    ? button("返回稿件", "reader.return", "", "textbtn") : "";
+}
+function documentSourceLocation(target) {
+  const d = doc(target.docId);
+  const t = d?.task && findTask(d.task);
+  const channel = t && S().channels.find(row => row.id === t.channel);
+  const visible = m => !m.deleted && !m.withdrawn;
+  const message = channel?.messages.find(m => m.artifact === d.id && visible(m));
+  const root = message && roomThreads(channel).rootOf.get(message.id);
+  if (!root || !channel.messages.some(m => m.id === root && visible(m))) return null;
+  return { channel: channel.id, message: message.id, root };
+}
+function visitDocumentSource() {
+  const target = currentReaderTarget(reading?.target);
+  const link = target && documentSourceLocation(target);
+  if (!link) return toast("来源消息已撤回、删除或不可访问。");
+  const view = messageView();
+  const saved = {
+    target: { docId: target.docId, fileIndex: target.fileIndex, revision: target.revision, path: target.path },
+    trigger: reading.returnFocus,
+    scope: [sid, messageReader(), state.actorRole].join("|"),
+    place: tab, room: roomId, task: tid, reply: replyId,
+    page: view.page, filter: view.filter, thread: view.thread,
+    scroll: captureReading($("#main .scrollarea")), threadScroll: captureReading($(".threadpane")),
+  };
+  closeReader(false);
+  roomId = link.channel;
+  tid = "";
+  tab = "chat";
+  view.page = "room";
+  view.filter = readerPrefs(room(), messageReader()).archived ? "archive" : "all";
+  view.thread = link.root;
+  showInspect = true;
+  readerReturn = { ...saved, destination: readerContext() };
+  recordPlace(tab);
+  if (innerWidth <= 1100) document.body.classList.add("inspectopen");
+  render();
+  requestAnimationFrame(() => {
+    if (readerReturn?.destination !== readerContext()) return;
+    const message = document.getElementById("thread-msg-" + link.message);
+    if (!message) return;
+    message.tabIndex = -1;
+    message.focus({ preventScroll: true });
+    message.scrollIntoView({ block: "center" });
+  });
+}
+function returnFromDocumentSource() {
+  const saved = readerReturn;
+  if (!saved || saved.destination !== readerContext() ||
+      saved.scope !== [sid, messageReader(), state.actorRole].join("|")) return;
+  readerReturn = null;
+  const d = doc(saved.target.docId);
+  const target = d && !d.deletedAt && documentTarget(d, saved.target.fileIndex);
+  const channel = S().channels.find(row => row.id === saved.room);
+  if (!target || target.revision !== saved.target.revision || target.path !== saved.target.path || !channel ||
+      (saved.task && !findTask(saved.task)) ||
+      (saved.thread && !channel.messages.some(m => m.id === saved.thread && !m.withdrawn && !m.deleted))) {
+    render();
+    return toast("原稿或原入口已不可用。可从当前空间重新选择资料。");
+  }
+  roomId = saved.room;
+  tab = saved.place;
+  tid = saved.task;
+  replyId = saved.reply;
+  Object.assign(messageView(), { page: saved.page, filter: saved.filter, thread: saved.thread });
+  document.body.classList.toggle("inspectopen", tab === "chat" && Boolean(saved.thread) && innerWidth <= 1100);
+  recordPlace(tab);
+  render();
+  const pane = $("#main .scrollarea"), threadPane = $(".threadpane");
+  if (pane) restoreReading(pane, saved.scroll);
+  if (threadPane) restoreReading(threadPane, saved.threadScroll);
+  openDoc(target.docId, { fileIndex: target.fileIndex, returnFocus: saved.trigger });
 }
 function restoreReader({ automatic = false } = {}) {
   let stored;
@@ -2263,7 +2352,7 @@ function preserveTimeline(change) {
 }
 function closeReader(restore = true, keepSpaceReader = false) {
   if (!reading) return;
-  const { trigger, threadTop } = reading;
+  const { returnFocus, threadTop } = reading;
   reading.writing?.reset();
   readerPane.readerLifetime?.abort();
   sessionStorage.removeItem(activeReaderKey);
@@ -2278,7 +2367,7 @@ function closeReader(restore = true, keepSpaceReader = false) {
   });
   const pane = $(".threadpane");
   if (pane && threadTop != null) pane.scrollTop = threadTop;
-  if (restore) (trigger?.isConnected ? trigger : $("#draft"))?.focus({preventScroll:true});
+  if (restore) focusReaderTrigger(returnFocus);
 }
 function editInReader(title, html, submit, label) {
   $("#readerEditor")?.returnToReader(false);
@@ -2379,19 +2468,20 @@ function openReaderDraft(target) {
   });
 }
 function openDoc(id, options = "") {
-  const { recordingTask = "", fileIndex, automatic = false, startExport = false } = typeof options === "string" ? { recordingTask: options } : options;
+  const { recordingTask = "", fileIndex, automatic = false, startExport = false, trigger, returnFocus } = typeof options === "string" ? { recordingTask: options } : options;
   const d = doc(id);
   if (!d || d.deletedAt) return toast("资料不存在");
   if (recordingTask && findTask(recordingTask)?.revokedInputs?.includes(id)) return toast("本会话已撤回录音授权");
   if ($("#dialog").open) $("#dialog").close();
   const show = (title, html, header = "") => {
-    const trigger = document.activeElement;
+    const opener = trigger || document.activeElement;
+    const focus = returnFocus || (readerPane.contains(opener) ? reading?.returnFocus : readerTrigger(opener));
     reading?.writing?.reset();
     readerPane.readerLifetime?.abort();
     sessionStorage.removeItem(activeReaderKey);
     if (state.localClient) drafts.delete("active-reader");
     reading = { id, context: readerContext(), threadTop: reading?.threadTop ?? $(".threadpane")?.scrollTop,
-      trigger: readerPane.contains(trigger) ? reading?.trigger : trigger };
+      returnFocus: focus };
     preserveTimeline(() => {
       readerPane.classList.remove("df-focus");
       readerPane.innerHTML = '<header><h2 id="readerTitle"></h2>' + header +
@@ -2505,11 +2595,12 @@ function openDoc(id, options = "") {
   const canEdit = Boolean(editableReader && state.actorRole !== "viewer");
   const view = openFileReader(d, {
       show, meta, controls, fileIndex, canEdit, space: S().id, actor: messageReader(), toast, startExport,
+      sourceAction: t ? button("定位交付消息", "reader.origin", "", "btn") : "",
       finalRevision: readerFinalVersion(d),
       sourceLabel: t ? (S().channels.find(channel => channel.id === t.channel)?.name || "会话交付") :
         d.editSource || d.annotationDraft ? "私人修订稿" : "资料库",
       versionsFor: target => deliveryVersions(target, (t && findTask(t.id)?.versions || []).map(doc), readerFinalVersion(d)),
-      openVersion: variant => openDoc(variant.docId, { fileIndex: variant.fileIndex }),
+      openVersion: variant => openDoc(variant.docId, { fileIndex: variant.fileIndex, returnFocus: reading?.returnFocus }),
       currentTarget: currentReaderTarget,
       exportSpace: () => state.localClient || online ? S() : null,
       verifyExportSpace: async () => {
@@ -2716,6 +2807,7 @@ function suggestMentions(box) {
   choices.hidden = !matches.length;
 }
 function resetSpaceContext({ keepSpaceReader = false } = {}) {
+  readerReturn = null;
   webSources.cancel();
   roomId = "";
   tid = "";
@@ -2833,7 +2925,7 @@ async function pendingAction(name, key, fromIsland = false) {
   if (row.kind === "question" || row.kind === "handoff") return act("answer", row.task);
 }
 
-async function act(name, id) {
+async function act(name, id, trigger) {
   if (name.startsWith("pending.")) return pendingAction(name, id);
   if (name === "routine.choose") return $("#messageModelPicker .model-picker-model")?.click();
   if (name === "routine.providers" && state.localClient && state.actorRole === "owner") return openModelSettings();
@@ -2954,7 +3046,7 @@ async function act(name, id) {
   if (name.startsWith("study.")) return study.act(name, id);
   if (name.startsWith("graph.")) return enterprisePages.act(name, id);
   if (name.startsWith("market.")) return marketPages.act(name, id);
-  if (name.startsWith("files.")) return filePages.act(name, id);
+  if (name.startsWith("files.")) return filePages.act(name, id, undefined, trigger);
   if (name.startsWith("plans.")) return planPages.act(name, id);
   if (name.startsWith("usage.")) return usage.act(name, id);
   if (name.startsWith("tool.") || name.startsWith("ext."))
@@ -3722,8 +3814,12 @@ async function act(name, id) {
       toast("附件已从本会话后续轮次移除");
       return;
     }
+    case "reader.origin":
+      return visitDocumentSource();
+    case "reader.return":
+      return returnFromDocumentSource();
     case "doc":
-      openDoc(id);
+      openDoc(id, { trigger });
       return;
     case "chat.recording": {
       const [file, session] = id.split(":");
@@ -4428,6 +4524,7 @@ function renderThreadDock() {
   const dock = $("#inspect");
   dock.innerHTML =
     '<div class="inspecthead"><b>消息话题</b>' +
+    returnFromDocumentSourceButton() +
     (messageView().returnPending ? button("返回待我处理", "pending.back", messageView().returnPending, "textbtn") : "") +
     (!messageView().returnPending && messageView().returnInbox ? button("返回收件箱", "mail.page", "inbox", "textbtn") : "") +
     ib("close", "关闭话题", "mail.closeThread", key) +
@@ -4714,9 +4811,9 @@ document.addEventListener("click", async (e) => {
     if (b.dataset.act === "doc" && b.dataset.fileIndex !== undefined) {
       const target = documentTarget(doc(b.dataset.id), Number(b.dataset.fileIndex));
       if (!target || String(target.revision) !== b.dataset.fileRevision) return toast("稿次已变化，请重新查看原消息");
-      return openDoc(target.docId, { fileIndex: target.fileIndex });
+      return openDoc(target.docId, { fileIndex: target.fileIndex, trigger: b });
     }
-    await act(b.dataset.act, b.dataset.id || "");
+    await act(b.dataset.act, b.dataset.id || "", b);
   } catch (err) {
     toast(userError(err));
   }
@@ -5089,6 +5186,8 @@ const pageCtx = {
   S,
   state: () => state,
   viewStore: () => workspaceViews.forCurrent(),
+  readerContext,
+  readerTrigger,
   ui: {},
   esc,
   icon,

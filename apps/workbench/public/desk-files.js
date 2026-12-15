@@ -84,8 +84,11 @@ export function createFilesPages({
   goTask,
   act: runAction,
   viewStore,
+  readerContext,
+  readerTrigger,
 }) {
   const views = new Map();
+  let openSequence = 0;
   const current = () => {
     const key = JSON.stringify([state().actorId,state().actorRole,state().localClient,S().id]);
     if (!views.has(key)) {
@@ -718,7 +721,10 @@ export function createFilesPages({
     return (
       "<header><h2>" +
       E(d?.title || sel.name) +
-      "</h2>" +
+      "</h2><p>" +
+      E(d ? ["空间目录", sel.path, "v" + version(d)].join(" · ") :
+        sel.type === "repo" ? ["Git 快照", S().repository.head.slice(0, 9), sel.path].join(" · ") : sel.path) +
+      "</p>" +
       (d
         ? b("files.open", d.id, "打开文件详情", "文件详情", "df-bordered")
         : "") +
@@ -1051,7 +1057,7 @@ export function createFilesPages({
     };
     refresh();
   }
-  async function act(op, id = "", presentReview = modal) {
+  async function act(op, id = "", presentReview = modal, trigger = document.activeElement) {
     if (!op.startsWith("files.")) return false;
     const v = current(),
       d = S().docs.find((x) => x.id === id),
@@ -1288,13 +1294,18 @@ export function createFilesPages({
         break;
       case "files.open": {
         if (!d) return true;
-        await cmd("filedesk.personal", { id, action: "opened" });
-        if (S().id !== sid) return true;
-        const fresh = S().docs.find((row) => row.id === id);
-        if (!fresh) return true;
+        const context = readerContext(), returnFocus = readerTrigger(trigger);
+        const sequence = ++openSequence;
+        await cmd("filedesk.personal", { space: sid, id, action: "opened" });
+        if (sequence !== openSequence || readerContext() !== context) return true;
+        const fresh = S().docs.find((row) => row.id === id && !row.deletedAt);
+        if (!fresh || version(fresh) !== version(d)) {
+          toast("资料已更新或不可用，请重新选择。");
+          return true;
+        }
         const sheet = sheetData(fresh.body);
         if (sheet) tableView(fresh, sheet);
-        else openDoc(id);
+        else openDoc(id, { returnFocus });
         break;
       }
       case "files.options":
