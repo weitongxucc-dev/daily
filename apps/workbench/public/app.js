@@ -658,6 +658,25 @@ function head(title, sub, action = "") {
     "</div></header>"
   );
 }
+function reflectChatSidebar() {
+  const button = $("#shell[data-place=chat] #main .panehead [data-act=sidebar]");
+  if (!button) return;
+  const open = innerWidth <= 760 ? document.body.classList.contains("menuopen") :
+    !document.body.classList.contains("collapsed");
+  button.setAttribute("aria-controls", "side");
+  button.setAttribute("aria-expanded", String(open));
+}
+function toggleSidebar() {
+  const narrow = innerWidth <= 760;
+  const toggled = document.body.classList.toggle(narrow ? "menuopen" : "collapsed");
+  reflectChatSidebar();
+  if (narrow && tab === "chat") {
+    const target = toggled ? $("#desk-chat") : $("#main .panehead [data-act=sidebar]");
+    target?.focus({ preventScroll: true });
+  }
+}
+window.addEventListener("resize", reflectChatSidebar);
+
 function empty(glyph, title, body, actions = "", picture = "") {
   return (
     '<div class="empty"><span class="emptyicon">' +
@@ -952,8 +971,14 @@ function message(m, previous, topics) {
     handoff = state.actorRole !== "viewer" && channelHandoff(r, m, messageReader(), assigned),
     parent = r.messages.find((x) => x.id === m.reply),
     delivery = messageDelivery(m);
+  const sameAuthor = previous && (m.authorId ? m.authorId === previous.authorId :
+    m.assistantId && m.assistantId === previous.assistantId);
+  const tighter = sameAuthor && !m.withdrawn && !previous.withdrawn && m.reply === previous.reply &&
+    !m.teamSummary && !previous.teamSummary && dayLabel(m.at) === dayLabel(previous.at) &&
+    Date.parse(m.at) - Date.parse(previous.at) < 5 * 60 * 1000;
   return (
     '<article class="message' + (own ? " from-me" : " from-peer") + (r.assistantId ? " direct" : "") +
+    (tighter ? " message-continuation" : "") +
     '" id="msg-' +
     m.id +
     '">' +
@@ -1131,7 +1156,7 @@ function chatView() {
       : empty(
           a ? "agents" : "hash",
           r.team ? "想让大家一起做什么？" : a ? "给" + a.name + "发条消息" : showAssistantEntry ? "要请哪位助手帮忙？" : r.name,
-          r.team ? "写下需求，点「安排分工」。确认后助手会分别交稿，由总控在这里汇总。" : a ? a.role + " 用一句话说清需要什么，有原件可一并发送。" : showAssistantEntry ? "想单独聊，选一位助手。需要几位一起完成，就建一个群。" : state.actorRole === "viewer" ? "当前仅可查看。成员发言后，消息会显示在这里。" : "在下方发送第一条消息，或点 @ 助手请它回答。",
+          r.team ? "确认分工后，助手分别交稿，由总控在这里汇总。" : a ? a.role : showAssistantEntry ? "想单独聊，选一位助手。需要几位一起完成，就建一个群。" : state.actorRole === "viewer" ? "当前仅可查看。成员发言后，消息会显示在这里。" : "在下方发送第一条消息，或点 @ 助手请它回答。",
           showAssistantEntry
             ? (assistantsWithPrivateChat().length
               ? button(icon("agents") + " 按职责找助手", "assistant-open", "", "btn primary") +
@@ -1162,27 +1187,31 @@ function chatView() {
     '<textarea id="draft" aria-label="消息或任务要求" rows="2" placeholder="' +
     (a
       ? (returnChannel || !visibleMessages.length
-        ? "用一句话告诉" + esc(a.name) + "你想做什么…"
+        ? "想请" + esc(a.name) + "做什么？"
         : "给" + esc(a.name) + "发消息…")
-      : r.team ? "写下需求，点「安排分工」。只发群消息按 Enter…" : "给频道发消息，或 @ 一位助手提问…") +
+      : r.team ? "发消息给群成员…" : "给频道发消息，或 @ 一位助手提问…") +
     '">' +
     '\n' + esc(drafts.get(r.id) || "") +
     '</textarea><div id="draftMentions" class="checks" aria-label="提及助手" hidden></div><div class="composefoot">' +
+    '<span id="messageModelPicker"></span><div class="compose-tools">' +
     ib("smile", "表情", "emoji-pick") +
     ib("image", "图片或视频", "mailUpload") +
     ib("plus", "引用资料", "attach") +
-    '<span id="messageModelPicker"></span>' +
     (!a && state.actorRole !== "viewer"
       ? button("@ 助手", "mention.start", "", "textbtn") + button("投票", "poll.create", "", "textbtn")
       : "") +
-    (r.team && !parent && state.actorRole !== "viewer"
-      ? '<small data-group-send role="status" title="Shift + Enter 换行，安排分工需另行确认">' + esc(groupSendHint(r, drafts.get(r.id) || "")) +
-        '</small>' + button("安排分工", "team.preview", "", "btn primary")
-      : button(icon("tasks") + " 派任务", "assign", "", "textbtn") +
-        '<small>Enter 发送 · Shift Enter 换行</small>') +
+    (!r.team || parent || state.actorRole === "viewer"
+      ? button(icon("tasks") + " 派任务", "assign", "", "textbtn") : "") +
+    '</div><div class="compose-actions">' +
+    (r.team && !parent && state.actorRole !== "viewer" ? button("安排分工", "team.preview", "", "btn") : "") +
     '<button class="send" aria-label="发送" title="Enter 发送，Shift + Enter 换行">' +
     icon("send") +
-    "</button></div></form>"
+    '</button></div>' +
+    (r.team && !parent && state.actorRole !== "viewer"
+      ? '<small class="compose-hint" data-group-send role="status" title="Shift + Enter 换行，安排分工需另行确认">' +
+        esc(groupSendHint(r, drafts.get(r.id) || "")) + '</small>'
+      : '<small class="compose-hint">Enter 发送 · Shift Enter 换行</small>') +
+    "</div></form>"
   );
 }
 function mailboxPage() {
@@ -2016,6 +2045,7 @@ function render() {
       for (const child of old) child.remove();
     } else main.replaceChildren(fragment.content);
   } else main.innerHTML = content;
+  reflectChatSidebar();
   if (!$("#main .composer") && (task() || ["automation", "items", "tasks"].includes(tab))) {
     const notice = licenseUI.banner();
     if (notice)
@@ -3272,18 +3302,13 @@ async function act(name, id) {
     case "dismiss":
       d.close();
       return;
-    case "sidebar": {
-      document.body.classList.toggle(
-        innerWidth <= 760 ? "menuopen" : "collapsed",
-      );
-      return;
-    }
+    case "sidebar":
+      return toggleSidebar();
     case "inspector":
       return desk.act("desk.drawer", task() ? "files" : "activity", tab);
     case "tab":
       if (innerWidth <= 760 && tab === id && id !== "plugins") {
-        document.body.classList.toggle("menuopen");
-        return;
+        return toggleSidebar();
       }
       changeTab(id);
       return;
@@ -4921,6 +4946,7 @@ document.addEventListener("keydown", (e) => {
     }
     if (document.body.classList.contains("menuopen")) {
       document.body.classList.remove("menuopen");
+      reflectChatSidebar();
       $("#main [data-act=sidebar]")?.focus();
     } else if (document.body.classList.contains("inspectopen")) {
       document.body.classList.remove("inspectopen");
@@ -4933,9 +4959,7 @@ document.addEventListener("keydown", (e) => {
   }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") {
     e.preventDefault();
-    document.body.classList.toggle(
-      innerWidth <= 760 ? "menuopen" : "collapsed",
-    );
+    toggleSidebar();
   }
   if (
     e.key === "Enter" &&
