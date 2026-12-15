@@ -1126,6 +1126,11 @@ body.collapsed #shell.hiddenInspect {
 .pinned button {
   white-space: nowrap;
 }
+.threadmsg.document-source-anchor {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  border-radius: 6px;
+}
 .threadmsg {
   padding: 9px 0;
   border-bottom: 1px solid var(--border);

@@ -1294,10 +1294,11 @@ export function createFilesPages({
         break;
       case "files.open": {
         if (!d) return true;
-        const context = readerContext(), returnFocus = readerTrigger(trigger);
+        const context = () => JSON.stringify([readerContext(), v.work, v.dir, v.selected?.id, v.cat, v.q]);
+        const openedAt = context(), returnFocus = readerTrigger(trigger);
         const sequence = ++openSequence;
         await cmd("filedesk.personal", { space: sid, id, action: "opened" });
-        if (sequence !== openSequence || readerContext() !== context) return true;
+        if (sequence !== openSequence || context() !== openedAt) return true;
         const fresh = S().docs.find((row) => row.id === id && !row.deletedAt);
         if (!fresh || version(fresh) !== version(d)) {
           toast("资料已更新或不可用，请重新选择。");

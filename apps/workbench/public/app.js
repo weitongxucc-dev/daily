@@ -1356,6 +1356,7 @@ function queueVisibleRead() {
     document.hidden ||
     !document.hasFocus() ||
     $("#dialog").open ||
+    readerReturn?.destination === readerContext() ||
     holdUnread === sid + ":" + roomId
   )
     return;
@@ -2154,6 +2155,8 @@ function render() {
     }
   } else if (same && focus === "libraryKind")
     document.getElementById(focus)?.focus({ preventScroll: true });
+  else if (same && active?.classList.contains("document-source-anchor"))
+    document.getElementById(active.id)?.focus({ preventScroll: true });
   else if (same && oldAction) {
     const buttons = [
       ...document.getElementById(oldScope).querySelectorAll("[data-act]"),
@@ -2277,7 +2280,7 @@ function visitDocumentSource() {
   view.filter = readerPrefs(room(), messageReader()).archived ? "archive" : "all";
   view.thread = link.root;
   showInspect = true;
-  readerReturn = { ...saved, destination: readerContext() };
+  readerReturn = { ...saved, destination: readerContext(), message: link.message };
   recordPlace(tab);
   if (innerWidth <= 1100) document.body.classList.add("inspectopen");
   render();
@@ -2285,7 +2288,6 @@ function visitDocumentSource() {
     if (readerReturn?.destination !== readerContext()) return;
     const message = document.getElementById("thread-msg-" + link.message);
     if (!message) return;
-    message.tabIndex = -1;
     message.focus({ preventScroll: true });
     message.scrollIntoView({ block: "center" });
   });
@@ -4522,6 +4524,7 @@ function renderThreadDock() {
   const webDraft = webThreadDraft(r, key, target);
   const quote = rows.find(m => m.id === target && !m.withdrawn && !m.deleted);
   const dock = $("#inspect");
+  const sourceMessage = readerReturn?.destination === readerContext() ? readerReturn.message : null;
   dock.innerHTML =
     '<div class="inspecthead"><b>消息话题</b>' +
     returnFromDocumentSourceButton() +
@@ -4535,7 +4538,9 @@ function renderThreadDock() {
       const delivery = messageDelivery(m);
       const face = isOwn(m, messageReader()) ? avatar(m.author, "self") :
         desk.face(m.author, m.assistantId || findTask(m.relatedTask)?.assistant || r.assistantId);
-      return '<article class="threadmsg" id="thread-msg-' + esc(m.id) + '">' +
+      const source = m.id === sourceMessage;
+      return '<article class="threadmsg' + (source ? ' document-source-anchor' : "") +
+        '" id="thread-msg-' + esc(m.id) + '"' + (source ? ' tabindex="-1"' : "") + '>' +
         '<div class="thread-by">' + face + '<b>' + esc(m.author) + '</b><time>' + time(m.at) +
         '</time>' + (!index ? button("回到原消息","thread.locate",m.id,"textbtn") : "") + '</div>' +
         toolsUI.actions(m,true) +
