@@ -112,6 +112,7 @@ try {
     const filter = dialog().getByLabel("供应商来源");
     assert.equal(await filter.inputValue(), "fixture-provider-0");
     assert.match(await directoryRow("合成来源甲").innerText(), /连接可达 · HTTP 401.*可选择.*未实测/s);
+    assert.match(await directoryRow("合成来源甲").innerText(), /仅检查地址，未携带密钥/);
     assert.equal(await button("收藏 · 合成来源甲 · 同名模型").getAttribute("aria-pressed"), "true");
     await filter.selectOption("");
     await dialog().getByLabel("推理能力").selectOption("selectable");

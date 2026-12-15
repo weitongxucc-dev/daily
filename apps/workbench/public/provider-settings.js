@@ -72,15 +72,17 @@ export function providerSettings({ state, space, section, esc, btn, field, selec
         const { provider, model, key, index } = row;
         const star = favorites.has(key), hide = hidden.has(key);
         const reachable = provider.checks?.connect?.code === "reachable";
-        const sourceStatus = reachable ? "连接可达 · HTTP " + provider.checks.connect.status :
+        const sourceStatus = reachable ? "连接可达 · HTTP " + provider.checks.connect.status +
+          ([401, 403].includes(provider.checks.connect.status) ? "（仅检查地址，未携带密钥）" : "") :
           provider.checks?.connect ? "连接检查未通过" : "连接未检查";
         const sourceInfo = providerSource(provider);
         const label = provider.name + " · " + model.name;
         return '<li data-directory-model><div class="model-directory-summary">' +
           identity(provider, model.name, modelIdentity({ ...provider, modelId: model.id }).mark) +
           '<small>' + esc([provider.name, providerIdentity(provider).host, sourceInfo.scope, sourceInfo.payer].filter(Boolean).join(" · ")) + '</small>' +
-          (model.name !== model.id ? '<small>' + esc(model.id) + '</small>' : '') +
-          '<small>' + esc([sourceStatus, provider.unavailableReason || "可选择", verificationLabel(row)].join(" · ")) + time(model.probe) + '</small>' +
+          (model.name !== model.id ? '<small>' + esc('模型 ID · ' + model.id) + '</small>' : '') +
+          '<small>' + esc(sourceStatus) + '</small>' +
+          '<small>' + esc([provider.unavailableReason || (hide ? "已隐藏 · 恢复显示后可选择" : "可选择"), verificationLabel(row)].join(" · ")) + time(model.probe) + '</small>' +
           '<small>' + esc(modelEffortLabel(row)) + '</small></div><div class="model-directory-actions">' +
           '<button type="button" class="btn model-picker-favorite" data-directory-pref="favorites" data-directory-index="' + index +
           '" aria-label="' + esc("收藏 · " + label) + '" aria-pressed="' + star + '">' + (star ? "★" : "☆") + '</button>' +
