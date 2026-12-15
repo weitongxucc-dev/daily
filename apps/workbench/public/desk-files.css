@@ -572,3 +572,4 @@
     min-height: 150px;
   }
 }
+.df-scope-note { margin: 0; padding: .5rem .75rem; color: var(--mute); font-size: var(--type-secondary, 12px); overflow-wrap: anywhere; }

@@ -36,7 +36,8 @@ export function createSpaceSwitcher({ snapshot, current, connection, select, run
         ? "协作空间" : "本机空间")
       : "设备已获本空间授权";
     const host = state.localClient ? "本机宿主" : location.host;
-    return [host, scope, connection()].filter(Boolean).join(" · ");
+    const duplicate = state.spaces.filter(candidate => candidate.name === space.name).length > 1;
+    return [host, scope, connection(), duplicate && "空间编号 " + space.id.slice(0, 8)].filter(Boolean).join(" · ");
   }
   function action(label, handler, cls) {
     const button = element("button", label, cls || "space-menu-action");
@@ -132,7 +133,8 @@ export function createSpaceSwitcher({ snapshot, current, connection, select, run
     const manage = element("div", "", "space-menu-management");
     manage.append(action("空间设置", () => go("settings")), action("通知", () => go("space.inbox")),
       action("版本信息", () => go("space.version")));
-    popup.append(summary, manage, search, rows);
+    popup.append(summary, element("p", "选择空间会切换成员和资料的访问范围。工作目录在「工作区」内选择。", "space-menu-label"),
+      manage, search, rows);
     if (snapshot().localClient && snapshot().actorRole === "owner") {
       const footer = element("footer");
       footer.append(action("＋ 新建空间", () => go("space.new")));
@@ -151,7 +153,10 @@ export function createSpaceSwitcher({ snapshot, current, connection, select, run
       const items = [...rows.querySelectorAll("button")];
       const index = items.indexOf(document.activeElement);
       const next = index + (event.key === "ArrowUp" ? -1 : 1);
-      if (event.key === "Enter") items[0]?.click();
+      if (event.key === "Enter") {
+        if (items.length === 1) items[0].click();
+        else items[0]?.focus();
+      }
       else if (next < 0) (index < 0 ? items.at(-1) : search)?.focus();
       else items[next]?.focus();
     };

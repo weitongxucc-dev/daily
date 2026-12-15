@@ -58,7 +58,12 @@ export function planningUI({
   function edit(item, source = {}) {
     if (!canWrite()) return;
     const value = item || {};
+    const sourceRoom = source.channel && space().channels.find(row => row.id === source.channel);
+    const sourceDoc = source.doc && space().docs.find(row => row.id === source.doc && !row.deletedAt);
+    const sourceLabel = sourceRoom && [sourceRoom.name, sourceDoc?.version && "第 " + sourceDoc.version + " 稿"]
+      .filter(Boolean).join(" · ");
     const input =
+      (!item && sourceLabel ? '<p>来源 ' + esc(sourceLabel) + '</p>' : "") +
       '<label>事项标题<input name="title" maxlength="120" required autofocus value="' +
       esc(value.title || source.title || "") +
       '"></label>' +
@@ -91,7 +96,7 @@ export function planningUI({
           task: source.task || null,
         };
     modal(
-      item ? "编辑 " + label(item) : "新建事项",
+      item ? "编辑 " + label(item) : source.task || source.message ? "转为事项" : "新建事项",
       input,
       async (f) => {
         const values = Object.fromEntries(f);
@@ -607,6 +612,7 @@ export function planningUI({
         edit(null, {
           track: true,
           owner: t.assistant,
+          doc: t.versions.at(-1),
           title: t.title.slice(0, 120),
           body: t.prompt.slice(0, 16000),
           task: t.id,

@@ -224,7 +224,8 @@ export function operationsUI({
     if (!response.ok) throw Error(data.error);
     section(
       "配对与设备",
-      "<h3 data-device-list>已连接设备</h3>" +
+      "<p>配对让设备以所选成员身份访问此宿主的当前空间。访问取决于成员权限和宿主连接。文件与会话继续保存在宿主。</p>" +
+        "<h3 data-device-list>已连接设备</h3>" +
         (data.devices.length
           ? data.devices
               .map(
@@ -378,7 +379,8 @@ export function operationsUI({
       case "ops.invite":
         return section(
           "配对新设备",
-          field("设备名称", "label") +
+          "<p>给这台设备授权访问当前空间。生成的配对码三分钟内有效，可在设备列表撤销访问。</p>" +
+            field("设备名称", "label") +
             select("以哪个成员访问", "member", [
               ["owner", "本机所有者"],
               ...(s.members || []).map((m) => [

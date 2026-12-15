@@ -1789,7 +1789,9 @@ function taskView() {
       assistant(t.assistant)?.name +
         " · " +
         (t.modelSelection ? modelDisplay(modelCatalog(), t.modelSelection).label : t.model || engineNames[t.engine]) +
-        (t.effort ? " · " + t.effort : ""),
+        (t.effort ? " · " + t.effort : "") +
+        (state.localClient && t.repository?.head ? " · Git 快照 " + t.repository.name + " @" +
+          (t.baseCommit || t.repository.head).slice(0, 9) : ""),
       button("回原消息", "origin", t.id) +
         button("查看过程", "trace.open", traceKey({ taskId: t.id })) +
         ib("settings", "会话操作", "session-menu", t.id),
@@ -2192,25 +2194,28 @@ function currentReaderTarget(target) {
   if (readerHtml(next.path) && (next.text !== target.text || findTask(live.task)?.revokedInputs?.length)) return null;
   return next;
 }
-function restoreReader() {
+function restoreReader({ automatic = false } = {}) {
   let stored;
   try { stored = JSON.parse(sessionStorage.getItem(activeReaderKey)); }
   catch { sessionStorage.removeItem(activeReaderKey); }
+  if (!stored && state.localClient) stored = drafts.get("active-reader");
   if (!stored) return;
   sessionStorage.removeItem(activeReaderKey);
-  const { actor, role, space, place, room: sourceRoom, task: sourceTask, thread, id, index, revision } = stored;
+  if (state.localClient) drafts.delete("active-reader");
+  const { actor, role, space, place, room: sourceRoom, task: sourceTask, thread, id, index, revision, path } = stored;
   if (actor !== messageReader() || role !== state.actorRole || space !== S().id ||
       place !== tab || sourceRoom !== roomId) return;
   const visible = doc(id);
-  if (!visible || visible.deletedAt || documentTarget(visible, index)?.revision !== revision) return;
+  const target = visible && !visible.deletedAt && documentTarget(visible, index);
+  if (!target || target.revision !== revision || (path && target.path !== path)) return;
+  if (thread && (tab !== "chat" || !room().messages.some(m => m.id === thread && !m.withdrawn && !m.deleted))) return;
   if (sourceTask) {
     if (tab !== "tasks" || !findTask(sourceTask)) return;
     tid = sourceTask;
   }
-  if (thread && tab === "chat" && room().messages.some(m => m.id === thread && !m.withdrawn))
-    messageView().thread = thread;
+  if (thread) messageView().thread = thread;
   if (sourceTask || messageView().thread) render();
-  openDoc(id, { fileIndex: index });
+  openDoc(id, { fileIndex: index, automatic });
 }
 function preserveTimeline(change) {
   const list = $("#main .timeline");
@@ -2222,12 +2227,13 @@ function preserveTimeline(change) {
   if (end) list.scrollTop = list.scrollHeight;
   else if (anchor) list.scrollTop += anchor.getBoundingClientRect().top - y;
 }
-function closeReader(restore = true) {
+function closeReader(restore = true, keepSpaceReader = false) {
   if (!reading) return;
   const { trigger, threadTop } = reading;
   reading.writing?.reset();
   readerPane.readerLifetime?.abort();
   sessionStorage.removeItem(activeReaderKey);
+  if (state.localClient && !keepSpaceReader) drafts.delete("active-reader");
   reading = null;
   preserveTimeline(() => {
     readerPane.hidden = true;
@@ -2349,6 +2355,7 @@ function openDoc(id, options = "") {
     reading?.writing?.reset();
     readerPane.readerLifetime?.abort();
     sessionStorage.removeItem(activeReaderKey);
+    if (state.localClient) drafts.delete("active-reader");
     reading = { id, context: readerContext(), threadTop: reading?.threadTop ?? $(".threadpane")?.scrollTop,
       trigger: readerPane.contains(trigger) ? reading?.trigger : trigger };
     preserveTimeline(() => {
@@ -2487,11 +2494,13 @@ function openDoc(id, options = "") {
         reading.writing = undefined;
         reading.target = target;
         reading.document = { space: S().id, source, role: state.actorRole, canEdit };
-        sessionStorage.setItem(activeReaderKey, JSON.stringify({
+        const saved = {
           actor: messageReader(), role: state.actorRole, space: S().id,
-          place: tab, room: roomId, task: tab === "tasks" ? tid : "", thread: messageView().thread,
-          id: target.docId, index: target.fileIndex, revision: target.revision,
-        }));
+          place: tab, room: roomId, task: tab === "tasks" ? tid : "", thread: tab === "chat" ? messageView().thread : null,
+          id: target.docId, index: target.fileIndex, revision: target.revision, path: target.path,
+        };
+        sessionStorage.setItem(activeReaderKey, JSON.stringify(saved));
+        if (state.localClient) drafts.set("active-reader", saved);
         readerPane.dispatchEvent(new CustomEvent("daily:document-target", {
           detail: { ...reading.document, target },
         }));
@@ -2672,7 +2681,7 @@ function suggestMentions(box) {
   choices.innerHTML = matches.map((a) => button("@" + esc(a.name), "mention.pick", box.id + ":" + a.id)).join("");
   choices.hidden = !matches.length;
 }
-function resetSpaceContext() {
+function resetSpaceContext({ keepSpaceReader = false } = {}) {
   webSources.cancel();
   roomId = "";
   tid = "";
@@ -2681,7 +2690,7 @@ function resetSpaceContext() {
   assistantEntry = undefined;
   answers = [];
   answerSequence++;
-  closeReader(false);
+  closeReader(false, keepSpaceReader);
   turnModes.clear();
   publishTraceSpace(null);
 }
@@ -2690,12 +2699,13 @@ function enterSpace(id) {
   if (!state.spaces.some(space => space.id === id)) throw Error("此空间已不可访问。");
   $("#dialog").close();
   $("#dialogContent").replaceChildren();
-  resetSpaceContext();
+  resetSpaceContext({ keepSpaceReader: state.localClient });
   sid = id;
   localStorage.space = id;
   roomId = room().id;
   messageView().page = "room";
   changeTab("chat");
+  restoreReader({ automatic: true });
   publishTraceSpace(S());
   void receiveAnswer();
 }
@@ -3369,8 +3379,9 @@ async function act(name, id) {
       modal(
         "绑定本地代码仓库",
         field("Git 仓库绝对路径", "path") +
-          "<p>只读取最近一次提交的快照，不含未提交的改动。每个新任务使用独立工作目录（Git worktree）。</p>" +
-          (s.repository ? button("解除现有绑定", "detachRepo") : ""),
+          "<p>填写已有提交的目录绝对路径。绑定会保存该仓库当前 HEAD 的快照。工作区只读该提交，各会话从独立工作目录执行。</p>" +
+          (s.repository ? "<p>当前绑定 <strong>" + esc(s.repository.name) + "</strong> · <code>" +
+            esc(s.repository.head) + "</code></p>" + button("解除现有绑定", "detachRepo") : ""),
         (f) => cmd("workspace.attach", { path: f.get("path") }),
         "绑定快照",
       );
@@ -4990,6 +5001,7 @@ const desk = createShell({
   room,
   task,
   messageView,
+  workspaceView: () => workspaceViews.forCurrent(),
   readerPrefs,
   unreadCount,
   roomThreads,

@@ -90,6 +90,7 @@ export function createFilesPages({
     const key = JSON.stringify([state().actorId,state().actorRole,state().localClient,S().id]);
     if (!views.has(key)) {
       const saved = viewStore?.().get("file-location");
+      const repo = state().localClient && S().repository?.id === saved?.work ? S().repository : null;
       const allowed = saved && wk().find(w => w.id === saved.work);
       views.set(key, {
         scope: "mine",
@@ -100,10 +101,10 @@ export function createFilesPages({
         workspaceFilter: "",
         sessionFilter: "",
         finalOnly: false,
-        work: allowed?.id || wk()[0]?.id || "default",
+        work: repo?.id || allowed?.id || wk()[0]?.id || "default",
         wq: "",
         fq: "",
-        dir: allowed?.folders?.includes(saved?.dir) ? saved.dir : "",
+        dir: (repo && typeof saved.dir === "string") || allowed?.folders?.includes(saved?.dir) ? saved.dir : "",
         tab: "files",
         selected: null,
         grouped: false,
@@ -121,7 +122,7 @@ export function createFilesPages({
   const isBoundRepo = v => state().localClient && S().repository && S().repository.id === v.work;
   function rememberLocation(v) {
     v.selected = null;
-    if (!isBoundRepo(v)) viewStore?.().set("file-location", {work:v.work, dir:v.dir});
+    viewStore?.().set("file-location", { work: v.work, dir: v.dir });
   }
   const writes = () => state().actorRole !== "viewer";
   async function importTexts(files, sid, workspace, base) {
@@ -547,7 +548,7 @@ export function createFilesPages({
       r = S().repository;
     const rows = wk().map((w) => ({ ...w, sub: "工作区 / " + workspaceLabel(w) }));
     if (local() && r)
-      rows.push({ ...r, sub: "Git · " + r.head.slice(0, 9), repo: true });
+      rows.push({ ...r, sub: "Git 快照 · " + r.head.slice(0, 9), repo: true });
     let seen = "";
     return rows
       .filter((w) => (w.name + " " + w.sub).toLowerCase().includes(needle))
@@ -733,6 +734,10 @@ export function createFilesPages({
     const v = current(),
       repo = isRepo(),
       w = repo ? S().repository : work();
+    if (repo && !v.repoRows && !v.repoError && !v.repoRequest) queueMicrotask(() => {
+      if (v === current() && !v.repoRows && !v.repoError && !v.repoRequest &&
+          document.getElementById("dfTreeItems")) void getRepo();
+    });
     const memory = !repo && v.tab === "memory";
     return (
       '<section class="df-workspace"><div class="df-tree"><header><span class="df-pathicon">' +
@@ -740,11 +745,15 @@ export function createFilesPages({
       '</span><div class="df-summary"><h2>' +
       E(workspaceLabel(w)) +
       "</h2><small>" +
-      E(repo ? "Git · " + w.head.slice(0, 9) : "工作区 / " + workspaceLabel(w)) +
+      (repo ? '<span title="' + E(w.head) + '">已绑定提交 ' + E(w.head.slice(0, 9)) + '</span>'
+        : E("空间目录 · " + S().name)) +
       "</small></div>" +
       (!repo && writes() ? action("files.new", "新建", "plus") : "") +
       action("files.search", "搜索", "search") +
-      '</header><div class="df-tabs">' +
+      "</header>" +
+      (repo ? '<p class="df-scope-note">此处读取绑定提交中的文件。要读取后续改动，先在本机提交，再重新绑定。 ' +
+        b("repository", "", "重新绑定 Git 快照", "重新绑定", "df-bordered") + "</p>" : "") +
+      '<div class="df-tabs">' +
       ["files", "memory"]
         .filter((k) => k === "files" || !repo)
         .map((k) =>
@@ -790,9 +799,10 @@ export function createFilesPages({
   let repoSerial = 0;
   async function getRepo() {
     const v = current();
-    const seq = ++repoSerial;
     const id = v.work;
     if (!isRepo()) return;
+    const seq = ++repoSerial;
+    v.repoRequest = seq;
     const p = new URLSearchParams({ space: S().id, id, dir: v.dir, q: v.fq });
     try {
       const r = await fetch("/api/workspace-snapshot?" + p),
@@ -805,6 +815,8 @@ export function createFilesPages({
       if (seq !== repoSerial) return;
       v.repoError = userError(e);
       v.repoRows = null;
+    } finally {
+      if (v.repoRequest === seq) v.repoRequest = 0;
     }
     const box = document.getElementById("dfTreeItems");
     if (box && v === current() && id === v.work) box.innerHTML = visibleFiles();

@@ -5,9 +5,9 @@ import { createWebSourcePane } from "./web-source-pane.js";
 
 export const places = [
   ["chat", "消息"],
-  ["tasks", "会话"],
-  ["docs", "资料库"],
   ["members", "成员"],
+  ["docs", "资料库"],
+  ["tasks", "会话"],
   ["items", "事项"],
   ["plugins", "插件"],
   ["workspace", "工作区"],
@@ -15,6 +15,8 @@ export const places = [
   ["loops", "问题闭环"],
   ["graph", "企业图谱"],
 ];
+
+const fieldPlaces = new Set(["loops", "graph"]);
 
 export const glyphs = {
   appearance: "M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20 M12 2v20 M15 5v14 M18 7v10",
@@ -58,6 +60,7 @@ export function createShell({
   room,
   task,
   messageView,
+  workspaceView,
   readerPrefs,
   unreadCount,
   roomThreads,
@@ -307,12 +310,18 @@ export function createShell({
         : "")
     );
   }
+  const fieldData = () => Boolean(S().loops?.length || S().enterpriseGraph?.nodes?.length ||
+    S().enterpriseGraph?.edges?.length || S().pendingProposals?.length ||
+    S().assistants.some(assistant => assistant.fieldActions?.length));
+  const managesFieldNavigation = () => ["owner", "admin"].includes(state().actorRole);
+  const fieldNavigation = () => fieldData() || (managesFieldNavigation() && workspaceView().get("field-navigation"));
   function left(view) {
     return (
       '<button class="mark" data-act="spaces" aria-label="切换工作空间" aria-haspopup="dialog" aria-expanded="false" title="切换工作空间">' +
       icon("monitor") + '<small class="rail-space">' + esc(S().name) + '</small>' +
       '</button>' + button("工具", "quick-tools", "", "rail-tools") + '<div class="railitems">' +
       places
+        .filter(([key]) => !fieldPlaces.has(key) || key === view || fieldNavigation())
         .map(
           ([k, n]) =>
             '<button class="railitem ' +
@@ -599,8 +608,15 @@ export function createShell({
           "更多",
           button("发布", "tab", "globe") +
             button("全局搜索", "search") +
-            button("空间设置", "settings"),
+            button("空间设置", "settings") +
+            (managesFieldNavigation() && !fieldData()
+              ? button(fieldNavigation() ? "隐藏现场工具" : "显示现场工具", "desk.fieldNavigation") : ""),
         );
+      case "desk.fieldNavigation":
+        if (!managesFieldNavigation() || fieldData()) return;
+        if (fieldNavigation()) workspaceView().delete("field-navigation");
+        else workspaceView().set("field-navigation", true);
+        break;
       case "desk.apps":
         return modal(
           "应用",

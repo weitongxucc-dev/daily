@@ -61,7 +61,9 @@ export function spaceNetworkUI({ state, space, room, goRoom, modal, settingsModa
   }
   function panel() {
     const network = space().network;
-    settingsModal("空间与组网", '<div data-network-panel><h3>' + esc(space().name) + "</h3>" + btn("刷新状态", "refresh") +
+    settingsModal("空间与组网", '<div data-network-panel><h3>' + esc(space().name) +
+      "</h3><p>组网用于按项目委派。执行与结果回传分别授权，回传须审批。各空间仍各自管理资料和历史。</p>" +
+      btn("刷新状态", "refresh") +
       (admin() && network.card ? copyable("本空间名片", network.card) : admin() ? "<p>请先为宿主配置可互访的 HTTPS 监听。</p>" : "") +
       (canSetUpNetwork(state(), space()) ? btn("邀请空间", "invite") + btn("接受邀请", "accept") : "") +
       (network.card && admin() && !publicRooms().length ? "<p>请先创建项目公共频道。</p>" : "") +
