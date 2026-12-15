@@ -108,19 +108,30 @@ export function settingsNavigation({ state, space, modal, run, home, esc, btn, t
   let origin, draft;
   function restoreDraft() {
     if (!draft) return false;
-    const { form, anchor, refresh, identity, role, scroll } = draft;
+    const { form, anchor, refresh, identity, role, scroll, contentScroll } = draft;
     draft = undefined;
     if (identity !== scope() || role !== state().actorRole) return false;
     dialog.querySelector("#dialogContent").replaceChildren(form);
     const fallback = refresh();
-    (anchor?.isConnected ? anchor : fallback)?.focus({ preventScroll: true });
+    const target = anchor?.isConnected ? anchor : fallback;
+    target?.focus({ preventScroll: true });
     dialog.scrollTop = scroll;
+    const content = form.querySelector(".assistant-content");
+    if (content) {
+      content.scrollTop = contentScroll;
+      if (target && content.contains(target)) {
+        const box = content.getBoundingClientRect(), control = target.getBoundingClientRect();
+        if (control.top < box.top || control.bottom > box.bottom)
+          target.scrollIntoView({ block: "nearest", inline: "nearest" });
+      }
+    }
     return true;
   }
   async function openFromDraft(open, anchor, refresh) {
     const form = dialog.querySelector("#modalForm");
     if (!form || !dialog.open || draft) return;
-    draft = { form, anchor, refresh, identity: scope(), role: state().actorRole, scroll: dialog.scrollTop };
+    draft = { form, anchor, refresh, identity: scope(), role: state().actorRole, scroll: dialog.scrollTop,
+      contentScroll: form.querySelector(".assistant-content")?.scrollTop ?? 0 };
     try { await open(); }
     catch (error) {
       restoreDraft();
