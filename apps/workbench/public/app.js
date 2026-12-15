@@ -2063,11 +2063,6 @@ function render() {
   const viewStorage = workspaceViews.forCurrent();
   const isTimeline = next?.classList.contains("timeline");
   const scrollKey = "scroll:" + key;
-  if (next) {
-    const last = same ? undefined : viewStorage.get(scrollKey);
-    const saved = last === "end" ? { follow: true } : Number.isFinite(last) ? { top: last } : null;
-    restoreReading(next, same ? priorView : saved, isTimeline);
-  }
   if (same) {
     for (const el of document.querySelectorAll("#main .turn-activity, #inspect .turn-activity")) {
       if (logs.has(el.dataset.logView)) {
@@ -2082,6 +2077,13 @@ function render() {
       nextReference.scrollTop = referenceScroll;
     for (const pane of document.querySelectorAll("[data-fde-scroll]"))
       pane.scrollTop = fdeScroll.get(pane.dataset.fdeScroll) || 0;
+  }
+  // Expanded activity rows affect the scroll range. Restore their height before
+  // the reading anchor, otherwise a push clamps the reader to the collapsed list.
+  if (next) {
+    const last = same ? undefined : viewStorage.get(scrollKey);
+    const saved = last === "end" ? { follow: true } : Number.isFinite(last) ? { top: last } : null;
+    restoreReading(next, same ? priorView : saved, isTimeline);
   }
   const threadPane = $(".threadpane");
   const threadKey = threadPane && "thread-scroll:" + JSON.stringify([roomId, threadPane.dataset.root]);
@@ -3418,7 +3420,10 @@ async function act(name, id) {
           else delete control.dataset.settingField;
         }
         const { invalid } = modelDisplay(modelCatalog(), selectedDefault);
-        $("#assistantDefaultStatus").textContent = invalid ? invalid + " 请选择可用来源，或仅恢复模型默认值。" : "";
+        $("#assistantDefaultStatus").textContent = invalid
+          ? invalid.replace(/，请在新消息中重新选择模型。?$/, "").replace(/[。！]$/, "") +
+            "。请选择可用来源，或点击「仅恢复模型默认值」。"
+          : "";
       }
       const configureSources = anchor => operations.openProvidersFromDraft(anchor, () => {
         bindDefaultModel();
