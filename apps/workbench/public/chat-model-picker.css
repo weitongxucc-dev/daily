@@ -109,24 +109,31 @@
 .model-picker-check { color:var(--accent); }
 .model-picker-scope:empty { display:none; }
 #composer .composefoot > small { min-inline-size:0; }
-.model-directory { min-inline-size:0; color:var(--ink); }
+#dialog:has(.model-directory) { width:min(92vw, 50rem); }
+.model-directory { min-inline-size:0; color:var(--ink); container-type:inline-size; }
 #modalForm:has(.model-directory) .settings-search > :is(label, .op-nav),
 #modalForm:has(.model-directory) .settings-search:not([data-section]) { display:none; }
 .model-directory > p, .model-directory-summary small { color:var(--mute); }
 .model-directory-filters { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,115px),1fr)); gap:0 8px; }
 .model-directory-filters > label { min-inline-size:0; }
-.model-directory [data-directory-list] { display:grid; gap:5px; margin-block:0 8px; padding:0; list-style:none; }
+.model-directory [data-directory-list] { display:grid; gap:0; border-bottom:1px solid var(--border); margin-block:0 8px; padding:0; list-style:none; }
 .model-directory [data-directory-model] {
   display:flex;
   flex-wrap:wrap;
   align-items:start;
   justify-content:space-between;
-  gap:4px 8px;
-  padding:6px;
-  border:1px solid var(--border);
-  border-radius:6px;
+  padding:12px 0;
+  gap:8px;
+  border-top:1px solid var(--border);
 }
-.model-directory-summary { display:grid; gap:1px; min-inline-size:0; overflow-wrap:anywhere; }
-.model-directory-actions { display:flex; flex-wrap:wrap; align-items:center; gap:4px; }
+.model-directory [data-directory-count] { margin-block:12px 4px; }
+.model-directory-summary { display:grid; flex:1 1 21rem; gap:2px; min-inline-size:0; overflow-wrap:anywhere; }
+.model-directory-summary > small { line-height:1.5; }
+.model-directory-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+@container (min-width: 32rem) {
+  .model-directory-summary > small { margin-inline-start:29px; }
+  .model-directory-summary .model-provider-identity { margin-bottom:2px; }
+  .model-directory-actions { justify-content:flex-end; }
+}
 .model-directory [data-directory-error]:empty { display:none; }
 .model-directory [data-directory-error] { color:var(--red); }
