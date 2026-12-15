@@ -3,14 +3,15 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { _electron } from "playwright-core";
 import { workbenchWindow } from "./main-window.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const dir = mkdtempSync(join(tmpdir(), "miradesk-operations-"));
-const host = spawn(process.execPath, ["test/host-fixture.mjs", "--regression-license"], {
+const binary = process.env.MIRADESK_TEST_EXE;
+const host = spawn(process.execPath, ["test/host-fixture.mjs", "--regression-license", ...(binary ? [join(dirname(binary), "resources/app/host.mjs")] : [])], {
   cwd: root,
   env: { ...process.env, MIRADESK_DATA: dir, MIRADESK_PORT: "0" },
   windowsHide: true,
@@ -34,7 +35,8 @@ try {
   });
   app = await _electron.launch({
     cwd: root,
-    args: [".", "--disable-gpu", "--user-data-dir=" + join(dir, "profile")],
+    executablePath: binary,
+    args: [...(binary ? [] : ["."]), "--disable-gpu", "--user-data-dir=" + join(dir, "profile")],
     env: { ...process.env, MIRADESK_PORT: new URL(base).port },
   });
   const page = await workbenchWindow(app, base),
@@ -83,6 +85,17 @@ try {
     .getByRole("button", { name: "立即执行" })
     .click();
   await page.getByRole("heading", { level: 1, name: "汇总已审材料", exact: true }).waitFor();
+  // Automation produces a conversational receipt. Only an explicitly assigned
+  // task has formal review and handoff actions.
+  await page.locator("#main").getByText("正文已写好", { exact: true }).waitFor();
+  assert.equal(await btn("通过验收").count(), 0);
+  assert.equal(await btn("转交本人操作").count(), 0);
+  await page.locator('#rail [data-id="chat"]').click();
+  await page.locator('#composer [data-act="assign"]').click();
+  await page.locator('#dialog select[name="assistant"]').selectOption({ label: "资料归档员 · 本地归档" });
+  await page.locator('#dialog [name="text"]').fill("核对已审材料并交接");
+  await btn("确认派发").click();
+  await page.getByRole("heading", {level:1, name:"核对已审材料并交接",exact:true}).waitFor();
   await btn("通过验收").waitFor();
   await btn("转交本人操作").click();
   await page

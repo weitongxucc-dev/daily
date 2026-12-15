@@ -226,6 +226,10 @@ try {
   await page.locator("#settingsQuery").press("Enter");
   assert.equal(await page.locator("[data-usage-summary]").evaluate(el => el === document.activeElement), true);
   await page.locator('#dialog [data-act="dismiss"]').first().click();
+  await page.locator("[data-setting-result]:focus").waitFor();
+  assert.equal(await page.locator("#settingsQuery").inputValue(), "用量");
+  await page.keyboard.press("Escape");
+  await page.locator("#dialog").waitFor({ state: "hidden" });
   stage = "证据检查规则";
   await nav("automation").click();
   await page.getByRole("button", { name: /汇总待补的现场证据/ }).click();

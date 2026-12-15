@@ -24,6 +24,9 @@ try{
  await launch();await shot("chat");
  if(stage.startsWith("S4")){
   await p.emulateMedia({reducedMotion:"reduce"});
+  assert.equal(await p.locator('#rail [data-id="loops"],#rail [data-id="graph"]').count(),0);
+  await act("desk.more").click();
+  await p.getByRole("button",{name:"显示现场工具",exact:true}).click();
   for(const id of ["automation","workspace","loops","graph","chat"]) {await nav(id);await shot("empty-"+id)}
   let fail=true;
   await p.route("**/api/state",async route=>{
