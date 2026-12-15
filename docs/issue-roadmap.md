@@ -1,8 +1,12 @@
 # Daily 路线图与 GitHub Issue 全量复核
 
+## 2026-12-15 · 第一轮本地候选
+
+[8 张票的实测范围、未验项和回退方式](acceptance/windows-phase1-1215.md)。新增 #149 与 #150 后本轮盘点共 70 张 issue，开放 26 张，其中 P0 八张、P1 九张、P2 八张、待决策一张。44 张历史关闭票保持原状。本轮仅本地候选，未合并、未安装、未关闭原票。先补资料库旧场景与 #150 读屏证据，#10 迁移与项目阶段单列。#135 保持待决策。
+
 ## 2026-12-14 · 全产品 UI/UX 审计与执行顺序
 
-以本节和[开放票表](#开放票与排期)为当前排期。下方按日记录保留当时状态。Windows 0.4.20 第一阶段通过[技术验收](acceptance/windows-ux-020.md)，含 #136、#137、#138、#139 和 #142。本批合入后共 68 张 issue，开放 24 张，已关闭 44 张，不含 PR。开放票为 P0 六张、P1 九张、P2 八张，另有一张待决策。
+该日以本节和[开放票表](#开放票与排期)为当前排期。下方按日记录保留当时状态。Windows 0.4.20 第一阶段通过[技术验收](acceptance/windows-ux-020.md)，含 #136、#137、#138、#139 和 #142。本批合入后共 68 张 issue，开放 24 张，已关闭 44 张，不含 PR。开放票为 P0 六张、P1 九张、P2 八张，另有一张待决策。
 
 [26 项设计审计与规范](../apps/workbench/DESIGN.md) · [总控实测与截图](acceptance/ux-audit-1214/README.md) · [真人观察方案](../apps/workbench/tools/newcomer/README.md)
 
@@ -27,13 +31,15 @@
 
 | 编号 | 级别 | 开工顺序 | 用户目标 | 下一步或恢复条件 |
 | --- | --- | --- | --- | --- |
+| [#149](https://github.com/weitongxucc-dev/daily/issues/149) | P0 | 第一轮 | 恢复执行与交付综合回归 | 本地两模式通过。保留旧资料用例的独立失败记录。 |
+| [#150](https://github.com/weitongxucc-dev/daily/issues/150) | P0 | 第一轮 | 可读性与键盘焦点 | 焦点及缩放复测通过。补读屏听验、剩余目标间距和例外。 |
 | [#70](https://github.com/weitongxucc-dev/daily/issues/70) | P0 | 并行试点 | 新用户独立完成日常任务和群协作的 Windows 试点 | [任务和离线记录页](../apps/workbench/tools/newcomer/README.md)可用。观察从首次回答到群分工和找回成稿，次周再访。 |
-| [#91](https://github.com/weitongxucc-dev/daily/issues/91) | P0 | 收尾核验 | 同一文件与来源 | [同名稿、旧下载和撤权已复核](acceptance/windows-ux-020-c.md)，逐条核销旧票。 |
-| [#92](https://github.com/weitongxucc-dev/daily/issues/92) | P0 | 收尾核验 | 改稿与草稿恢复 | [私稿和冲突复核](acceptance/windows-ux-020-c.md)，按原票缺项补测。 |
-| [#93](https://github.com/weitongxucc-dev/daily/issues/93) | P0 | 收尾核验 | 批注分工、逐条核对 | [批注分工和逐条取舍已复核](acceptance/windows-ux-020-c.md)，旧票单独结项。 |
-| [#100](https://github.com/weitongxucc-dev/daily/issues/100) | P0 | 第一轮 | 供应商和型号实测 | 只补接入、计费提示和故障恢复余项，目录交 #137。 |
-| [#101](https://github.com/weitongxucc-dev/daily/issues/101) | P0 | 第一轮 | 私信、群聊选模 | 既有冻结与恢复回归，新增实例识别随 #137 验。 |
-| [#10](https://github.com/weitongxucc-dev/daily/issues/10) | P1 | 先核边界 | 双空间与工作目录 | 先定义切换、降权与恢复。与 #143 联验。 |
+| [#91](https://github.com/weitongxucc-dev/daily/issues/91) | P0 | 收尾核验 | 同一文件与来源 | 同名文件、下载、配对撤权已在候选包复核。 |
+| [#92](https://github.com/weitongxucc-dev/daily/issues/92) | P0 | 收尾核验 | 改稿与草稿恢复 | 原稿与私稿恢复已核，竞争稿由夹具构造。 |
+| [#93](https://github.com/weitongxucc-dev/daily/issues/93) | P0 | 收尾核验 | 批注分工、逐条核对 | 两份授权与逐条取舍已核，回稿来自本地协议助手。 |
+| [#100](https://github.com/weitongxucc-dev/daily/issues/100) | P0 | 第一轮 | 供应商和型号实测 | 换密钥、换端点及过期选择已核。外部服务未验。 |
+| [#101](https://github.com/weitongxucc-dev/daily/issues/101) | P0 | 第一轮 | 私信、群聊选模 | 群聊选模、私信、排队与撤权本机通过。外部未验。 |
+| [#10](https://github.com/weitongxucc-dev/daily/issues/10) | P1 | 先核边界 | 双空间与工作目录 | 恢复、配对降权和绑定解除已验，历史迁移及项目阶段仍待核。 |
 | [#140](https://github.com/weitongxucc-dev/daily/issues/140) | P1 | 第二轮 | A2/A3 搜索定位和设置范围 | 先复现有目录时旧选择器失效风险，再核对键盘返回。 |
 | [#141](https://github.com/weitongxucc-dev/daily/issues/141) | P1 | 第二轮 | B6/B7/B10 消息和回执 | 正文优先、单次与整组分开、补跑回到原计划。 |
 | [#143](https://github.com/weitongxucc-dev/daily/issues/143) | P1 | 第二轮 | B1/B9/C7–C9 按角色导航 | 通用空间零事项；专业档原深链、设备与目录边界。 |
