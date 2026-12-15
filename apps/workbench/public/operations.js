@@ -413,8 +413,10 @@ export function operationsUI({
         if (!plan || (selected && plan.lastTask !== selected.id && !plan.runs?.some(row => row.task === selected.id)))
           return toast("此计划或运行记录已不可查看。");
         const runs = plan.runs?.length ? plan.runs : plan.lastTask ? [{ task: plan.lastTask }] : [];
+        const namesake = s.schedules.some(row => row.id !== plan.id && row.prompt === plan.prompt);
         modal("运行记录",
-          '<div class="op-summary"><b>' + esc(plan.prompt) + '</b><small> · ' + esc(routineState(plan)) + '</small></div>' +
+          '<div class="op-summary"><b>' + esc(plan.prompt) + '</b><small> · ' + esc(routineState(plan)) +
+          (namesake ? ' · 编号 ' + esc(plan.id.slice(-8)) : '') + '</small></div>' +
           (plan.blocked ? "<p>" + esc(plan.blocked) + "</p>" : "") +
           (plan.condition === "pending-evidence" && plan.lastCheck
             ? "<p>最近检查 " + esc(date(plan.lastCheck.at)) + " · 待采集 " + esc(plan.lastCheck.count) + " 张</p>" : "") +

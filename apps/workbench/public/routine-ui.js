@@ -17,7 +17,7 @@ export function routineState(job) {
 export function routineTrigger(run, task) {
   if (run?.manual === true || task?.scheduleManual === true) return "手动试跑";
   if (run?.reason?.startsWith("已补跑一次错过的触发")) return "错过后补跑";
-  return run || task?.scheduleManual === false ? "定时触发" : "触发方式未记录";
+  return run?.manual === false || task?.scheduleManual === false ? "定时触发" : "触发方式未记录";
 }
 
 export function routineSource(space, room, message) {

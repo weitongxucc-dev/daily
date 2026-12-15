@@ -244,6 +244,28 @@ try {
     await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
   }
   writeFileSync(configPath, JSON.stringify(config));
+  if (checkSources) {
+    stage = "暂停计划的手动试跑仍回到同一计划，另一条同名计划不受影响";
+    const before = jobOf(await snapshot(), catchup);
+    await nav();
+    await page.locator(selectionOf("ops.run", catchup)).click();
+    await button(dlg(), "立即执行").click();
+    const state = await until(snapshot, space => jobOf(space, catchup).runs[0]?.manual &&
+      space.tasks.find(task => task.id === jobOf(space, catchup).lastTask)?.status === "ready");
+    const actual = jobOf(state, catchup), manual = actual.runs[0];
+    assert.equal(actual.at, before.at);
+    assert.equal(actual.active, false);
+    assert.equal(actual.runs.filter(run => !run.manual).length, 1);
+    assert.equal(jobOf(state, quota).runs.length, 2);
+    await nav();
+    await page.locator(selectionOf("ops.history", catchup)).click();
+    await button(dlg().locator(".op-line").filter({ hasText: "手动触发 · 已回复" }), "回到原对话").click();
+    const current = await sourceOf(manual.task, "手动试跑");
+    assert.match(await dlg().locator(".op-summary").innerText(), new RegExp(catchup.slice(-8) + "$"));
+    await shot("13-same-name-manual-receipt");
+    await button(current, "回到原对话").click();
+    await page.locator(".threadpane[data-root='" + manual.origin + "']").waitFor();
+  }
   const finalRun = await reviewed("仅剩一次的合成日程", { at: new Date(Date.now() + 3600000).toISOString(), maxRuns: 1 });
   await nav();
   const finalCard = card("仅剩一次的合成日程");
