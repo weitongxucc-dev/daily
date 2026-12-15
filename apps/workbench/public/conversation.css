@@ -264,7 +264,7 @@
 #composer .composefoot > [data-act="team.preview"] { margin-inline-start:auto; }
 #composer [data-act="team.preview"] + .send { margin-inline-start:4px; }
 @container (max-width: 715px) {
-  #composer .composefoot > small { display:none; }
+  #composer .composefoot > small { display:block; order:3; flex:1 0 100%; font-size:var(--type-caption); white-space:normal; }
   #composer .composefoot > #messageModelPicker:not(:empty) { order:-1; flex-basis:100%; }
 }
 #composer .composefoot .model-picker-bot,

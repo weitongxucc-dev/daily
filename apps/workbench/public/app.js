@@ -609,6 +609,10 @@ function nav() {
   $("#rail").innerHTML = desk.left(tab);
   spaceSwitcher.bind($("#rail [data-act=spaces]"));
   $("#toolrail").innerHTML = desk.right(tab);
+  const me = $("#rail .me");
+  me?.setAttribute("aria-label", "我的设置与快捷键");
+  const space = $("#rail .mark");
+  if (space) space.title = S().name + " · 切换工作空间";
 }
 function sidebar() {
   const page = pages[tab];
@@ -1141,11 +1145,11 @@ function chatView() {
       ? button("@ 助手", "mention.start", "", "textbtn") + button("投票", "poll.create", "", "textbtn")
       : "") +
     (r.team && !parent && state.actorRole !== "viewer"
-      ? '<small data-group-send role="status">' + esc(groupSendHint(r, drafts.get(r.id) || "")) +
+      ? '<small data-group-send role="status" title="Shift + Enter 换行，安排分工需另行确认">' + esc(groupSendHint(r, drafts.get(r.id) || "")) +
         '</small>' + button("安排分工", "team.preview", "", "btn primary")
       : button(icon("tasks") + " 派任务", "assign", "", "textbtn") +
         '<small>Enter 发送 · Shift Enter 换行</small>') +
-    '<button class="send" aria-label="发送">' +
+    '<button class="send" aria-label="发送" title="Enter 发送，Shift + Enter 换行">' +
     icon("send") +
     "</button></div></form>"
   );
@@ -1935,6 +1939,10 @@ function render() {
   shell.dataset.hasInspector = String(!!panel || threadVisible);
   nav();
   sidebar();
+  for (const led of document.querySelectorAll("#side .space-title .led")) {
+    led.classList.toggle("off", !online);
+    led.parentElement.append(document.createTextNode(online ? "" : " · 未连接"));
+  }
   if (tab !== "plugins")
     $("#side").insertAdjacentHTML(
       "beforeend",
@@ -2582,6 +2590,8 @@ function search() {
         button("<small>" + esc(kind) + "</small> " + esc(label.slice(0, 80)) +
           (excerpt ? " · " + esc(excerpt) : ""), action, id, "searchresult"))
       .join("") || "没有匹配记录";
+    const first = out.querySelector("button");
+    if (first) first.dataset.firstResult = "true";
   }
   q.oninput = update;
   q.onkeydown = (event) => {
@@ -2802,6 +2812,20 @@ async function act(name, id) {
     return;
   }
   if (reading && ["thread","desk.drawer","inspector"].includes(name)) closeReader(false);
+  if (name === "my-settings") return modal("我的设置与快捷键",
+    button("工作空间设置", "settings") + button("外观与字号", "desk.theme") + button("键盘快捷键", "key-help"));
+  if (name === "quick-tools") {
+    const tools = [...document.querySelectorAll("#toolrail button[data-act]")];
+    return modal("快捷工具", '<div class="op-nav">' + tools.map(el =>
+      button(esc(el.getAttribute("aria-label") || el.title), "quick-open", el.dataset.act + ":" + (el.dataset.id || ""))).join("") + "</div>");
+  }
+  if (name === "quick-open") {
+    const [action, key] = id.split(":");
+    if (![...document.querySelectorAll("#toolrail button[data-act]")].some(el =>
+      !el.disabled && el.dataset.act === action && (el.dataset.id || "") === key)) return;
+    $("#dialog").close();
+    return act(action, key);
+  }
   if (name === "retry-load") return connectWorkspace();
   if (name === "font.choose" && fontSizes.some(([size]) => size === id)) {
     localStorage.fontSize = id;
@@ -3362,11 +3386,11 @@ async function act(name, id) {
           '<button type="button" class="btn" id="resetFieldActions">关闭全部现场权限</button>' +
           '<div id="fieldGrant" hidden><p data-added-permissions></p><label class="mk-permission"><input type="checkbox" name="confirmGrant">' +
           '确认授予所列新增权限</label></div></fieldset>' +
-          '<label>空间背景（长期记忆）<textarea name="memory" maxlength="8000" rows="3">' +
+          '<details class="assistant-context"' + (a ? " open" : "") + '><summary>长期记忆与经验 · 对空间成员可见</summary><label>空间背景（长期记忆）<textarea name="memory" maxlength="8000" rows="3">' +
           esc(a?.memory) +
           "</textarea></label>" +
           '<label>工作经验（已确认的纠正）<textarea name="lessons" maxlength="8000" rows="3">' +
-          esc(a?.lessons) + '</textarea></label><small>背景和经验对空间成员可见，供新任务使用。</small>' +
+          esc(a?.lessons) + '</textarea></label><small>背景和经验对空间成员可见，供新任务使用。</small></details>' +
           rulesSelection(a) +
           '<button type="button" class="btn" id="agentDefaults">仅恢复模型默认值</button>' +
           '<p data-dirty role="status"></p><p data-form-error role="alert"></p>',
@@ -3448,7 +3472,6 @@ async function act(name, id) {
         (shortcut ? "<dt>" + esc(shortcut.captureKey.replace("Control", "Ctrl")) + "</dt><dd>" +
           (shortcut.captureRegistered ? "截取指针所在屏幕，圈选后加入指定对话草稿" : "截图快捷键已被占用") + "</dd>" : "") +
         "<dt>Ctrl / ⌘ + F</dt><dd>查找当前会话或聊天</dd><dt>Ctrl / ⌘ + T</dt><dd>保存当前会话分组</dd>" +
-        "<dt>Tab / Esc</dt><dd>在空白补充框填入本地建议或隐藏建议</dd>" +
         "<dt>Ctrl / ⌘ + B</dt><dd>展开或收起列表</dd><dt>Enter</dt><dd>发送，搜索时打开首条结果</dd>" +
         "<dt>Shift + Enter</dt><dd>输入框换行</dd><dt>Esc</dt><dd>关闭当前弹窗</dd></dl>");
       return;

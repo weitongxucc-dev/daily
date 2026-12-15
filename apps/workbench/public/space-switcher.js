@@ -103,7 +103,10 @@ export function createSpaceSwitcher({ snapshot, current, connection, select, run
         ...entries.map(row));
     }
     const remaining = matches.filter(space => term || !shown.has(space.id));
-    rows.append(element("p", "所有空间（" + spaces.length + "）", "space-menu-label"), ...remaining.map(row));
+    if (!remaining.length && !term && currentRow)
+      summary.prepend(element("small", "所有空间（" + spaces.length + "）", "space-menu-label"));
+    if (remaining.length) rows.append(element("p", "所有空间（" + spaces.length + "）", "space-menu-label"), ...remaining.map(row));
+    if (term && remaining.length) rows.querySelector("button").dataset.firstResult = "true";
     if (!matches.length) rows.append(element("p", "没有匹配的空间", "space-menu-label"));
   }
   function open(trigger) {

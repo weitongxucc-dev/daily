@@ -244,16 +244,16 @@
   border-radius: 10px;
 }
 .df-glyph.blue {
-  background: #e8edff;
-  color: #3564c7;
+  background: var(--accent2);
+  color: var(--accent);
 }
 .df-glyph.green {
-  background: #e4f2e9;
-  color: #36885d;
+  background: var(--greenbg);
+  color: var(--green);
 }
 .df-glyph.gold {
-  background: #fff0d9;
-  color: #b57322;
+  background: var(--soft);
+  color: var(--ink);
 }
 .df-glyph svg,
 .df-fileicon svg,

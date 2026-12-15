@@ -60,16 +60,16 @@ export function operationsUI({
         "</small><p>" +
         esc(s.description || "") +
         "</p></div>" +
-        '<div class="op-nav" id="settingsLinks">' +
+        '<div class="op-nav" id="settingsLinks"><h3>空间与成员</h3>' +
         (manages() ? btn("空间名称与说明", "ops.profile") : "") +
         btn("空间成员", "ops.members") +
         btn("用量与费用估算","usage.open") +
-        btn("空间与组网", "mesh.settings") + btn("跨空间连接", "cross.settings") +
+        "<h3>连接与工具</h3>" + btn("空间与组网", "mesh.settings") + btn("跨空间连接", "cross.settings") +
         btn("MCP 工具目录","tool.catalog") +
         (local() && window.dailyDesktopKeys?.transcription ? btn("本地转写设置", "asr.setup") : "") +
         (local() ? btn("配对与设备", "ops.devices") : "") +
         btn("邀请码与有效期", "license.open") +
-        btn("外观与引擎", "appearance") +
+        "<h3>偏好与模型</h3>" + btn("外观与引擎", "appearance") +
         (providers.available() ? btn("模型供应商", "ops.providers") : "") +
         btn("键盘快捷键", "key-help") +
         (typeof islandEnabled === "boolean"

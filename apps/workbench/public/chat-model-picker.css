@@ -63,7 +63,7 @@
 .model-picker-popup > * + * { margin-block-start:6px; }
 .model-picker-popup :is(p, label) { margin-block-end:0; }
 .model-picker-popup :is(input,select) { inline-size:100%; font:inherit; padding:4px 6px; }
-.model-picker-popup input::placeholder { color:var(--ink); opacity:1; }
+.model-picker-popup input::placeholder { color:var(--mute); opacity:1; }
 .model-picker-scope, .model-picker-option small { color:var(--mute); }
 .model-picker-current { overflow-wrap:anywhere; }
 .model-picker-results { display:grid; max-block-size:min(200px,30dvh); overflow:auto; gap:2px; }

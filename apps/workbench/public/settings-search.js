@@ -109,6 +109,8 @@ export function settingsNavigation({ state, space, modal, run, home, esc, btn, t
     const target = dialog.querySelector(row.target);
     if (!target || target.disabled) return home(currentQuery());
     if (!target.matches("input, select, textarea, button, a[href], [tabindex]")) target.tabIndex = -1;
+    for (let node = target.parentElement; node && node !== dialog; node = node.parentElement)
+      if (node.matches("details")) node.open = true;
     target.focus();
     target.scrollIntoView({ block: "nearest" });
   }

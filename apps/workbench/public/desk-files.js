@@ -662,8 +662,8 @@ export function createFilesPages({
                 ? "试试其他文件名。"
                 : repo
                   ? "该目录没有可预览的文件。"
-                  : "可以新建文件，或从电脑导入。",
-            )
+                  : writes() ? "可以新建文件，或从电脑导入。" : "你可以查看此目录，请让有编辑权限的成员添加文件。",
+            ) + (!v.fq && !repo && writes() ? b("files.new", "", "新建或导入文件", "新建或导入文件", "df-bordered") : "")
           : rows
               .map((e) =>
                 b(

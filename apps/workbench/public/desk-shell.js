@@ -17,6 +17,8 @@ export const places = [
 ];
 
 export const glyphs = {
+  appearance: "M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20 M12 2v20 M15 5v14 M18 7v10",
+  overview: "M3 3h8v8H3z M15 3h6v5h-6z M3 15h8v6H3z M15 12h6v9h-6z",
   monitor: "M3 4h18v13H3z M12 17v4 M8 21h8",
   chat: "M21 11.4a9 9 0 0 1-9.2 9.3c-1.6 0-3-.3-4.3-.9l-5 1.2 1.3-4.6a9.2 9.2 0 1 1 17.2-5z",
   tasks: "M4 4h16v16H4z M7 8h10 M7 12h5 M8 16h1 M13 16h1",
@@ -75,7 +77,7 @@ export function createShell({
   const sideHead = (title, actions = "") =>
     '<header class="desk-sidehead"><div><h2>' +
     esc(title) +
-    '</h2><small><i class="led"></i>本机</small></div><div>' +
+    '</h2><small class="space-title"><i class="led"></i>' + esc(S().name) + '</small></div><div>' +
     actions +
     ib("collapse", "收起列表", "sidebar") +
     "</div></header>";
@@ -308,8 +310,8 @@ export function createShell({
   function left(view) {
     return (
       '<button class="mark" data-act="spaces" aria-label="切换工作空间" aria-haspopup="dialog" aria-expanded="false" title="切换工作空间">' +
-      icon("monitor") +
-      '</button><div class="railitems">' +
+      icon("monitor") + '<small class="rail-space">' + esc(S().name) + '</small>' +
+      '</button>' + button("工具", "quick-tools", "", "rail-tools") + '<div class="railitems">' +
       places
         .map(
           ([k, n]) =>
@@ -330,7 +332,7 @@ export function createShell({
       ib("settings", "工作空间设置", "settings") +
       button(
         esc((state().actorName || "我").slice(0, 1)),
-        "settings",
+        "my-settings",
         "",
         "me",
       ) +
@@ -357,7 +359,7 @@ export function createShell({
       (view === "tasks"
         ? toggle("messages", "消息侧栏", "chat")
         : toggle("activity", "助手事项", "bot")) +
-      toggle("overview", "全景", "network") +
+      toggle("overview", "全景", "overview") +
       (task() ? toggle("files", "文件和交付物", "folder") : "") +
       "<hr>" +
       toggle("browser", "浏览器", "compass") +
@@ -365,7 +367,7 @@ export function createShell({
       ib("grid", "应用与发布", "desk.apps") +
       '<div class="dockfoot">' +
       ib("meter", "用量", "usage.open") +
-      ib("settings", "外观", "desk.theme") +
+      ib("appearance", "外观", "desk.theme") +
       ib("panel", "切换列表", "sidebar") +
       "</div>"
     );

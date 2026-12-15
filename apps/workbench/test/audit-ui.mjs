@@ -40,10 +40,40 @@ try{
    await p.setViewportSize({width,height:width===1360?900:width===390?844:800});
    for (const size of ["87.5%","100%","125%"]) {
     await p.evaluate(s=>document.documentElement.style.fontSize=s,size);await p.waitForTimeout(80);
-    const metrics=await p.evaluate(()=>{const $=s=>document.querySelector(s),fields=["#main","#composer","#draft","#composer [type=submit]"];return [innerWidth,document.documentElement.scrollWidth,...fields.map(s=>{const b=$(s)?.getBoundingClientRect();return b?[Math.round(b.left),Math.round(b.right),Math.round(b.bottom),getComputedStyle($(s)).fontSize]:null}),!!document.querySelector("#toolrail [data-id=browser]")?.offsetWidth,!!$("#rail [data-act='quick-tools']")?.offsetWidth]});
+    const metrics=await p.evaluate(()=>{const $=s=>document.querySelector(s),fields=["#main","#composer","#draft","#composer .send"];return [innerWidth,document.documentElement.scrollWidth,...fields.map(s=>{const b=$(s)?.getBoundingClientRect();return b?[Math.round(b.left),Math.round(b.right),Math.round(b.bottom),getComputedStyle($(s)).fontSize]:null}),!!document.querySelector("#toolrail [data-id=browser]")?.offsetWidth,!!$("#rail [data-act='quick-tools']")?.offsetWidth]});
+    if(stage==="S3"||stage==="S4"){
+      assert.ok(metrics[1]<=metrics[0]+1 && metrics[5][1]<=metrics[0]+1 && metrics[5][2]<=p.viewportSize().height+1);
+      assert.ok(metrics[6]||metrics[7]);
+    }
     console.log("T14",width,size,JSON.stringify(metrics));
     if(size==="125%"||size==="100%")await shot("chat-"+width+"-"+parseFloat(size));
    }
+  }
+  if(stage==="S3"||stage==="S4"){
+    const trigger=act("quick-tools");await trigger.focus();await p.keyboard.press("Enter");
+    const dlg=p.locator("#dialog");
+    for(const label of ["浏览器","全景","应用与发布","用量","外观"])
+      await dlg.getByRole("button",{name:label,exact:true}).waitFor();
+    await shot("quick-tools");
+    await dlg.getByRole("button",{name:"全景",exact:true}).click();
+    await p.locator("body.inspectopen #inspect").waitFor();
+    await shot("narrow-overview");
+    await p.locator('#inspect [data-act="desk.drawer"]').first().click();
+    await p.setViewportSize({width:1360,height:900});
+    await p.keyboard.press("Control+k");
+    await p.locator("#query").fill("资料库");await p.locator("#results [data-first-result]").waitFor();
+    await p.keyboard.press("Enter");await p.locator('#shell[data-place=docs]').waitFor();
+    await shot("library");
+    await nav("chat");
+    for (const w of [714,715,716]) {
+      const foot=p.locator("#composer .composefoot");await foot.evaluate((el,w)=>el.style.width=w+"px",w);
+      await p.waitForTimeout(80);
+      const hint=foot.locator("small").last();
+      console.log("T14 compose",w,await hint.isVisible(),await hint.innerText());
+      assert.ok(await hint.isVisible());
+    }
+    await p.locator("#composer .composefoot").evaluate(el=>el.style.removeProperty("width"));
+    await nav("chat");await act("settings").click();await shot("settings");await p.keyboard.press("Escape");
   }
   assert.deepEqual(errors,[]);console.log(stage,"push and resize OK");
  }
