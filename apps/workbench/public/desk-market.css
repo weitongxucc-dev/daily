@@ -208,6 +208,8 @@
   margin: 12px 0 22px;
 }
 .mk-link {
+  min-inline-size:24px;
+  min-block-size:24px;
   color: var(--mk-blue);
   font-size: inherit;
 }

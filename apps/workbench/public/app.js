@@ -528,7 +528,7 @@ function modal(title, body, submit, label = "保存") {
     body +
     (submit && !body.includes("data-form-error") ? '<p role="alert" data-form-error></p>' : "") +
     (submit
-      ? '<footer><button type="button" data-act="dismiss" class="btn">取消</button><button class="btn primary">' +
+      ? '<span data-submit-status role="status" aria-live="polite"></span><footer><button type="button" data-act="dismiss" class="btn">取消</button><button class="btn primary">' +
         esc(label) +
         "</button></footer>"
       : "") +
@@ -541,10 +541,12 @@ function modal(title, body, submit, label = "保存") {
     if (btn.disabled) return;
     btn.disabled = true;
     const labelText = btn.textContent;
+    const status = form.querySelector("[data-submit-status]");
     const slowSubmit = setTimeout(() => {
       if (btn.isConnected && btn.disabled) {
         btn.setAttribute("aria-busy", "true");
         btn.textContent = "正在处理…";
+        status.textContent = btn.textContent;
       }
     }, 450);
     const error = form.querySelector("[data-form-error]");
@@ -564,6 +566,7 @@ function modal(title, body, submit, label = "保存") {
       } else toast(userError(err));
     } finally {
       clearTimeout(slowSubmit);
+      status.textContent = "";
       if (btn.hasAttribute("aria-busy")) {
         btn.removeAttribute("aria-busy");
         btn.textContent = labelText;
