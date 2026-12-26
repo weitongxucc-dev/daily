@@ -13,6 +13,6 @@
 | [G3-G5-org-and-process-graph.md](G3-G5-org-and-process-graph.md) | `G3 / G5` 渐进式客户组织架构与企业流程图谱 MCP（2 项） | 已定稿（轨迹级） |
 | [B-C-multi-bot-orchestration.md](B-C-multi-bot-orchestration.md) | `B1 / B2 / B4 / B5 / C1–C4` 多 Bot 编队、干预、复核与合稿（8 项） | 已定稿（轨迹级） |
 | [D1-D5-K3-inbox-approval-reconciliation.md](D1-D5-K3-inbox-approval-reconciliation.md) | `D1–D5 / K3` 统一收件箱、审批闸门、提案与 `unknown` 对账（6 项） | 已定稿（轨迹级） |
-| *待补 · 第 2 批* | `A1–A5 / K1–K2` Bot 名册、岗位、记忆纠错、Skill 与 MCP 分级授权 | 待拆解 |
+| [A-K1-K2-bots-memory-plugins.md](A-K1-K2-bots-memory-plugins.md) | `A1–A5 / K1–K2` Bot 名册、编配、分层记忆纠错、Skill 与 MCP 三态授权（7 项） | 已起草（轨迹级，待确认） |
 | *待补 · 第 2 批* | `H1–H4 / I1–I3` 问题、验收标准、证据提交、客户交付包与签收 | 待拆解 |
 | *待补 · 第 2 批* | `E1–E3 / E5 / G1–G2 / G4 / J1–J5 / L1–L4` 会话、工作区、项目目录、资料/笔记本、候选资产与云同步 | 待拆解 |
