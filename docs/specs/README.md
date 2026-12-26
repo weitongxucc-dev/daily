@@ -9,10 +9,10 @@
 | [B3-dispatch-and-acceptance.md](B3-dispatch-and-acceptance.md) | `B3` 派工与接单 | 已定稿（轨迹级） |
 | [E4-trace-and-evidence.md](E4-trace-and-evidence.md) | `E4` 轨迹（标杆） | 已定稿（轨迹级，已纳入修复 `21.04` 强制规则） |
 | [M-O-engineering-delivery.md](M-O-engineering-delivery.md) | `M1–M4 / N1–N5 / O1–O4` 研发与客户交付（13 项） | 已定稿（设计规格，待首条端到端链路实测） |
-| *待补 · 第 1 批* | `F1–F4` 快捷会议、双轨原音与本地 ASR | 待拆解 |
-| *待补 · 第 1 批* | `G3 / G5` 渐进式客户组织架构与企业流程图谱（含只读 MCP） | 待拆解 |
-| *待补 · 第 1 批* | `B1 / B2 / B4 / B5 / C1–C4` 目标委派、编队分工、并行监控、独立复核与团队合稿 | 待拆解 |
-| *待补 · 第 1 批* | `D1–D5 / K3` 统一收件箱、审批闸门、提案队列与 `unknown` 对账 | 待拆解 |
+| [F1-F4-quick-meeting-and-asr.md](F1-F4-quick-meeting-and-asr.md) | `F1–F4` 快捷会议、双轨原音 ASR、会中研判与行动转办（4 项） | 已定稿（轨迹级） |
+| [G3-G5-org-and-process-graph.md](G3-G5-org-and-process-graph.md) | `G3 / G5` 渐进式客户组织架构与企业流程图谱 MCP（2 项） | 已定稿（轨迹级） |
+| [B-C-multi-bot-orchestration.md](B-C-multi-bot-orchestration.md) | `B1 / B2 / B4 / B5 / C1–C4` 多 Bot 编队、干预、复核与合稿（8 项） | 已定稿（轨迹级） |
+| [D1-D5-K3-inbox-approval-reconciliation.md](D1-D5-K3-inbox-approval-reconciliation.md) | `D1–D5 / K3` 统一收件箱、审批闸门、提案与 `unknown` 对账（6 项） | 已定稿（轨迹级） |
 | *待补 · 第 2 批* | `A1–A5 / K1–K2` Bot 名册、岗位、记忆纠错、Skill 与 MCP 分级授权 | 待拆解 |
 | *待补 · 第 2 批* | `H1–H4 / I1–I3` 问题、验收标准、证据提交、客户交付包与签收 | 待拆解 |
 | *待补 · 第 2 批* | `E1–E3 / E5 / G1–G2 / G4 / J1–J5 / L1–L4` 会话、工作区、项目目录、资料/笔记本、候选资产与云同步 | 待拆解 |

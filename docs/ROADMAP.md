@@ -5,17 +5,22 @@
 
 ## 当前所处位置
 
-- [x] **里程碑 0 · PRD 与文档治理定案**
-  - 完成旧文档物理归档（`docs/archive/` + Git 标签 `archive/pre-v1-reset-2026-12-27`）
-  - 确立唯一活文档体系：`AGENTS.md`、`docs/PRD.md`、`docs/DATA-CONTRACT.md`、`docs/ARCHITECTURE.md`、`docs/METHODOLOGY.md`、`docs/specs/`、`apps/workbench/DESIGN.md`
+- [x] **里程碑 0 · PRD 与文档治理定案**（已本地提交 `281950f`，保护标签 `archive/pre-v1-reset-2026-12-27`）
+- [x] **里程碑 1 · 第 1 批轨迹级规格定稿**：
+  - [F1–F4 快捷会议、双轨原音 ASR 与行动转办](specs/F1-F4-quick-meeting-and-asr.md)
+  - [G3 / G5 渐进式客户组织架构与企业流程图谱 MCP](specs/G3-G5-org-and-process-graph.md)
+  - [B / C 多 Bot 编队、语义分工、并行干预与团队合稿](specs/B-C-multi-bot-orchestration.md)
+  - [D1–D5 / K3 统一收件箱、审批闸门、提案与 `unknown` 对账](specs/D1-D5-K3-inbox-approval-reconciliation.md)
+- [ ] **里程碑 1.5 · V6 低保真可交互 UI 走查（三轮渐进，基于 V5 升级）+ 第 2 批核心规格**（当前推进第 1 轮）：
+  - 第 1 轮（进行中）：修复 8 项 V5 P0 缺陷 + 第一次实战交付闭环（`A / B / C / D / F / G3 / G5 / K1–K3`）+ 补齐 `A1–A5 / K1–K2` 轨迹级规格
+  - 第 2 轮（待排）：研发交付集成（`M / N / O`：方案空间、开发看板、Worktree/终端、PR/CI、`RC1 → RC2`）
+  - 第 3 轮（待排）：客户试运行/签收、个人资料库与笔记本、云同步冲突 + 补齐剩余第 2 批规格（`H / I`、`E / G / J / L`）
 
-## 接下来 4 步（按顺序串行）
+## 接下来 3 步（按顺序串行）
 
-1. **里程碑 1 · 代码增删改路线拍板（`ADR-0002`）**
-   - 对照已定案的 `docs/PRD.md` 与 `docs/DATA-CONTRACT.md`，逐模块裁定现有 `apps/workbench`、`apps/desktop`、`packages/*`、`upstream/plane`、`android/` 的「保留 / 改造 / 冻结 / 删除」，敲定原地瘦身还是干净重建新核心壳。
-2. **里程碑 2 · 补齐第 1、2 次实战交付必需的轨迹级规格（`docs/specs/`）**
-   - 优先补齐：`F1–F4 快捷会议与双轨原音 ASR`、`G3/G5 渐进组织与企业流程图谱 MCP`、`B1/B2/C1–C4 多 Bot 编队与团队合稿`、`D1–D5 收件箱审批与 unknown 对账`。
-3. **里程碑 3 · 清洗 GitHub 现有 32 张开放 Issue**
+1. **里程碑 2 · 代码增删改路线拍板（`ADR-0002`）**
+   - 待 V6 低保真 UI 三轮走查通过后，对照已定案的 `docs/PRD.md`、`docs/DATA-CONTRACT.md`、`docs/specs/` 与原型，逐模块裁定现有 `apps/workbench`、`apps/desktop`、`packages/*`、`upstream/plane`、`android/` 的「保留 / 改造 / 冻结 / 删除」，敲定原地瘦身还是干净重建新核心壳。
+2. **里程碑 3 · 清洗 GitHub 现有 32 张开放 Issue**
    - 按新 PRD 与 `ADR-0002` 范围，保留核心并重写验收条件，把非 v1 票明确标记原因后延期关闭。
-4. **里程碑 4 · 实施并跑通第一次与第二次连续实战交付**
+3. **里程碑 4 · 实施并跑通第一次与第二次连续实战交付**
    - 拿同一脱敏客户案例（`BX-0681` 退单 → `H-07 / S-01` → `RC1` 退回 → `RC2` 修复 → 发布与回滚）验证端到端闭环。
