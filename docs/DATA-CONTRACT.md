@@ -1,0 +1,145 @@
+# Daily 数据契约与唯一权威规范
+
+- **状态**：现行唯一数据权威定义
+- **更新日期**：2026-12-27
+- **上游依据**：[PRD.md](PRD.md)（6 条全局不变量与 65 项总谱）
+
+本文件解决跨模块最容易引发串客户、丢稿、重复执行与无法倒查的问题：**每一类数据谁是唯一权威、跨模块靠什么 ID 关联、并发/断线/重启怎么保持一致。**
+
+---
+
+## 1. 五类状态分类（禁止混为一谈）
+
+| 类别 | 含义 | 不一致时的规则 |
+| --- | --- | --- |
+| **权威（Authority）** | 定义该事实的唯一持久记录，仅所属写入方能改 | 按定义它说了算 |
+| **投影（Projection）** | 由权威确定性算出的可丢弃派生视图（如看板列、泳道汇总、搜索索引、时间线） | 丢弃并从权威重建 |
+| **缓存（Cache）** | 为速度保留的临时副本，带失效条件 | 不可单独回答安全/权限/审批问题；失效即重读权威 |
+| **快照（Snapshot）** | 某时刻冻结的不可变历史记录（如确认时的原话、交付包 v1、审核后的 Context Package、运行时的输入清单） | 源对象修改后**绝不回写快照** |
+| **观测（Observation）** | 外部系统/运行体上报的“实际在跑什么”（如 GitHub CI 状态、部署平台运行版） | 不覆盖期望状态；过期/断连时必须标注最后核对时间 |
+
+---
+
+## 2. 跨系统字段唯一权威来源
+
+| 业务对象 | 权威来源 | Daily 可发起的动作 | 什么事实可以推进状态 |
+| --- | --- | --- | --- |
+| 客户问题、范围、AC、责任、企业图谱、客户签收 | Daily 业务库与授权凭证 | 确认、退回、追加范围、签收 | 指定人员对指定版本的决定 |
+| 研发事项（Issue） | 关联后标题、正文、标签、开关以 GitHub Issue 为准；Daily 持有内部负责人、依赖、Bot 分配与客户问题关联 | 创建、导入、评论、申请修改、关联 | API 成功回执或远端重新读取的当前值 |
+| 开发看板 | 阶段由执行、PR、检查等真实事实推导；迭代与优先级由项目选定唯一维护方 | 选入迭代、派工、提请复核、筛选 | 真实底层动作完成（GitHub Projects 可选镜像） |
+| 执行与终端 | 本机或远端执行节点（Harness） | 执行、停止、续接、接管 | 含运行编号、进程状态、输出序号与退出码的记录 |
+| 代码与审查 | Git 仓库及 GitHub PR | 查看、提交、推送、提审、申请合并 | 远端确认合并到约定分支并附最终集成 SHA |
+| 构建与检查 | GitHub Actions 或客户 CI | 查看失败、申请重跑、触发构建 | 必需检查对应正确提交 SHA，制品摘要匹配 |
+| 部署与运行 | 客户发布系统与运行监控 | 申请试用、上线、暂停、回滚 | 目标环境返回实际运行摘要并通过健康与业务冒烟 |
+
+---
+
+## 3. 跨功能必须互查的 6 组业务关系
+
+| 关联 | 核对对象 | 修改与重开规则 |
+| --- | --- | --- |
+| **当前作用域** | 团队、项目、会话、轮次、资料 ID 与版本 | 标签、实际读取与新产物必须同属一范围；改绑只影响后续轮次，旧轮冻结原归属 |
+| **会议与事项** | 会议 ID、发言 ID、原音时间戳、确认动作、事项 ID | 保留确认时原承诺快照，另查现任负责人与最新状态；改分类不断掉已建任务 |
+| **建议与执行** | 来源、提案/请求版本、确认人、决定、执行回执 | 原始事实、AI 建议、人的同意、系统执行四者独立可查；重试先查原请求号 |
+| **问题与验收** | 问题、样本、标准版本、执行证据、验收轮次与意见 | 完成与验收分离；复验保留旧轮次结论，未覆盖场景不自动通过 |
+| **文件与交付** | 生成会话与步骤、文件版本、交付批次、接收回执 | 新编辑不覆盖旧运行；每次对外交接锁定一版，可重新打开原接收版 |
+| **知识与复用** | 原出处、可读片段、版本、可见范围、审阅结果 | 私人引用不自动公开；底层来源变更须标出受影响的图谱节点与待复核判断 |
+
+---
+
+## 4. 最小核心数据模型
+
+所有关联一律使用**稳定唯一 ID**（禁止用名称、简称、数组下标或列表位置做关联键）。
+
+### 4.1 现场业务、Bot 与协作层
+| 实体 | 关键字段 | 关键约束 |
+| --- | --- | --- |
+| `TeamSpace / Project` | `teamId, projectId, kind(folder\|book), ownerId, visibility, syncState` | 复制项目必须深度重映射所有子对象 ID 并清除不应继承的权限 |
+| `Meeting / AudioSegment / Utterance` | `meetingId, segmentId, startMs, endMs, audioRef, speakerId, text, status(interim\|final\|pending_review), editedFrom` | 中断半句标 `pending_review` 不进结论；改名同步主标题；删除会议保留任务快照并明示原句不可回看 |
+| `Source / Evidence` | `sourceId, version, kind, readableScope, failedPages, anchor(page\|sheet!cell\|timeMs), stance(quote\|record\|counter\|unknown)` | 只有链接无正文时不得声称已读页码；同名文件更新不改变旧回答引用版本 |
+| `OrgEntity / ProcessGraph` | `entityId, kind(role\|process\|rule\|form\|kpi\|term\|stakeholder), status(draft\|confirmed), conflictFlag, evidenceRefs[]` | 仅 `confirmed` 条目进入内置只读企业图谱 MCP，严禁跨客户查询 |
+| `Bot / Membership / Assignment` | `botId, roleRev, harnessBinding, projectGrants, requestId, taskId, taskRev, lease, status` | 同任务同版本仅一名有效执行者；改派使旧写回租约失效，迟到稿留存历史不覆盖 |
+
+### 4.2 研发交付与验收层
+| 实体 | 关键字段 | 关联与限制 |
+| --- | --- | --- |
+| `Problem / Scope` | `tenantId, projectId, problemId, scopeRev, ownerId, decisionRef` | 同项目按修订号保存，禁止追改已确认范围 |
+| `AcceptanceCriterion` | `criterionId, scopeRev, steps, expected, metric, sampleRef` | 多对多关联工作项，区分功能判定与业务效果 |
+| `RepositoryBinding` | `host, installationId, repositoryId, defaultBranch, path, baseSha, runnerPolicy` | 授权方式与仓库绑定分开；仓库改名按稳定 ID 重查 |
+| `WorkItem / IssueLink` | `itemId, issueNodeId, repositoryId, number, syncRev, botId, dependencies` | 短号 `#44` 仅在指定仓库有效；跨仓转移先核对关系 |
+| `Run / Command` | `runId, itemId, botId, lease, branch, workspaceId, traceId, seq, exitCode, logRef` | 一个写入租约控制一个工作区；输出按 `seq` 续读，敏感内容脱敏 |
+| `Change / Check` | `prNodeId, headSha, mergeSha, workflowRunId, attempt, required, verdict` | 分支 SHA 与集成 SHA 分别验证，旧 SHA 通过不自动放行 |
+| `Build / Release` | `releaseId, components[], sourceSha, digest, artifactRef, configRev, reportRefs` | 每个组成件带摘要，发布清单冻结后不可静默替换 |
+| `Deployment` | `deployId, releaseId, environment, approvalRef, observedDigest, health, previousDeployId` | 测试与生产独立；回滚生成新部署记录 |
+| `Acceptance / Receipt` | `criterionId, deployId, scopeRev, decision, actorId, decidedAt, evidenceRef, receiptId` | 退回和复验分条保留；签收关联具体交付清单与签署人 |
+| `Incident` | `incidentId, deployId, impact, ownerId, linkedItemId, responseDue, result` | 从运行版回到修复，保留原交付时间线 |
+
+---
+
+## 5. `TraceSpan / TraceReader` 轨迹契约（标杆模型）
+
+所有执行查证共享同一时钟（单位 `ms`）与只读详情懒加载契约：
+
+```ts
+export interface TraceItemSummary {
+  id: string;
+  roundIndex: number;
+  stepIndex: number;
+  role: 'user' | 'assistant' | 'tool' | 'approval' | 'context';
+  lane: 'input' | 'model' | 'tool';
+  title: string;
+  status: 'done' | 'running' | 'pending' | 'error';
+  startMs: number;
+  endMs: number;
+  charCount?: number;
+  messageId?: string;
+  hiddenByDefault?: boolean;
+}
+
+export interface TraceItemDetail {
+  id: string;
+  metadata: Array<{ label: string; value: string }>;
+  tabs: Array<{ key: string; label: string; format: 'text' | 'json' | 'markdown' | 'diff'; content: string }>;
+}
+
+export interface TraceSpan extends TraceItemSummary {
+  detail: TraceItemDetail;
+  payload?: unknown;
+  resources?: TraceResource[];
+}
+
+export interface TraceResource {
+  id: string;
+  type: 'file' | 'change' | 'source';
+  name: string;
+  content: string;
+  format: 'md' | 'csv' | 'txt';
+  before?: string;
+  fileId?: string;
+}
+
+export interface TraceReader {
+  list(): TraceItemSummary[];
+  getDetail(id: string): Promise<TraceItemDetail>;
+  getRecord(id: string): Promise<TraceSpan>;
+}
+```
+
+> **强制锚点规则**：通过 `messageId` 精确回跳原消息；缺失或失效时必须明示「找不到原消息」，**严禁按轮次或下标推算误跳到另一条消息**。
+
+---
+
+## 6. 跨系统事件同步、幂等与 P0 底线清单
+
+1. **写入前先落意图**：先保存变更意图、权限与唯一请求号，再异步调外部接口；确认前界面显示「同步中」，超时先凭关联标记对账再决定是否重试。
+2. **接收幂等去重**：Webhook 校验签名与仓库归属，按来源 + Delivery ID 去重，迟到的旧检查不能把新失败覆盖成成功。
+3. **重连补拉与冲突显式化**：离线/限流时显示最后成功时间与受影响项；外部人工改动与本地草稿冲突时展示差异由人决定，状态过期禁止高风险放行。
+4. **必须守死的 8 条 P0 数据底线**（源自 V5 审查复核）：
+   - 会话改绑项目后原地追问立即读取新作用域，旧轮保留原归属；
+   - 跨项目收件箱新建事项强制显式选目标项目，禁止默认写进列表首项；
+   - 表头全选与批量改状态彻底分离；
+   - 复制项目深度重映射全部子目录/文档 ID；
+   - 删除标准页签（隐藏入口）与删除自定义目录（移除内容）必须分明且预览受影响数；
+   - 否定意见（如“我不同意”）绝不得进入“已达成的共识”；
+   - 会议行动项与项目的关联独立于分类标签，改分类再改回绝不重复建单；
+   - 失效 `messageId` 禁止下标推算跳错消息。
