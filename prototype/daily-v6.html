@@ -1083,6 +1083,34 @@ kbd{font-family:inherit;font-size:.8125rem;border:1px solid var(--line);padding:
 @media(max-width:1120px){.v6-stage-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.v6-status-grid5{grid-template-columns:repeat(2,minmax(0,1fr))}.v6-lane-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:670px){.v6-stage-grid,.v6-status-grid5,.v6-progress4,.v6-lane-cards{grid-template-columns:1fr}}
 
+
+/* === Daily V6 Polish · Clean Flow Bar & Bot-First 4-Column Kanban === */
+.v6-flow-bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:2px 0 14px;padding:8px 10px;border:1px solid #e3e5e8;border-radius:10px;background:#f8f9fa}
+.v6-flow-arrow{color:#adb0b8;font-size:.82rem;user-select:none}
+.v6-flow-pill{min-height:30px;padding:0 11px;border-radius:7px;font-size:.83rem;color:#4f535a;border:1px solid transparent;background:transparent;gap:5px}
+.v6-flow-pill:hover{background:#eceef1;color:#17181c}
+.v6-flow-pill.active{background:#fff;color:#151619;border-color:#cfd2d8;font-weight:600;box-shadow:0 1px 2px #14161a0c}
+.v6-kanban4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;align-items:start}
+.v6-kcol{background:#f6f7f8;border:1px solid #e2e4e8;border-radius:11px;padding:10px;display:flex;flex-direction:column;gap:9px;min-height:220px;min-width:0}
+.v6-kcol-head{display:flex;align-items:center;justify-content:space-between;padding:2px 4px 6px;font-size:.86rem;font-weight:600;color:#2c2f36}
+.v6-kcard2{border:1px solid #dcdfe4;border-radius:10px;background:#fff;padding:12px;display:flex;flex-direction:column;gap:9px;box-shadow:0 1px 2px #14161a05;transition:border-color .12s,box-shadow .12s}
+.v6-kcard2:hover{border-color:#a2a6b0;box-shadow:0 3px 10px #14161a0c}
+.v6-kcard2.alert{border-color:#e2a6a0;background:#fffafa}
+.v6-kcard2.warn{border-color:#e4c57b;background:#fffdf7}
+.v6-kcard2-top{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.v6-kcard2-title{font-size:.88rem;font-weight:600;line-height:1.45;color:#1d1f23;cursor:pointer;text-align:left;display:block;white-space:normal}
+.v6-kcard2-title:hover{text-decoration:underline;text-underline-offset:3px}
+.v6-exec-row{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;padding-top:4px;border-top:1px solid #f0f1f3}
+.v6-exec-pill{display:inline-flex;align-items:center;gap:4px;font-size:.77rem;color:#3d4148;background:#f3f4f6;border:1px solid #e1e3e6;border-radius:6px;padding:3px 7px;min-height:26px;max-width:100%}
+.v6-exec-pill:hover{background:#e7e9ed;border-color:#c9cdd4}
+.v6-card-go{font-size:.77rem;font-weight:500;padding:0 9px;min-height:26px;border-radius:6px;border:1px solid #24262b;background:#24262b;color:#fff}
+.v6-card-go:hover{background:#3b3e45}
+.v6-card-go.ghost{background:#fff;color:#373a40;border-color:#cfd2d8}
+.v6-card-go.ghost:hover{background:#f2f3f5}
+.v6-card-go.warn{background:#fff7e6;color:#8a5d14;border-color:#e4c57b}
+@media(max-width:1100px){.v6-kanban4{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:670px){.v6-kanban4{grid-template-columns:1fr}}
+
 </style>
 </head>
 <body>
@@ -1777,7 +1805,6 @@ const uid=()=>Math.random().toString(36).slice(2,11), clone=v=>JSON.parse(JSON.s
 const tpl=(id,name,icon,note='')=>({id,name,icon,note})
 const navDefaults=()=>[
  tpl('meet','快捷会议','mic','本机双轨采音 + ASR + 会中多 Bot 研判。默认未归属，会后选择项目。'),
- tpl('new','发起新对话','newchat','零阻力新对话，可指定单个 Bot 或多 Bot 团队协作。'),
  tpl('inbox','待办与审批','inbox','统一收件箱：等我审批 / 待确认提案 / 我的事项 / 阻塞求助 / 外部对账。'),
  tpl('lib','资料库','library','个人文件夹收藏研报与笔记；项目资料汇总各项目会议纪要与交付稿。'),
  tpl('bot','Bot','bot','4 位常驻 FDE Bot + 自建专职 Bot，管理岗位、上岗自检、记忆纠错与负荷交接。'),
@@ -1795,30 +1822,68 @@ const STD_TAB_IDS=new Set(['overview','board','knowledge','delivery','activity',
 const FDE_STAGES=[
  {id:'discover',code:'01',name:'发现',desc:'取证、图谱、真问题 H-07 与方案基线 S-01'},
  {id:'build',code:'02',name:'构建',desc:'工程接管、GitHub Issue/Worktree 并行开发、CI 与 PR'},
- {id:'deploy',code:'03',name:'交付',desc:'候选制品 RC1/RC2、客户隔离试用、审批上线与签收'},
+ {id:'deploy',code:'03',name:'交付',desc:'客户试用、审批上线与正式签收'},
  {id:'evolve',code:'04',name:'演进',desc:'业务指标追踪、线上报障、二期迭代与沉淀 Skill'}
 ]
 const CARD_STATUSES=[
- {id:'backlog',name:'待规划',defaultOpen:false},
- {id:'todo',name:'待办',defaultOpen:false},
+ {id:'todo',name:'待安排',defaultOpen:true},
  {id:'in_progress',name:'进行中',defaultOpen:true},
- {id:'review',name:'审核中 / 待确认',defaultOpen:true},
- {id:'done',name:'已完成',defaultOpen:false}
+ {id:'review',name:'待你确认',defaultOpen:true},
+ {id:'done',name:'已完成',defaultOpen:true}
 ]
 const stageName=id=>FDE_STAGES.find(s=>s.id===id)?.name||id
 const statusName=id=>CARD_STATUSES.find(s=>s.id===id)?.name||id
+function cardExecInfo(c){
+ const type=c.executorType||(c.botId?'bot':'human')
+ if(type==='engine'){
+  const label=c.executorId||'Codex'
+  return {type:'engine',id:label,icon:'💻',name:'本机 '+label}
+ }
+ if(type==='human'){
+  const label=c.executorId||'张三'
+  return {type:'human',id:label,icon:'👤',name:label}
+ }
+ const b=getBot(c.executorId||c.botId)||team().bots.find(x=>x.status==='active')
+ return {type:'bot',id:b?.id||'',icon:b?.avatar||'🤖',name:b?.name||'助手'}
+}
+function assignCardExecutor(p,c,type,id){
+ commit(()=>{
+  c.executorType=type
+  c.executorId=id
+  if(type==='bot')c.botId=id
+  else c.botId=''
+  c.updatedAt='刚刚'
+  const info=cardExecInfo(c)
+  logProjectActivity(p,db.account,'human','将「'+c.title+'」的执行者切换为 '+info.name,c.code)
+ })
+ toast('已切换执行者为「'+cardExecInfo(c).name+'」')
+}
+function openCardExecutorMenu(el,p,c){
+ const cur=cardExecInfo(c)
+ const bots=team().bots.filter(b=>b.status==='active')
+ const engines=['Claude Code','Codex','Kimi Code','OpenCode']
+ const humans=[...new Set([...p.members.map(m=>m.name),db.account])]
+ pop(el,
+  '<div class="small">助手（默认）</div>'+
+  bots.map(b=>option((b.avatar||'🤖')+' '+b.name,'',()=>assignCardExecutor(p,c,'bot',b.id),cur.type==='bot'&&cur.id===b.id?'✓':'')).join('')+
+  hr+'<div class="small">本机执行引擎</div>'+
+  engines.map(en=>option('💻 本机 '+en,'',()=>assignCardExecutor(p,c,'engine',en),cur.type==='engine'&&cur.id===en?'✓':'')).join('')+
+  hr+'<div class="small">团队成员</div>'+
+  humans.map(name=>option('👤 '+name,'',()=>assignCardExecutor(p,c,'human',name),cur.type==='human'&&cur.id===name?'✓':'')).join('')
+ )
+}
 function defaultFactoryCards(){
  return [
-  {id:'card_01',code:'D-01',stage:'discover',status:'in_progress',title:'BX-0681 / 0682 / 0683 退单时差诊断（6 Bot 编队）',botId:'bot_planner',reviewerId:'bot_reviewer',ac:'H-07',kind:'teamrun',runId:'run_bx0681',summary:'已保留各 Bot 获准记忆/Skill/图谱权限，当前等待追加预算完成最终合稿。',dependsOn:[],updatedAt:'10 分钟前'},
-  {id:'card_02',code:'D-02',stage:'discover',status:'review',title:'锁定方案基线 S-01 与 AC1–AC4 验收标准',botId:'bot_planner',reviewerId:'',ac:'S-01',kind:'scope',summary:'比较「沿用现有系统加提醒」与「新建审批系统」，待周总拍板锁定 S-01。',dependsOn:[],updatedAt:'1 小时前'},
-  {id:'card_03',code:'D-03',stage:'discover',status:'done',title:'核对财务访谈原话 00:58 与跨部门加签潜规则',botId:'bot_evidence',reviewerId:'bot_reviewer',ac:'00:58 / 01:24',kind:'evidence',summary:'已定位原声时间点并将隐性潜规则标为「与纸面制度冲突」。',dependsOn:[],updatedAt:'昨天'},
-  {id:'card_41',code:'#41',stage:'build',status:'in_progress',title:'退单时间双字段记录与 60s 通道确认',botId:'bot_builder',reviewerId:'bot_reviewer',ac:'AC1',kind:'eng',repo:'expense-system',branch:'feat/41-return-timing',worktree:'wt-41',pr:'#110',prState:'open',ciState:'pass',ciText:'6/6 通过',githubUrl:'https://github.com/acme/expense-system/issues/41',humanControl:false,merged:false,dependsOn:[],summary:'拆分业务退回时间与通知送达时间，正常通道 60 逻辑秒内确认。',termLogs:[{seq:1,txt:'$ git worktree add ../wt-41 -b feat/41-return-timing'},{seq:2,txt:'$ npm test -- return-timing.test.ts'},{seq:3,txt:'PASS 6/6 tests (0.42s)',cls:'ok'}],diffText:'+++ src/return-timing.ts\n+  retSubmittedAt: event.submittedAt\n+  notifyDeliveredAt: receipt.deliveredAt\n--- src/return-timing.ts\n-  returnTime: receipt.deliveredAt',updatedAt:'5 分钟前'},
-  {id:'card_42',code:'#42',stage:'build',status:'review',title:'退单事件号幂等去重与补发',botId:'bot_builder',reviewerId:'bot_reviewer',ac:'AC2 / AC4',kind:'eng',repo:'expense-system',branch:'fix/42-dedupe',worktree:'wt-42',pr:'#111',prState:'changes_requested',ciState:'fail',ciText:'6/7 失败 (RET-02)',githubUrl:'https://github.com/acme/expense-system/issues/42',humanControl:false,merged:false,dependsOn:[],summary:'PR #111 独立审查发现二次退单 RET-02 被去重键误合并；必须先红后绿再合并。',termLogs:[{seq:1,txt:'$ git worktree add ../wt-42 -b fix/42-dedupe'},{seq:2,txt:'$ npm test -- dedupe.test.ts'},{seq:3,txt:'FAIL ret-02 duplicate-return-event merged unexpectedly (6/7)',cls:'err'}],diffText:'+++ src/dedupe.ts\n-  const key = expense.billId;\n+  const key = expense.billId; // 待改为 returnEventId 解决 RET-02',updatedAt:'刚刚'},
-  {id:'card_43',code:'#43',stage:'build',status:'todo',title:'失败重试上限与人工补偿队列',botId:'',reviewerId:'bot_reviewer',ac:'AC3',kind:'eng',repo:'expense-system',branch:'feat/43-retry-queue',worktree:'',pr:'',prState:'none',ciState:'none',ciText:'未开工',githubUrl:'https://github.com/acme/expense-system/issues/43',humanControl:false,merged:false,dependsOn:['card_41'],summary:'首次失败自动重试 ≤ 2 次，耗尽进人工对账队列；依赖 #41 合并后开工。',termLogs:[{seq:1,txt:'等待前置依赖 #41 合并后自动准备 Worktree…'}],diffText:'尚无代码变更',updatedAt:'2 小时前'},
-  {id:'card_44',code:'#44',stage:'build',status:'backlog',title:'修复 RC1 客户退回：二次退单 RET-02 被合并',botId:'bot_builder',reviewerId:'bot_reviewer',ac:'AC2',kind:'eng',repo:'expense-system',branch:'fix/44-ret02',worktree:'',pr:'',prState:'none',ciState:'fail',ciText:'先红复现中',githubUrl:'https://github.com/acme/expense-system/issues/44',humanControl:false,merged:false,dependsOn:['card_42'],summary:'源自 RC1 客户隔离试用退回记录，关联去重键缺陷。',termLogs:[{seq:1,txt:'复现样本 RET-02：同单二次退回仅发出 1 条提醒',cls:'err'}],diffText:'待 #42 方案合入后验证补丁',updatedAt:'15 分钟前'},
-  {id:'card_08',code:'RC1',stage:'deploy',status:'review',title:'RC1 候选制品与客户隔离试用（退回 RET-02）',botId:'bot_reviewer',reviewerId:'',ac:'O1 / O2',kind:'release',artifact:'rc1-sha:9a4e1c',summary:'内部测试 6/6 通过；客户隔离试用发现二次退单 RET-02 漏发并退回。',dependsOn:[],updatedAt:'15 分钟前'},
-  {id:'card_09',code:'RC2',stage:'deploy',status:'backlog',title:'RC2 复验、生产发布审批与冒烟验证',botId:'bot_planner',reviewerId:'',ac:'O3',kind:'release',artifact:'rc2-sha:7f8b2d',summary:'需 #42 合并并通过 7/7 测试后才可冻结制品、提交周总审批并上线。',dependsOn:['card_42'],updatedAt:'待前置'},
-  {id:'card_10',code:'E-01',stage:'evolve',status:'backlog',title:'退单时效指标验证（8 分钟 → 45 秒）与沉淀 Skill',botId:'bot_planner',reviewerId:'',ac:'O4 / J5',kind:'evolve',summary:'上线后跟踪 14 天真实退单时效并提名可复用核对 Skill 进入审阅区。',dependsOn:[],updatedAt:'待上线'}
+  {id:'card_01',code:'D-01',stage:'discover',status:'in_progress',title:'查清报销退单 8 分钟延迟原因（多助手协作）',botId:'bot_planner',executorType:'bot',executorId:'bot_planner',reviewerId:'bot_reviewer',ac:'延迟诊断',kind:'teamrun',runId:'run_bx0681',summary:'已核对三笔脱敏单据：入库只花 2 秒，通知队列等了 7 分 58 秒。等待追加额度完成汇总稿。',dependsOn:[],updatedAt:'10 分钟前'},
+  {id:'card_02',code:'D-02',stage:'discover',status:'review',title:'定下改造方案与 4 条验收标准',botId:'bot_planner',executorType:'bot',executorId:'bot_planner',reviewerId:'',ac:'方案拍板',kind:'scope',summary:'无需推倒重写报销系统，只需增加「退单即时提醒与失败补发」。等待周总确认 4 条验收标准。',dependsOn:[],updatedAt:'1 小时前'},
+  {id:'card_03',code:'D-03',stage:'discover',status:'done',title:'核对财务访谈原话与跨部门加签潜规则',botId:'bot_evidence',executorType:'bot',executorId:'bot_evidence',reviewerId:'bot_reviewer',ac:'访谈取证',kind:'evidence',summary:'已定位原声时间点，并标记「现场做法与纸面制度存在冲突」。',dependsOn:[],updatedAt:'昨天'},
+  {id:'card_41',code:'#41',stage:'build',status:'in_progress',title:'分开记录财务退回与员工送达时间',botId:'bot_builder',executorType:'bot',executorId:'bot_builder',reviewerId:'bot_reviewer',ac:'标准 1',kind:'eng',repo:'expense-system',branch:'feat/41-return-timing',worktree:'wt-41',pr:'#110',prState:'open',ciState:'pass',ciText:'6/6 通过',githubUrl:'https://github.com/acme/expense-system/issues/41',humanControl:false,merged:false,dependsOn:[],summary:'将业务退回与消息送达分开计时，正常情况下 60 秒内送达。',termLogs:[{seq:1,txt:'$ git worktree add ../wt-41 -b feat/41-return-timing'},{seq:2,txt:'$ npm test -- return-timing.test.ts'},{seq:3,txt:'PASS 6/6 tests (0.42s)',cls:'ok'}],diffText:'+++ src/return-timing.ts\n+  retSubmittedAt: event.submittedAt\n+  notifyDeliveredAt: receipt.deliveredAt\n--- src/return-timing.ts\n-  returnTime: receipt.deliveredAt',updatedAt:'5 分钟前'},
+  {id:'card_42',code:'#42',stage:'build',status:'review',title:'解决重复退单去重与人工补发',botId:'bot_builder',executorType:'bot',executorId:'bot_builder',reviewerId:'bot_reviewer',ac:'标准 2/4',kind:'eng',repo:'expense-system',branch:'fix/42-dedupe',worktree:'wt-42',pr:'#111',prState:'changes_requested',ciState:'fail',ciText:'6/7 未通过',githubUrl:'https://github.com/acme/expense-system/issues/42',humanControl:false,merged:false,dependsOn:[],summary:'独立审查发现：同一单据连续退回两次时，第二次提醒被误合并。需修复后重新测试。',termLogs:[{seq:1,txt:'$ git worktree add ../wt-42 -b fix/42-dedupe'},{seq:2,txt:'$ npm test -- dedupe.test.ts'},{seq:3,txt:'FAIL ret-02 duplicate-return-event merged unexpectedly (6/7)',cls:'err'}],diffText:'+++ src/dedupe.ts\n-  const key = expense.billId;\n+  const key = expense.billId; // 待改为 returnEventId 解决二次退单漏发',updatedAt:'刚刚'},
+  {id:'card_43',code:'#43',stage:'build',status:'todo',title:'增加失败重试上限与人工处理队列',botId:'bot_builder',executorType:'bot',executorId:'bot_builder',reviewerId:'bot_reviewer',ac:'标准 3',kind:'eng',repo:'expense-system',branch:'feat/43-retry-queue',worktree:'',pr:'',prState:'none',ciState:'none',ciText:'待开始',githubUrl:'https://github.com/acme/expense-system/issues/43',humanControl:false,merged:false,dependsOn:['card_41'],summary:'首次失败自动重试最多 2 次，失败后进入人工队列；需等 #41 完成后开始。',termLogs:[{seq:1,txt:'等待前置任务 #41 完成后开始…'}],diffText:'尚无代码变更',updatedAt:'2 小时前'},
+  {id:'card_44',code:'#44',stage:'build',status:'todo',title:'修复客户退回：二次退单漏发提醒',botId:'bot_builder',executorType:'bot',executorId:'bot_builder',reviewerId:'bot_reviewer',ac:'标准 2',kind:'eng',repo:'expense-system',branch:'fix/44-ret02',worktree:'',pr:'',prState:'none',ciState:'fail',ciText:'已复现问题',githubUrl:'https://github.com/acme/expense-system/issues/44',humanControl:false,merged:false,dependsOn:['card_42'],summary:'源自第 1 版客户试用退回记录，先复现再验证修复。',termLogs:[{seq:1,txt:'复现问题：同单二次退回仅发出 1 条提醒',cls:'err'}],diffText:'待 #42 修复合入后验证',updatedAt:'15 分钟前'},
+  {id:'card_08',code:'第 1 版',stage:'deploy',status:'review',title:'请客户试用第 1 版并核对 4 条标准',botId:'bot_reviewer',executorType:'bot',executorId:'bot_reviewer',reviewerId:'',ac:'客户试用',kind:'release',artifact:'rc1-sha:9a4e1c',summary:'内部 6 项检查已通过；客户试用发现二次退单漏发提醒，已退回修复。',dependsOn:[],updatedAt:'15 分钟前'},
+  {id:'card_09',code:'第 2 版',stage:'deploy',status:'todo',title:'审批发布第 2 版并完成客户签收',botId:'bot_planner',executorType:'bot',executorId:'bot_planner',reviewerId:'',ac:'上线签收',kind:'release',artifact:'rc2-sha:7f8b2d',summary:'需 #42 合并并通过 7/7 测试后才可提交周总审批、上线并签收。',dependsOn:['card_42'],updatedAt:'待前置'},
+  {id:'card_10',code:'演进-1',stage:'evolve',status:'todo',title:'观察上线 14 天退单时效并沉淀技能',botId:'bot_evidence',executorType:'bot',executorId:'bot_evidence',reviewerId:'',ac:'效果验证',kind:'evolve',summary:'上线两周后验证中位耗时是否从 8 分钟降到 45 秒，并把核对方法沉淀给团队。',dependsOn:[],updatedAt:'待上线'}
  ]
 }
 function defaultFactoryDelivery(){
@@ -1829,8 +1894,8 @@ function defaultFactoryDelivery(){
   syncState:'已同步 GitHub · 1:1 镜像',
   agentContext:'某制造集团 · 报销交付（S-01 退单提醒与补发）。\n• 上游事实权威：财务操作日志时间（非员工通知送达时间）。\n• 仓库职责：GitHub 保存需求原 Issue / PR / CI；Daily 管理业务语境、独立审查、审批与客户签收。\n• 硬红线：未经周总审批禁止生产发布；客户试用视图严格隐藏内部提示词、Bot 讨论与终端日志。',
   releases:[
-   {id:'rc1',version:'RC1',sha:'9a4e1c',internalTest:'6/6 通过',deployState:'已退回（客户测出 RET-02）',notes:'仅覆盖单次退单；二次退回事件号被错误合并。'},
-   {id:'rc2',version:'RC2',sha:'7f8b2d',internalTest:'等待 #42 修复至 7/7',deployState:'待审批',notes:'修复去重键为 returnEventId，补充 RET-02 回归用例。'}
+   {id:'rc1',version:'第 1 版',sha:'9a4e1c',internalTest:'6/6 通过',deployState:'已退回（客户测出 RET-02）',notes:'仅覆盖单次退单；二次退回事件号被错误合并。'},
+   {id:'rc2',version:'第 2 版',sha:'7f8b2d',internalTest:'等待 #42 修复至 7/7',deployState:'待审批',notes:'修复去重键为 returnEventId，补充 RET-02 回归用例。'}
   ],
   prodState:'not_deployed',
   customerSigned:false,
@@ -1846,7 +1911,7 @@ function defaultFactoryDelivery(){
 }
 function defaultFactoryActivities(){
  return [
-  {id:'act_1',actor:'周总（客户）',kind:'customer',text:'在 RC1 隔离试用中将 AC2 标为退回（二次退单 RET-02 漏发）',cardCode:'RC1',at:'15 分钟前'},
+  {id:'act_1',actor:'周总（客户）',kind:'customer',text:'在第 1 版试用中将 AC2 标为退回（二次退单 RET-02 漏发）',cardCode:'第 1 版',at:'15 分钟前'},
   {id:'act_2',actor:'独立审查 Bot',kind:'bot',text:'将 #42 PR #111 标为要求修改（CI 6/7 失败）',cardCode:'#42',at:'18 分钟前'},
   {id:'act_3',actor:'张三',kind:'human',text:'将 #41 分配给 全栈执行与写作 Bot（独立 Worktree wt-41）',cardCode:'#41',at:'1 小时前'},
   {id:'act_4',actor:'调研取证 Bot',kind:'bot',text:'提交隐性潜规则提案「跨部门超额需费用承担部门加签」',cardCode:'D-03',at:'昨天'}
@@ -1865,9 +1930,9 @@ const BOT_TEMPLATES=[
 function defaultExtensions(){
  return [
   {id:'ext_office',name:'Word / Excel / PPT 文档预览',category:'plugin',verified:true,permission:'read_only',summary:'在侧栏直接打开 .docx / .xlsx / .pptx 客户原件并定位页段。',manifest:['viewer/office.js','manifest.json'],installed:true},
-  {id:'ext_skill_usage',name:'Skill Usage 会话透视器',category:'plugin',verified:true,permission:'read_only',summary:'查看当前会话实际加载了哪些 Skill、MCP 与来源优先级。',manifest:['usage/panel.js','manifest.json'],installed:true},
+  {id:'ext_skill_usage',name:'已启用能力查看器',category:'plugin',verified:true,permission:'read_only',summary:'查看当前会话实际加载了哪些 Skill、MCP 与来源优先级。',manifest:['usage/panel.js','manifest.json'],installed:true},
   {id:'ext_tencent',name:'腾讯会议（只读日程/纪要）',category:'mcp',verified:true,permission:'read_only',summary:'按需拉取会议日程、参会人名单与官方云纪要。',manifest:['mcp/tencent-meeting.json'],installed:true},
-  {id:'ext_feishu',name:'飞书文档与多维表',category:'mcp',verified:true,permission:'approval_write',summary:'v1 默认只读；回写纪要或状态前必须经过 D3 人工审批。',manifest:['mcp/feishu.json'],installed:true},
+  {id:'ext_feishu',name:'飞书文档与多维表',category:'mcp',verified:true,permission:'approval_write',summary:'默认只读；回写纪要或状态前必须经过你的人工审批。',manifest:['mcp/feishu.json'],installed:true},
   {id:'ext_github',name:'GitHub（仓库 / PR / Issue）',category:'mcp',verified:true,permission:'approval_write',summary:'仅在项目解决方案空间内显式授权仓库联动。',manifest:['mcp/github.json'],installed:false},
   {id:'ext_fde_pack',name:'FDE 现场诊断 Skill 套件',category:'skill',verified:false,permission:'full_access',summary:'含访谈提纲、潜规则挖掘与诊断报告脚本（需完整审查后安装）。',manifest:['SKILL.md','scripts/export-matrix.py'],installed:false}
  ]
@@ -1896,7 +1961,7 @@ function optInLocalSkills(){
 }
 function defaultMcps(factoryId='factory'){
  return [
-  {id:'mcp_graph',name:'daily_graph（内置只读图谱）',mode:'read_only',enabled:true,connectionState:'connected',authorizedProjectIds:[factoryId],note:'宿主强制注入当前 projectId，仅暴露 confirmed 节点与边。'},
+  {id:'mcp_graph',name:'项目流程图谱（只读）',mode:'read_only',enabled:true,connectionState:'connected',authorizedProjectIds:[factoryId],note:'宿主强制注入当前 projectId，仅暴露 confirmed 节点与边。'},
   {id:'mcp_tencent',name:'腾讯会议（只读日程/纪要）',mode:'read_only',enabled:true,connectionState:'connected',authorizedProjectIds:[factoryId],note:'可选增强：拉取日程、参会人与官方云纪要（无音频时禁显回放）。'},
   {id:'mcp_feishu',name:'飞书（v1 只读，回写需审批）',mode:'write_requires_approval',enabled:true,connectionState:'connected',authorizedProjectIds:[],note:'全局已启用并连通，但当前项目尚未授权（演示三态可见）。'},
   {id:'mcp_github',name:'GitHub（仓库联动）',mode:'write_requires_approval',enabled:true,connectionState:'unconfigured',authorizedProjectIds:[factoryId],note:'凭据仅存本机安全域，永不上云；未完成本机授权前不可写。'}
@@ -2014,7 +2079,7 @@ function libraryDefaults(){
 // Migrate once. Persist the new index only after its JSONL segments are durable.
 async function migrateDraft(data){
  for(const t of data.teams){
-  if(!t.nav.some(n=>n.id==='new'))t.nav.splice(1,0,navDefaults()[1])
+  t.nav=t.nav.filter(n=>n.id!=='new')
  t.bots??=defaultBots()
  t.activeBotId??=t.bots[0]?.id||''
  t.skills??=defaultSkills()
@@ -2032,6 +2097,7 @@ async function migrateDraft(data){
   p.stakeholders??=[];p.botIds??=[];p.graphNodes??=[];p.graphEdges??=[];p.proposals??=[];p.teamRuns??=[];p.cards??=[];p.activities??=[];p.agentContext??=''
   if(p.id==='factory'){
    if(!p.cards.length)p.cards=defaultFactoryCards()
+   for(const c of p.cards){if(c.status==='backlog')c.status='todo';if(!c.executorType){c.executorType=c.botId?'bot':'bot';c.executorId=c.botId||'bot_builder';if(!c.botId)c.botId='bot_builder'}}
    if(!p.activities.length)p.activities=defaultFactoryActivities()
    if(!p.deliveryState)p.deliveryState=defaultFactoryDelivery()
    if(!p.agentContext)p.agentContext=p.deliveryState.agentContext
@@ -2094,7 +2160,7 @@ let db=seed.data||initial(),writable=true
 try{let v=JSON.parse(localStorage.getItem(key));if(v?.v===1&&v.teams?.length)db=v}catch{writable=false}
 const team=()=>db.teams.find(t=>t.id===db.team)||db.teams[0], getP=id=>team().projects.find(t=>t.id===id),getS=id=>team().sessions.find(t=>t.id===id),getN=id=>team().nav.find(t=>t.id===id)
 const phone=()=>matchMedia('(max-width:900px)').matches
-const ui={mode:'edit',page:'new',pid:'',libTab:'personal',folder:'',refId:'',tab:'',sid:'',expanded:[],rail:!phone(),taskFilter:-1,projectFilter:'all',sessionFilter:'all',draft:'',attachment:'',custom:'',botOn:true,inboxTab:'all',selectedTasks:[],botDetailId:'',activeRunId:'',audioBar:null,botTab:'overview',pluginTab:'discover',pluginSearch:'',tplStage:'all',tplQuery:'',tplSelId:'tpl_pr_review',boardView:'stage',boardQuery:'',knowledgeTab:'docs',cardModalTab:'overview',collapsedGroups:{'discover:backlog':true,'discover:done':true,'build:backlog':true,'build:done':true,'deploy:backlog':true,'deploy:done':true,'evolve:backlog':true,'evolve:done':true}}
+const ui={mode:'edit',page:'new',pid:'',libTab:'personal',folder:'',refId:'',tab:'',sid:'',expanded:[],rail:!phone(),taskFilter:-1,projectFilter:'all',sessionFilter:'all',draft:'',attachment:'',custom:'',botOn:true,inboxTab:'all',selectedTasks:[],botDetailId:'',activeRunId:'',audioBar:null,botTab:'overview',pluginTab:'discover',pluginSearch:'',tplStage:'all',tplQuery:'',tplSelId:'tpl_pr_review',boardStage:'all',boardView:'kanban',boardQuery:'',knowledgeTab:'docs',cardModalTab:'overview',collapsedGroups:{'discover:backlog':true,'discover:done':true,'build:backlog':true,'build:done':true,'deploy:backlog':true,'deploy:done':true,'evolve:backlog':true,'evolve:done':true}}
 function currentView(){
  const {page,pid,tab,sid,custom,libTab,folder,expanded,rail,mode}=ui
  return {page,pid,tab,sid,custom,libTab,folder,expanded,rail:phone()?true:rail,mode,traceKey:inConversation()?sessionKey():'',traceView:inConversation()?sessionState().view:'chat'}
@@ -2179,7 +2245,7 @@ function toolbar(){
  <div class="brand" ${target(fileMenu)} title="文件与帮助">${mark}<span class="word">Daily</span></div><span class="slash"></span>
  <button class="doctitle" ${act(fileMenu)}>${lab(db,'title')}${ico('down',14)}</button></div>
  <div class="modebar" role="group" aria-label="工作模式">${[['edit','pen','编辑'],['notes','note','标注'],['preview','eye','预览']].map(([k,i,t])=>btn(i,t,()=>mode(k),'mode '+(ui.mode===k?'on':''),16,t,`aria-pressed="${ui.mode===k}"`)).join('')}</div>
- <div class="tools"><span class="v6-banner" title="本地交互线框稿，未连接真实大模型或外部服务">V6 原型 · 第 2 轮（四阶段 Bot 看板 + 研发交付，本地模拟）</span><span class="savestate" id="savestate">${ico(writable?'check':'help',15)}${writable?'已存本机':'仅本次有效'}</span>
+ <div class="tools"><span class="v6-banner" title="本地交互线框稿，未连接真实大模型或外部服务">交互原型</span><span class="savestate" id="savestate">${ico(writable?'check':'help',15)}${writable?'已存本机':'仅本次有效'}</span>
  ${editing()?btn('undo','撤销 ⌘ Z',()=>step(),'iconbtn',18,'',undo.length?'':'disabled')+btn('redo','重做 ⌘ ⇧ Z',()=>step(true),'iconbtn',18,'',redo.length?'':'disabled')+sep+btn('tune','布局',layoutPanel,'topbtn',17,'<span class="layoutlab">布局</span>'):''}
  ${btn('download','导出',exportMenu,'dark',16,'<span>导出</span>'+ico('down',13))}</div></header>`
 }
@@ -2864,7 +2930,7 @@ function settings(){
  form('设置（本机 Harness / ASR / 团队同步）',
   input('account','当前账号',db.account)+
   select('harness','默认本机 Harness（接管已登录 CLI）',HARNESS_OPTIONS.map(h=>[h,h]),HARNESS_OPTIONS.includes(d.harness)?d.harness:HARNESS_OPTIONS[0])+
-  twocol(select('asr','本机 ASR 语音转写引擎',[[1,'已就绪 · 双轨采音'],[0,'关闭']],+d.asr),select('sync','团队空间云同步（凭据永不上云）',[[1,'开启（演示）'],[0,'关闭']],+d.sync))+
+  twocol(select('asr','本机 ASR 语音转写引擎',[[1,'已就绪 · 双轨采音'],[0,'关闭']],+d.asr),select('sync','团队空间云同步（凭据永不上云）',[[1,'开启'],[0,'关闭']],+d.sync))+
   '<p class="small">按 ADR-0001：Daily 不自建多模型供应商或 API Key 凭据库，直接复用本机已安装的 CLI / ACP Harness。本机凭据与 API Key 永不上云。</p>',
   v=>commit(()=>{db.account=v.account;d.harness=v.harness;d.asr=!!+v.asr;d.sync=!!+v.sync}))
 }
@@ -2889,7 +2955,7 @@ function search(){
 }
 function botMenu(el){
  const t=team(),cur=t.activeBotId
- pop(el,'<div class="small">切换当前对话 Bot</div>'+t.bots.filter(b=>b.status==='active').map(b=>option(b.name+'（'+ROLE_CLASSES[b.roleClass]+'）','bot',()=>commit(()=>{t.activeBotId=b.id;syncPrimaryBot(t)}),b.id===cur?'✓':'')).join('')+hr+option('管理 Bot 名册与记忆','people',()=>go('bot'))+option('修改输入框提示','pen',()=>rename(db.names,ui.page==='new'?'startHint':'hint','输入框提示'))+hr+'<div class="choice">本地低保真演示 · 未连接模型</div>')
+ pop(el,'<div class="small">切换当前对话 Bot</div>'+t.bots.filter(b=>b.status==='active').map(b=>option(b.name+'（'+ROLE_CLASSES[b.roleClass]+'）','bot',()=>commit(()=>{t.activeBotId=b.id;syncPrimaryBot(t)}),b.id===cur?'✓':'')).join('')+hr+option('管理 Bot 名册与记忆','people',()=>go('bot'))+option('修改输入框提示','pen',()=>rename(db.names,ui.page==='new'?'startHint':'hint','输入框提示'))+hr+'<div class="choice">交互原型演示</div>')
 }
 function contextMenu(el){
  const p=getP(ui.pid)
@@ -3353,7 +3419,7 @@ function botList(){
  commit(()=>{flipValue(r.members,a.id);if(mm.target===a.id)mm.target=''})
  botList()
  },'flip '+(r.members.includes(a.id)?'checked':''),0,'',`role="switch" aria-checked="${r.members.includes(a.id)}"`)}</div>`).join('')}</div>
- <div class="roster-tip">本地低保真演示：尚未连接真实 Harness 大模型。</div><div class="bottom">${control('管理 Bot 名册','bot',()=>{closeModal();go('bot')},'soft')}${control('完成','',closeModal,'dark')}</div>`)
+ <div class="roster-tip">当前为交互原型演示。</div><div class="bottom">${control('管理 Bot 名册','bot',()=>{closeModal();go('bot')},'soft')}${control('完成','',closeModal,'dark')}</div>`)
 }
 function face(id){
  const a=actor(id)
@@ -3455,7 +3521,7 @@ function taskButton(l){
  const r=room(),lk=linkForLine(r,l)
  if(lk){
   const p=getP(lk.projectId),t=p?.tasks.find(it=>it.id===lk.taskId)
-  if(t)return control('已加入待办（防重）','check',()=>taskForm(p,t),'miniTask done',14)+(lk.dirty?control('原话已改 · 对比','alert',()=>diffSyncMeetingTask(l),'miniTask',14):'')
+  if(t)return control('已加入待办','check',()=>taskForm(p,t),'miniTask done',14)+(lk.dirty?control('原话已改 · 对比','alert',()=>diffSyncMeetingTask(l),'miniTask',14):'')
  }
  if(!l.task)return ''
  return control('加入待办','plus',()=>makeTask(l),'miniTask',14)
@@ -3479,7 +3545,7 @@ function noteText(line,group){
 }
 function asText(r){
  const notes=getNotes(r).map(([h,ls])=>h+'\n'+ls.map(l=>'- '+noteText(l,h)+'  ['+clockText(l.sec)+']').join('\n')).join('\n\n')
- return [r.name+'  ·  '+clockText(nowRoom(r))+'  ·  '+(r.source==='demo'?'演示会议':'会议记录'),notes,'转写原文',r.lines.map(l=>clockText(l.sec)+'  '+l.speaker+'\n'+l.text).join('\n\n'),'会议讨论',r.posts.map(m=>(m.from==='me'?db.account:actor(m.from).name)+'\n'+m.body).join('\n\n')].join('\n\n')
+ return [r.name+' ·  '+clockText(nowRoom(r))+' ·  '+(r.source==='demo'?'演示会议':'会议记录'),notes,'转写原文',r.lines.map(l=>clockText(l.sec)+'  '+l.speaker+'\n'+l.text).join('\n\n'),'会议讨论',r.posts.map(m=>(m.from==='me'?db.account:actor(m.from).name)+'\n'+m.body).join('\n\n')].join('\n\n')
 }
 function exportRoom(){
  const r=room()
@@ -3588,12 +3654,12 @@ function lineView(r){
  ${mm.search?`<div class="linefind">${ico('search',16)}<input type="search" autocomplete="off" placeholder="搜索发言人或转写内容" id="line-query" value="${x(mm.query)}"><span id="search-count"></span>${btn('cross','关闭搜索',()=>{mm.query='';mm.search=false;render()},'iconbtn xs',15)}</div>`:''}
  <div class="transcript" id="transcript" aria-label="会议转写">${lines}
  <div class="quiet" id="no-lines" hidden></div>
- ${r.pendingHalf?`<article class="speech v6-pending-line"><time>${clockText(r.pendingHalf.sec)}</time><div class="speechbody"><div class="speaker"><strong>${x(r.pendingHalf.speaker)}</strong><span class="v6-badge warn">pending_review · 暂停半句（未进共识）</span></div><p>${x(r.pendingHalf.text)}</p><div class="v6-actions" style="margin-top:6px">${control('确认补全并定稿','check',()=>{const h=r.pendingHalf;commit(()=>{r.pendingHalf=null;recordSpeech(h.speaker,h.text.replace(/……$/,''),r)})},'btn',14)}${control('丢弃半句','trash',()=>commit(()=>r.pendingHalf=null),'soft danger',14)}</div></div></article>`:''}
+ ${r.pendingHalf?`<article class="speech v6-pending-line"><time>${clockText(r.pendingHalf.sec)}</time><div class="speechbody"><div class="speaker"><strong>${x(r.pendingHalf.speaker)}</strong><span class="v6-badge warn">暂停时的半句 · 待核对</span></div><p>${x(r.pendingHalf.text)}</p><div class="v6-actions" style="margin-top:6px">${control('确认补全并定稿','check',()=>{const h=r.pendingHalf;commit(()=>{r.pendingHalf=null;recordSpeech(h.speaker,h.text.replace(/……$/,''),r)})},'btn',14)}${control('丢弃半句','trash',()=>commit(()=>r.pendingHalf=null),'soft danger',14)}</div></div></article>`:''}
  ${live?`<article class="speech tail" ${mm.query||mm.marks?'hidden':''}><time>${next?clockText(next[0]):clockText(nowRoom(r))}</time><div class="speechbody"><div class="speaker"><strong>${next?x(next[1]):'麦克风'}</strong><span class="listen">${mm.running?'转写中':'已暂停'}</span></div><p><span id="in-progress">${x(next?partialSample(r):(mm.preview||'正在聆听…'))}</span>${mm.running?'<i class="caret"></i>':''}</p></div></article>`:''}
  </div>
- ${ui.audioBar?`<div class="v6-audio-bar" role="status">${ico('play',14)}<span>原音片段回放（演示）${clockText(ui.audioBar.sec)} – ${clockText(ui.audioBar.sec+7)}</span><div class="v6-audio-track"><i></i></div><span class="small">${x(ui.audioBar.speaker)}</span>${btn('cross','关闭回放',()=>{ui.audioBar=null;render()},'iconbtn xs',14)}</div>`:''}
+ ${ui.audioBar?`<div class="v6-audio-bar" role="status">${ico('play',14)}<span>原音片段回放${clockText(ui.audioBar.sec)} – ${clockText(ui.audioBar.sec+7)}</span><div class="v6-audio-track"><i></i></div><span class="small">${x(ui.audioBar.speaker)}</span>${btn('cross','关闭回放',()=>{ui.audioBar=null;render()},'iconbtn xs',14)}</div>`:''}
  <div class="transFoot">
- ${!r.closed?control('补充发言','plus',()=>editSpeech(),'soft',16)+control('反例测试句','alert',el=>insertCounterexampleMenu(el,r),'soft',14):`<span class="small">共 ${r.lines.length} 段发言</span>`}
+ ${!r.closed?control('补充发言','plus',()=>editSpeech(),'soft',16)+control('快捷测试句','alert',el=>insertCounterexampleMenu(el,r),'soft',14):`<span class="small">共 ${r.lines.length} 段发言</span>`}
  <div class="spacer"></div>
  ${btn('down','回到最新转写',()=>{mm.follow=true;const area=$('#transcript');if(area)area.scrollTop=area.scrollHeight;updateFollow()},'soft followup',15,'回到最新','id="followTip" hidden')}
  ${!r.closed?`<button class="followMode" id="followMode" ${act(()=>{mm.follow=!mm.follow;if(mm.follow){const area=$('#transcript');area.scrollTop=area.scrollHeight}updateFollow()})}></button>`:''}
@@ -4525,7 +4591,7 @@ function deepCloneEntity(o){
  return dup
 }
 function insertCounterexampleMenu(el,r){
- pop(el,'<div class="small">1 键插入对抗反例（20.04 / 20.05）</div>'+
+ pop(el,'<div class="small">插入常见测试句子</div>'+
   option('否定句：我不同意这个方案。','alert',()=>commit(()=>{recordSpeech('李敏','我不同意这个方案。',r);mm.follow=true;mm.view='text'}))+
   option('否定决定：决定不实施多部门自动拆分。','cross',()=>commit(()=>{recordSpeech('张三','决定不实施多部门自动拆分。',r);mm.follow=true;mm.view='text'}))+
   option('双时间承诺：今天下班前核对五笔退单，明早给出结论。','clock',()=>commit(()=>{recordSpeech('陈浩','我今天下班前核对五笔退单，明早给出结论。',r);mm.follow=true;mm.view='text'})))
@@ -4568,7 +4634,7 @@ function toggleImportUserSkills(){
 function skillPickerMenu(el){
  const usable=resolveSkills().filter(s=>s.usable)
  if(!usable.length)return toast('当前没有可用的受信 Skill')
- pop(el,'<div class="small">插入可用 Skill（仅指令，不授予执行权限）</div>'+usable.map(sk=>option('$'+sk.slug+' · '+sk.name,'puzzle',()=>{
+ pop(el,'<div class="small">插入可用 Skill</div>'+usable.map(sk=>option('$'+sk.slug+' · '+sk.name,'puzzle',()=>{
   const base=ui.draft.endsWith('$')?ui.draft.slice(0,-1):ui.draft
   ui.draft=(base&&!base.endsWith(' ')?base+' ':base)+'$'+sk.slug+' '
   render();$('#prompt')?.focus()
@@ -4576,7 +4642,7 @@ function skillPickerMenu(el){
 }
 function feedbackModalV6(s,m,kind){
  form(kind==='up'?'好评反馈 · 沉淀 Skill':'改进反馈 · 生成 Skill 草稿',
-  '<p class="small">依据 AGH 反馈成长合同：反馈仅存本机；点击生成改进建议只会产出<b>待审阅草稿</b>，绝不自动安装或修改执行权限。</p>'+
+  '<p class="small">反馈仅保存在本机。点击生成建议后，会进入「插件 → 技能」的待确认列表，经你确认后才会启用。</p>'+
   textarea('note',kind==='up'?'以后继续保持什么？':'哪里做得不好，下次怎么改？',kind==='down'?'先确认原始时间戳来源，再区分入库与送达延迟。':'继续保留证据锚点与未覆盖边界说明。','',3),
   v=>{
    commit(()=>{
@@ -4623,7 +4689,7 @@ function createBotForm(preset=null){
   v=>{
    commit(()=>{
     const reqMcp=preset?.requiredMcpIds||['mcp_graph']
-    const b={id:'bot_'+uid(),avatar:chosenAvatar,name:v.name,host:v.host,roleClass:v.roleClass||'execute',roleRev:1,role:v.role,harness:v.harness,autonomy:v.autonomy||'approval_required',status:'active',skills:preset?.skillIds? [...preset.skillIds]:[],triggers:preset?.trigger?[preset.trigger]:[],mcpIds:reqMcp,requiredMcpIds:reqMcp,readiness:'ready',readinessNote:'创建完成（模拟）',completed:0,returned:0}
+    const b={id:'bot_'+uid(),avatar:chosenAvatar,name:v.name,host:v.host,roleClass:v.roleClass||'execute',roleRev:1,role:v.role,harness:v.harness,autonomy:v.autonomy||'approval_required',status:'active',skills:preset?.skillIds? [...preset.skillIds]:[],triggers:preset?.trigger?[preset.trigger]:[],mcpIds:reqMcp,requiredMcpIds:reqMcp,readiness:'ready',readinessNote:'创建完成',completed:0,returned:0}
     const missing=botMissingMcps(b)
     if(missing.length){b.readiness='needs_mcp';b.readinessNote='缺少必需连接器，需前往 插件 → 关联应用 配置'}
     team().bots.push(b)
@@ -4698,12 +4764,12 @@ function addMemoryForm(botId){
  form('新增项目记忆',
   select('projectId','所属客户项目（严格隔离）',entProjects.map(p=>[p.id,p.name]),entProjects[0]?.id||'')+
   textarea('content','记忆内容','','写下需长期遵守的口径或约束…',3)+
-  select('expiresAt','到期时间（AGH 临时记忆）',[['','永不过期'],['7 天后','+7 天（临时）'],['30 天后','+30 天（临时）']],'')+
+  select('expiresAt','到期时间',[['','永不过期'],['7 天后','+7 天（临时）'],['30 天后','+30 天（临时）']],'')+
   input('evidenceRef','证据来源锚点','','例如：评审会 · 00:44'),
   v=>{commit(()=>{team().memories.unshift({id:'mem_'+uid(),scope:'project',projectId:v.projectId,botId,content:v.content,evidenceRef:v.evidenceRef,expiresAt:v.expiresAt,status:'confirmed',reviewedAt:today(),fingerprint:v.content.slice(0,12)})});toast('已写入项目记忆')},'保存')
 }
 function setMemoryExpiry(m){
- form('设置临时记忆到期时间（AGH）',
+ form('设置到期时间',
   '<p class="small">到期后该条记忆对 Agent 自动隐藏，人工编辑器仍可见可续期。</p>'+
   select('exp','有效期',[['','清除到期（长期保留）'],['7 天后（1 月 2 日）','+7 天'],['30 天后（1 月 26 日）','+30 天']],m.expiresAt||''),
   v=>{commit(()=>{m.expiresAt=v.exp});toast(v.exp?'已设临时到期：'+v.exp:'已清除到期时间')},'保存')
@@ -4713,7 +4779,7 @@ function botPageV6(){
  const sel=t.bots.find(b=>b.id===ui.botDetailId)||t.bots[0]
  if(sel)ui.botDetailId=sel.id
  const memories=(t.memories||[]).filter(m=>!sel||m.botId===sel.id||m.status==='user_revoked')
- const memBadge=st=>st==='user_edited'?'<span class="v6-badge lock">人改锁定 · 禁AI覆盖</span>':st==='user_revoked'?'<span class="v6-badge danger">已撤销拉黑 · 禁重提</span>':st==='review_due'?'<span class="v6-badge warn">满30天待复核</span>':'<span class="v6-badge ok">已确认</span>'
+ const memBadge=st=>st==='user_edited'?'<span class="v6-badge lock">已手动锁定</span>':st==='user_revoked'?'<span class="v6-badge danger">已停用（不再提醒）</span>':st==='review_due'?'<span class="v6-badge warn">满30天待复核</span>':'<span class="v6-badge ok">已确认</span>'
  const bTab=ui.botTab||'overview'
  let detailBody=''
  if(sel){
@@ -4725,15 +4791,15 @@ function botPageV6(){
       '<div class="v6-card-head"><div class="v6-card-title">'+memBadge(m.status)+(m.expiresAt?'<span class="v6-badge info">到期：'+x(m.expiresAt)+'</span>':'')+' <span class="v6-badge">'+x(proj?.name||'跨项目禁用')+'</span></div><span class="small">'+x(m.evidenceRef)+' · '+x(m.reviewedAt)+'</span></div>'+
       '<div class="v6-card-body">'+x(m.content)+'</div>'+
       '<div class="v6-actions">'+
-       control('编辑并锁定','lock',()=>form('编辑并锁定记忆',textarea('content','记忆内容',m.content,'',3)+'<p class="small">锁定后 AI 永不静默覆盖此条。</p>',v=>{commit(()=>{m.content=v.content;m.status='user_edited';m.reviewedAt=today()});toast('已锁定为 user_edited')}),'soft',14)+
+       control('编辑并锁定','lock',()=>form('编辑并锁定记忆',textarea('content','记忆内容',m.content,'',3)+'<p class="small">锁定后 AI 永不静默覆盖此条。</p>',v=>{commit(()=>{m.content=v.content;m.status='user_edited';m.reviewedAt=today()});toast('已锁定，不会被自动覆盖')}),'soft',14)+
        control('临时到期','clock',()=>setMemoryExpiry(m),'soft',14)+
-       (m.status!=='user_revoked'?control('撤销并拉黑','trash',()=>confirmAction('撤销并拉黑此条记忆？','写入 user_revoked 黑名单，防止 AI 从旧纪要换名重提。',()=>{commit(()=>m.status='user_revoked');toast('已撤销并拉黑')},'确认拉黑'),'soft danger',14):control('移除黑名单','undo',()=>commit(()=>m.status='confirmed'),'soft',14))+
+       (m.status!=='user_revoked'?control('撤销并拉黑','trash',()=>confirmAction('撤销并拉黑此条记忆？','停用后助手不会再从旧纪要里重新提起这条内容。',()=>{commit(()=>m.status='user_revoked');toast('已撤销并拉黑')},'确认拉黑'),'soft danger',14):control('移除黑名单','undo',()=>commit(()=>m.status='confirmed'),'soft',14))+
       '</div></div>'
     }).join('')
   }else if(bTab==='links'){
    const req=(sel.requiredMcpIds||[]).map(id=>t.mcps.find(m=>m.id===id)).filter(Boolean)
    detailBody='<div class="v6-card"><h3>依赖连接器（requiredMcp · 启动前强校验）</h3><div class="v6-edge-list" style="margin-top:10px">'+
-    (req.map(mc=>{const ok=mc.enabled&&mc.connectionState==='connected';return '<div class="v6-edge-row"><b>'+x(mc.name)+'</b><span class="v6-badge '+(ok?'ok':'warn')+'">'+(ok?'已就绪':'需要配置')+'</span><span class="spacer"></span>'+(!ok?control('去关联应用配置','right',()=>{ui.pluginTab='mcp';go('plugin')},'soft',14):'')+'</div>'}).join('')||'<div class="small">无强制依赖连接器</div>')+
+    (req.map(mc=>{const ok=mc.enabled&&mc.connectionState==='connected';return '<div class="v6-edge-row"><b>'+x(mc.name)+'</b><span class="v6-badge '+(ok?'ok':'warn')+'">'+(ok?'已就绪':'待连接')+'</span><span class="spacer"></span>'+(!ok?control('去关联应用配置','right',()=>{ui.pluginTab='mcp';go('plugin')},'soft',14):'')+'</div>'}).join('')||'<div class="small">无强制依赖连接器</div>')+
     '</div><h3 style="margin-top:16px">触发时机</h3><div class="v6-meta-row">'+((sel.triggers||[]).map(tr=>'<span class="v6-badge">⚡ '+x(tr)+'</span>').join('')||'<span class="small">仅手动点名/委派时启动</span>')+'</div></div>'
   }else if(bTab==='load'){
    const ld=botLoad(sel.id)
@@ -4742,16 +4808,16 @@ function botPageV6(){
    detailBody='<div class="v6-card"><div class="v6-card-head"><div class="v6-card-title">'+x(sel.avatar||'🤖')+' '+x(sel.name)+'</div>'+control('编辑岗位','pen',()=>botEditV6(sel),'soft',14)+'</div><div class="v6-card-body">'+x(sel.role)+'</div><div class="v6-meta-row"><span>ID: <code>'+x(sel.id)+'</code></span><span>rev '+sel.roleRev+'</span><span>环境: '+x(sel.host||'本地 Mac')+'</span><span>Harness: '+x(sel.harness)+'</span><span>'+x(AUTONOMY_LABELS[sel.autonomy])+'</span></div><div class="v6-meta-row"><span>绑定 Skill：'+((sel.skills||[]).map(id=>'<span class="v6-badge info">📖 '+x(t.skills.find(s=>s.id===id)?.name||id)+'</span>').join(' ')||'无')+'</span></div></div>'
   }
  }
- return titleLine('Bot（不占左侧栏对话树）','<div class="row">'+control('从模板创建','overview',botTemplatesModal,'btn',15)+control('新建 Bot','plus',()=>createBotForm(),'dark',15)+'</div>')+
-  '<p class="small" style="margin:-14px 0 18px">聚合 Orca 极简创建与模板四件套 + AGH requiredMcp 启动检查。项目会话、多 Bot 协作与快捷会议共用同源 ID。</p>'+
+ return titleLine('助手','<div class="row">'+control('从模板创建','overview',botTemplatesModal,'btn',15)+control('新建 Bot','plus',()=>createBotForm(),'dark',15)+'</div>')+
+  '<p class="small" style="margin:-14px 0 18px">管理你的常驻助手与自建专职助手。项目对话、协作任务与会议共用同一批助手。</p>'+
   '<div class="v6-grid2">'+t.bots.map(b=>{
    const ld=botLoad(b.id),missing=botMissingMcps(b)
    return '<div class="v6-card '+(sel?.id===b.id?'info-border':'')+'" '+target(()=>{ui.botDetailId=b.id;render()})+'>'+
     '<div class="v6-card-head"><div class="v6-card-title"><span class="v6-tpl-avatar" style="width:28px;height:28px;font-size:.95rem">'+x(b.avatar||'🤖')+'</span>'+x(b.name)+(b.status==='disabled'?'<span class="v6-badge danger">已停用</span>':'')+'</div>'+
-    (missing.length?'<span class="v6-badge warn">需要配置</span>':'<span class="v6-badge ok">就绪</span>')+'</div>'+
+    (missing.length?'<span class="v6-badge warn">待连接</span>':'<span class="v6-badge ok">就绪</span>')+'</div>'+
     '<div class="v6-card-body">'+x(b.role)+'</div>'+
     '<div class="v6-meta-row"><span>'+x(b.harness)+'</span><span>在途 '+ld.running+' / 已交 '+b.completed+'</span></div>'+
-    '<div class="v6-actions">'+control('上岗自检','check',()=>{const ms=botMissingMcps(b);commit(()=>{b.readiness=ms.length?'needs_mcp':'ready'});toast(ms.length?'检查未通过：缺少必需连接器':'上岗核验通过（模拟）')},'soft',14)+(missing.length?control('去配置 MCP','link',()=>{ui.pluginTab='mcp';go('plugin')},'soft',14):'')+(b.status==='active'?control('停用/交接','pause',()=>deactivateBot(b),'soft danger',14):control('重新启用','play',()=>commit(()=>b.status='active'),'soft',14))+'</div></div>'
+    '<div class="v6-actions">'+control('上岗自检','check',()=>{const ms=botMissingMcps(b);commit(()=>{b.readiness=ms.length?'needs_mcp':'ready'});toast(ms.length?'检查未通过：缺少必需连接器':'上岗核验通过')},'soft',14)+(missing.length?control('去配置 MCP','link',()=>{ui.pluginTab='mcp';go('plugin')},'soft',14):'')+(b.status==='active'?control('停用/交接','pause',()=>deactivateBot(b),'soft danger',14):control('重新启用','play',()=>commit(()=>b.status='active'),'soft',14))+'</div></div>'
   }).join('')+'</div>'+
   (sel?'<div class="v6-subtabs" style="margin-top:20px">'+[['overview','概览与能力'],['memory','分层记忆'],['links','触发与连接'],['load','负荷与履历']].map(([k,lb])=>'<button type="button" class="v6-subtab '+(bTab===k?'active':'')+'" '+act(()=>{ui.botTab=k;render()})+'>'+lb+'</button>').join('')+'</div>'+detailBody:'')
 }
@@ -4763,7 +4829,7 @@ function rollbackSkill(sk){
 }
 function reviewInstallExtension(ext){
  const permLabel=ext.permission==='read_only'?'只读':ext.permission==='approval_write'?'需写前审批':'完全访问权限'
- confirmAction('审核并安装「'+ext.name+'」？','权限级别：'+permLabel+'。包含文件：'+ext.manifest.join(' / ')+'。安装不会自动授予项目写权限或自动执行脚本。',()=>{commit(()=>{ext.installed=true});toast('已安装「'+ext.name+'」（模拟）')},'确认安装')
+ confirmAction('审核并安装「'+ext.name+'」？','权限级别：'+permLabel+'。包含文件：'+ext.manifest.join(' / ')+'。安装不会自动授予项目写权限或自动执行脚本。',()=>{commit(()=>{ext.installed=true});toast('已安装「'+ext.name+'」')},'确认安装')
 }
 function createSkillMenu(el){
  pop(el,option('让 Agent 起草纯说明 SKILL.md','newchat',()=>form('起草 Skill 草稿（纯说明）',input('name','Skill 名称','','例如：客户访谈提纲')+textarea('body','核心指令（纯 Markdown）','','说明执行步骤与输出格式…',4),v=>{commit(()=>{team().skillDrafts.unshift({id:'dr_'+uid(),name:v.name,slug:'custom-'+uid().slice(0,4),source:'对话起草 · SKILL.md',body:v.body,status:'pending',createdAt:today()})});toast('已加入待审阅草稿区')},'提交审阅'))+
@@ -4793,25 +4859,25 @@ function pluginPageV6(){
      '<div class="small" style="line-height:1.55">'+x(mc.note)+(depBots.length?'<br>依赖 Bot：'+x(depBots.join('、')):'')+'</div>'+
      '<div class="v6-actions">'+switcher(mc,'enabled',mc.name)+
       control(auth?'撤销项目授权':'授权本项目',auth?'lock':'check',()=>{commit(()=>{mc.authorizedProjectIds??=[];if(auth)mc.authorizedProjectIds=mc.authorizedProjectIds.filter(id=>id!==curProjId);else mc.authorizedProjectIds.push(curProjId)});toast(auth?'已撤销本项目授权':'已授权给当前项目')},'soft',14)+
-      control('测试连通','cycle',()=>{commit(()=>{mc.connectionState='connected'});toast(mc.name+' 探测连通（模拟）')},'soft',14)+'</div></div>'
+      control('测试连通','cycle',()=>{commit(()=>{mc.connectionState='connected'});toast(mc.name+' 探测连通')},'soft',14)+'</div></div>'
    }).join('')+'</div>'
  }else{
   const resolved=resolveSkills(t).filter(sk=>!q||(sk.name+sk.slug).toLowerCase().includes(q))
   const drafts=(t.skillDrafts||[]).filter(d=>d.status==='pending')
-  body='<div class="v6-card info-border" style="margin-bottom:14px"><div class="v6-card-head" style="margin-bottom:0"><div class="v6-card-title">本机 ~/.claude/skills 与 ~/.codex/skills 导入（默认关闭，不偷扫）</div>'+btn('', '显式导入开关', toggleImportUserSkills, 'flip '+(t.importUserSkills?'checked':''), 0, '', 'role="switch" aria-checked="'+t.importUserSkills+'"')+'</div><div class="small" style="margin-top:6px">优先级：项目 .daily/skills (500) &gt; 团队 (400) &gt; 个人 (300) &gt; ~/.claude (200) &gt; ~/.codex (100) &gt; 内置 (50)。<b>高优停用不静默回退给低优同名项。</b></div></div>'+
+  body='<div class="v6-card info-border" style="margin-bottom:14px"><div class="v6-card-head" style="margin-bottom:0"><div class="v6-card-title">本机 ~/.claude/skills 与 ~/.codex/skills 导入（默认关闭）</div>'+btn('', '显式导入开关', toggleImportUserSkills, 'flip '+(t.importUserSkills?'checked':''), 0, '', 'role="switch" aria-checked="'+t.importUserSkills+'"')+'</div><div class="small" style="margin-top:6px">优先级：项目 .daily/skills (500) &gt; 团队 (400) &gt; 个人 (300) &gt; ~/.claude (200) &gt; ~/.codex (100) &gt; 内置 (50)。<b>高优停用不静默回退给低优同名项。</b></div></div>'+
    (drafts.length?'<div class="v6-card warn-border"><div class="v6-card-title" style="margin-bottom:8px">待审阅 Skill 草稿（'+drafts.length+' · 来自反馈/对话起草）</div>'+drafts.map(d=>'<div class="v6-edge-row"><div class="grow"><b>'+x(d.name)+'</b> <span class="small">'+x(d.source)+'</span><div class="small">'+x(d.body)+'</div></div>'+control('审查并安装','check',()=>{commit(()=>{d.status='installed';t.skills.unshift({id:'sk_'+uid(),slug:d.slug,name:d.name,source:'project',priority:500,enabled:true,trusted:true,currentVersion:'v1.0',versions:[{v:'v1.0',summary:d.body}],botIds:[]})});toast('已安装并启用「'+d.name+'」')},'btn',14)+control('驳回','cross',()=>commit(()=>d.status='rejected'),'soft danger',14)+'</div>').join('')+'</div>':'')+
    '<p class="small" style="margin:6px 0 10px">提示：Skill 仅提供指令与资料，绝不授予执行权限。输入框键入 <code>$</code> 可呼出可用 Skill。</p>'+
-   '<div class="v6-grid2">'+resolved.map(sk=>'<div class="v6-card"><div class="v6-card-head"><div class="v6-card-title">'+ico('book',16)+x(sk.name)+' <span class="v6-badge info">'+x(sk.currentVersion)+'</span></div><div class="row">'+(sk.isWinner?(sk.usable?'<span class="v6-badge ok">winner · 可用</span>':'<span class="v6-badge danger">winner · 已停用</span>'):'<span class="v6-badge">被覆盖</span>')+'</div></div>'+
+   '<div class="v6-grid2">'+resolved.map(sk=>'<div class="v6-card"><div class="v6-card-head"><div class="v6-card-title">'+ico('book',16)+x(sk.name)+' <span class="v6-badge info">'+x(sk.currentVersion)+'</span></div><div class="row">'+(sk.isWinner?(sk.usable?'<span class="v6-badge ok">当前生效</span>':'<span class="v6-badge danger">已停用</span>'):'<span class="v6-badge">被覆盖</span>')+'</div></div>'+
     '<div class="v6-meta-row"><span><code>$'+x(sk.slug)+'</code></span><span>'+x(SKILL_SOURCE_LABEL[sk.source])+' · 权重 '+sk.priority+'</span></div>'+
     '<div class="v6-actions">'+(sk.source==='claude_user'||sk.source==='codex_user'?'<span class="small">只读外部源</span>':control(sk.enabled?'停用':'启用',sk.enabled?'pause':'play',()=>{commit(()=>{const orig=t.skills.find(s=>s.id===sk.id);if(orig)orig.enabled=!orig.enabled});toast(sk.enabled?'已停用（高优同名项不回退）':'已启用')},'soft',14)+control('回滚版本','undo',()=>rollbackSkill(t.skills.find(s=>s.id===sk.id)),'soft',14))+'</div></div>').join('')+'</div>'
  }
- return titleLine('插件与扩展中心（Gemini + Orca + AGH）',control('新建 / 导入','plus',createSkillMenu,'btn',14))+
-  '<div class="v6-ext-head"><div class="v6-ext-tabs" role="tablist">'+[['discover','发现'],['mcp','关联应用 (MCP)'],['skill','Skill']].map(([k,lb])=>'<button type="button" role="tab" aria-selected="'+(tab===k)+'" class="v6-ext-tab '+(tab===k?'active':'')+'" '+act(()=>{ui.pluginTab=k;render()})+'>'+lb+'</button>').join('')+'</div><input type="search" id="ext-search" style="width:220px" placeholder="搜索扩展、MCP 或 Skill…" value="'+x(ui.pluginSearch||'')+'"></div>'+body
+ return titleLine('插件',control('新建 / 导入','plus',createSkillMenu,'btn',14))+
+  '<div class="v6-ext-head"><div class="v6-ext-tabs" role="tablist">'+[['discover','探索'],['mcp','连接的应用'],['skill','技能']].map(([k,lb])=>'<button type="button" role="tab" aria-selected="'+(tab===k)+'" class="v6-ext-tab '+(tab===k?'active':'')+'" '+act(()=>{ui.pluginTab=k;render()})+'>'+lb+'</button>').join('')+'</div><input type="search" id="ext-search" style="width:220px" placeholder="搜索扩展、MCP 或 Skill…" value="'+x(ui.pluginSearch||'')+'"></div>'+body
 }
 function skillUsageModal(){
  const usable=resolveSkills().filter(s=>s.usable)
  const mcps=(team().mcps||[]).filter(m=>m.enabled&&m.connectionState==='connected')
- modal('Skill Usage · 当前会话实际加载清单',
+ modal('当前已启用的能力',
   '<p class="small" style="margin-bottom:10px">仅展示经宿主复核受信、启用且当前项目授权的能力（Skill 不等于执行权限）。</p>'+
   '<h3 style="font-size:.9rem;margin-bottom:6px">已加载 Skill（'+usable.length+'）</h3>'+
   usable.map(s=>'<div class="v6-edge-row"><code>$'+x(s.slug)+'</code><b>'+x(s.name)+'</b><span class="spacer"></span><span class="v6-badge">'+x(SKILL_SOURCE_LABEL[s.source])+' · '+s.priority+'</span></div>').join('')+
@@ -4825,8 +4891,8 @@ function statusBarV6(){
   '<span><i class="dot-ok"></i> '+x(db.prefs.harness||'Claude Code')+'</span>'+
   '<span>'+ico('mic',12)+' 本机 ASR '+(db.prefs.asr?'就绪':'已关')+'</span>'+
   '<span class="spacer"></span>'+
-  '<button type="button" '+act(openPrQuickDrawer)+'>'+ico('code',12)+' PR / 议题 '+openEngCount()+'</button>'+
-  '<button type="button" '+act(skillUsageModal)+'>'+ico('puzzle',12)+' Skill Usage · '+usableCnt+'</button>'+
+  '<button type="button" '+act(openPrQuickDrawer)+'>'+ico('code',12)+' 代码与任务 '+openEngCount()+'</button>'+
+  '<button type="button" '+act(skillUsageModal)+'>'+ico('puzzle',12)+' 已启用能力 · '+usableCnt+'</button>'+
   '<button type="button" '+act(()=>go('inbox'))+'>'+ico('inbox',12)+' 待办与审批 '+myInboxCount()+'</button>'+
  '</footer>'
 }
@@ -4837,10 +4903,10 @@ function overviewTeamBannerV6(p){
  return '<section class="block"><div class="v6-card '+(run.status==='budget_paused'?'warn-border':'info-border')+'">'+
   '<div class="v6-card-head"><div class="v6-card-title">'+ico('bot',17)+'多 Bot 协作进行中 · '+x(run.title)+' <span class="v6-badge '+(run.status==='budget_paused'?'warn':'ok')+'">'+(run.status==='budget_paused'?'预算已用完 · 保留已交稿':'已完成 '+doneCnt+'/'+run.steps.length)+'</span></div>'+
   control('打开协作总览','right',()=>navigateProject(p,'teamrun'),'btn',14)+'</div>'+
-  '<div class="v6-card-body">已保留各 Bot 在本项目获准的记忆、Skill、工具与只读图谱权限（对比旧源码清空缺陷）。预算：<b>'+run.used+' / '+run.budget+'</b>。</div></div></section>'
+  '<div class="v6-card-body">已保留各 Bot 在本项目获准的记忆、Skill、工具与只读图谱权限。预算：<b>'+run.used+' / '+run.budget+'</b>。</div></div></section>'
 }
 function newDelegationModal(p){
- form('新建多 Bot 委派（语义分工草案 · B1/B2）',
+ form('安排多助手协作',
   textarea('goal','委派目标（试试输入否定句：「不要写成稿，只要对比分析两个方案」）','不要写成稿，只要对比分析两个方案','',3)+
   twocol(input('budget','执行预算上限','5'),select('stopPolicy','异常策略',[['pause','暂停等我追加授权'],['continue','仅继续无关分支']],'pause'))+
   '<p class="small">确定分工前绝不派工；正式产品由真实 Harness 输出结构化分工计划（禁止正则）。本原型模拟否定句语义路由。</p>',
@@ -4891,7 +4957,7 @@ function projectTeamRunV6(p){
  const r=runs.find(item=>item.id===ui.activeRunId)||runs[0]
  if(r)ui.activeRunId=r.id
  const cols=['1 · 并行取证','2 · 并行分析与反证','3 · 独立复核（禁自批）','4 · 单一团队合稿']
- return '<section class="block"><div class="section-head"><div class="row"><h2>多 Bot 编队协作总览（B1–B5 / C1–C4）</h2>'+counter(runs.length)+'</div>'+control('新建多 Bot 委派（含否定测试）','plus',()=>newDelegationModal(p),'dark',14)+'</div>'+
+ return '<section class="block"><div class="section-head"><div class="row"><h2>多助手协作</h2>'+counter(runs.length)+'</div>'+control('新建多 Bot 委派','plus',()=>newDelegationModal(p),'dark',14)+'</div>'+
   (runs.length>1?'<div class="v6-subtabs">'+runs.map(item=>'<button class="v6-subtab '+(item.id===r.id?'active':'')+'" '+act(()=>{ui.activeRunId=item.id;render()})+'>'+x(item.title)+'</button>').join('')+'</div>':'')+
   (!r?empty('尚无团队协作运行','新建多 Bot 委派',()=>newDelegationModal(p)):
   '<div class="v6-card '+(r.status==='budget_paused'?'warn-border':'')+'"><div class="v6-card-head"><div class="v6-card-title">'+x(r.title)+' <span class="v6-badge '+(r.status==='budget_paused'?'warn':r.status==='completed'?'ok':'info')+'">'+(r.status==='budget_paused'?'预算耗尽 · 保留已交稿':r.status==='completed'?'已完成':'执行中')+'</span></div><span class="small">预算已用 <b>'+r.used+' / '+r.budget+'</b> · '+x(r.createdAt)+'</span></div>'+
@@ -4906,7 +4972,7 @@ function projectTeamRunV6(p){
    const stBadge=s.status==='done'?'<span class="v6-badge ok">已完成</span>':s.status==='budget_paused'?'<span class="v6-badge warn">预算暂停</span>':s.status==='returned'?'<span class="v6-badge danger">定向退回</span>':'<span class="v6-badge info">进行中</span>'
    return '<div class="v6-step '+cls+'"><div class="v6-step-head"><span>'+x(s.title)+'</span>'+stBadge+'</div><div class="small">'+ico('bot',13)+' '+x(b?.name||s.botId)+'</div><div style="margin-top:5px">'+x(s.output)+'</div><div class="v6-cap-list">'+(s.caps||[]).map(c=>'<span class="v6-cap">'+x(c)+'</span>').join('')+'</div></div>'
   }).join('')+'</div>').join('')+'</div>'+
-  (r.reviewChecks?.length?'<div class="v6-card"><div class="v6-card-title" style="margin-bottom:8px">独立复核清单（C2 · 禁止作者自批）</div>'+r.reviewChecks.map(c=>'<div class="v6-edge-row"><span class="v6-badge '+(c.state==='verified'?'ok':c.state==='conflict'?'danger':'warn')+'">'+(c.state==='verified'?'已核实':c.state==='conflict'?'存在分歧':'证据不足')+'</span><span>'+x(c.item)+'</span></div>').join('')+'</div>':'')+
+  (r.reviewChecks?.length?'<div class="v6-card"><div class="v6-card-title" style="margin-bottom:8px">独立核对清单</div>'+r.reviewChecks.map(c=>'<div class="v6-edge-row"><span class="v6-badge '+(c.state==='verified'?'ok':c.state==='conflict'?'danger':'warn')+'">'+(c.state==='verified'?'已核实':c.state==='conflict'?'存在分歧':'证据不足')+'</span><span>'+x(c.item)+'</span></div>').join('')+'</div>':'')+
   (r.synthDraft?'<div class="v6-synth"><h3>'+ico('paper',16)+' '+x(r.synthDraft.title)+'</h3>'+r.synthDraft.sections.map(sec=>'<section><b>'+x(sec.head)+'</b> <span class="v6-badge">'+x(sec.by)+'</span><p style="margin-top:5px;font-size:.9rem;line-height:1.7">'+x(sec.body)+'</p></section>').join('')+'</div>':''))+
  '</section>'
 }
@@ -4946,11 +5012,11 @@ function applyProposal(p,pr,action){
    pr.status='accepted'
   }
  })
- toast(action==='accept'?'已批准入主库，并立即对本项目 daily_graph 只读 MCP 可见':'已驳回提案（保留审计记录，未入主库）')
+ toast(action==='accept'?'已确认入库，本项目助手现可读取':'已驳回提案（保留审计记录，未入主库）')
 }
 function previewGraphMcp(p){
  const payload={tool:'daily_graph.query',injectedScope:{projectId:p.id,note:'由宿主强制注入，模型参数无法覆盖（严禁跨客户查询）'},exposedStatus:['confirmed'],nodes:(p.graphNodes||[]).filter(n=>n.status==='confirmed').map(n=>({id:n.id,kind:n.nodeKind,title:n.title,conflictWithId:n.conflictWithId||null,evidenceRef:n.evidenceRef})),edges:(p.graphEdges||[]).filter(e=>e.status==='confirmed'),excludedCounts:{draftProposals:(p.proposals||[]).filter(pr=>pr.status==='pending').length,otherProjects:'已隔离（例如医药项目节点绝不返回）'}}
- modal('daily_graph 只读 MCP 查询预览','<p class="small" style="margin-bottom:10px">仅暴露本项目 <code>confirmed</code> 事实；草稿提案与其他客户项目严格隔离。</p><div class="v6-code">'+x(JSON.stringify(payload,null,2))+'</div><div class="bottom">'+control('关闭','',closeModal,'dark')+'</div>','wide')
+ modal('助手可见的流程图谱（只读）','<p class="small" style="margin-bottom:10px">仅暴露本项目 <code>已确认</code> 事实；草稿提案与其他客户项目严格隔离。</p><div class="v6-code">'+x(JSON.stringify(payload,null,2))+'</div><div class="bottom">'+control('关闭','',closeModal,'dark')+'</div>','wide')
 }
 function addGraphNodeForm(p){
  form('手动添加图谱节点',twocol(select('nodeKind','实体类型',Object.entries(GRAPH_KINDS),'rule_official'),input('title','节点名称','','例如：跨部门分摊规则'))+textarea('desc','说明','','',3)+input('evidenceRef','证据来源锚点','','例如：制度原文 v2'),v=>{commit(()=>{p.graphNodes.push({id:'gn_'+uid(),...v,source:'手工录入',status:'confirmed'})});toast('已加入主图谱')},'添加')
@@ -4960,16 +5026,16 @@ function projectGraphV6(p){
  const nodes=p.graphNodes||[],edges=p.graphEdges||[]
  const nodeTitle=id=>nodes.find(n=>n.id===id)?.title||id
  return '<section class="block">'+
-  '<div class="section-head"><div class="row"><h2>渐进式企业流程图谱（G5）</h2>'+counter(nodes.length)+'</div><div class="row">'+
-   control('预览 daily_graph MCP 输出','code',()=>previewGraphMcp(p),'soft',14)+
-   control('模拟源文档更新 → 标待复核','alert',()=>{const target=nodes.find(n=>n.id==='gn_rule_off')||nodes[0];if(!target)return;commit(()=>target.status='needs_review');toast('仅精确标记受影响节点「'+target.title+'」为 needs_review')},'soft',14)+
+  '<div class="section-head"><div class="row"><h2>企业流程图谱</h2>'+counter(nodes.length)+'</div><div class="row">'+
+   control('预览共享图谱内容','code',()=>previewGraphMcp(p),'soft',14)+
+   control('模拟资料更新','alert',()=>{const target=nodes.find(n=>n.id==='gn_rule_off')||nodes[0];if(!target)return;commit(()=>target.status='needs_review');toast('仅精确标记受影响节点「'+target.title+'」为「请复核」')},'soft',14)+
    control('添加节点','plus',()=>addGraphNodeForm(p),'btn',14)+
   '</div></div>'+
-  (pending.length?'<div class="v6-card info-border"><div class="v6-card-title" style="margin-bottom:8px">待确认草稿提案（'+pending.length+'）<span class="v6-badge info">未确认前绝不暴露给只读 MCP</span></div>'+
+  (pending.length?'<div class="v6-card info-border"><div class="v6-card-title" style="margin-bottom:8px">待确认草稿提案（'+pending.length+'）<span class="v6-badge info">确认前不会提供给助手读取</span></div>'+
    pending.map(pr=>'<div class="v6-card" style="margin-bottom:8px"><div class="v6-card-head"><div class="v6-card-title">'+x(pr.title)+'</div><span class="v6-quote-pill">'+x(pr.evidenceRef)+'</span></div><div class="v6-card-body">'+x(pr.detail)+'</div><div class="v6-actions">'+control('批准入主图谱/组织','check',()=>applyProposal(p,pr,'accept'),'btn',14)+control('驳回','cross',()=>applyProposal(p,pr,'reject'),'soft danger',14)+'</div></div>').join('')+'</div>':'')+
   '<div class="v6-node-grid">'+nodes.map(n=>'<div class="v6-gnode '+(n.conflictWithId?'conflict':n.status==='needs_review'?'needs_review':'')+'">'+
    '<div class="v6-card-head" style="margin-bottom:6px"><span class="v6-badge">'+x(GRAPH_KINDS[n.nodeKind]||n.nodeKind)+'</span>'+
-    (n.conflictWithId?'<span class="v6-badge danger">与纸面制度冲突</span>':n.status==='needs_review'?'<span class="v6-badge warn">needs_review · 待复核</span>':'<span class="v6-badge ok">confirmed</span>')+'</div>'+
+    (n.conflictWithId?'<span class="v6-badge danger">与纸面制度冲突</span>':n.status==='needs_review'?'<span class="v6-badge warn">来源已更新，请复核</span>':'<span class="v6-badge ok">已确认</span>')+'</div>'+
    '<b>'+x(n.title)+'</b><div class="small" style="margin-top:4px;line-height:1.55">'+x(n.desc)+'</div>'+
    '<div class="v6-quote-pill">'+x(n.evidenceRef)+'</div>'+
    (n.status==='needs_review'?'<div class="v6-actions" style="margin-top:8px">'+control('复核完毕，确认有效','check',()=>commit(()=>n.status='confirmed'),'soft',14)+'</div>':'')+
@@ -4987,14 +5053,14 @@ function inboxPageV6(){
   ['proposal','待确认提案',pendPr.length],
   ['mine','我的事项',myTodo().length],
   ['blocker','阻塞求助',openBlk.length],
-  ['reconcile','外部对账 (unknown)',openRec.length],
+  ['reconcile','待核实操作',openRec.length],
   ['done','已完成历史',allTasks().filter(([it])=>it.status===3).length]
  ]
  const cur=ui.inboxTab||'all'
  const renderApprovals=()=>aps.filter(a=>cur==='done'?a.decision!=='pending':a.decision==='pending'||cur==='approval').map(a=>{
   const proj=getP(a.projectId)
   const stBadge=a.decision==='approved'?'<span class="v6-badge ok">已批准（'+a.scopeCount+' 笔）</span>':a.decision==='rejected'?'<span class="v6-badge danger">已拒绝</span>':a.decision==='superseded'?'<span class="v6-badge warn">范围已扩大，旧批准已作废</span>':'<span class="v6-badge warn">待审批（'+a.scopeCount+' 笔）</span>'
-  return '<div class="v6-card '+(a.decision==='pending'||a.decision==='superseded'?'warn-border':'')+'"><div class="v6-card-head"><div class="v6-card-title">'+ico('lock',16)+'D3 范围绑定审批 · '+x(a.title)+' '+stBadge+'</div><span class="v6-badge">'+x(proj?.name||'')+'</span></div>'+
+  return '<div class="v6-card '+(a.decision==='pending'||a.decision==='superseded'?'warn-border':'')+'"><div class="v6-card-head"><div class="v6-card-title">'+ico('lock',16)+'等待审批 · '+x(a.title)+' '+stBadge+'</div><span class="v6-badge">'+x(proj?.name||'')+'</span></div>'+
    '<div class="v6-card-body">申请 Bot：<b>'+x(getBot(a.botId)?.name||a.botId)+'</b> · 字段范围：'+x(a.fields)+'<br>当前样本（'+a.scopeCount+' 笔）：<code>'+x(a.scopeItems.join(', '))+'</code> · 令牌指纹：<code>'+x(a.scopeHash)+'</code></div>'+
    '<div class="v6-actions">'+
     (a.decision!=='approved'?control('批准本次（仅限 '+a.scopeCount+' 笔）','check',()=>{commit(()=>{a.decision='approved';a.executionStatus='ready'});toast('已签发 '+a.scopeCount+' 笔只读令牌（范围扩大立即失效）')},'btn',14):'')+
@@ -5003,28 +5069,28 @@ function inboxPageV6(){
    '</div></div>'
  }).join('')
  const renderProposals=()=>props.filter(([pr])=>cur==='done'?pr.status!=='pending':pr.status==='pending').map(([pr,proj])=>
-  '<div class="v6-card info-border"><div class="v6-card-head"><div class="v6-card-title">D4 提案 · '+x(pr.title)+'</div><span class="v6-badge">'+x(proj.name)+'</span></div><div class="v6-card-body">'+x(pr.detail)+'</div><div class="v6-meta-row"><span>落点：'+x(pr.target)+'</span><span class="v6-quote-pill">'+x(pr.evidenceRef)+'</span></div><div class="v6-actions">'+(pr.status==='pending'?control('采纳并写入项目主库','check',()=>applyProposal(proj,pr,'accept'),'btn',14)+control('驳回','cross',()=>applyProposal(proj,pr,'reject'),'soft danger',14):'<span class="v6-badge">'+(pr.status==='accepted'?'已采纳':'已驳回')+'</span>')+'</div></div>'
+  '<div class="v6-card info-border"><div class="v6-card-head"><div class="v6-card-title">待确认建议 · '+x(pr.title)+'</div><span class="v6-badge">'+x(proj.name)+'</span></div><div class="v6-card-body">'+x(pr.detail)+'</div><div class="v6-meta-row"><span>落点：'+x(pr.target)+'</span><span class="v6-quote-pill">'+x(pr.evidenceRef)+'</span></div><div class="v6-actions">'+(pr.status==='pending'?control('采纳并写入项目主库','check',()=>applyProposal(proj,pr,'accept'),'btn',14)+control('驳回','cross',()=>applyProposal(proj,pr,'reject'),'soft danger',14):'<span class="v6-badge">'+(pr.status==='accepted'?'已采纳':'已驳回')+'</span>')+'</div></div>'
  ).join('')
  const renderBlockers=()=>blks.filter(b=>cur==='done'?b.status!=='open':b.status==='open').map(b=>
-  '<div class="v6-card warn-border"><div class="v6-card-head"><div class="v6-card-title">D5 合并阻塞求助 · '+x(b.title)+'</div><span class="v6-badge warn">已合并 '+b.affectedTasks.length+' 条受阻任务</span></div><div class="v6-card-body">受影响：<b>'+x(b.affectedTasks.join(' / '))+'</b><br>'+x(b.tried)+'<br><span class="small">'+x(b.note)+'</span></div><div class="v6-actions">'+(b.status==='open'?control('补充映射表并解除阻塞','check',()=>form('补充事实资料',textarea('answer','映射内容或链接','','例如：101=票据不全，102=超额未加签…',3),v=>{commit(()=>{b.status='resolved';b.answer=v.answer});toast('已投递资料并解除 2 条阻塞（未授写入权限）')},'提交资料'),'btn',14):'<span class="v6-badge ok">已解除</span>')+'</div></div>'
+  '<div class="v6-card warn-border"><div class="v6-card-head"><div class="v6-card-title">阻塞求助 · '+x(b.title)+'</div><span class="v6-badge warn">已合并 '+b.affectedTasks.length+' 条受阻任务</span></div><div class="v6-card-body">受影响：<b>'+x(b.affectedTasks.join(' / '))+'</b><br>'+x(b.tried)+'<br><span class="small">'+x(b.note)+'</span></div><div class="v6-actions">'+(b.status==='open'?control('补充映射表并解除阻塞','check',()=>form('补充事实资料',textarea('answer','映射内容或链接','','例如：101=票据不全，102=超额未加签…',3),v=>{commit(()=>{b.status='resolved';b.answer=v.answer});toast('已投递资料并解除 2 条阻塞（未授写入权限）')},'提交资料'),'btn',14):'<span class="v6-badge ok">已解除</span>')+'</div></div>'
  ).join('')
  const renderReconciles=()=>recs.filter(r=>cur==='done'?r.state!=='unknown':r.state==='unknown').map(r=>
-  '<div class="v6-card danger-border"><div class="v6-card-head"><div class="v6-card-title">K3 外部副作用对账 · '+x(r.target)+' <span class="v6-badge danger">'+(r.state==='unknown'?'结果未知 (unknown) · 禁自动重放':'已对账：'+r.state)+'</span></div><span class="small">幂等键：<code>'+x(r.idempotencyKey)+'</code></span></div><div class="v6-card-body">'+x(r.userMsg)+'<details style="margin-top:8px"><summary class="small">展开底层诊断详情（普通界面已屏蔽工程错误）</summary><div class="v6-code" style="margin-top:6px">'+x(r.rawError)+'</div></details></div><div class="v6-actions">'+(r.state==='unknown'?control('已核实远端已生效 · 关联结案','check',()=>{commit(()=>{r.state='reconciled_exists';r.externalId='fs_row_8921'});toast('已关联远端记录 fs_row_8921，零重复写入')},'btn',14)+control('已核实远端未生效 · 标记可重发','undo',()=>{commit(()=>r.state='reconciled_missing');toast('已确认远端无记录，允许安全重发')},'soft',14):'<span class="v6-badge ok">'+x(r.externalId||'已人工结案')+'</span>')+'</div></div>'
+  '<div class="v6-card danger-border"><div class="v6-card-head"><div class="v6-card-title">待核实操作 · '+x(r.target)+' <span class="v6-badge danger">'+(r.state==='unknown'?'结果待确认（未自动重试）':'已对账：'+r.state)+'</span></div><span class="small">幂等键：<code>'+x(r.idempotencyKey)+'</code></span></div><div class="v6-card-body">'+x(r.userMsg)+'<details style="margin-top:8px"><summary class="small">展开底层诊断详情（普通界面已屏蔽工程错误）</summary><div class="v6-code" style="margin-top:6px">'+x(r.rawError)+'</div></details></div><div class="v6-actions">'+(r.state==='unknown'?control('已核实远端已生效 · 关联结案','check',()=>{commit(()=>{r.state='reconciled_exists';r.externalId='fs_row_8921'});toast('已关联远端记录 fs_row_8921，零重复写入')},'btn',14)+control('已核实远端未生效 · 标记可重发','undo',()=>{commit(()=>r.state='reconciled_missing');toast('已确认远端无记录，允许安全重发')},'soft',14):'<span class="v6-badge ok">'+x(r.externalId||'已人工结案')+'</span>')+'</div></div>'
  ).join('')
  let body=''
  if(cur==='approval')body=renderApprovals()||empty('当前无待审批请求')
  else if(cur==='proposal')body=renderProposals()||empty('当前无待确认提案')
  else if(cur==='blocker')body=renderBlockers()||empty('当前无合并阻塞')
- else if(cur==='reconcile')body=renderReconciles()||empty('当前无 unknown 待对账项')
+ else if(cur==='reconcile')body=renderReconciles()||empty('当前没有待核实的操作')
  else if(cur==='mine')body=taskBoard(p,false,myTodo(),{fromInbox:true,title:'我负责的未完事项（仅 '+db.account+'）'})
  else if(cur==='done')body=renderApprovals()+renderProposals()+renderBlockers()+renderReconciles()+taskBoard(p,false,allTasks().filter(([it])=>it.status===3),{fromInbox:true,title:'已完成历史事项'})
  else body=renderApprovals()+renderReconciles()+renderProposals()+renderBlockers()+taskBoard(p,false,todo(),{fromInbox:true,title:'跨项目未完事项（含项目徽章）'})
- return titleLine('待办与审批（D1–D5 / K3）')+
+ return titleLine('待办与审批')+
   '<div class="v6-kpi-row">'+
    '<div class="v6-kpi"><b>'+myInboxCount()+'</b><span>我的待处理（左侧红点口径）</span></div>'+
    '<div class="v6-kpi"><b>'+todo().length+'</b><span>团队全部未完事项</span></div>'+
-   '<div class="v6-kpi"><b>'+pendAp.length+'</b><span>等我审批（D3）</span></div>'+
-   '<div class="v6-kpi"><b>'+openRec.length+'</b><span>unknown 对账（K3）</span></div>'+
+   '<div class="v6-kpi"><b>'+pendAp.length+'</b><span>等我审批</span></div>'+
+   '<div class="v6-kpi"><b>'+openRec.length+'</b><span>待核实操作</span></div>'+
   '</div>'+
   '<div class="v6-subtabs">'+tabs.map(([k,lb,n])=>'<button class="v6-subtab '+(cur===k?'active':'')+'" '+act(()=>{ui.inboxTab=k;ui.taskFilter=-1;ui.selectedTasks=[];render()})+'>'+x(lb)+counter(n)+'</button>').join('')+'</div>'+
   body
@@ -5048,7 +5114,7 @@ function openPrQuickDrawer(){
  for(const p of team().projects)for(const c of p.cards||[]){
   if(c.kind==='eng')rows.push({p,c})
  }
- modal('跨项目 PR / 议题快览（只读）',
+ modal('跨项目代码与任务',
   '<p class="small" style="margin-bottom:10px">点击任意条目直接跳入所属客户项目的「看板 → PR 与议题」（保持跨客户隔离，不污染左上主导航）。</p>'+
   '<div class="v6-pr-table"><table><thead><tr><th>ID</th><th>所属项目 / 标题</th><th>CI / 检查</th><th>PR</th><th></th></tr></thead><tbody>'+
   rows.map(({p,c})=>'<tr><td><b>'+x(c.code)+'</b></td><td><span class="v6-badge">'+x(p.tag||p.name.slice(0,4))+'</span> '+x(c.title)+'</td><td><span class="v6-badge '+(c.ciState==='pass'?'ok':c.ciState==='fail'?'danger':'')+'">'+x(c.ciText)+'</span></td><td>'+x(c.pr||'—')+'</td><td><button type="button" class="soft" data-jump-pid="'+x(p.id)+'" data-jump-cid="'+x(c.id)+'">打开 →</button></td></tr>').join('')+
@@ -5068,18 +5134,18 @@ function projectOverviewR2(p){
  const runBanner=overviewTeamBannerV6(p)
  return '<section class="block">'+
   '<div class="v6-progress4">'+prog+'</div>'+
-  '<div class="v6-card info-border"><div class="v6-card-head"><div class="v6-card-title">'+ico('bot',17)+'智能体上下文（自动喂给本项目全部 Bot · 学 Multica）</div>'+control('编辑上下文','pen',()=>form('编辑智能体上下文',textarea('ctx','活背景说明',p.agentContext||'','',6),v=>{commit(()=>{p.agentContext=v.ctx;logProjectActivity(p,db.account,'human','更新了项目智能体上下文','')});toast('已更新项目智能体上下文')},'保存','wide'),'soft',14)+'</div><div class="v6-card-body" style="white-space:pre-line">'+x(p.agentContext||'尚未填写项目背景')+'</div>'+
+  '<div class="v6-card info-border"><div class="v6-card-head"><div class="v6-card-title">'+ico('bot',17)+'项目背景（助手共享）</div>'+control('编辑上下文','pen',()=>form('编辑项目背景',textarea('ctx','活背景说明',p.agentContext||'','',6),v=>{commit(()=>{p.agentContext=v.ctx;logProjectActivity(p,db.account,'human','更新了项目智能体上下文','')});toast('已更新项目智能体上下文')},'保存','wide'),'soft',14)+'</div><div class="v6-card-body" style="white-space:pre-line">'+x(p.agentContext||'尚未填写项目背景')+'</div>'+
   (p.repoInfo?'<div class="v6-meta-row"><span class="v6-badge info">GitHub: '+x(p.repoInfo.repo)+'</span><span class="v6-badge">分支: '+x(p.repoInfo.branch)+'</span><span class="v6-badge">baseSha: '+x(p.repoInfo.baseSha)+'</span><span class="v6-badge ok">'+x(p.repoInfo.syncState)+'</span></div>':'')+'</div>'+
  '</section>'+runBanner
 }
 function projectKnowledgeR2(p){
  const kt=ui.knowledgeTab||'docs'
  const body=kt==='people'?projectPeopleV6(p):kt==='map'?projectGraphV6(p):docsList(p,p.docs,{name:'会议与客户资料'})
- return '<section class="block"><div class="v6-subtabs">'+[['docs','会议与客户资料'],['people','组织架构 (G3)'],['map','企业流程图谱 (G5 · 只读 MCP)']].map(([k,lb])=>'<button type="button" class="v6-subtab '+(kt===k?'active':'')+'" '+act(()=>{ui.knowledgeTab=k;render()})+'>'+lb+'</button>').join('')+'</div>'+body+'</section>'
+ return '<section class="block"><div class="v6-subtabs">'+[['docs','会议与客户资料'],['people','组织架构'],['map','企业流程图谱']].map(([k,lb])=>'<button type="button" class="v6-subtab '+(kt===k?'active':'')+'" '+act(()=>{ui.knowledgeTab=k;render()})+'>'+lb+'</button>').join('')+'</div>'+body+'</section>'
 }
 function projectActivityR2(p){
  const acts=p.activities||[]
- return '<section class="block"><div class="section-head"><div class="row"><h2>项目活动审计流（人 + Bot · 学 Multica）</h2>'+counter(acts.length)+'</div></div>'+
+ return '<section class="block"><div class="section-head"><div class="row"><h2>活动记录</h2>'+counter(acts.length)+'</div></div>'+
   '<div class="v6-card">'+(acts.map(a=>'<div class="v6-act-row"><span class="v6-badge '+(a.kind==='bot'?'info':a.kind==='customer'?'warn':'ok')+'">'+(a.kind==='bot'?'Bot':a.kind==='customer'?'客户':'FDE')+'</span><div class="grow"><b>'+x(a.actor)+'</b> '+x(a.text)+(a.cardCode?' <span class="v6-badge">'+x(a.cardCode)+'</span>':'')+'</div><span class="small">'+x(a.at)+'</span></div>').join('')||'<div class="small">暂无活动记录</div>')+'</div></section>'
 }
 function canStartCard(p,c){
@@ -5094,8 +5160,8 @@ function canCompleteCard(p,c){
   if(c.prState!=='approved'&&c.prState!=='merged')gaps.push('独立审查尚未批准')
   if(gaps.length)return {ok:false,reason:'禁止伪造合并事实：'+gaps.join(' · ')}
  }
- if(c.kind==='release'&&c.code==='RC2'){
-  if(p.deliveryState?.prodState!=='deployed')return {ok:false,reason:'生产发布尚未通过审批与冒烟验证，禁止标为完成'}
+ if(c.kind==='release'&&c.code==='第 2 版'){
+  if(p.deliveryState?.prodState!=='deployed')return {ok:false,reason:'生产发布尚未通过审批与上线检查验证，禁止标为完成'}
  }
  return {ok:true}
 }
@@ -5164,58 +5230,58 @@ function newBoardCardModal(p){
    toast('已新建卡片到「'+stageName(v.stage)+'」')
   },'创建')
 }
-function cardMiniHtml(p,c){
- const b=c.botId?getBot(c.botId):null
- const warn=c.ciState==='fail'||c.prState==='stale_review'||c.prState==='changes_requested'
- return '<div class="v6-kcard '+(warn?'danger':'')+'" '+target(()=>openCardWorkspace(p,c))+'>'+
-  '<div class="v6-kcard-id"><b>'+x(c.code)+'</b><span>'+(c.ac?'<code>'+x(c.ac)+'</code>':'')+(c.pr?' · '+x(c.pr):'')+'</span></div>'+
-  '<div class="v6-kcard-title">'+x(c.title)+'</div>'+
-  '<div class="v6-kcard-foot"><span>'+(b?x(b.avatar||'🤖')+' '+x(b.name.replace(' Bot','')):'待派发')+'</span>'+
-   (c.ciState==='fail'?'<span class="v6-badge danger">CI 失败</span>':c.prState==='stale_review'?'<span class="v6-badge warn">需重审</span>':c.ciState==='pass'?'<span class="v6-badge ok">'+x(c.ciText)+'</span>':'')+
-  '</div></div>'
+function cardAlertBadge(p,c){
+ if(c.ciState==='fail')return '<span class="v6-badge danger">测试未通过</span>'
+ if(c.prState==='stale_review')return '<span class="v6-badge warn">代码已更新，需重审</span>'
+ if(c.prState==='changes_requested')return '<span class="v6-badge danger">待修改</span>'
+ if(c.status==='todo'&&!canStartCard(p,c).ok)return '<span class="v6-badge warn">等待前置</span>'
+ return ''
+}
+function cardMiniHtml(p,c,showStage=true){
+ const ex=cardExecInfo(c)
+ const alertCls=c.ciState==='fail'||c.prState==='changes_requested'?'alert':c.prState==='stale_review'?'warn':''
+ const goLabel=c.status==='todo'?'▶ 开始执行':c.status==='in_progress'?'运行中 · 查看':c.status==='review'?'去确认':'查看记录'
+ const goCls=c.status==='todo'?'v6-card-go':c.status==='review'?'v6-card-go warn':'v6-card-go ghost'
+ return '<article class="v6-kcard2 '+alertCls+'">'+
+  '<div class="v6-kcard2-top">'+(showStage?'<span class="v6-badge">'+stageName(c.stage)+'</span>':'')+cardAlertBadge(p,c)+'</div>'+
+  '<button type="button" class="v6-kcard2-title" '+act(()=>openCardWorkspace(p,c))+'>'+x(c.title)+'</button>'+
+  '<div class="v6-exec-row">'+
+   '<button type="button" class="v6-exec-pill" title="点击切换执行的助手、本机引擎或成员" '+act(el=>openCardExecutorMenu(el,p,c))+'>'+x(ex.icon)+' <span class="trunc">'+x(ex.name)+'</span>'+ico('down',11)+'</button>'+
+   '<button type="button" class="'+goCls+'" '+act(()=>{if(c.status==='todo'){startCardAction(p,c)}else{openCardWorkspace(p,c)}})+'>'+goLabel+'</button>'+
+  '</div></article>'
 }
 function projectBoardR2(p){
- const cards=(p.cards||[]).filter(c=>!ui.boardQuery||(c.title+c.code+(c.ac||'')).toLowerCase().includes(ui.boardQuery.trim().toLowerCase()))
- const view=ui.boardView||'stage'
- const toggleGrp=k=>{ui.collapsedGroups??={};ui.collapsedGroups[k]=!ui.collapsedGroups[k];render()}
+ const all=(p.cards||[]).map(c=>c.status==='backlog'?{...c,status:'todo'}:c)
+ const curStage=ui.boardStage||'all'
+ const view=ui.boardView==='flow'?'flow':'kanban'
+ const q=(ui.boardQuery||'').trim().toLowerCase()
+ const filtered=all.filter(c=>(curStage==='all'||c.stage===curStage)&&(!q||(c.title+c.code+(c.ac||'')).toLowerCase().includes(q)))
+ const stageNums={discover:'①',build:'②',deploy:'③',evolve:'④'}
+ const flowBar='<div class="v6-flow-bar" role="group" aria-label="阶段筛选">'+
+  '<button type="button" class="v6-flow-pill '+(curStage==='all'?'active':'')+'" '+act(()=>{ui.boardStage='all';render()})+'>全部 '+counter(all.length)+'</button>'+
+  FDE_STAGES.map((st,idx)=>{
+   const cnt=all.filter(c=>c.stage===st.id).length
+   return (idx>0?'<span class="v6-flow-arrow">→</span>':'')+'<button type="button" class="v6-flow-pill '+(curStage===st.id?'active':'')+'" '+act(()=>{ui.boardStage=st.id;render()})+'>'+stageNums[st.id]+' '+st.name+' '+counter(cnt)+'</button>'
+  }).join('')+
+ '</div>'
  let body=''
- if(view==='stage'){
-  body='<div class="v6-stage-grid">'+FDE_STAGES.map(st=>{
-   const sc=cards.filter(c=>c.stage===st.id)
-   return '<div class="v6-stage-col"><div class="v6-stage-head"><span>'+st.code+' · '+st.name+'</span>'+counter(sc.length)+'</div>'+
-    CARD_STATUSES.map(ss=>{
-     const items=sc.filter(c=>c.status===ss.id)
-     if(!items.length)return ''
-     const gKey=st.id+':'+ss.id
-     const collapsed=ui.collapsedGroups?.[gKey]??!ss.defaultOpen
-     return '<div class="v6-status-grp"><button type="button" class="v6-grp-toggle" '+act(()=>toggleGrp(gKey))+'>'+ico(collapsed?'right':'down',12)+'<span>'+ss.name+'</span><span class="muted">'+items.length+'</span></button>'+(collapsed?'':items.map(c=>cardMiniHtml(p,c)).join(''))+'</div>'
-    }).join('')+'</div>'
+ if(view==='flow'){
+  body='<div class="v6-kanban4">'+FDE_STAGES.map(st=>{
+   const sc=filtered.filter(c=>c.stage===st.id)
+   return '<div class="v6-kcol"><div class="v6-kcol-head"><span>'+stageNums[st.id]+' '+st.name+'</span>'+counter(sc.length)+'</div>'+
+    (sc.map(c=>cardMiniHtml(p,c,false)).join('')||'<div class="small" style="padding:12px 4px">此阶段暂无任务</div>')+'</div>'
   }).join('')+'</div>'
- }else if(view==='status'){
-  body='<div class="v6-status-grid5">'+CARD_STATUSES.map(ss=>{
-   const items=cards.filter(c=>c.status===ss.id)
-   return '<div class="v6-stage-col"><div class="v6-stage-head"><span>'+ss.name+'</span>'+counter(items.length)+'</div>'+items.map(c=>'<div style="position:relative">'+cardMiniHtml(p,c).replace('<div class="v6-kcard-id">','<div class="v6-kcard-id"><span class="v6-badge">'+stageName(c.stage)+'</span>')+'</div>').join('')+'</div>'
-  }).join('')+'</div>'
- }else if(view==='pr'){
-  const eng=cards.filter(c=>c.kind==='eng')
-  body='<div class="v6-pr-table"><table><thead><tr><th>ID</th><th>标题 / AC & 仓库</th><th>执行 Bot</th><th>独立审查</th><th>CI / 检查</th><th>PR / 状态</th><th>动作</th></tr></thead><tbody>'+
-   eng.map(c=>{
-    const b=c.botId?getBot(c.botId):null
-    const actionBtn=c.status==='todo'||c.status==='backlog'?control('开始 →','play',()=>startCardAction(p,c),'btn',13):c.prState==='changes_requested'||c.prState==='stale_review'?control('审阅 PR →','code',()=>{ui.cardModalTab='pr';openCardWorkspace(p,c)},'btn',13):control('看终端 →','code',()=>{ui.cardModalTab='terminal';openCardWorkspace(p,c)},'soft',13)
-    return '<tr><td><b>'+x(c.code)+'</b></td><td><b '+target(()=>openCardWorkspace(p,c))+'>'+x(c.title)+'</b><div class="small">'+x(c.repo||'')+' · '+x(c.ac||'')+(c.dependsOn?.length?' · 依赖 '+c.dependsOn.map(d=>p.cards.find(x=>x.id===d)?.code||d).join(','):'')+'</div></td><td>'+x(b?.name||'待派发')+'</td><td>'+x(getBot(c.reviewerId)?.name||'—')+'</td><td><span class="v6-badge '+(c.ciState==='pass'?'ok':c.ciState==='fail'?'danger':c.ciState==='pending'?'warn':'')+'">'+x(c.ciText)+'</span></td><td>'+(c.pr?'<span class="v6-badge '+(c.prState==='merged'?'ok':c.prState==='changes_requested'?'danger':c.prState==='stale_review'?'warn':'info')+'">'+x(c.pr)+' · '+x(c.prState)+'</span>':'—')+'</td><td>'+actionBtn+'</td></tr>'
-   }).join('')+'</tbody></table></div>'
  }else{
-  const bots=[...team().bots.filter(b=>(p.botIds||[]).includes(b.id)),{id:'',avatar:'○',name:'待派发'}]
-  body=bots.map(b=>{
-   const items=cards.filter(c=>(c.botId||'')===b.id)
-   return '<div class="v6-lane"><div class="row"><b>'+x(b.avatar||'🤖')+' '+x(b.name)+'</b>'+counter(items.length)+'</div>'+(items.length?'<div class="v6-lane-cards">'+items.map(c=>cardMiniHtml(p,c)).join('')+'</div>':'<div class="small" style="margin-top:6px">当前空闲</div>')+'</div>'
-  }).join('')
+  body='<div class="v6-kanban4">'+CARD_STATUSES.map(ss=>{
+   const items=filtered.filter(c=>c.status===ss.id)
+   return '<div class="v6-kcol"><div class="v6-kcol-head"><span>'+ss.name+'</span>'+counter(items.length)+'</div>'+
+    (items.map(c=>cardMiniHtml(p,c,curStage==='all')).join('')||'<div class="small" style="padding:12px 4px">暂无</div>')+'</div>'
+  }).join('')+'</div>'
  }
  return '<section class="block">'+
-  '<div class="section-head" style="flex-wrap:wrap;gap:10px"><div class="row"><h2>Bot + 四阶段看板（发现 → 构建 → 交付 → 演进）</h2>'+counter(cards.length)+'</div><div class="row" style="flex-wrap:wrap"><input type="search" id="board-q" style="width:170px;padding:6px 10px" placeholder="筛选卡片…" value="'+x(ui.boardQuery||'')+'">'+control('新建卡片','plus',()=>newBoardCardModal(p),'dark',14)+'</div></div>'+
-  '<div class="v6-subtabs">'+[['stage','阶段看板（默认）'],['status','状态列（Multica）'],['pr','PR 与议题（Orca）'],['bot','Bot 泳道']].map(([k,lb])=>'<button type="button" class="v6-subtab '+(view===k?'active':'')+'" '+act(()=>{ui.boardView=k;render()})+'>'+lb+'</button>').join('')+'</div>'+
-  body+
-  '<p class="small" style="margin-top:10px">反假状态红线：依赖未完禁开工；CI 失败或 PR 未批准禁拖入已完成；「开发卡已合并」绝不自动等同「客户已签收」。</p>'+
+  '<div class="section-head" style="flex-wrap:wrap;gap:10px"><div class="row"><h2>项目看板</h2><div class="v6-ext-tabs" style="margin-left:6px"><button type="button" class="v6-ext-tab '+(view==='kanban'?'active':'')+'" '+act(()=>{ui.boardView='kanban';render()})+'>看板</button><button type="button" class="v6-ext-tab '+(view==='flow'?'active':'')+'" '+act(()=>{ui.boardView='flow';render()})+'>全流程</button></div></div>'+
+  '<div class="row" style="flex-wrap:wrap"><input type="search" id="board-q" style="width:165px;padding:6px 10px" placeholder="搜索任务…" value="'+x(ui.boardQuery||'')+'">'+control('新建任务','plus',()=>newBoardCardModal(p),'dark',14)+'</div></div>'+
+  flowBar+body+
  '</section>'
 }
 function openCardWorkspace(p,c){
@@ -5228,32 +5294,32 @@ function openCardWorkspace(p,c){
   return
  }
  const t=ui.cardModalTab||'overview'
- const tabs=c.kind==='eng'?[['overview','概览与 AC'],['terminal','实时终端 (Worktree)'],['diff','代码 Diff'],['pr','PR 与 CI'],['trace','E4 轨迹']]:[['overview','概览']]
+ const tabs=c.kind==='eng'?[['overview','概览与标准'],['terminal','运行输出'],['diff','改动对比'],['pr','审查与测试'],['trace','执行记录']]:[['overview','概览']]
  const curTab=tabs.some(([k])=>k===t)?t:'overview'
  let content=''
  if(curTab==='terminal'){
   content='<div class="row" style="margin-bottom:8px;justify-content:space-between"><span class="v6-badge">'+(c.worktree||'尚未创建 Worktree')+' · '+(c.branch||'—')+'</span>'+
-   '<div class="row"><button type="button" class="'+(c.humanControl?'dark':'soft')+'" data-card-act="takeover">'+(c.humanControl?'归还终端给 Bot':'人工接管终端（锁死 Bot 输入）')+'</button>'+
-   (c.code==='#42'&&c.ciState!=='pass'?'<button type="button" class="btn" data-card-act="fix-ci">修复 RET-02 并重跑 (→ 7/7)</button>':'')+'</div></div>'+
+   '<div class="row"><button type="button" class="'+(c.humanControl?'dark':'soft')+'" data-card-act="takeover">'+(c.humanControl?'交还给助手':'我来接管')+'</button>'+
+   (c.code==='#42'&&c.ciState!=='pass'?'<button type="button" class="btn" data-card-act="fix-ci">修复问题并重跑测试</button>':'')+'</div></div>'+
    '<div class="v6-term">'+(c.termLogs||[{seq:1,txt:'等待运行…'}]).map(l=>'<div><span class="seq">'+String(l.seq).padStart(3,'0')+'</span><span class="'+(l.cls||'')+'">'+x(l.txt)+'</span></div>').join('')+'</div>'+
    (c.humanControl?'<p class="small" style="margin-top:6px;color:#8a5d14">当前处于人工接管模式：已禁止 Bot 并发写入此终端。</p>':'')
  }else if(curTab==='diff'){
   content='<div class="v6-diff-pre">'+(c.diffText||'暂无变更').split('\n').map(line=>'<span class="'+(line.startsWith('+')?'add':line.startsWith('-')?'del':'')+'">'+x(line)+'</span>').join('')+'</div><p class="small" style="margin-top:8px">提交前自动扫描疑似凭据/越界文件，未确认删除直接阻断推送。</p>'
  }else if(curTab==='pr'){
   content='<div class="v6-card"><div class="v6-card-head"><div class="v6-card-title">'+x(c.pr||'尚未创建 PR')+' · '+x(c.title)+'</div><span class="v6-badge '+(c.ciState==='pass'?'ok':c.ciState==='fail'?'danger':'warn')+'">CI: '+x(c.ciText)+'</span></div>'+
-   '<div class="v6-card-body">独立审查人：<b>'+x(getBot(c.reviewerId)?.name||'未指定')+'</b>（禁止作者自批）<br>PR 审查态：<b>'+x(c.prState||'none')+'</b></div>'+
+   '<div class="v6-card-body">独立审查人：<b>'+x(getBot(c.reviewerId)?.name||'未指定')+'</b>（禁止作者自批）<br>审查状态：<b>'+x(({open:'审查中',changes_requested:'待修改',stale_review:'代码已更新，需重审',approved:'已通过',merged:'已合并',none:'尚未发起'}[c.prState]||'尚未发起'))+'</b></div>'+
    '<div class="v6-actions">'+
-    (c.code==='#42'&&c.ciState!=='pass'?'<button type="button" class="btn" data-card-act="fix-ci">修复 RET-02 并重跑 CI (→ 7/7)</button>':'')+
-    (c.pr?'<button type="button" class="soft" data-card-act="new-push">模拟新 Push（旧批准/绿灯失效）</button>':'')+
+    (c.code==='#42'&&c.ciState!=='pass'?'<button type="button" class="btn" data-card-act="fix-ci">修复问题并重跑测试</button>':'')+
+    (c.pr?'<button type="button" class="soft" data-card-act="new-push">模拟新提交（重审测试）</button>':'')+
     (c.pr&&c.prState!=='merged'?'<button type="button" class="dark" data-card-act="merge-pr">批准并合并 PR</button>':'')+
    '</div></div>'
  }else if(curTab==='trace'){
-  content='<div class="v6-card"><p class="small" style="margin-bottom:10px">点击跳入本会话对应的 E4 轨迹瀑布与单步详情（严格按 messageId 定位）。</p><button type="button" class="dark" data-card-act="open-trace">打开 E4 轨迹视图 →</button></div>'
+  content='<div class="v6-card"><p class="small" style="margin-bottom:10px">点击跳入本会话对应的 执行记录瀑布与单步详情（严格按 messageId 定位）。</p><button type="button" class="dark" data-card-act="open-trace">打开 执行记录视图 →</button></div>'
  }else{
   content='<div class="v6-card"><div class="v6-card-head"><div class="v6-card-title"><span class="v6-badge info">'+stageName(c.stage)+'</span><span class="v6-badge">'+statusName(c.status)+'</span>'+(c.ac?'<span class="v6-badge">'+x(c.ac)+'</span>':'')+'</div><span class="small">'+x(c.updatedAt||'')+'</span></div><div class="v6-card-body">'+x(c.summary||'')+'</div>'+
    '<div class="v6-actions">'+
-    (c.status==='todo'||c.status==='backlog'?'<button type="button" class="dark" data-card-act="start">开始 →（检查依赖并建 Worktree）</button>':'')+
-    (c.status!=='done'?'<button type="button" class="soft" data-card-act="try-done">尝试标为已完成（触发反假状态校验）</button>':'')+
+    (c.status==='todo'||c.status==='backlog'?'<button type="button" class="dark" data-card-act="start">▶ 开始执行</button>':'')+
+    (c.status!=='done'?'<button type="button" class="soft" data-card-act="try-done">标为已完成</button>':'')+
     (c.kind==='evolve'?'<button type="button" class="btn" data-card-act="nominate-skill">提名沉淀为待审阅 Skill 草稿</button>':'')+
    '</div></div>'
  }
@@ -5263,7 +5329,7 @@ function openCardWorkspace(p,c){
  overlay.querySelectorAll('button[data-ctab]').forEach(bt=>bt.onclick=()=>{ui.cardModalTab=bt.dataset.ctab;openCardWorkspace(p,c)})
  overlay.querySelectorAll('button[data-card-act]').forEach(bt=>bt.onclick=()=>{
   const a=bt.dataset.cardAct
-  if(a==='takeover'){commit(()=>{c.humanControl=!c.humanControl;logProjectActivity(p,db.account,'human',c.humanControl?'人工接管终端（已锁死 Bot 输入）':'归还终端给 Bot',c.code)});openCardWorkspace(p,c)}
+  if(a==='takeover'){commit(()=>{c.humanControl=!c.humanControl;logProjectActivity(p,db.account,'human',c.humanControl?'人工接管终端（已锁死 Bot 输入）':'交还给助手',c.code)});openCardWorkspace(p,c)}
   else if(a==='fix-ci'){fixRet02AndPassCi(p,c);openCardWorkspace(p,c)}
   else if(a==='new-push'){simulateNewPushOnCard(p,c);openCardWorkspace(p,c)}
   else if(a==='merge-pr'){approveAndMergePr(p,c);openCardWorkspace(p,c)}
@@ -5278,20 +5344,20 @@ function triggerSmokeRollback(p){
  commit(()=>{
   ds.prodState='rolled_back'
   ds.customerSigned=false
-  logProjectActivity(p,'发布系统','bot','RC2 冒烟检查失败，已自动止损回滚并阻断客户签收','RC2')
+  logProjectActivity(p,'发布系统','bot','第 2 版上线检查失败，已自动止损回滚并阻断客户签收','第 2 版')
  })
- toast('冒烟失败：已执行回滚并阻断客户签收！')
+ toast('上线检查失败：已执行回滚并阻断客户签收！')
 }
 function approveProdDeploy(p){
  const ds=p.deliveryState;if(!ds)return
  const c42=p.cards.find(c=>c.code==='#42')
- if(c42&&c42.ciState!=='pass'){toast('#42 尚未通过 7/7 测试，禁止审批发布 RC2');return {ok:false}}
+ if(c42&&c42.ciState!=='pass'){toast('#42 尚未通过 7/7 测试，禁止审批发布第 2 版');return {ok:false}}
  commit(()=>{
   ds.prodState='deployed'
-  ds.releases[1].deployState='已发布并过冒烟'
-  logProjectActivity(p,'周总（审批）','customer','批准发布 RC2（'+ds.releases[1].sha+'），冒烟验证通过','RC2')
+  ds.releases[1].deployState='已发布并过上线检查'
+  logProjectActivity(p,'周总（审批）','customer','批准发布第 2 版（'+ds.releases[1].sha+'），上线检查验证通过','第 2 版')
  })
- toast('RC2 已批准发布，现可在客户视角完成签收')
+ toast('第 2 版已发布，客户现在可以签收')
  return {ok:true}
 }
 function customerPortalHtml(p){
@@ -5299,7 +5365,7 @@ function customerPortalHtml(p){
  // 严格隔离：绝不含任何内部提示词、Bot 对话、终端日志、仓库路径或凭据
  return '<div class="v6-client-portal">'+
   '<div class="row" style="justify-content:space-between;margin-bottom:10px"><h3>客户试用与签收视角 · '+x(p.name)+'</h3><span class="v6-badge ok">已隔离内部提示 / Bot 讨论 / 终端日志</span></div>'+
-  '<p class="small" style="margin-bottom:12px">当前候选版本：<b>RC2 ('+x(ds.releases[1].sha)+')</b> · 发布态：<b>'+x(ds.prodState==='deployed'?'已上线可验':ds.prodState==='rolled_back'?'已回滚（暂禁签收）':'待发布')+'</b></p>'+
+  '<p class="small" style="margin-bottom:12px">当前候选版本：<b>第 2 版 ('+x(ds.releases[1].sha)+')</b> · 发布态：<b>'+x(ds.prodState==='deployed'?'已上线可验':ds.prodState==='rolled_back'?'已回滚（暂禁签收）':'待发布')+'</b></p>'+
   ds.acChecks.map(ac=>'<div class="v6-edge-row"><span class="v6-badge '+(ac.state==='pass'?'ok':ac.state==='rejected'?'danger':'warn')+'">'+(ac.state==='pass'?'通过':ac.state==='rejected'?'退回':'待验')+'</span><b>'+x(ac.id)+'</b><span class="grow">'+x(ac.label)+'</span></div>').join('')+
   '<div class="v6-actions" style="margin-top:14px">'+
    (ds.customerSigned?'<span class="v6-badge ok">客户已正式签收</span>':'<button type="button" class="dark" data-cp-act="sign">客户确认签收</button><button type="button" class="soft danger" data-cp-act="reject">退回发现新问题</button>')+
@@ -5307,23 +5373,23 @@ function customerPortalHtml(p){
 }
 function openCustomerPortalModal(p){
  const ds=p.deliveryState
- modal('独立客户试用与签收视角（O2）',customerPortalHtml(p)+'<div class="bottom">'+control('关闭','',closeModal,'soft')+'</div>','wide')
+ modal('客户试用与签收',customerPortalHtml(p)+'<div class="bottom">'+control('关闭','',closeModal,'soft')+'</div>','wide')
  overlay.querySelectorAll('button[data-cp-act]').forEach(bt=>bt.onclick=()=>{
   if(bt.dataset.cpAct==='sign'){
    if(ds.prodState!=='deployed')return toast('生产发布未生效或已回滚，阻断正式签收！')
-   commit(()=>{ds.customerSigned=true;logProjectActivity(p,'周总（客户）','customer','正式签收 RC2 交付包','RC2')});openCustomerPortalModal(p)
+   commit(()=>{ds.customerSigned=true;logProjectActivity(p,'周总（客户）','customer','正式签收 第 2 版交付内容','第 2 版')});openCustomerPortalModal(p)
   }else{
-   commit(()=>{ds.customerSigned=false;ds.acChecks[1].state='rejected';logProjectActivity(p,'周总（客户）','customer','退回 RC2 并补充问题记录','RC2')});toast('已退回并保留历史版本记录');openCustomerPortalModal(p)
+   commit(()=>{ds.customerSigned=false;ds.acChecks[1].state='rejected';logProjectActivity(p,'周总（客户）','customer','退回第 2 版并补充问题','第 2 版')});toast('已退回并保留历史版本记录');openCustomerPortalModal(p)
   }
  })
 }
 function projectDeliveryR2(p){
  const ds=p.deliveryState
  return '<section class="block">'+
-  '<div class="section-head"><div class="row"><h2>版本交付、发布与客户签收（O1–O4）</h2></div><div class="row">'+control('打开独立客户试用视角','eye',()=>openCustomerPortalModal(p),'dark',14)+'</div></div>'+
+  '<div class="section-head"><div class="row"><h2>交付与签收</h2></div><div class="row">'+control('打开独立客户试用视角','eye',()=>openCustomerPortalModal(p),'dark',14)+'</div></div>'+
   '<div class="v6-grid2">'+ds.releases.map(rel=>'<div class="v6-card '+(rel.id==='rc1'?'warn-border':ds.prodState==='rolled_back'?'danger-border':'info-border')+'"><div class="v6-card-head"><div class="v6-card-title">'+x(rel.version)+' 候选制品 <span class="v6-badge">'+x(rel.sha)+'</span></div><span class="v6-badge '+(rel.internalTest.includes('7/7')?'ok':'warn')+'">'+x(rel.internalTest)+'</span></div><div class="v6-card-body">'+x(rel.notes)+'<div class="small" style="margin-top:6px">状态：<b>'+x(rel.deployState)+'</b></div></div></div>').join('')+'</div>'+
-  '<div class="v6-card"><div class="v6-card-head"><div class="v6-card-title">生产发布与回滚演练（O3）</div><span class="v6-badge '+(ds.prodState==='deployed'?'ok':ds.prodState==='rolled_back'?'danger':'warn')+'">'+(ds.prodState==='deployed'?'已发布并过冒烟':ds.prodState==='rolled_back'?'冒烟失败已回滚（签收已阻断）':'待审批')+'</span></div>'+
-   '<div class="v6-actions">'+control('审批发布 RC2（需 #42 过 7/7）','check',()=>approveProdDeploy(p),'btn',14)+control('模拟冒烟失败 → 回滚并阻断签收','alert',()=>triggerSmokeRollback(p),'soft danger',14)+'</div></div>'+
+  '<div class="v6-card"><div class="v6-card-head"><div class="v6-card-title">正式发布与回滚</div><span class="v6-badge '+(ds.prodState==='deployed'?'ok':ds.prodState==='rolled_back'?'danger':'warn')+'">'+(ds.prodState==='deployed'?'已发布并过上线检查':ds.prodState==='rolled_back'?'上线检查失败已回滚（签收已阻断）':'待审批')+'</span></div>'+
+   '<div class="v6-actions">'+control('审批发布第 2 版','check',()=>approveProdDeploy(p),'btn',14)+control('模拟上线检查失败 → 回滚并阻断签收','alert',()=>triggerSmokeRollback(p),'soft danger',14)+'</div></div>'+
   '<div class="v6-card"><div class="v6-card-title" style="margin-bottom:8px">6 个独立完成节点（前一层成功绝不自动关闭后一层）</div>'+
    '<div class="v6-meta-row">'+['1. Bot 完成编码 ✓','2. Issue 合并','3. 制品通过测试','4. 生产部署生效','5. 客户正式签收','6. 业务指标改善'].map((s,i)=>'<span class="v6-badge '+((i===0)||(i===3&&ds.prodState==='deployed')||(i===4&&ds.customerSigned)?'ok':'')+'">'+s+'</span>').join('')+'</div></div>'+
  '</section>'
