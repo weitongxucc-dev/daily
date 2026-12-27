@@ -11,7 +11,7 @@
   - [G3 / G5 渐进式客户组织架构与企业流程图谱 MCP](specs/G3-G5-org-and-process-graph.md)
   - [B / C 多 Bot 编队、语义分工、并行干预与团队合稿](specs/B-C-multi-bot-orchestration.md)
   - [D1–D5 / K3 统一收件箱、审批闸门、提案与 `unknown` 对账](specs/D1-D5-K3-inbox-approval-reconciliation.md)
-- [ ] **里程碑 1.5 · V6 低保真可交互 UI 走查（三轮渐进，基于 V5 升级）+ 全部 65 项规格 + 产品关键决策收口**（三轮原型已完成，5 个深水区产品问题已沉淀至 [PRODUCT-DECISIONS.md](PRODUCT-DECISIONS.md) 待拍板，确认后再进入 `ADR-0002`）：
+- [ ] **里程碑 1.5 · V6 低保真可交互 UI 走查（三轮渐进，基于 V5 升级）+ 全部 65 项规格 + 产品关键决策收口**（Q1–Q5 已拍板并写入 [PRODUCT-DECISIONS.md](PRODUCT-DECISIONS.md)、[PRD.md](PRD.md) 与对应规格书；待确定先将 Q1–Q5 同步进 V6 原型走查终审，还是直接进入 `ADR-0002`）：
   - [x] 第 1 轮：修复 8 项 V5 P0 缺陷 + 第一次实战交付闭环 + Bot 模板库 / 三 Tab 扩展中心 / 记忆与技能规范（`339950a`）
   - [x] 第 2 轮：精简左侧栏 + 零工程术语界面 + 专注工作区布局 + 唯一 4 列助手驱动看板与研发交付闭环（`6b261c2`）
   - [x] 第 3 轮：跨客户资料隔离与脱敏共享、轻量笔记本、候选资产脱敏审阅、团队同步冲突与保存失败保护 + 补齐全部第 2 批规格（`H/I`、`E/G/J/L`）
