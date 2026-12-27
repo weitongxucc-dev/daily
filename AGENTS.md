@@ -8,12 +8,13 @@
 
 1. `AGENTS.md`（本文件）：协作铁律、红线与校验入口
 2. [docs/PRD.md](docs/PRD.md)：Daily v1.0 唯一产品总纲（定位、不变量、信息架构、65 项总谱、Cut List、三次实战验收）
-3. [docs/DATA-CONTRACT.md](docs/DATA-CONTRACT.md)：状态分类、字段唯一权威、核心数据关系、同步幂等与 `TraceSpan` 契约
-4. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 与 `docs/adr/`：生态复用边界、安全边界与架构决策记录
-5. [docs/METHODOLOGY.md](docs/METHODOLOGY.md)：轨迹级功能拆解与四路径闭环验收手册
-6. [docs/specs/](docs/specs/README.md)：按功能点分册的轨迹级详细规格
-7. [docs/ROADMAP.md](docs/ROADMAP.md)：当前单线排期板
-8. [apps/workbench/DESIGN.md](apps/workbench/DESIGN.md)：现行视觉令牌与组件规则
+3. [docs/PRODUCT-DECISIONS.md](docs/PRODUCT-DECISIONS.md)：产品标杆借鉴、FDE 四阶段方法论依据、已拍板交互红线与待决产品问题
+4. [docs/DATA-CONTRACT.md](docs/DATA-CONTRACT.md)：状态分类、字段唯一权威、核心数据关系、同步幂等与 `TraceSpan` 契约
+5. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 与 `docs/adr/`：生态复用边界、安全边界与架构决策记录
+6. [docs/METHODOLOGY.md](docs/METHODOLOGY.md)：轨迹级功能拆解与四路径闭环验收手册
+7. [docs/specs/](docs/specs/README.md)：按功能点分册的轨迹级详细规格
+8. [docs/ROADMAP.md](docs/ROADMAP.md)：当前单线排期板
+9. [apps/workbench/DESIGN.md](apps/workbench/DESIGN.md)：现行视觉令牌与组件规则
 
 > **禁读归档**：`docs/archive/` 仅保存历史快照、旧路线图、旧验收与旧截图（已打保护标签 `archive/pre-v1-reset-2026-12-27`）。AI 在规划、检索、编码与派工时**禁止**将 `docs/archive/` 当作现行依据，除非用户明确指定回查某份历史材料。
 
