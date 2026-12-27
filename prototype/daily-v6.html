@@ -1111,6 +1111,21 @@ kbd{font-family:inherit;font-size:.8125rem;border:1px solid var(--line);padding:
 @media(max-width:1100px){.v6-kanban4{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:670px){.v6-kanban4{grid-template-columns:1fr}}
 
+
+.v6-statusbar>span{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;flex:none}
+.v6-focus-bar{display:flex;align-items:center;gap:14px;min-height:49px;border-bottom:1px solid var(--line);margin:0 0 14px;overflow-x:auto;scrollbar-width:none}
+.v6-focus-title{display:inline-flex;align-items:center;gap:7px;font-size:.96rem;font-weight:650;color:#1b1d22;white-space:nowrap;flex:none;padding:4px 7px;border-radius:7px;margin-left:-7px}
+.v6-focus-title:hover{background:#f2f3f5}
+.v6-focus-bar .tabs{border-bottom:0;gap:clamp(14px,2vw,28px);flex:1;min-width:0}
+.v6-focus-bar .tab{height:48px}
+.page.focus-wide{max-width:1460px;padding:0 24px 28px}
+.page.focus-wide .block{margin-top:8px}
+.v6-stage-mark{display:inline-flex;align-items:center;font-size:.73rem;font-weight:600;line-height:18px;padding:1px 7px;border-radius:5px;border:1px solid transparent}
+.v6-stage-mark.s-discover{background:#eef3fb;color:#2f508d;border-color:#d4e0f4}
+.v6-stage-mark.s-build{background:#f2effb;color:#523a8f;border-color:#dfd6f5}
+.v6-stage-mark.s-deploy{background:#edf5f0;color:#2b6246;border-color:#cde2d6}
+.v6-stage-mark.s-evolve{background:#f8f3ea;color:#7c5418;border-color:#ebdcb9}
+
 </style>
 </head>
 <body>
@@ -2065,7 +2080,7 @@ function initial(){
  return {v:1,title:'工作台线框稿',account:'张三',team:team.id,teams:[team],names:{projects:'企业项目 / 笔记本',sessions:'全部会话',tasks:'项目事项',docs:'最近资料',issue:'事项名称',status:'状态',owner:'负责人',date:'截止日期',add:'新建事项',all:'查看全部',hint:'询问项目进展，或交给助手一项任务…'},
  notes:{team:'切换团队空间、搜索（⌘ K）、收起侧栏。',projects:'业务空间，可新建企业项目或普通笔记本。',sessions:'右侧可筛选会话或新建对话。发送第一条消息后才会加入列表。',account:'账号与设置固定在底部，管理本机 Harness、语音转写与云同步。'},
  layout:{width:284,compact:false,cover:true,chat:true,order:['nav','projects','sessions'],hidden:[],blocks:['tasks','docs'],omit:[]},
- status:['未开始','进行中','待确认','已完成'],phase:['进行中','待启动','已暂停','已交付'],prefs:{harness:'本机默认',asr:true,sync:false}}
+ status:['未开始','进行中','待确认','已完成'],phase:['进行中','待启动','已暂停','已交付'],prefs:{harness:'Claude Code',asr:true,sync:false}}
 }
 function libraryDefaults(){
  const folders=[{id:'reports',name:'行业研报'},{id:'tech',name:'技术文档'},{id:'methods',name:'交付方法'}]
@@ -2155,7 +2170,7 @@ async function migrateDraft(data){
 }
 
 
-const seed=JSON.parse($('#seed').textContent),key='DailyWf_V6_R1_'+seed.id
+const seed=JSON.parse($('#seed').textContent),key='DailyWf_V6_R3_'+seed.id
 let db=seed.data||initial(),writable=true
 try{let v=JSON.parse(localStorage.getItem(key));if(v?.v===1&&v.teams?.length)db=v}catch{writable=false}
 const team=()=>db.teams.find(t=>t.id===db.team)||db.teams[0], getP=id=>team().projects.find(t=>t.id===id),getS=id=>team().sessions.find(t=>t.id===id),getN=id=>team().nav.find(t=>t.id===id)
@@ -2286,20 +2301,24 @@ function activeProject(){
  return getP(ui.pid)||team().projects[0]
 }
 const phaseIcon=['half','ring','pause','circled']
+const isFocusProjectTab=()=>ui.page==='project'&&getP(ui.pid)?.kind!=='book'&&['board','knowledge','delivery','activity'].includes(ui.tab)
 function project(p){
  if(!p)return empty('还没有项目','新建项目',addProject)
  if(!p.tabs.find(t=>t.id===ui.tab))ui.tab=p.tabs[0]?.id
  const tab=p.tabs.find(t=>t.id===ui.tab)
- return `<div class="headrow"><div class="headcopy">
+ const focus=p.kind!=='book'&&['board','knowledge','delivery','activity'].includes(ui.tab)
+ const tabsHtml=`<div class="tabs">${p.tabs.map(t=>`<div class="tab horizontal ${t.id===ui.tab?'active':''}" ${target(()=>navigateProject(p,t.id))} ${drag(p.tabs,t,true)} ${menuAt(el=>itemMenu(el,p.tabs,t,'模块'))}>${grip()}${ico(t.icon,16)}${lab(t)}</div>`).join('')}
+ ${editing()?btn('plus','添加模块',()=>addTab(p),'iconbtn xs tabadd',16):''}</div>`
+ const headerHtml=focus
+  ?`<div class="v6-focus-bar"><button type="button" class="v6-focus-title" title="回到项目概览" ${act(()=>navigateProject(p,'overview'))}>${ico('folder',16)}<span>${x(p.name)}</span></button><span class="separator" style="margin:0"></span>${tabsHtml}</div>`
+  :`<div class="headrow"><div class="headcopy">
  <h1>${lab(p,'name','')}</h1>
  <div class="meta">
  ${p.kind==='book'?'':`<button class="pill" ${act(el=>choose(el,db.phase,p.phase,i=>commit(()=>p.phase=i),phaseIcon))}>${ico(phaseIcon[p.phase],14)}${lab(db.phase,p.phase,'')}${ico('down',12)}</button>${sep}`}
  <button class="smallflex ctrl" ${act(()=>rename(p,'owner','负责人'))}>${ico('person',15)}${lab(p,'owner','')}</button>${sep}
  <button class="smallflex ctrl" ${act(()=>rename(p,'period','项目日期'))}>${ico('cal',15)}${lab(p,'period','')}</button>
- </div></div>${db.layout.cover?coverPic(p.kind):''}</div>
- <div class="tabs">${p.tabs.map(t=>`<div class="tab horizontal ${t.id===ui.tab?'active':''}" ${target(()=>navigateProject(p,t.id))} ${drag(p.tabs,t,true)} ${menuAt(el=>itemMenu(el,p.tabs,t,'模块'))}>${grip()}${ico(t.icon,17)}${lab(t)}</div>`).join('')}
- ${editing()?btn('plus','添加模块',()=>addTab(p),'iconbtn xs tabadd',16):''}</div>
- ${tab?moduleContent(p,tab):empty('尚未添加模块','添加模块',()=>addTab(p))}`
+ </div></div>${db.layout.cover?coverPic(p.kind):''}</div>${tabsHtml}`
+ return headerHtml+(tab?moduleContent(p,tab):empty('尚未添加模块','添加模块',()=>addTab(p)))
 }
 function moduleContent(p,tab){
  switch(tab.id){
@@ -2588,8 +2607,8 @@ function render(fresh=false){
  ${withRail?rail():''}
  ${isNotes()?'':ui.page==='meet'?meetingPage():inConversation()?conversationSurface():`<main class="panel ${ui.page==='new'?'home':''}">
  ${withRail?'':btn('sidebar','展开侧栏',toggleRail,'iconbtn openrail',18)}
- <div class="scroller"><div class="page">${pageContent()}</div></div>
- ${ui.page!=='new'&&(l.chat||ui.page==='session'||ui.tab==='ask')?composer():''}</main>`}</div>${statusBarV6()}`
+ <div class="scroller"><div class="page ${isFocusProjectTab()?'focus-wide':''}">${pageContent()}</div></div>
+ ${ui.page!=='new'&&!isFocusProjectTab()&&(l.chat||ui.page==='session'||ui.tab==='ask')?composer():''}</main>`}</div>${statusBarV6()}`
  if(inRoom())bindRoom(keep,fresh)
  if(inConversation())bindSurface(keptPanel,fresh)
  if($('.railbody'))$('.railbody').scrollTop=side
@@ -5239,11 +5258,12 @@ function cardAlertBadge(p,c){
 }
 function cardMiniHtml(p,c,showStage=true){
  const ex=cardExecInfo(c)
+ const stageNums={discover:'①',build:'②',deploy:'③',evolve:'④'}
  const alertCls=c.ciState==='fail'||c.prState==='changes_requested'?'alert':c.prState==='stale_review'?'warn':''
  const goLabel=c.status==='todo'?'▶ 开始执行':c.status==='in_progress'?'运行中 · 查看':c.status==='review'?'去确认':'查看记录'
  const goCls=c.status==='todo'?'v6-card-go':c.status==='review'?'v6-card-go warn':'v6-card-go ghost'
  return '<article class="v6-kcard2 '+alertCls+'">'+
-  '<div class="v6-kcard2-top">'+(showStage?'<span class="v6-badge">'+stageName(c.stage)+'</span>':'')+cardAlertBadge(p,c)+'</div>'+
+  '<div class="v6-kcard2-top">'+(showStage?'<span class="v6-stage-mark s-'+c.stage+'">'+stageNums[c.stage]+' '+stageName(c.stage)+'</span>':'')+cardAlertBadge(p,c)+'</div>'+
   '<button type="button" class="v6-kcard2-title" '+act(()=>openCardWorkspace(p,c))+'>'+x(c.title)+'</button>'+
   '<div class="v6-exec-row">'+
    '<button type="button" class="v6-exec-pill" title="点击切换执行的助手、本机引擎或成员" '+act(el=>openCardExecutorMenu(el,p,c))+'>'+x(ex.icon)+' <span class="trunc">'+x(ex.name)+'</span>'+ico('down',11)+'</button>'+
@@ -5253,36 +5273,25 @@ function cardMiniHtml(p,c,showStage=true){
 function projectBoardR2(p){
  const all=(p.cards||[]).map(c=>c.status==='backlog'?{...c,status:'todo'}:c)
  const curStage=ui.boardStage||'all'
- const view=ui.boardView==='flow'?'flow':'kanban'
  const q=(ui.boardQuery||'').trim().toLowerCase()
  const filtered=all.filter(c=>(curStage==='all'||c.stage===curStage)&&(!q||(c.title+c.code+(c.ac||'')).toLowerCase().includes(q)))
  const stageNums={discover:'①',build:'②',deploy:'③',evolve:'④'}
- const flowBar='<div class="v6-flow-bar" role="group" aria-label="阶段筛选">'+
+ const bar='<div class="v6-flow-bar" role="group" aria-label="阶段筛选">'+
   '<button type="button" class="v6-flow-pill '+(curStage==='all'?'active':'')+'" '+act(()=>{ui.boardStage='all';render()})+'>全部 '+counter(all.length)+'</button>'+
-  FDE_STAGES.map((st,idx)=>{
+  FDE_STAGES.map(st=>{
    const cnt=all.filter(c=>c.stage===st.id).length
-   return (idx>0?'<span class="v6-flow-arrow">→</span>':'')+'<button type="button" class="v6-flow-pill '+(curStage===st.id?'active':'')+'" '+act(()=>{ui.boardStage=st.id;render()})+'>'+stageNums[st.id]+' '+st.name+' '+counter(cnt)+'</button>'
+   return '<button type="button" class="v6-flow-pill '+(curStage===st.id?'active':'')+'" '+act(()=>{ui.boardStage=st.id;render()})+'>'+stageNums[st.id]+' '+st.name+' '+counter(cnt)+'</button>'
   }).join('')+
+  '<span class="spacer"></span>'+
+  '<input type="search" id="board-q" style="width:170px;min-height:30px;padding:4px 10px;font-size:.83rem" placeholder="搜索任务…" value="'+x(ui.boardQuery||'')+'">'+
+  control('新建任务','plus',()=>newBoardCardModal(p),'dark',14)+
  '</div>'
- let body=''
- if(view==='flow'){
-  body='<div class="v6-kanban4">'+FDE_STAGES.map(st=>{
-   const sc=filtered.filter(c=>c.stage===st.id)
-   return '<div class="v6-kcol"><div class="v6-kcol-head"><span>'+stageNums[st.id]+' '+st.name+'</span>'+counter(sc.length)+'</div>'+
-    (sc.map(c=>cardMiniHtml(p,c,false)).join('')||'<div class="small" style="padding:12px 4px">此阶段暂无任务</div>')+'</div>'
-  }).join('')+'</div>'
- }else{
-  body='<div class="v6-kanban4">'+CARD_STATUSES.map(ss=>{
-   const items=filtered.filter(c=>c.status===ss.id)
-   return '<div class="v6-kcol"><div class="v6-kcol-head"><span>'+ss.name+'</span>'+counter(items.length)+'</div>'+
-    (items.map(c=>cardMiniHtml(p,c,curStage==='all')).join('')||'<div class="small" style="padding:12px 4px">暂无</div>')+'</div>'
-  }).join('')+'</div>'
- }
- return '<section class="block">'+
-  '<div class="section-head" style="flex-wrap:wrap;gap:10px"><div class="row"><h2>项目看板</h2><div class="v6-ext-tabs" style="margin-left:6px"><button type="button" class="v6-ext-tab '+(view==='kanban'?'active':'')+'" '+act(()=>{ui.boardView='kanban';render()})+'>看板</button><button type="button" class="v6-ext-tab '+(view==='flow'?'active':'')+'" '+act(()=>{ui.boardView='flow';render()})+'>全流程</button></div></div>'+
-  '<div class="row" style="flex-wrap:wrap"><input type="search" id="board-q" style="width:165px;padding:6px 10px" placeholder="搜索任务…" value="'+x(ui.boardQuery||'')+'">'+control('新建任务','plus',()=>newBoardCardModal(p),'dark',14)+'</div></div>'+
-  flowBar+body+
- '</section>'
+ const grid='<div class="v6-kanban4">'+CARD_STATUSES.map(ss=>{
+  const items=filtered.filter(c=>c.status===ss.id)
+  return '<div class="v6-kcol"><div class="v6-kcol-head"><span>'+ss.name+'</span>'+counter(items.length)+'</div>'+
+   (items.map(c=>cardMiniHtml(p,c,true)).join('')||'<div class="small" style="padding:12px 4px">暂无</div>')+'</div>'
+ }).join('')+'</div>'
+ return '<section class="block">'+bar+grid+'</section>'
 }
 function openCardWorkspace(p,c){
  if(c.kind==='teamrun'){
