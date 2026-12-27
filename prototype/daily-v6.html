@@ -1009,6 +1009,39 @@ kbd{font-family:inherit;font-size:.8125rem;border:1px solid var(--line);padding:
 @media(max-width:1050px){.v6-dag{grid-template-columns:repeat(2,minmax(0,1fr))}.v6-node-grid,.v6-grid3{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:670px){.v6-dag,.v6-node-grid,.v6-grid2,.v6-grid3{grid-template-columns:1fr}.v6-banner{display:none}}
 
+
+/* === Daily V6 · Bot Templates, 3-Tab Extension Center & Status Bar === */
+.v6-statusbar{height:26px;flex:none;border-top:1px solid var(--rule);background:#f7f7f8;display:flex;align-items:center;gap:14px;padding:0 14px;font-size:.75rem;color:#5d6067;z-index:5;overflow:hidden}
+.v6-statusbar button{font-size:.75rem;color:#4f535a;min-height:20px;padding:0 5px;border-radius:4px;gap:4px}
+.v6-statusbar button:hover{background:#e7e8eb;color:#1b1d22}
+.v6-statusbar .dot-ok{width:6px;height:6px;border-radius:50%;background:#3c7a5a;display:inline-block}
+.v6-tpl-layout{display:grid;grid-template-columns:minmax(240px,1.05fr) minmax(260px,1.2fr);gap:18px;min-height:380px}
+.v6-tpl-list{display:flex;flex-direction:column;gap:6px;max-height:60vh;overflow:auto;padding-right:4px}
+.v6-tpl-item{display:flex;align-items:flex-start;gap:10px;padding:10px 11px;border:1px solid #e1e3e6;border-radius:9px;text-align:left;background:#fff;width:100%;white-space:normal}
+.v6-tpl-item:hover{background:#f7f8fa;border-color:#c9ccd2}
+.v6-tpl-item.sel{background:#f1f3f6;border-color:#2c2e33}
+.v6-tpl-avatar{width:34px;height:34px;border-radius:9px;background:#eef0f3;border:1px solid #dcdfe4;display:grid;place-items:center;font-size:1.1rem;flex:none}
+.v6-tpl-preview{border:1px solid #dcdde0;border-radius:11px;padding:16px;background:#fcfcfd;display:flex;flex-direction:column;gap:12px}
+.v6-tpl-sample{background:#fff;border:1px solid #e3e5e8;border-radius:9px;padding:10px 12px;font-size:.83rem;line-height:1.6;color:#2f3238}
+.v6-tpl-bundle{border-top:1px solid var(--rule);padding-top:10px;display:flex;flex-direction:column;gap:7px;font-size:.83rem}
+.v6-bundle-row{display:flex;align-items:center;gap:8px;justify-content:space-between}
+.v6-mem-strip{display:inline-flex;align-items:center;gap:7px;font-size:.78rem;color:#52565e;background:#f4f5f7;border:1px solid #e2e4e8;border-radius:99px;padding:3px 11px;margin:8px 0 4px}
+.v6-mem-strip:hover{background:#eaecf0;color:#1e2024}
+.v6-fb-row{display:flex;align-items:center;gap:6px;margin-top:8px;font-size:.78rem;color:#7a7e86}
+.v6-fb-btn{min-height:24px;padding:0 7px;border-radius:5px;border:1px solid transparent;font-size:.78rem;color:#62666e}
+.v6-fb-btn:hover{background:#f1f2f4;border-color:#dcdfe4;color:#1c1e22}
+.v6-ext-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.v6-ext-tabs{display:flex;gap:4px;background:#f2f3f5;padding:3px;border-radius:9px}
+.v6-ext-tab{min-height:30px;padding:0 14px;border-radius:7px;font-size:.88rem;color:#60646b;font-weight:500}
+.v6-ext-tab.active{background:#fff;color:#17181c;box-shadow:0 1px 3px #00000010}
+.v6-ext-card{border:1px solid #dcdde0;border-radius:11px;padding:14px 16px;background:#fff;display:flex;gap:12px;align-items:flex-start}
+.v6-ext-icon{width:38px;height:38px;border-radius:10px;background:#f3f4f6;border:1px solid #e2e4e8;display:grid;place-items:center;flex:none;color:#3d4147}
+.v6-avatar-pick{display:flex;gap:6px;flex-wrap:wrap}
+.v6-avatar-opt{width:34px;height:34px;border-radius:8px;border:1px solid #dcdde0;background:#fff;font-size:1.1rem}
+.v6-avatar-opt.on{border-color:#232426;background:#eff0f2;box-shadow:0 0 0 1px #232426}
+.dialog.xlarge{width:min(100%,860px)}
+@media(max-width:740px){.v6-tpl-layout{grid-template-columns:1fr}}
+
 </style>
 </head>
 <body>
@@ -1718,19 +1751,46 @@ const AUTONOMY_LABELS={read_only:'只读',draft:'可起草',approval_required:'�
 const HARNESS_OPTIONS=['Claude Code','Codex','Kimi Code','OpenCode / ACP']
 const GRAPH_KINDS={role:'组织角色',process:'业务流程',system:'IT 系统',form:'业务单据',rule_official:'显性规则',rule_implicit:'隐性潜规则'}
 const STD_TAB_IDS=new Set(['overview','people','docs','map','teamrun','issues','delivery','notes','ask'])
+const SKILL_PRIORITY={project:500,team:400,personal:300,claude_user:200,codex_user:100,builtin:50}
+const SKILL_SOURCE_LABEL={project:'项目 .daily/skills',team:'团队复用库',personal:'个人 Skill',claude_user:'~/.claude/skills',codex_user:'~/.codex/skills',builtin:'内置包'}
+const BOT_TEMPLATES=[
+ {id:'tpl_minutes',stage:'research',avatar:'🎙️',name:'会议纪要与承诺官',summary:'从访谈/线上会提取原话、分歧、双时间承诺与待核实问题',sample:'【00:58 承诺】陈浩今天下班前核对三笔退单，明早给出结论。\n【01:24 分歧】李敏明确反对现行跨部门方案，未计入共识。',firstAction:'先询问关联哪个企业项目，再按只读模式梳理逐字稿；未经确认不自动写入项目待办。',skillIds:['sk_meeting'],trigger:'每次会议结束或 @点名 时',requiredMcpIds:['mcp_tencent']},
+ {id:'tpl_evidence',stage:'research',avatar:'🔍',name:'日志与表格取证员',summary:'调取获批脱敏样本并强挂时间戳、行号与出处锚点',sample:'BX-0681：10:00:00 退回 → 10:00:02 写入（2秒）→ 10:08:00 送达（478秒）。出处：退单日志第 1 行。',firstAction:'先列出需要的单号与字段并申请当次只读审批；排除姓名、金额与银行卡号。',skillIds:['sk_evidence'],trigger:'收到取证委托时',requiredMcpIds:['mcp_graph']},
+ {id:'tpl_graph',stage:'research',avatar:'🕸️',name:'组织与图谱提议员',summary:'从会议与制度文档提议新干系人、汇报线与隐性潜规则',sample:'提案：新增隐性规则「跨部门超额需费用承担部门加签」，与《报销制度 v1》冲突（来源：01:24）。',firstAction:'只提交 draft 草稿提案并附原文锚点，绝不擅自写入主图谱或暴露给只读 MCP。',skillIds:['sk_evidence'],trigger:'文档/会议导入完成后',requiredMcpIds:['mcp_graph']},
+ {id:'tpl_counter',stage:'diagnose',avatar:'⚖️',name:'方案反证挑刺官',summary:'寻找遗漏变量、时钟偏差、制度冲突与未覆盖边界',sample:'质疑：① 通知时间代表送达还是打开？② 连续退回两次是否覆盖首条日志？证据尚不足以支持重做系统。',firstAction:'从原始证据独立复算与挑战假设，禁止修改主稿或自行签署验收。',skillIds:['sk_reconcile'],trigger:'诊断初稿完成时',requiredMcpIds:['mcp_graph']},
+ {id:'tpl_pr_review',stage:'deliver',avatar:'🐧',name:'PR 评审',summary:'评审你请求的 PR，并列出有风险的更改与缺失测试',sample:'#4121：重试计数器从不重置，因此第二次中断后会停止重试。\n新的超时路径没有测试覆盖。',firstAction:'先询问要覆盖哪些仓库，然后评审待评审 PR 并把发现连同文件和行号发到这里。在你允许之前，不会在 GitHub 上发表评论。',skillIds:['sk_pr_check'],trigger:'当有人请你评审 PR 时',requiredMcpIds:['mcp_github']},
+ {id:'tpl_bug_hunt',stage:'deliver',avatar:'🐞',name:'Bug 调查',summary:'复现报告的 Bug，先写失败测试并定位根因',sample:'已复现 RET-02：去重键误用单号而非退单事件号，导致二次退单被覆盖。',firstAction:'只在隔离 Worktree 内调查与补红灯测试，未经批准不推远端或改生产数据。',skillIds:['sk_reconcile'],trigger:'收到退回缺陷单时',requiredMcpIds:['mcp_github']}
+]
+function defaultExtensions(){
+ return [
+  {id:'ext_office',name:'Word / Excel / PPT 文档预览',category:'plugin',verified:true,permission:'read_only',summary:'在侧栏直接打开 .docx / .xlsx / .pptx 客户原件并定位页段。',manifest:['viewer/office.js','manifest.json'],installed:true},
+  {id:'ext_skill_usage',name:'Skill Usage 会话透视器',category:'plugin',verified:true,permission:'read_only',summary:'查看当前会话实际加载了哪些 Skill、MCP 与来源优先级。',manifest:['usage/panel.js','manifest.json'],installed:true},
+  {id:'ext_tencent',name:'腾讯会议（只读日程/纪要）',category:'mcp',verified:true,permission:'read_only',summary:'按需拉取会议日程、参会人名单与官方云纪要。',manifest:['mcp/tencent-meeting.json'],installed:true},
+  {id:'ext_feishu',name:'飞书文档与多维表',category:'mcp',verified:true,permission:'approval_write',summary:'v1 默认只读；回写纪要或状态前必须经过 D3 人工审批。',manifest:['mcp/feishu.json'],installed:true},
+  {id:'ext_github',name:'GitHub（仓库 / PR / Issue）',category:'mcp',verified:true,permission:'approval_write',summary:'仅在项目解决方案空间内显式授权仓库联动。',manifest:['mcp/github.json'],installed:false},
+  {id:'ext_fde_pack',name:'FDE 现场诊断 Skill 套件',category:'skill',verified:false,permission:'full_access',summary:'含访谈提纲、潜规则挖掘与诊断报告脚本（需完整审查后安装）。',manifest:['SKILL.md','scripts/export-matrix.py'],installed:false}
+ ]
+}
 function defaultBots(){
  return [
-  {id:'bot_evidence',name:'调研取证 Bot',roleClass:'research',roleRev:1,role:'读取已获批原件、访谈原话与脱敏日志，强挂证据锚点。',harness:'Claude Code',autonomy:'read_only',status:'active',skills:['sk_evidence'],mcpIds:['mcp_graph'],readiness:'ready',readinessNote:'Harness 可达 · 图谱只读已授权',completed:12,returned:0},
-  {id:'bot_planner',name:'诊断规划 Bot',roleClass:'plan',roleRev:1,role:'拆解客户目标、识别依赖与分工、统筹汇总团队成果。',harness:'Claude Code',autonomy:'draft',status:'active',skills:['sk_meeting'],mcpIds:['mcp_graph','mcp_tencent'],readiness:'ready',readinessNote:'Harness 可达 · 腾讯会议可选只读',completed:9,returned:1},
-  {id:'bot_builder',name:'全栈执行与写作 Bot',roleClass:'execute',roleRev:1,role:'按独立业务切片端到端完成计算核对、方案撰写与受控实现。',harness:'Codex',autonomy:'approval_required',status:'active',skills:['sk_reconcile','sk_meeting'],mcpIds:['mcp_graph','mcp_github'],readiness:'ready',readinessNote:'Harness 可达 · 写入动作需 D3 审批',completed:15,returned:2},
-  {id:'bot_reviewer',name:'独立审查 Bot',roleClass:'review',roleRev:1,role:'从原始证据独立复算与挑战反证，禁止作者自批。',harness:'Kimi Code',autonomy:'read_only',status:'active',skills:['sk_reconcile'],mcpIds:['mcp_graph'],readiness:'ready',readinessNote:'Harness 可达 · 独立只读复核',completed:11,returned:0}
+  {id:'bot_evidence',avatar:'🔍',name:'调研取证 Bot',host:'本地 Mac',roleClass:'research',roleRev:1,role:'读取已获批原件、访谈原话与脱敏日志，强挂证据锚点。',harness:'Claude Code',autonomy:'read_only',status:'active',skills:['sk_evidence'],triggers:['收到取证委托时'],mcpIds:['mcp_graph'],requiredMcpIds:['mcp_graph'],readiness:'ready',readinessNote:'Harness 可达 · 图谱只读已授权',completed:12,returned:0},
+  {id:'bot_planner',avatar:'🧭',name:'诊断规划 Bot',host:'本地 Mac',roleClass:'plan',roleRev:1,role:'拆解客户目标、识别依赖与分工、统筹汇总团队成果。',harness:'Claude Code',autonomy:'draft',status:'active',skills:['sk_meeting'],triggers:['会议结束 / 发起委托'],mcpIds:['mcp_graph','mcp_tencent'],requiredMcpIds:['mcp_graph','mcp_tencent'],readiness:'ready',readinessNote:'Harness 可达 · 腾讯会议可选只读',completed:9,returned:1},
+  {id:'bot_builder',avatar:'🛠️',name:'全栈执行与写作 Bot',host:'本地 Mac',roleClass:'execute',roleRev:1,role:'按独立业务切片端到端完成计算核对、方案撰写与受控实现。',harness:'Codex',autonomy:'approval_required',status:'active',skills:['sk_reconcile','sk_meeting'],triggers:['指派开发/写作任务时'],mcpIds:['mcp_graph','mcp_github'],requiredMcpIds:['mcp_graph','mcp_github'],readiness:'needs_mcp',readinessNote:'缺少必需连接器：GitHub（未配置授权）',completed:15,returned:2},
+  {id:'bot_reviewer',avatar:'⚖️',name:'独立审查 Bot',host:'本地 Mac',roleClass:'review',roleRev:1,role:'从原始证据独立复算与挑战反证，禁止作者自批。',harness:'Kimi Code',autonomy:'read_only',status:'active',skills:['sk_reconcile'],triggers:['初稿/PR 提交复核时'],mcpIds:['mcp_graph'],requiredMcpIds:['mcp_graph'],readiness:'ready',readinessNote:'Harness 可达 · 独立只读复核',completed:11,returned:0}
  ]
 }
 function defaultSkills(){
  return [
-  {id:'sk_reconcile',name:'报销单据核对',currentVersion:'v1.2',versions:[{v:'v1.1',summary:'基础单号与退回时间差核对'},{v:'v1.2',summary:'新增重复退回事件号保留与通知送达区分'}],botIds:['bot_builder','bot_reviewer']},
-  {id:'sk_meeting',name:'会议纪要与承诺抽取',currentVersion:'v1.0',versions:[{v:'v1.0',summary:'双时间点保留与否定句分歧识别'}],botIds:['bot_planner','bot_builder']},
-  {id:'sk_evidence',name:'原件取证锚点规范',currentVersion:'v1.1',versions:[{v:'v1.0',summary:'文档段落引用'},{v:'v1.1',summary:'补齐毫秒级音频时间段锚点'}],botIds:['bot_evidence']}
+  {id:'sk_reconcile',slug:'expense-reconcile',name:'报销单据核对',source:'project',priority:500,enabled:true,trusted:true,currentVersion:'v1.2',versions:[{v:'v1.1',summary:'基础单号与退回时间差核对'},{v:'v1.2',summary:'新增重复退回事件号保留与通知送达区分'}],botIds:['bot_builder','bot_reviewer']},
+  {id:'sk_meeting',slug:'meeting-minutes',name:'会议纪要与承诺抽取',source:'team',priority:400,enabled:true,trusted:true,currentVersion:'v1.0',versions:[{v:'v1.0',summary:'双时间点保留与否定句分歧识别'}],botIds:['bot_planner','bot_builder']},
+  {id:'sk_evidence',slug:'evidence-anchor',name:'原件取证锚点规范',source:'personal',priority:300,enabled:true,trusted:true,currentVersion:'v1.1',versions:[{v:'v1.0',summary:'文档段落引用'},{v:'v1.1',summary:'补齐毫秒级音频时间段锚点'}],botIds:['bot_evidence']},
+  {id:'sk_pr_check',slug:'pr-review-checklist',name:'PR 评审清单',source:'builtin',priority:50,enabled:true,trusted:true,currentVersion:'v1.0',versions:[{v:'v1.0',summary:'阅读差异、检查缺失测试与风险改动，每项注明行号'}],botIds:[]}
+ ]
+}
+function optInLocalSkills(){
+ return [
+  {id:'sk_local_reconcile',slug:'expense-reconcile',name:'报销单据核对',source:'claude_user',priority:200,enabled:true,trusted:true,currentVersion:'local',versions:[{v:'local',summary:'来自 ~/.claude/skills/expense-reconcile/SKILL.md（同名低于项目版 500）'}],botIds:[]},
+  {id:'sk_local_sql',slug:'sql-audit',name:'SQL 慢查询检查',source:'codex_user',priority:100,enabled:true,trusted:true,currentVersion:'local',versions:[{v:'local',summary:'来自 ~/.codex/skills/sql-audit/SKILL.md'}],botIds:[]}
  ]
 }
 function defaultMcps(factoryId='factory'){
@@ -1745,7 +1805,8 @@ function defaultMemories(factoryId='factory'){
  return [
   {id:'mem_01',scope:'project',projectId:factoryId,botId:'bot_evidence',content:'退单时效以财务操作日志时间为准，通知送达时间单独统计。',evidenceRef:'财务访谈纪要 · 00:44',status:'user_edited',reviewedAt:'12 月 26 日',fingerprint:'退单时效财务操作通知单独'},
   {id:'mem_02',scope:'project',projectId:factoryId,botId:'bot_evidence',content:'员工收到通知的时间等同于财务退回时间。',evidenceRef:'旧纪要误抽 · 00:14',status:'user_revoked',reviewedAt:'12 月 25 日',fingerprint:'通知等同退回时间'},
-  {id:'mem_03',scope:'project',projectId:factoryId,botId:'bot_planner',content:'跨部门超额报销暂按单一费用承担部门试点。',evidenceRef:'项目启动会 · 11 月 20 日',status:'review_due',reviewedAt:'11 月 20 日',fingerprint:'跨部门单部门试点'}
+  {id:'mem_03',scope:'project',projectId:factoryId,botId:'bot_planner',content:'跨部门超额报销暂按单一费用承担部门试点。',evidenceRef:'项目启动会 · 11 月 20 日',status:'review_due',reviewedAt:'11 月 20 日',fingerprint:'跨部门单部门试点'},
+  {id:'mem_04',scope:'project',projectId:factoryId,botId:'bot_builder',content:'联调期间优先使用预发布核对队列，不要打正式库。',evidenceRef:'技术沟通 · 12 月 26 日',status:'confirmed',expiresAt:'7 天后（1 月 2 日）',reviewedAt:'12 月 26 日',fingerprint:'联调预发布队列'}
  ]
 }
 function syncPrimaryBot(t){
@@ -1758,7 +1819,7 @@ function newProj(name,kind='folder',id=uid()){
 }
 function newTeam(name){
  const bots=defaultBots()
- const t={id:uid(),name,nav:navDefaults(),projects:[],sessions:[],plugins:[{name:'会议纪要',type:'Skill',on:true},{name:'需求梳理',type:'Skill',on:true},{name:'腾讯会议',type:'MCP',on:false},{name:'飞书',type:'MCP',on:false},{name:'GitHub',type:'MCP',on:false}],bots,activeBotId:bots[0].id,skills:defaultSkills(),mcps:defaultMcps(''),memories:[],approvals:[],blockers:[],reconciles:[],bot:{id:bots[0].id,name:bots[0].name,role:bots[0].role,memory:true,engine:bots[0].harness}}
+ const t={id:uid(),name,nav:navDefaults(),projects:[],sessions:[],plugins:[{name:'会议纪要',type:'Skill',on:true},{name:'需求梳理',type:'Skill',on:true},{name:'腾讯会议',type:'MCP',on:false},{name:'飞书',type:'MCP',on:false},{name:'GitHub',type:'MCP',on:false}],bots,activeBotId:bots[0].id,skills:defaultSkills(),skillDrafts:[],importUserSkills:false,extensions:defaultExtensions(),mcps:defaultMcps(''),memories:[],approvals:[],blockers:[],reconciles:[],bot:{id:bots[0].id,name:bots[0].name,role:bots[0].role,memory:true,engine:bots[0].harness}}
  return t
 }
 function initial(){
@@ -1851,6 +1912,11 @@ async function migrateDraft(data){
  t.bots??=defaultBots()
  t.activeBotId??=t.bots[0]?.id||''
  t.skills??=defaultSkills()
+ t.skillDrafts??=[]
+ t.importUserSkills??=false
+ t.extensions??=defaultExtensions()
+ for(const sk of t.skills){sk.slug??=sk.id;sk.source??='project';sk.priority??=SKILL_PRIORITY[sk.source]||300;sk.enabled??=true;sk.trusted??=true}
+ for(const b of t.bots||[]){b.avatar??='🤖';b.host??='本地 Mac';b.triggers??=[];b.requiredMcpIds??=b.mcpIds||[]}
  t.mcps??=defaultMcps(t.projects.find(p=>p.kind==='folder')?.id||'')
  t.memories??=defaultMemories(t.projects.find(p=>p.kind==='folder')?.id||'')
  t.approvals??=[]
@@ -1908,7 +1974,7 @@ let db=seed.data||initial(),writable=true
 try{let v=JSON.parse(localStorage.getItem(key));if(v?.v===1&&v.teams?.length)db=v}catch{writable=false}
 const team=()=>db.teams.find(t=>t.id===db.team)||db.teams[0], getP=id=>team().projects.find(t=>t.id===id),getS=id=>team().sessions.find(t=>t.id===id),getN=id=>team().nav.find(t=>t.id===id)
 const phone=()=>matchMedia('(max-width:900px)').matches
-const ui={mode:'edit',page:'new',pid:'',libTab:'personal',folder:'',refId:'',tab:'',sid:'',expanded:[],rail:!phone(),taskFilter:-1,projectFilter:'all',sessionFilter:'all',draft:'',attachment:'',custom:'',botOn:true,inboxTab:'all',selectedTasks:[],botDetailId:'',activeRunId:'',audioBar:null}
+const ui={mode:'edit',page:'new',pid:'',libTab:'personal',folder:'',refId:'',tab:'',sid:'',expanded:[],rail:!phone(),taskFilter:-1,projectFilter:'all',sessionFilter:'all',draft:'',attachment:'',custom:'',botOn:true,inboxTab:'all',selectedTasks:[],botDetailId:'',activeRunId:'',audioBar:null,botTab:'overview',pluginTab:'discover',pluginSearch:'',tplStage:'all',tplQuery:'',tplSelId:'tpl_pr_review'}
 function currentView(){
  const {page,pid,tab,sid,custom,libTab,folder,expanded,rail,mode}=ui
  return {page,pid,tab,sid,custom,libTab,folder,expanded,rail:phone()?true:rail,mode,traceKey:inConversation()?sessionKey():'',traceView:inConversation()?sessionState().view:'chat'}
@@ -1993,7 +2059,7 @@ function toolbar(){
  <div class="brand" ${target(fileMenu)} title="文件与帮助">${mark}<span class="word">Daily</span></div><span class="slash"></span>
  <button class="doctitle" ${act(fileMenu)}>${lab(db,'title')}${ico('down',14)}</button></div>
  <div class="modebar" role="group" aria-label="工作模式">${[['edit','pen','编辑'],['notes','note','标注'],['preview','eye','预览']].map(([k,i,t])=>btn(i,t,()=>mode(k),'mode '+(ui.mode===k?'on':''),16,t,`aria-pressed="${ui.mode===k}"`)).join('')}</div>
- <div class="tools"><span class="v6-banner" title="本地交互线框稿，未连接真实大模型或外部服务">V6 原型 · 第 1 轮（本地模拟）</span><span class="savestate" id="savestate">${ico(writable?'check':'help',15)}${writable?'已存本机':'仅本次有效'}</span>
+ <div class="tools"><span class="v6-banner" title="本地交互线框稿，未连接真实大模型或外部服务">V6 原型 · 第 1 轮 + Bot/Skill 重构（本地模拟）</span><span class="savestate" id="savestate">${ico(writable?'check':'help',15)}${writable?'已存本机':'仅本次有效'}</span>
  ${editing()?btn('undo','撤销 ⌘ Z',()=>step(),'iconbtn',18,'',undo.length?'':'disabled')+btn('redo','重做 ⌘ ⇧ Z',()=>step(true),'iconbtn',18,'',redo.length?'':'disabled')+sep+btn('tune','布局',layoutPanel,'topbtn',17,'<span class="layoutlab">布局</span>'):''}
  ${btn('download','导出',exportMenu,'dark',16,'<span>导出</span>'+ico('down',13))}</div></header>`
 }
@@ -2177,6 +2243,7 @@ function welcome(){
  <textarea id="prompt" rows="2" aria-label="给项目助手发消息" placeholder="${x(db.names.startHint)}">${x(ui.draft)}</textarea>
  <div class="row controls">
  ${btn('add','添加上下文',contextMenu,'iconbtn',21)}
+ ${btn('puzzle','调用 Skill ($)',skillPickerMenu,'iconbtn',17)}
  ${btn('folder',p?.name||'关联项目',changeProject,'ctrl assign',16,`<span class="trunc">${x(p?.name||'关联项目')}</span>${ico('down',13)}`)}
  <span class="spacer"></span>
  <button class="ctrl botpick" ${act(botMenu)}>${ico('bot',16)}${lab(team().bot)}${ico('down',13)}</button>
@@ -2304,6 +2371,7 @@ function composer(){
  ${ui.attachment?`<div class="attachment">${control(ui.attachment,'cross',()=>{ui.attachment='';ui.refId='';render()},'pill',14)}</div>`:''}
  <div class="composer">
  ${btn('add','添加上下文',contextMenu,'iconbtn',21)}
+ ${btn('puzzle','调用 Skill ($)',skillPickerMenu,'iconbtn',17)}
  <textarea rows="1" id="prompt" aria-label="给项目助手发消息" placeholder="${x(db.names.hint)}">${x(ui.draft)}</textarea>
  <button class="context ctrl" ${act(botMenu)}>${ico('bot',16)}${lab(team().bot)}${ico('down',13)}</button>${sep}
  ${btn('mic','语音输入演示',voiceDemo,'iconbtn',19)}
@@ -2331,7 +2399,7 @@ function render(fresh=false){
  ${isNotes()?'':ui.page==='meet'?meetingPage():inConversation()?conversationSurface():`<main class="panel ${ui.page==='new'?'home':''}">
  ${withRail?'':btn('sidebar','展开侧栏',toggleRail,'iconbtn openrail',18)}
  <div class="scroller"><div class="page">${pageContent()}</div></div>
- ${ui.page!=='new'&&(l.chat||ui.page==='session'||ui.tab==='ask')?composer():''}</main>`}</div>`
+ ${ui.page!=='new'&&(l.chat||ui.page==='session'||ui.tab==='ask')?composer():''}</main>`}</div>${statusBarV6()}`
  if(inRoom())bindRoom(keep,fresh)
  if(inConversation())bindSurface(keptPanel,fresh)
  if($('.railbody'))$('.railbody').scrollTop=side
@@ -2343,10 +2411,12 @@ function render(fresh=false){
  const input=$('#prompt')
  if(input){
  const resize=()=>{input.style.height='auto';input.style.height=Math.min(124,input.scrollHeight)+'px'}
- input.oninput=()=>{ui.draft=input.value;resize()};if(input.value)resize()
+ input.oninput=e=>{ui.draft=input.value;resize();if(e.data==='$'&&!e.isComposing)skillPickerMenu(input)};if(input.value)resize()
  input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}}
  if(fresh&&ui.page==='new'&&!phone()&&!overlay.firstChild&&sessionState().view==='chat')input.focus({preventScroll:true})
  }
+ const extSearch=$('#ext-search')
+ if(extSearch)extSearch.oninput=()=>{ui.pluginSearch=extSearch.value;render();const nf=$('#ext-search');if(nf){nf.focus();nf.setSelectionRange(nf.value.length,nf.value.length)}}
  const divider=$('.resizer')
  if(divider){
  divider.onpointerdown=ev=>{
@@ -3918,6 +3988,12 @@ function dialogue(s){
     ${start?btn('traceLine','查看第 '+round+' 轮轨迹',goEvent,'round-jump',14,`${events.length} 条轨迹 · ${spanTotal(spanWindow(events).duration)}${ico('right',12)}`):''}</div>
     <div class="response" data-message="${x(m[2])}">${lab(m,1,'')}</div>
     ${files.length?`<div class="answer-files">${files.map(e=>artifactLink(e.resource)).join('')}</div>`:''}
+    <div class="v6-fb-row">
+     <button type="button" class="v6-mem-strip" ${act(()=>{ui.botTab='memory';go('bot')})}>${ico('check',12)}已整理记忆 · 1 项更改 · 查看/撤销</button>
+     <span class="spacer"></span>
+     <button type="button" class="v6-fb-btn" title="有用，沉淀为可复核 Skill" ${act(()=>feedbackModalV6(s,m,'up'))}>👍 有用</button>
+     <button type="button" class="v6-fb-btn" title="需改进，生成待审阅 Skill 草稿" ${act(()=>feedbackModalV6(s,m,'down'))}>👎 改进</button>
+    </div>
    </article>`
   }).join('')}</div></div>${composer()}`
 }
@@ -4335,20 +4411,133 @@ function botLoad(id){
  }
  return {running,done}
 }
-function createBotForm(){
- form('新建专职 Bot',
-  input('name','Bot 名称','','例如：SAP 对账专员')+
-  twocol(select('roleClass','核心职责类',Object.entries(ROLE_CLASSES),'execute'),select('harness','绑定本机 Harness',HARNESS_OPTIONS.map(h=>[h,h]),db.prefs.harness||'Codex'))+
-  select('autonomy','自主权等级',Object.entries(AUTONOMY_LABELS),'approval_required')+
-  textarea('role','岗位职责说明','','说明这个 Bot 擅长什么、禁止做什么…',3),
+function resolveSkills(t=team()){
+ const all=[...(t.skills||[])]
+ if(t.importUserSkills){
+  for(const ls of optInLocalSkills()){if(!all.some(s=>s.id===ls.id))all.push(ls)}
+ }
+ // 按 slug（同名）做优先级仲裁：高优先级停用或未信任时，绝不静默回退给低优先级同名项
+ const sorted=[...all].sort((a,b)=>(b.priority||0)-(a.priority||0)||a.id.localeCompare(b.id))
+ const seen=new Set()
+ return sorted.map(sk=>{
+  const key=(sk.slug||sk.name).trim().toLowerCase()
+  const isWinner=!seen.has(key)
+  seen.add(key)
+  const usable=isWinner&&sk.enabled&&sk.trusted
+  return {...sk,isWinner,usable}
+ })
+}
+function toggleImportUserSkills(){
+ const t=team()
+ if(!t.importUserSkills){
+  return confirmAction('显式导入本机 Skill？','将读取 ~/.claude/skills 与 ~/.codex/skills 中的说明文件（优先级 200 / 100，低于项目版 500）。高优先级同名项停用时不会静默回退。',()=>{
+   commit(()=>{t.importUserSkills=true});toast('已开启本机 Skill 导入（可随时关闭）')
+  },'确认导入')
+ }
+ commit(()=>{t.importUserSkills=false});toast('已关闭本机 Skill 导入')
+}
+function skillPickerMenu(el){
+ const usable=resolveSkills().filter(s=>s.usable)
+ if(!usable.length)return toast('当前没有可用的受信 Skill')
+ pop(el,'<div class="small">插入可用 Skill（仅指令，不授予执行权限）</div>'+usable.map(sk=>option('$'+sk.slug+' · '+sk.name,'puzzle',()=>{
+  const base=ui.draft.endsWith('$')?ui.draft.slice(0,-1):ui.draft
+  ui.draft=(base&&!base.endsWith(' ')?base+' ':base)+'$'+sk.slug+' '
+  render();$('#prompt')?.focus()
+ },SKILL_SOURCE_LABEL[sk.source])).join(''))
+}
+function feedbackModalV6(s,m,kind){
+ form(kind==='up'?'好评反馈 · 沉淀 Skill':'改进反馈 · 生成 Skill 草稿',
+  '<p class="small">依据 AGH 反馈成长合同：反馈仅存本机；点击生成改进建议只会产出<b>待审阅草稿</b>，绝不自动安装或修改执行权限。</p>'+
+  textarea('note',kind==='up'?'以后继续保持什么？':'哪里做得不好，下次怎么改？',kind==='down'?'先确认原始时间戳来源，再区分入库与送达延迟。':'继续保留证据锚点与未覆盖边界说明。','',3),
   v=>{
    commit(()=>{
-    const b={id:'bot_'+uid(),name:v.name,roleClass:v.roleClass,roleRev:1,role:v.role,harness:v.harness,autonomy:v.autonomy,status:'active',skills:['sk_reconcile'],mcpIds:['mcp_graph'],readiness:'ready',readinessNote:'上岗核验通过（模拟）',completed:0,returned:0}
+    team().skillDrafts??=[]
+    team().skillDrafts.unshift({
+     id:'dr_'+uid(),
+     name:kind==='up'?'复核表达规范（草稿）':'时间差核对改进（草稿）',
+     slug:'fb-skill-'+uid().slice(0,4),
+     source:'反馈 '+(kind==='up'?'👍':'👎')+' · 会话「'+(s?.name||'')+'」',
+     body:v.note,
+     status:'pending',
+     createdAt:today()
+    })
+   })
+   toast('已生成待审阅 Skill 草稿（前往 插件 → Skill 审查）')
+  },'生成待审阅 Skill 建议')
+}
+function createFeedbackSkillDraft(sessionName,note,kind='down'){
+ const draft={id:'dr_'+uid(),name:'改进建议（草稿）',slug:'fb-'+uid().slice(0,4),source:'反馈 '+kind+' · '+sessionName,body:note,status:'pending',createdAt:today()}
+ team().skillDrafts??=[]
+ team().skillDrafts.unshift(draft)
+ return draft
+}
+function botMissingMcps(b){
+ const t=team()
+ return (b.requiredMcpIds||[]).filter(id=>{
+  const mc=(t.mcps||[]).find(m=>m.id===id)
+  return !mc||!mc.enabled||mc.connectionState!=='connected'
+ })
+}
+function createBotForm(preset=null){
+ const avatars=['🤖','🔍','🧭','🛠️','⚖️','🎙️','🐧','🐞']
+ let chosenAvatar=preset?.avatar||'🐧'
+ const entProjects=team().projects.filter(p=>p.kind!=='book')
+ form(preset?'基于模板创建 Bot':'新建 Bot',
+  '<div class="v6-avatar-pick" id="avpick">'+avatars.map(av=>'<button type="button" class="v6-avatar-opt '+(av===chosenAvatar?'on':'')+'" data-av="'+av+'">'+av+'</button>').join('')+'</div>'+
+  input('name','名称',preset?.name||'','例如：SAP 对账专员')+
+  textarea('role','它是谁，负责做什么',preset?.summary||'','用一两句话描述它的工作职责与边界…',3)+
+  twocol(select('host','运行环境',[['本地 Mac','本地 Mac'],['当前项目目录','当前项目目录']],'本地 Mac'),select('harness','智能体（Harness）',HARNESS_OPTIONS.map(h=>[h,h]),db.prefs.harness||'Claude Code'))+
+  select('projectId','+ 关联到项目（可选）',[['','暂不关联项目'],...entProjects.map(p=>[p.id,p.name])],'')+
+  '<details style="font-size:.84rem;color:var(--dim)"><summary>高级设置（默认隐藏，保持创建轻盈）</summary><div style="display:grid;gap:10px;margin-top:10px">'+
+   twocol(select('roleClass','核心职责类',Object.entries(ROLE_CLASSES),preset?.stage==='research'?'research':preset?.stage==='diagnose'?'plan':'execute'),select('autonomy','自主权等级',Object.entries(AUTONOMY_LABELS),'approval_required'))+
+  '</div></details>',
+  v=>{
+   commit(()=>{
+    const reqMcp=preset?.requiredMcpIds||['mcp_graph']
+    const b={id:'bot_'+uid(),avatar:chosenAvatar,name:v.name,host:v.host,roleClass:v.roleClass||'execute',roleRev:1,role:v.role,harness:v.harness,autonomy:v.autonomy||'approval_required',status:'active',skills:preset?.skillIds? [...preset.skillIds]:[],triggers:preset?.trigger?[preset.trigger]:[],mcpIds:reqMcp,requiredMcpIds:reqMcp,readiness:'ready',readinessNote:'创建完成（模拟）',completed:0,returned:0}
+    const missing=botMissingMcps(b)
+    if(missing.length){b.readiness='needs_mcp';b.readinessNote='缺少必需连接器，需前往 插件 → 关联应用 配置'}
     team().bots.push(b)
+    if(v.projectId){const p=getP(v.projectId);if(p){p.botIds??=[];if(!p.botIds.includes(b.id))p.botIds.push(b.id)}}
     ui.botDetailId=b.id
    })
-   toast('已新建专职 Bot「'+v.name+'」')
-  },'创建')
+   toast('已创建 Bot「'+v.name+'」（侧栏保持极简，不展开 Bot 列表）')
+  },'创建','wide',control('模板','overview',()=>botTemplatesModal(),'soft',14))
+ const box=$('#avpick')
+ if(box)box.onclick=e=>{
+  const bt=e.target.closest('button[data-av]');if(!bt)return
+  chosenAvatar=bt.dataset.av
+  box.querySelectorAll('button').forEach(el=>el.classList.toggle('on',el===bt))
+ }
+}
+function botTemplatesModal(){
+ const stages=[['all','全部'],['research','调研与取证'],['diagnose','诊断与方案'],['deliver','研发与交付']]
+ const q=(ui.tplQuery||'').trim().toLowerCase()
+ const list=BOT_TEMPLATES.filter(tp=>(ui.tplStage==='all'||tp.stage===ui.tplStage)&&(!q||(tp.name+tp.summary).toLowerCase().includes(q)))
+ const sel=list.find(tp=>tp.id===ui.tplSelId)||list[0]||BOT_TEMPLATES[0]
+ if(sel)ui.tplSelId=sel.id
+ const mcpLabel=id=>{const m=(team().mcps||[]).find(x=>x.id===id);return m?(m.connectionState==='connected'&&m.enabled?'<span class="v6-badge ok">已连接</span>':'<span class="v6-badge warn">未连接</span>'):'<span class="v6-badge">未安装</span>'}
+ modal('Bot 模板库（FDE 岗位模板）',
+  '<div class="row" style="margin-bottom:12px;flex-wrap:wrap"><input type="search" id="tpl-search" style="flex:1;min-width:180px" placeholder="搜索模板…" value="'+x(ui.tplQuery||'')+'"><div class="chips">'+stages.map(([k,lb])=>'<button type="button" class="'+(ui.tplStage===k?'on':'')+'" data-stage="'+k+'">'+lb+'</button>').join('')+'</div>'+control('从链接导入','link',()=>toast('演示：粘贴 Git/模板链接即可校验并预览'),'soft',14)+control('空白 Bot','plus',()=>createBotForm(),'btn',14)+'</div>'+
+  '<div class="v6-tpl-layout">'+
+   '<div class="v6-tpl-list">'+list.map(tp=>'<button type="button" class="v6-tpl-item '+(sel.id===tp.id?'sel':'')+'" data-tpl="'+tp.id+'"><span class="v6-tpl-avatar">'+tp.avatar+'</span><span class="grow"><b>'+x(tp.name)+'</b><div class="small" style="white-space:normal;margin-top:2px">'+x(tp.summary)+'</div></span></button>').join('')+'</div>'+
+   '<div class="v6-tpl-preview">'+
+    '<div class="row"><span class="v6-tpl-avatar" style="width:42px;height:42px;font-size:1.35rem">'+sel.avatar+'</span><div><h2 style="font-size:1.1rem">'+x(sel.name)+'</h2><div class="small">FDE 模板 · 经校验提供</div></div></div>'+
+    '<p class="small" style="color:#3f4248">'+x(sel.summary)+'</p>'+
+    '<div class="v6-tpl-sample"><div class="small" style="margin-bottom:4px"><b>'+x(sel.name)+'</b> · 输出样例</div><div style="white-space:pre-line">'+x(sel.sample)+'</div></div>'+
+    '<div><div class="small"><b>它首先会做什么（含安全红线）</b></div><p style="font-size:.84rem;margin-top:3px;line-height:1.6">'+x(sel.firstAction)+'</p></div>'+
+    '<div class="v6-tpl-bundle"><div class="small"><b>包含内容（三件套）</b></div>'+
+     '<div class="v6-bundle-row"><span>📖 Skill：'+x((sel.skillIds||[]).map(id=>team().skills.find(s=>s.id===id)?.name||id).join('、'))+'</span><span class="v6-badge">仅指令</span></div>'+
+     '<div class="v6-bundle-row"><span>⚡ 触发时机：'+x(sel.trigger)+'</span><span class="v6-badge">可选</span></div>'+
+     '<div class="v6-bundle-row"><span>🔌 依赖连接器：'+x((sel.requiredMcpIds||[]).map(id=>team().mcps.find(m=>m.id===id)?.name.split('（')[0]||id).join('、'))+'</span>'+mcpLabel((sel.requiredMcpIds||[])[0])+'</div>'+
+    '</div>'+
+    '<div class="bottom" style="margin-top:auto">'+control('使用模板…','check',()=>createBotForm(sel),'dark',14)+'</div>'+
+   '</div></div>',
+  'xlarge')
+ const sEl=$('#tpl-search')
+ if(sEl)sEl.oninput=()=>{ui.tplQuery=sEl.value;botTemplatesModal()}
+ overlay.querySelectorAll('button[data-stage]').forEach(btn=>btn.onclick=()=>{ui.tplStage=btn.dataset.stage;botTemplatesModal()})
+ overlay.querySelectorAll('button[data-tpl]').forEach(btn=>btn.onclick=()=>{ui.tplSelId=btn.dataset.tpl;botTemplatesModal()})
 }
 function botEditV6(b){
  form('编辑 Bot 岗位与 Harness',
@@ -4380,8 +4569,15 @@ function addMemoryForm(botId){
  form('新增项目记忆',
   select('projectId','所属客户项目（严格隔离）',entProjects.map(p=>[p.id,p.name]),entProjects[0]?.id||'')+
   textarea('content','记忆内容','','写下需长期遵守的口径或约束…',3)+
+  select('expiresAt','到期时间（AGH 临时记忆）',[['','永不过期'],['7 天后','+7 天（临时）'],['30 天后','+30 天（临时）']],'')+
   input('evidenceRef','证据来源锚点','','例如：评审会 · 00:44'),
-  v=>{commit(()=>{team().memories.unshift({id:'mem_'+uid(),scope:'project',projectId:v.projectId,botId,content:v.content,evidenceRef:v.evidenceRef,status:'confirmed',reviewedAt:today(),fingerprint:v.content.slice(0,12)})});toast('已写入项目记忆')},'保存')
+  v=>{commit(()=>{team().memories.unshift({id:'mem_'+uid(),scope:'project',projectId:v.projectId,botId,content:v.content,evidenceRef:v.evidenceRef,expiresAt:v.expiresAt,status:'confirmed',reviewedAt:today(),fingerprint:v.content.slice(0,12)})});toast('已写入项目记忆')},'保存')
+}
+function setMemoryExpiry(m){
+ form('设置临时记忆到期时间（AGH）',
+  '<p class="small">到期后该条记忆对 Agent 自动隐藏，人工编辑器仍可见可续期。</p>'+
+  select('exp','有效期',[['','清除到期（长期保留）'],['7 天后（1 月 2 日）','+7 天'],['30 天后（1 月 26 日）','+30 天']],m.expiresAt||''),
+  v=>{commit(()=>{m.expiresAt=v.exp});toast(v.exp?'已设临时到期：'+v.exp:'已清除到期时间')},'保存')
 }
 function botPageV6(){
  const t=team()
@@ -4389,28 +4585,46 @@ function botPageV6(){
  if(sel)ui.botDetailId=sel.id
  const memories=(t.memories||[]).filter(m=>!sel||m.botId===sel.id||m.status==='user_revoked')
  const memBadge=st=>st==='user_edited'?'<span class="v6-badge lock">人改锁定 · 禁AI覆盖</span>':st==='user_revoked'?'<span class="v6-badge danger">已撤销拉黑 · 禁重提</span>':st==='review_due'?'<span class="v6-badge warn">满30天待复核</span>':'<span class="v6-badge ok">已确认</span>'
- return titleLine('Bot 名册与岗位（A1–A5）',control('新建专职 Bot','plus',createBotForm,'dark'))+
-  '<p class="small" style="margin:-14px 0 18px">4 位常驻 FDE Bot + 自由自建专职 Bot。会话、多 Bot 协作与快捷会议共用同源 ID 与授权；底层直接复用底部「设置」里的本机 Harness。</p>'+
+ const bTab=ui.botTab||'overview'
+ let detailBody=''
+ if(sel){
+  if(bTab==='memory'){
+   detailBody='<div class="section-head"><div class="row"><h3>分层记忆 · '+x(sel.name)+'</h3>'+counter(memories.length)+'</div>'+control('新增项目记忆','plus',()=>addMemoryForm(sel.id),'btn',14)+'</div>'+
+    memories.map(m=>{
+     const proj=getP(m.projectId)
+     return '<div class="v6-card '+(m.status==='user_revoked'?'danger-border':m.status==='review_due'?'warn-border':'')+'">'+
+      '<div class="v6-card-head"><div class="v6-card-title">'+memBadge(m.status)+(m.expiresAt?'<span class="v6-badge info">到期：'+x(m.expiresAt)+'</span>':'')+' <span class="v6-badge">'+x(proj?.name||'跨项目禁用')+'</span></div><span class="small">'+x(m.evidenceRef)+' · '+x(m.reviewedAt)+'</span></div>'+
+      '<div class="v6-card-body">'+x(m.content)+'</div>'+
+      '<div class="v6-actions">'+
+       control('编辑并锁定','lock',()=>form('编辑并锁定记忆',textarea('content','记忆内容',m.content,'',3)+'<p class="small">锁定后 AI 永不静默覆盖此条。</p>',v=>{commit(()=>{m.content=v.content;m.status='user_edited';m.reviewedAt=today()});toast('已锁定为 user_edited')}),'soft',14)+
+       control('临时到期','clock',()=>setMemoryExpiry(m),'soft',14)+
+       (m.status!=='user_revoked'?control('撤销并拉黑','trash',()=>confirmAction('撤销并拉黑此条记忆？','写入 user_revoked 黑名单，防止 AI 从旧纪要换名重提。',()=>{commit(()=>m.status='user_revoked');toast('已撤销并拉黑')},'确认拉黑'),'soft danger',14):control('移除黑名单','undo',()=>commit(()=>m.status='confirmed'),'soft',14))+
+      '</div></div>'
+    }).join('')
+  }else if(bTab==='links'){
+   const req=(sel.requiredMcpIds||[]).map(id=>t.mcps.find(m=>m.id===id)).filter(Boolean)
+   detailBody='<div class="v6-card"><h3>依赖连接器（requiredMcp · 启动前强校验）</h3><div class="v6-edge-list" style="margin-top:10px">'+
+    (req.map(mc=>{const ok=mc.enabled&&mc.connectionState==='connected';return '<div class="v6-edge-row"><b>'+x(mc.name)+'</b><span class="v6-badge '+(ok?'ok':'warn')+'">'+(ok?'已就绪':'需要配置')+'</span><span class="spacer"></span>'+(!ok?control('去关联应用配置','right',()=>{ui.pluginTab='mcp';go('plugin')},'soft',14):'')+'</div>'}).join('')||'<div class="small">无强制依赖连接器</div>')+
+    '</div><h3 style="margin-top:16px">触发时机</h3><div class="v6-meta-row">'+((sel.triggers||[]).map(tr=>'<span class="v6-badge">⚡ '+x(tr)+'</span>').join('')||'<span class="small">仅手动点名/委派时启动</span>')+'</div></div>'
+  }else if(bTab==='load'){
+   const ld=botLoad(sel.id)
+   detailBody='<div class="v6-kpi-row"><div class="v6-kpi"><b>'+ld.running+'</b><span>当前在途/排队</span></div><div class="v6-kpi"><b>'+sel.completed+'</b><span>累计交付</span></div><div class="v6-kpi"><b>'+sel.returned+'</b><span>独立复核退回</span></div></div>'
+  }else{
+   detailBody='<div class="v6-card"><div class="v6-card-head"><div class="v6-card-title">'+x(sel.avatar||'🤖')+' '+x(sel.name)+'</div>'+control('编辑岗位','pen',()=>botEditV6(sel),'soft',14)+'</div><div class="v6-card-body">'+x(sel.role)+'</div><div class="v6-meta-row"><span>ID: <code>'+x(sel.id)+'</code></span><span>rev '+sel.roleRev+'</span><span>环境: '+x(sel.host||'本地 Mac')+'</span><span>Harness: '+x(sel.harness)+'</span><span>'+x(AUTONOMY_LABELS[sel.autonomy])+'</span></div><div class="v6-meta-row"><span>绑定 Skill：'+((sel.skills||[]).map(id=>'<span class="v6-badge info">📖 '+x(t.skills.find(s=>s.id===id)?.name||id)+'</span>').join(' ')||'无')+'</span></div></div>'
+  }
+ }
+ return titleLine('Bot（不占左侧栏对话树）','<div class="row">'+control('从模板创建','overview',botTemplatesModal,'btn',15)+control('新建 Bot','plus',()=>createBotForm(),'dark',15)+'</div>')+
+  '<p class="small" style="margin:-14px 0 18px">聚合 Orca 极简创建与模板四件套 + AGH requiredMcp 启动检查。项目会话、多 Bot 协作与快捷会议共用同源 ID。</p>'+
   '<div class="v6-grid2">'+t.bots.map(b=>{
-   const ld=botLoad(b.id)
+   const ld=botLoad(b.id),missing=botMissingMcps(b)
    return '<div class="v6-card '+(sel?.id===b.id?'info-border':'')+'" '+target(()=>{ui.botDetailId=b.id;render()})+'>'+
-    '<div class="v6-card-head"><div class="v6-card-title">'+ico('bot',17)+x(b.name)+' <span class="v6-badge">'+x(ROLE_CLASSES[b.roleClass])+'</span>'+(b.status==='disabled'?'<span class="v6-badge danger">已停用</span>':'')+'</div>'+
-    '<span class="v6-badge '+(b.readiness==='ready'?'ok':'warn')+'">'+(b.readiness==='ready'?'上岗自检通过':'待核验')+'</span></div>'+
+    '<div class="v6-card-head"><div class="v6-card-title"><span class="v6-tpl-avatar" style="width:28px;height:28px;font-size:.95rem">'+x(b.avatar||'🤖')+'</span>'+x(b.name)+(b.status==='disabled'?'<span class="v6-badge danger">已停用</span>':'')+'</div>'+
+    (missing.length?'<span class="v6-badge warn">需要配置</span>':'<span class="v6-badge ok">就绪</span>')+'</div>'+
     '<div class="v6-card-body">'+x(b.role)+'</div>'+
-    '<div class="v6-meta-row"><span>ID: <code>'+x(b.id)+'</code></span><span>rev '+b.roleRev+'</span><span>Harness: '+x(b.harness)+'</span><span>'+x(AUTONOMY_LABELS[b.autonomy])+'</span><span>在途 '+ld.running+' / 已交 '+b.completed+'</span></div>'+
-    '<div class="v6-actions">'+control('编辑岗位','pen',()=>botEditV6(b),'soft',14)+control('上岗自检','check',()=>{commit(()=>{b.readiness='ready';b.readinessNote='最近核验：'+today()+' · Harness 可达'});toast(b.name+' 上岗核验通过（模拟）')},'soft',14)+(b.status==='active'?control('停用/交接','pause',()=>deactivateBot(b),'soft danger',14):control('重新启用','play',()=>commit(()=>b.status='active'),'soft',14))+'</div></div>'
+    '<div class="v6-meta-row"><span>'+x(b.harness)+'</span><span>在途 '+ld.running+' / 已交 '+b.completed+'</span></div>'+
+    '<div class="v6-actions">'+control('上岗自检','check',()=>{const ms=botMissingMcps(b);commit(()=>{b.readiness=ms.length?'needs_mcp':'ready'});toast(ms.length?'检查未通过：缺少必需连接器':'上岗核验通过（模拟）')},'soft',14)+(missing.length?control('去配置 MCP','link',()=>{ui.pluginTab='mcp';go('plugin')},'soft',14):'')+(b.status==='active'?control('停用/交接','pause',()=>deactivateBot(b),'soft danger',14):control('重新启用','play',()=>commit(()=>b.status='active'),'soft',14))+'</div></div>'
   }).join('')+'</div>'+
-  (sel?'<div class="section-head" style="margin-top:24px"><div class="row"><h2>分层记忆与防覆盖纠错 · '+x(sel.name)+'</h2>'+counter(memories.length)+'</div>'+control('新增项目记忆','plus',()=>addMemoryForm(sel.id))+'</div>'+
-   '<div class="doclist">'+memories.map(m=>{
-    const proj=getP(m.projectId)
-    return '<div class="v6-card '+(m.status==='user_revoked'?'danger-border':m.status==='review_due'?'warn-border':'')+'">'+
-     '<div class="v6-card-head"><div class="v6-card-title">'+memBadge(m.status)+' <span class="v6-badge">'+x(proj?.name||'跨项目禁用')+'</span></div><span class="small">'+x(m.evidenceRef)+' · '+x(m.reviewedAt)+'</span></div>'+
-     '<div class="v6-card-body">'+x(m.content)+'</div>'+
-     '<div class="v6-actions">'+
-      control('编辑并锁定(人改保护)','lock',()=>form('编辑并锁定记忆',textarea('content','记忆内容',m.content,'',3)+'<p class="small">锁定后 AI 抽取新提案时永不静默覆盖此条。</p>',v=>{commit(()=>{m.content=v.content;m.status='user_edited';m.reviewedAt=today()});toast('已锁定为 user_edited')}),'soft',14)+
-      (m.status!=='user_revoked'?control('撤销并拉黑','trash',()=>confirmAction('撤销并拉黑此条记忆？','写入 user_revoked 黑名单，防止 AI 从旧纪要换名重提。',()=>{commit(()=>m.status='user_revoked');toast('已撤销并拉黑')},'确认拉黑'),'soft danger',14):control('移除黑名单','undo',()=>commit(()=>m.status='confirmed'),'soft',14))+
-     '</div></div>'
-   }).join('')+'</div>':'')
+  (sel?'<div class="v6-subtabs" style="margin-top:20px">'+[['overview','概览与能力'],['memory','分层记忆'],['links','触发与连接'],['load','负荷与履历']].map(([k,lb])=>'<button type="button" class="v6-subtab '+(bTab===k?'active':'')+'" '+act(()=>{ui.botTab=k;render()})+'>'+lb+'</button>').join('')+'</div>'+detailBody:'')
 }
 function rollbackSkill(sk){
  const idx=sk.versions.findIndex(v=>v.v===sk.currentVersion)
@@ -4418,30 +4632,73 @@ function rollbackSkill(sk){
  if(prev.v===sk.currentVersion)return toast('已是最初版本')
  confirmAction('回滚 Skill「'+sk.name+'」？','从 '+sk.currentVersion+' 回滚至 '+prev.v+'。历史轨迹继续指向当时执行版本。',()=>{commit(()=>sk.currentVersion=prev.v);toast('已回滚至 '+prev.v)},'确认回滚')
 }
+function reviewInstallExtension(ext){
+ const permLabel=ext.permission==='read_only'?'只读':ext.permission==='approval_write'?'需写前审批':'完全访问权限'
+ confirmAction('审核并安装「'+ext.name+'」？','权限级别：'+permLabel+'。包含文件：'+ext.manifest.join(' / ')+'。安装不会自动授予项目写权限或自动执行脚本。',()=>{commit(()=>{ext.installed=true});toast('已安装「'+ext.name+'」（模拟）')},'确认安装')
+}
+function createSkillMenu(el){
+ pop(el,option('让 Agent 起草纯说明 SKILL.md','newchat',()=>form('起草 Skill 草稿（纯说明）',input('name','Skill 名称','','例如：客户访谈提纲')+textarea('body','核心指令（纯 Markdown）','','说明执行步骤与输出格式…',4),v=>{commit(()=>{team().skillDrafts.unshift({id:'dr_'+uid(),name:v.name,slug:'custom-'+uid().slice(0,4),source:'对话起草 · SKILL.md',body:v.body,status:'pending',createdAt:today()})});toast('已加入待审阅草稿区')},'提交审阅'))+
+  option('导入本地目录 / 仓库','folder',()=>toast('演示：静态审查文件清单与 SHA256 后安装')))
+}
 function pluginPageV6(){
  const t=team(),curProjId=getP('factory')?.id||t.projects.find(p=>p.kind!=='book')?.id||''
  const curProjName=getP(curProjId)?.name||'制造项目'
- return titleLine('插件 · Skill 与 MCP（K1–K2）')+
-  '<div class="section-head"><div class="row"><h2>Skill 技能包（版本锁定与回滚）</h2>'+counter((t.skills||[]).length)+'</div></div>'+
-  (t.skills||[]).map(sk=>'<div class="v6-card"><div class="v6-card-head"><div class="v6-card-title">'+ico('puzzle',16)+x(sk.name)+' <span class="v6-badge info">'+x(sk.currentVersion)+'</span></div><div class="row">'+control('回滚上一版本','undo',()=>rollbackSkill(sk),'soft',14)+'</div></div>'+
-   '<div class="v6-meta-row">'+(sk.versions||[]).map(v=>'<span class="v6-badge '+(v.v===sk.currentVersion?'ok':'')+'">'+x(v.v)+'：'+x(v.summary)+'</span>').join('')+'</div></div>').join('')+
-  '<div class="section-head" style="margin-top:26px"><div class="row"><h2>MCP 连接器（三态可见：已启用 / 已连通 / 当前项目可用）</h2>'+counter((t.mcps||[]).length)+'</div></div>'+
-  '<p class="small" style="margin:-6px 0 12px">当前校验项目：<b>'+x(curProjName)+'</b>。飞书 v1 只读；本机凭据与 API Key 永不上云。</p>'+
-  (t.mcps||[]).map(mc=>{
-   const auth=(mc.authorizedProjectIds||[]).includes(curProjId)
-   const connLabel=mc.connectionState==='connected'?'已连通':mc.connectionState==='unconfigured'?'未配置授权':'连接失败'
-   const connCls=mc.connectionState==='connected'?'ok':mc.connectionState==='unconfigured'?'warn':'danger'
-   return '<div class="v6-card"><div class="v6-card-head"><div class="v6-card-title">'+ico('link',16)+x(mc.name)+'</div><div class="row">'+
-    '<span class="v6-badge '+(mc.enabled?'ok':'')+'">1. '+(mc.enabled?'已启用':'未启用')+'</span>'+
-    '<span class="v6-badge '+connCls+'">2. '+connLabel+'</span>'+
-    '<span class="v6-badge '+(auth?'ok':'warn')+'">3. '+(auth?'当前项目可用':'当前项目未授权')+'</span>'+
-   '</div></div>'+
-   '<div class="v6-card-body">'+x(mc.note)+'</div>'+
-   '<div class="v6-actions">'+switcher(mc,'enabled',mc.name)+
-    control(auth?'撤销当前项目授权':'授权给「'+curProjName+'」',auth?'lock':'check',()=>{commit(()=>{mc.authorizedProjectIds??=[];if(auth)mc.authorizedProjectIds=mc.authorizedProjectIds.filter(id=>id!==curProjId);else mc.authorizedProjectIds.push(curProjId)});toast(auth?'已撤销本项目授权':'已授权给当前项目')},'soft',14)+
-    control('测试连通性','cycle',()=>{commit(()=>{mc.connectionState='connected'});toast(mc.name+' 探测连通（模拟）')},'soft',14)+
-   '</div></div>'
-  }).join('')
+ const tab=ui.pluginTab||'discover',q=(ui.pluginSearch||'').trim().toLowerCase()
+ const exts=(t.extensions||[]).filter(e=>!q||(e.name+e.summary).toLowerCase().includes(q))
+ const permBadge=p=>p==='read_only'?'<span class="v6-badge ok">只读</span>':p==='approval_write'?'<span class="v6-badge warn">需写前审批</span>':'<span class="v6-badge danger">完全访问权限</span>'
+ let body=''
+ if(tab==='discover'){
+  body='<div class="v6-grid2">'+exts.map(e=>'<div class="v6-ext-card"><span class="v6-ext-icon">'+ico(e.category==='mcp'?'link':e.category==='skill'?'book':'puzzle',20)+'</span><div class="grow"><div class="row" style="gap:6px;flex-wrap:wrap"><b>'+x(e.name)+'</b>'+(e.verified?'<span class="v6-badge info">✓ 官方</span>':'')+permBadge(e.permission)+'</div><div class="small" style="margin-top:4px;line-height:1.55">'+x(e.summary)+'</div><div class="v6-actions" style="margin-top:10px">'+(e.installed?'<span class="v6-badge ok">已安装</span>':control('审核并安装','check',()=>reviewInstallExtension(e),'btn',14))+'</div></div></div>').join('')+'</div>'
+ }else if(tab==='mcp'){
+  body='<p class="small" style="margin:-4px 0 12px">当前校验项目：<b>'+x(curProjName)+'</b>。飞书 v1 只读；本机凭据与 API Key 永不上云。</p><div class="v6-grid2">'+
+   (t.mcps||[]).filter(mc=>!q||mc.name.toLowerCase().includes(q)).map(mc=>{
+    const auth=(mc.authorizedProjectIds||[]).includes(curProjId)
+    const connLabel=mc.connectionState==='connected'?'已连通':mc.connectionState==='unconfigured'?'未配置授权':'连接失败'
+    const connCls=mc.connectionState==='connected'?'ok':mc.connectionState==='unconfigured'?'warn':'danger'
+    const depBots=(t.bots||[]).filter(b=>(b.requiredMcpIds||[]).includes(mc.id)).map(b=>b.name)
+    return '<div class="v6-card"><div class="v6-card-head"><div class="v6-card-title">'+ico('link',16)+x(mc.name)+'</div></div>'+
+     '<div class="row" style="flex-wrap:wrap;gap:5px;margin-bottom:8px">'+
+      '<span class="v6-badge '+(mc.enabled?'ok':'')+'">1. '+(mc.enabled?'已启用':'未启用')+'</span>'+
+      '<span class="v6-badge '+connCls+'">2. '+connLabel+'</span>'+
+      '<span class="v6-badge '+(auth?'ok':'warn')+'">3. '+(auth?'当前项目可用':'当前项目未授权')+'</span></div>'+
+     '<div class="small" style="line-height:1.55">'+x(mc.note)+(depBots.length?'<br>依赖 Bot：'+x(depBots.join('、')):'')+'</div>'+
+     '<div class="v6-actions">'+switcher(mc,'enabled',mc.name)+
+      control(auth?'撤销项目授权':'授权本项目',auth?'lock':'check',()=>{commit(()=>{mc.authorizedProjectIds??=[];if(auth)mc.authorizedProjectIds=mc.authorizedProjectIds.filter(id=>id!==curProjId);else mc.authorizedProjectIds.push(curProjId)});toast(auth?'已撤销本项目授权':'已授权给当前项目')},'soft',14)+
+      control('测试连通','cycle',()=>{commit(()=>{mc.connectionState='connected'});toast(mc.name+' 探测连通（模拟）')},'soft',14)+'</div></div>'
+   }).join('')+'</div>'
+ }else{
+  const resolved=resolveSkills(t).filter(sk=>!q||(sk.name+sk.slug).toLowerCase().includes(q))
+  const drafts=(t.skillDrafts||[]).filter(d=>d.status==='pending')
+  body='<div class="v6-card info-border" style="margin-bottom:14px"><div class="v6-card-head" style="margin-bottom:0"><div class="v6-card-title">本机 ~/.claude/skills 与 ~/.codex/skills 导入（默认关闭，不偷扫）</div>'+btn('', '显式导入开关', toggleImportUserSkills, 'flip '+(t.importUserSkills?'checked':''), 0, '', 'role="switch" aria-checked="'+t.importUserSkills+'"')+'</div><div class="small" style="margin-top:6px">优先级：项目 .daily/skills (500) &gt; 团队 (400) &gt; 个人 (300) &gt; ~/.claude (200) &gt; ~/.codex (100) &gt; 内置 (50)。<b>高优停用不静默回退给低优同名项。</b></div></div>'+
+   (drafts.length?'<div class="v6-card warn-border"><div class="v6-card-title" style="margin-bottom:8px">待审阅 Skill 草稿（'+drafts.length+' · 来自反馈/对话起草）</div>'+drafts.map(d=>'<div class="v6-edge-row"><div class="grow"><b>'+x(d.name)+'</b> <span class="small">'+x(d.source)+'</span><div class="small">'+x(d.body)+'</div></div>'+control('审查并安装','check',()=>{commit(()=>{d.status='installed';t.skills.unshift({id:'sk_'+uid(),slug:d.slug,name:d.name,source:'project',priority:500,enabled:true,trusted:true,currentVersion:'v1.0',versions:[{v:'v1.0',summary:d.body}],botIds:[]})});toast('已安装并启用「'+d.name+'」')},'btn',14)+control('驳回','cross',()=>commit(()=>d.status='rejected'),'soft danger',14)+'</div>').join('')+'</div>':'')+
+   '<p class="small" style="margin:6px 0 10px">提示：Skill 仅提供指令与资料，绝不授予执行权限。输入框键入 <code>$</code> 可呼出可用 Skill。</p>'+
+   '<div class="v6-grid2">'+resolved.map(sk=>'<div class="v6-card"><div class="v6-card-head"><div class="v6-card-title">'+ico('book',16)+x(sk.name)+' <span class="v6-badge info">'+x(sk.currentVersion)+'</span></div><div class="row">'+(sk.isWinner?(sk.usable?'<span class="v6-badge ok">winner · 可用</span>':'<span class="v6-badge danger">winner · 已停用</span>'):'<span class="v6-badge">被覆盖</span>')+'</div></div>'+
+    '<div class="v6-meta-row"><span><code>$'+x(sk.slug)+'</code></span><span>'+x(SKILL_SOURCE_LABEL[sk.source])+' · 权重 '+sk.priority+'</span></div>'+
+    '<div class="v6-actions">'+(sk.source==='claude_user'||sk.source==='codex_user'?'<span class="small">只读外部源</span>':control(sk.enabled?'停用':'启用',sk.enabled?'pause':'play',()=>{commit(()=>{const orig=t.skills.find(s=>s.id===sk.id);if(orig)orig.enabled=!orig.enabled});toast(sk.enabled?'已停用（高优同名项不回退）':'已启用')},'soft',14)+control('回滚版本','undo',()=>rollbackSkill(t.skills.find(s=>s.id===sk.id)),'soft',14))+'</div></div>').join('')+'</div>'
+ }
+ return titleLine('插件与扩展中心（Gemini + Orca + AGH）',control('新建 / 导入','plus',createSkillMenu,'btn',14))+
+  '<div class="v6-ext-head"><div class="v6-ext-tabs" role="tablist">'+[['discover','发现'],['mcp','关联应用 (MCP)'],['skill','Skill']].map(([k,lb])=>'<button type="button" role="tab" aria-selected="'+(tab===k)+'" class="v6-ext-tab '+(tab===k?'active':'')+'" '+act(()=>{ui.pluginTab=k;render()})+'>'+lb+'</button>').join('')+'</div><input type="search" id="ext-search" style="width:220px" placeholder="搜索扩展、MCP 或 Skill…" value="'+x(ui.pluginSearch||'')+'"></div>'+body
+}
+function skillUsageModal(){
+ const usable=resolveSkills().filter(s=>s.usable)
+ const mcps=(team().mcps||[]).filter(m=>m.enabled&&m.connectionState==='connected')
+ modal('Skill Usage · 当前会话实际加载清单',
+  '<p class="small" style="margin-bottom:10px">仅展示经宿主复核受信、启用且当前项目授权的能力（Skill 不等于执行权限）。</p>'+
+  '<h3 style="font-size:.9rem;margin-bottom:6px">已加载 Skill（'+usable.length+'）</h3>'+
+  usable.map(s=>'<div class="v6-edge-row"><code>$'+x(s.slug)+'</code><b>'+x(s.name)+'</b><span class="spacer"></span><span class="v6-badge">'+x(SKILL_SOURCE_LABEL[s.source])+' · '+s.priority+'</span></div>').join('')+
+  '<h3 style="font-size:.9rem;margin:14px 0 6px">已连通 MCP（'+mcps.length+'）</h3>'+
+  mcps.map(m=>'<div class="v6-edge-row"><b>'+x(m.name)+'</b><span class="spacer"></span><span class="v6-badge ok">已连通</span></div>').join('')+
+  '<div class="bottom">'+control('前往扩展中心','puzzle',()=>{closeModal();ui.pluginTab='skill';go('plugin')},'soft',14)+control('关闭','',closeModal,'dark')+'</div>','wide')
+}
+function statusBarV6(){
+ const usableCnt=resolveSkills().filter(s=>s.usable).length
+ return '<footer class="v6-statusbar" aria-label="工作台状态栏">'+
+  '<span><i class="dot-ok"></i> '+x(db.prefs.harness||'Claude Code')+'</span>'+
+  '<span>'+ico('mic',12)+' 本机 ASR '+(db.prefs.asr?'就绪':'已关')+'</span>'+
+  '<span class="spacer"></span>'+
+  '<button type="button" '+act(skillUsageModal)+'>'+ico('puzzle',12)+' Skill Usage · '+usableCnt+'</button>'+
+  '<button type="button" '+act(()=>go('inbox'))+'>'+ico('inbox',12)+' 待办与审批 '+myInboxCount()+'</button>'+
+ '</footer>'
 }
 function overviewTeamBannerV6(p){
  const run=(p.teamRuns||[])[0]
