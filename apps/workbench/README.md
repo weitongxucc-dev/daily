@@ -11,7 +11,7 @@ npm ci --workspaces=false
 npm run desktop:mac
 ```
 
-macOS 和 Windows 均可使用 `npm run desktop`。用 `node host.mjs` 启动宿主后，也可在浏览器打开 `http://127.0.0.1:43821/`。宿主与单测可直接使用 Node.js。Windows x64 可以用 `npm run build:win` 生成本地便携目录。关闭桌面窗口后，已启动的宿主可继续运行任务。
+macOS 和 Windows 均可使用 `npm run desktop`。macOS 实机验收可运行 `npm run verify:mac -- --manual`，步骤见[主窗口与 Turn Island 验收说明](../../docs/acceptance/issue20-macos-electron.md)。用 `node host.mjs` 启动宿主后，也可在浏览器打开 `http://127.0.0.1:43821/`。宿主与单测可直接使用 Node.js。Windows x64 可以用 `npm run build:win` 生成本地便携目录。关闭桌面窗口后，已启动的宿主可继续运行任务。
 
 ## 桌面导航
 

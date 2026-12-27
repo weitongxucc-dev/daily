@@ -1,7 +1,7 @@
 // The status island may be the first BrowserWindow on Windows and macOS.
-export async function workbenchWindow(app, base) {
+export async function workbenchWindow(app, base, path = "/") {
   const waitForHost = async (page) => {
-    await page.waitForURL(base + "/", { timeout: 15000 });
+    await page.waitForURL(base + path, { timeout: 15000 });
     return page;
   };
   await app.firstWindow();
