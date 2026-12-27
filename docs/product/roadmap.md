@@ -27,9 +27,11 @@
 
 1. **里程碑 2 · 旧代码退役与架构重置（[ADR-004](../decisions/004-retire-legacy-code-and-rebuild-core.md) 已采纳）**
    - [x] 已建立永久保护标签 `archive/pre-code-cleanup-2026-12-27` 与令牌基线 `docs/design/tokens-baseline.md`；
-   - [ ] **并行线 A（Orca Tab 1 Codex → Tab 2 Claude）**：执行施工单 [001-retire-legacy-code.md](../specs/active/001-retire-legacy-code.md) 彻底删除退役代码；
+   - [x] **并行线 A（Orca Tab 1 Codex → Tab 2 Claude）**：执行施工单 [001-retire-legacy-code.md](../specs/archive/001-retire-legacy-code.md) 彻底删除退役代码（已合入本地 `main`，宿主机硬门禁 28/28 与 Tab 2 Claude `PASS WITH NOTES` 已归档）；
    - [ ] **并行线 B（Open Design 视觉定稿）**：主理人在 Open Design 定稿 6 张核心高保真页面并落盘 `docs/design/`。
 2. **里程碑 3 · 清洗 GitHub 现有 32 张开放 Issue**
    - 按新 PRD 与 `ADR-004` 范围，保留核心并重写验收条件，把非 v1 票明确标记原因后延期关闭。
 3. **里程碑 4 · 实施并跑通第一次与第二次连续实战交付**
    - 拿同一脱敏客户案例（`BX-0681` 退单 → `H-07 / S-01` → `RC1` 退回 → `RC2` 修复 → 发布与回滚）验证端到端闭环。
+   - **v1.0 必验 · 场景一「FDE 全程不传话」**：本机宿主内 Claude Code 调研 Bot 与 Codex 开发 Bot 通过 Daily 原生 `AgentMail` MCP 直接完成一次问答、证据核对、任务续办与交接（触发 4 条安全熔断），FDE 仅在业务决策点介入。
+   - **P1/P2 内网试点必验 · 场景二「FDE 不搬运客户原始数据」**：通过独立部署的 Headscale / OpenZiti / NetBird 接入客户内网执行节点完成真实分析与脱敏回传，任务结束后撤销权限并验证跨客户零越权。

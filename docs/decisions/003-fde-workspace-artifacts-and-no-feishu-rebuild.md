@@ -61,6 +61,11 @@ FDE 在客户现场日常离不开**活文档、表格、PPT、多维表格、�
 | 7 | **客户接口与数据库只读探查** | `v1.5` | 只读 DB MCP（MySQL/Postgres/SQLite）+ OpenAPI / HTTP 探测 | 输出自动脱敏后入证据链，严禁未授权写库 |
 | 8 | **日历 / 邮件 / IM 统一收件通道** | `v1.5` | 官方 MCP 只读拉取 + 受控 Chrome 兜底（写操作强审批） | 捕获散落在邮件/群聊/日程里的口径变更与补料提醒 |
 
+### 跨工具记忆、Bot 互通与跨网络/治理层开源生态选型（商业友好协议优先）
+- **两层记忆分工**：客户项目共享工作记忆由 Daily 内置 SQLite + 只读图谱 MCP 负责（借鉴 **Graphiti / Apache 2.0** 双时序字段 `validFrom / validTo`，按 `projectId` 物理隔离、零外部收费门槛）；FDE 个人跨工具通用记忆开放标准 MCP 插件，优先免费开源 **Mem0 / OpenMemory MCP（Apache 2.0）** 与 **Obsidian**，同时兼容用户自带（BYO）**Nowledge Mem**（闭源商业版、免费限 50 条，绝不作必装底座；**Cognee / Apache 2.0** 为二期多源建图备选；**Basic Memory** 因核心 `AGPL-3.0` 禁止打包）。
+- **Bot 间直连通信**：`v1.0` 由 Daily 本机宿主内置极薄 **`AgentMail` MCP**（借鉴 `mcp_agent_mail` 异步信箱 + 文件租约，配 4 条安全熔断，零外部进程）；对外跨进程互通优先对齐 **Google A2A（Apache 2.0）** 或纯 MIT 的 **`agent-mailbox-mcp`**，**Nowledge Bridge** 作为 `P1` 可选跨工具适配器。
+- **跨设备/客户内网组网与 Agent 治理网关（`P1/P2`，`v1.0` 仅预留四位置接口零外挂）**：组网首选 **Headscale + Tailscale 客户端（BSD-3）** 或应用层零信任 **OpenZiti（Apache 2.0）**（独立部署亦兼容 **NetBird + NetBird MCP**，但严禁打包 `AGPLv3` 服务端且严禁沿用默认全通策略）；模型/MCP/A2A 权限与预算治理网关首选 **`agentgateway`（Linux 基金会 AAIF / Apache 2.0）** 或 **LiteLLM Proxy（MIT）**。
+
 ### 分期落地节奏
 - **`v1.0` 先落高频核心**：活文档（BlockNote/TipTap）+ 业务多维表/看板双视图（TanStack Table）+ React Flow 图谱 + Excel 单元格定位预览 + 上表 5 项 `v1.0` 基础设施（解析 / 沙箱 / 脱敏 / 交付包导出 / 客户隔离保险箱）；
 - **`v1.5` 即插即用**：挂载自由白板（Excalidraw）、思维导图（Markmap）、PPT 预览与可编辑导出（Marp + PptxGenJS）、极简项目毛利速算条 + 上表 3 项 `v1.5` 增效基础设施（录屏标注 / 只读探查 / 邮件与 IM 收件通道）。
@@ -71,6 +76,7 @@ FDE 在客户现场日常离不开**活文档、表格、PPT、多维表格、�
 - **自研完整飞书 / Office 办公套件**：严禁从零自研 Word 级复杂排版引擎、Excel 公式/透视表引擎、PowerPoint 图形动画编辑器、通用低代码多维表格自动化或自研协同 Canvas 白板内核。
 - **自研底层 OCR 引擎、重型 BI 报表平台、Postman 克隆或音视频剪辑器**：全部通过 MCP / 开源组件 / 系统原生能力接入。
 - **照搬 Rocketlane 式重型企业 PSA**：严禁在 v1 引入多级工时填报审批、人员排班利用率、发票财务开票系统与通用 CRM。
+- **绑定闭源/受限外部记忆底座、打包 `AGPLv3` 服务端或过早自研分布式基础设施**：严禁将 Daily v1.0 绑定在免费限 50 条的闭源外部记忆产品（Nowledge Mem）上，严禁将 `AGPLv3` 服务端源码（NetBird 服务端、`basic-memory`）打包进商业客户端，也严禁在 v1.0 单机闭环验证前自建 VPN、跨机通信服务器或模型网关。
 
 ## 4. 代价与推翻条件
 - **代价**：重度商业排版、复杂嵌套公式计算与动画演示需一键导出或在 Excel / PowerPoint / 飞书中完成收尾。

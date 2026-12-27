@@ -2,7 +2,7 @@
 
 - **状态**：已采纳
 - **日期**：2026-12-27
-- **关联施工单**：[001-retire-legacy-code.md](../specs/active/001-retire-legacy-code.md)
+- **关联施工单**：[001-retire-legacy-code.md](../specs/archive/001-retire-legacy-code.md)
 - **永久保护标签**：`archive/pre-code-cleanup-2026-12-27`（对应退役前 `main @ e0c3634`）
 
 ## 1. 背景与痛点

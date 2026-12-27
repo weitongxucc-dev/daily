@@ -26,8 +26,8 @@
 
 ## 施工单生命周期（进入编码后启用）
 - 施工单标准模板：[docs/specs/_template.md](specs/_template.md)
-- 进行中：[001-retire-legacy-code.md](specs/active/001-retire-legacy-code.md)（`docs/specs/active/`）
-- 已归档（含 PR / CI 实测留证）：`docs/specs/archive/`
+- 进行中：暂无（下一张待 Open Design 视觉定稿后立项，`docs/specs/active/`）
+- 已归档（含宿主机硬门禁与跨家族 QA 留证）：[001-retire-legacy-code.md](specs/archive/001-retire-legacy-code.md)（`docs/specs/archive/`）
 
 ## 多 Agent 协作与角色手册
 - 主控编排与并行纪律：[orchestrator.md](../.agents/roles/orchestrator.md)

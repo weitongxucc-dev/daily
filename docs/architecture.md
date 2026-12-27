@@ -4,7 +4,7 @@
 
 ## 1. 技术栈与运行形态
 - **新核心路线（待 Open Design 定稿后启动，见 [ADR-004](decisions/004-retire-legacy-code-and-rebuild-core.md)）**：`Electron + React + TypeScript + SQLite`。
-- **历史代码基线**：旧 `apps/workbench/`、`apps/desktop/`、`upstream/plane/`、`packages/plane-*` 已封存于标签 `archive/pre-code-cleanup-2026-12-27`，正通过 [001-retire-legacy-code.md](specs/active/001-retire-legacy-code.md) 退役删除。
+- **历史代码基线**：旧 `apps/workbench/`、`apps/desktop/`、`upstream/plane/`、`packages/plane-*` 已封存于标签 `archive/pre-code-cleanup-2026-12-27`，已通过 [001-retire-legacy-code.md](specs/archive/001-retire-legacy-code.md) 退役删除。
 - **暂留共享库（`packages/`）**：`contracts`、`runtime`、`connectors`（TypeScript，零依赖 Node 22 原生测试）。
 - **低保真交互原型（`prototype/`）**：单文件本地 HTML 走查稿，不接真实模型或外部服务，不替代正式代码。
 
@@ -25,6 +25,8 @@
 | 文档 / 多维表 / 表格 / PPT / 导图 / 画板 | 开源内核（TipTap/BlockNote、TanStack Table、React Flow、Excalidraw、Markmap、SheetJS、Marp/PptxGenJS）+ 飞书/Office | 开放格式落盘、证据锚点、活文档冲突提示与 Bot 协作 |
 | 飞书 / 钉钉 / 企微与客户旧网页 | 官方 OpenAPI / MCP（优先）+ 受控 Chrome / Playwright MCP（无 API 兜底） | 按项目隔离 Profile、人扫码登录、写前审批、截屏留证与 unknown 对账（不自研内置浏览器） |
 | 文件解析 / 数据沙箱 / 脱敏导出 / 接口与录屏取证 | Docling/MinerU、Python/DuckDB MCP、只读 DB/OpenAPI MCP、Pandoc/Typst、系统 Keychain 与录屏 | 证据坐标绑定、脚本哈希复算、本机脱敏映射与按客户项目物理隔离 |
+| 跨工具记忆与跨进程 Agent 互通 | 个人记忆可选 MCP（OpenMemory/Mem0 Apache 2.0、Obsidian、自带 Nowledge Mem）；跨进程对齐 A2A（Apache 2.0）或可选 Nowledge Bridge | 客户项目共享记忆（含双时序事实）与本地轻量 Bot 互问（`AgentMail` MCP）由 Daily 内置并按 `projectId` 物理隔离 |
+| 跨设备/客户内网组网与 Agent 网关（P1/P2） | Headscale（BSD-3）/ OpenZiti（Apache 2.0）或独立部署 NetBird；`agentgateway`（Apache 2.0）/ LiteLLM（MIT） | 首期仅留四位置接口零外挂；内网/团队治理需求按独立外挂与只读 MCP 接入，严禁打包 AGPLv3 服务端 |
 | **客户问题、多 Bot 协作、企业图谱与业务签收** | **Daily** | **完整负责** |
 
 ## 4. 核心数据流（一句话链路）

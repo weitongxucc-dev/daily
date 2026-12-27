@@ -6,7 +6,7 @@
 ## 1. 任务边界（含单点 10 问）
 
 - **真实场景（问 1）**：1–2 名 FDE 面对客户“报销审批太慢，想做套新审批系统”的诉求，需要**只交代一次目标**，就指挥一支各司其职的 Bot 团队（4 类核心职责常驻 + 自由自建专职 Bot）并行调查、独立反证/复核并合成一份可直接用于决策的报告——而不是自己开 6 个聊天窗口反复搬运上下文和拼文档。
-- **覆盖范围（问 2）**：`B1` 目标委派、`B2` 语义拆解与依赖编排、`B4` 团队执行总览（Fleet Monitor）、`B5` 运行干预与人工接管、`C1` 成果版本交接、`C2` 独立复核、`C3` 分歧裁决、`C4` 团队合稿。
+- **覆盖范围（问 2）**：`B1` 目标委派、`B2` 语义拆解与依赖编排、`B4` 团队执行总览（Fleet Monitor）、`B5` 运行干预与人工接管、`B6` 跨 Bot 定向询问与异步续办、`C1` 成果版本交接、`C2` 独立复核、`C3` 分歧裁决、`C4` 团队合稿、`C5` 事件驱动型交付跟进助手（Babysitter 模式）。
 - **核心纠偏（消除旧源码三大硬伤）**：
   1. **彻底去除关键词/正则分工**（消除 `team-suggestion.js` 遇到“不要写成稿”仍把写作 Bot 排第一的问题）；
   2. **保留各 Bot 在显式授权范围内的专业能力**（彻底消除 `team-runs.mjs` 一刀切写死 `tools: [], memory: "", skills: [], repository: null` 的矛盾）；
@@ -36,12 +36,16 @@
 | **C2** 独立复核 | 存在主稿或计算结果 | 指派独立审查 Bot（或第二名 FDE）从**原始证据**重算与核对授权 | 产出逐项核验清单：`已核实 / 冲突 / 证据不足 / 未覆盖` | **硬规则：禁止作者自批**；缺少某份原件权限时须明示「未核实」，严禁伪装通过 | 发现错误（如把 2 秒入库写成 8 分钟）阻断合稿放行并精准退回对应责任 Bot |
 | **C3** 分歧裁决 | 两个 Bot 或证据相互矛盾 | 系统并列展示双方主张、各自依据、适用范围与受影响下游任务 | 给授权 FDE 提供选项：`采用 A 口径` / `采用 B 口径` / `并列保留双方口径` / `暂缓补证` | 决策记录 `decisionId + actorId + rationale`，仅解冻或更新受影响的结论分支 | 驳回或暂缓时保留原异议，严禁AI 强行粉饰成“已达成一致” |
 | **C4** 团队合稿 | 前置稿件已接收且通过复核 | 主笔/汇总 Bot 合并为**单一团队交付稿**，每节保留贡献 Bot、来源版本与证据锚点；支持对单节点击 `[定向退回给某 Bot 重做]` | 展示统一成稿 + 侧边「贡献与分歧来源」折叠区；退回仅重跑被点名 Bot，其余已确认章节锁定不动 | 保护用户手工编辑段落（更新上游时生成合并差异，**严禁静默覆盖人改内容**） | 校验“是否与表格核算冲突”不得依赖脆弱正则，交结构化核对 + 复核 Bot 独立验证 |
+| **B6** 跨 Bot 互问与续办 | Bot 执行中遇未落盘背景缺口 | 调用 Daily 本机宿主内置的轻量 `AgentMail` MCP（`daily.ask_peer` / `daily.read_inbox`，支持 `botId` 长期身份与 `sessionId` 临时会话双寻址，并借鉴 `mcp_agent_mail` 提供文件租约防并发踩踏） | 发问后原步骤进入检查点挂起并释放槽位（`waiting_for_peer`）；卡片与轨迹展示待答/已答摘要，无需 FDE 传话 | **强制 4 条硬熔断**：① 严格 `projectId` 围栏（严禁跨客户互问）；② `maxHops <= 2` + 单卡互问预算上限 + 超时升级 FDE 收件箱；③ 未挂原始证据的口头答复默认标 `unverified_peer_note`，严禁静默升格为已确认企业图谱事实；④ 全部记入 `E4` 轨迹可查 | 回信或超时后自动续接并核对挂起期间上游变更；超过跳数/预算或跨项目请求硬拦截并转 FDE |
+| **C5** 事件驱动跟进助手（Babysitter） | PR 待 CI/审查、客户待补资料或上线后待回访 | 将长等待事项移交常驻跟进助手；等待期由确定性事件/Webhook/定时规则监听（**0 模型 Token 消耗**），仅在失败、冲突、客户回复或决策点唤醒模型 | 事项卡片显示「跟进中 · 最后检查时间」与唤醒原因，不刷屏打扰；需人决断时推送收件箱 | 通信/已读状态绝不替代真实任务完成或验收通过；断连超时标 `unknown` | 重启后从持久化订阅恢复，不丢待盯事项、不重复触发已生效外部动作 |
 
 ## 4. 最小对象与不变量
 - `Delegation`: `{ delegationId, projectId, goal, budget, used, stopPolicy(pause|continue), status(draft|active|budget_paused|failed|completed|canceled|revoked) }`
 - `TeamStep`: `{ stepId, delegationId, botId, roleRev, capabilitySnapshot{memoryRefs, skillRefs, mcpGrants, repoGrant?}, dependsOn[], status, activeAssignmentId, acceptedArtifactVersion?, manualEditsProtected }`
 - `ArtifactHandoff`: `{ handoffId, fromStepId, toStepId, artifactId, version, status(offered|accepted|rejected|stale), note? }`
 - `ReviewVerdict`: `{ verdictId, targetArtifactVersion, reviewerBotId | reviewerUserId, checks[{item, status(verified|conflict|insufficient), evidenceRefs[]}] }`
+- `AgentMessage`: `{ messageId, projectId, fromBotId, fromSessionId, toBotId?, toSessionId?, threadId, hopCount, status(sent|replied|expired|escalated), evidenceGrade(anchored|unverified_peer_note), fileLeaseScope?, traceId }`（硬约束：`projectId` 同域围栏、`hopCount <= 2`、`unverified_peer_note` 禁升格图谱、消息态 ≠ 任务完成态）
+- `EventWatcher`: `{ watcherId, projectId, itemId, targetType(pr_ci|client_reply|post_launch_metric), triggerRule, wakePolicy(on_failure_or_decision), lastCheckedAt, status(watching|woken|paused|unknown) }`（等待期 0 Token 消耗，重启从持久化订阅恢复）
 
 ## 5. 四路径验收用例与对抗反例
 
@@ -52,3 +56,4 @@
 | **异常恢复** | ① 预算设为 3，模拟一次失败重试耗尽后两名执行 Bot 均交稿；② 计算 Bot 故意把入库延迟写成 8 分钟；③ 改派中途失效的 Bot | ① 出现「保留已交稿 · 追加预算继续汇总」，追加 1 次后无缝完成合稿不重跑前置；② 独立复核 Bot 拦下并退回重算；③ 接替者拿到已核实证据，旧 Bot 迟到稿不覆盖新稿。 |
 | **修改重开** | 对主稿第 2 节手工补充人工说明，随后仅退回「反证 Bot」重做并再次合稿；重开应用 | 人工说明完整保留；仅反证相关段落提示更新差异；其余章节与旧版 v1 完好可查。 |
 | **对抗反例（假成功暴露）** | ① 输入「不要写成稿，只要对比分析两个方案。」；② 给取证 Bot 配置专用核对 Skill 与只读图谱 MCP 后编入群分工；③ 尝试让撰写 Bot 自己充当独立复核人 | ① **严禁**误推荐写作 Bot 为主责写草稿；② 轨迹证明 Bot **真实加载**了已授权 Skill/MCP（未再被清空）；③ 系统硬拦截自批。 |
+| **跨 Bot 零传话与熔断反例** | ① 本机 Claude Code 调研 Bot 与 Codex 开发 Bot 通过 `AgentMail` MCP 触发询问、挂证、挂起释放槽位与回信续办；② 模拟跨 `projectId` 询问与 >2 跳循环；③ 返回无原始证据的口头答复 | ① FDE 全程不传话即完成问答、核证与续办，`E4` 轨迹完整留痕；② 跨客户或超过 2 跳请求硬拦截并升级 FDE；③ 无证据答复标 `unverified_peer_note`，严禁自动写入已确认企业图谱。 |
