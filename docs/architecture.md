@@ -31,5 +31,6 @@
 ## 5. 不可随意变更的架构与安全约束
 - **Renderer 隔离**：凭据、API Key、客户原件与本机 CLI 登录态严禁进入 Renderer 或云端同步。
 - **跨客户隔离**：内置只读企业流程图谱 MCP 仅暴露当前项目 `confirmed` 条目，严禁跨客户查询。
+- **执行层四位置解耦**：业务对象与任务生命周期不与单一本机 CLI 强绑定，架构兼容 `本机 Agent / 团队共享设备 / 客户内网 / 获授权云端 Agent`（首期落本机）。
 - **不吞错与未知不对账不重放**：持久化失败阻断成功回执；跨系统写入超时标 `unknown` 交人工对账。
 - **决策索引**：[ADR-001](decisions/001-harness-first-and-ecosystem-reuse.md)（Harness 优先与生态复用） · [ADR-002](decisions/002-fde-four-stage-and-low-load-ux.md)（FDE 四阶段与低负载交互） · `ADR-003`（待议：现有代码增删改路线，产品定案后立项）。

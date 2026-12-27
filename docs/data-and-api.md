@@ -62,6 +62,10 @@
 | `Source / Evidence` | `sourceId, version, kind, readableScope, failedPages, anchor(page\|sheet!cell\|timeMs), stance(quote\|record\|counter\|unknown)` | 只有链接无正文时不得声称已读页码；同名文件更新不改变旧回答引用版本 |
 | `OrgEntity / ProcessGraph` | `entityId, kind(role\|process\|rule\|form\|kpi\|term\|stakeholder), status(draft\|confirmed), conflictFlag, evidenceRefs[]` | 仅 `confirmed` 条目进入内置只读企业图谱 MCP，严禁跨客户查询 |
 | `Bot / Membership / Assignment` | `botId, roleRev, harnessBinding, projectGrants, requestId, taskId, taskRev, lease, status` | 同任务同版本仅一名有效执行者；改派使旧写回租约失效，迟到稿留存历史不覆盖 |
+| `WorkItem`（**单一工作项权威**） | `itemId, projectId, stage(discover\|build\|deploy\|evolve), status(todo\|in_progress\|review\|done), ownerUserId, executorMode(single_bot\|multi_bot\|human_self), executorId, executionEngine?, reviewerId, approverId, deliveryType(software\|process\|config), sourceMeetingId?, sourceSessionId?, runId?, dependsOn[]` | 会议行动项、临时对话转卡、收件箱事项与看板卡片**共享同一 `WorkItem` 记录，严禁并行维护两套任务列表**；拆清「工作负责人（人） / 实际执行者 / 执行引擎（仅 Bot 执行使用）」，指派真人自做时绝不拉起 Bot 或代码目录 |
+| `ChangeImpactLink` | `impactId, projectId, sourceEventId, affectedNodeIds[], affectedScopeRevs[], affectedItemIds[], affectedCriterionIds[], status(pending_review\|acknowledged\|updated)` | 会议或制度变更后精确传播影响范围，未确认前仅提醒不自动改写正式基线 |
+| `AcceptanceCase` | `caseId, projectId, scenario, inputFixtureRef, expectedOutcome, lastVerifiedReleaseId?, lastEngine?, verdict(pass\|fail\|untested)` | **与底层模型/引擎无关的客户真实回归样本套件**，换模型/换 Bot/发新版均可复跑 |
+| `BusinessOutcome` | `outcomeId, projectId, metricName, baselineValue, observedValue, targetValue, dataSource, period, sampleSize, definition, confoundersNote, verifiedAt` | 强制记录口径、样本量与混杂因素，防把同期外部变化误归功于软件 |
 
 ### 4.2 研发交付与验收层
 | 实体 | 关键字段 | 关联与限制 |
@@ -146,6 +150,9 @@ export interface TraceReader {
    - 否定意见（如“我不同意”）绝不得进入“已达成的共识”；
    - 会议行动项与项目的关联独立于分类标签，改分类再改回绝不重复建单；
    - 失效 `messageId` 禁止下标推算跳错消息。
+5. **6 个独立完成节点硬门禁（严禁虚假完成）**：
+   - 上线发布前必须满足：关联开发任务**已合并**且全部阻断回归项已关闭（仅测试通过但未合并/回归未清硬阻断发布）；
+   - 客户正式签收前必须满足：发布状态为**已上线生效**且**全部必需验收标准均为 `pass`**（存在任意 `rejected` 或 `pending` 均硬阻断签收）。
 
 ## 7. 契约变更红线
 - 凡修改接口入参、出参、错误码、持久化 schema 或核心实体字段，必须同步更新共享契约、迁移与对应单测，**严禁只改一端**。
