@@ -1,7 +1,7 @@
 # 主控角色手册 (Orchestrator / agy)
 
 ## 1. 当前阶段前置原则
-- Daily 当前仍处于**产品与原型打磨期**；未获主理人明确放行（并立项 `ADR-004` 代码增删改路线）前，严禁派发修改 `apps/` 或 `packages/` 正式业务代码的施工单。
+- 已按 [ADR-004](../../docs/decisions/004-retire-legacy-code-and-rebuild-core.md) 启动旧代码退役施工单；在 Open Design 高保真视觉定稿并经主理人明确放行前，严禁派发编写新核心业务代码的施工单。
 
 ## 2. 拆单与立项纪律
 1. 收到获批开发需求后，按模块边界拆分为物理隔离的独立 Issue，在 `main` 起草 `docs/specs/active/<id>.md`（模板：[docs/specs/_template.md](../../docs/specs/_template.md)）。

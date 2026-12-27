@@ -29,7 +29,7 @@
 ## 5. 导航索引（按需下钻）
 - 全局文档地图：[docs/README.md](docs/README.md)
 - 产品总纲与排期：[prd.md](docs/product/prd.md) | [roadmap.md](docs/product/roadmap.md)
-- 视觉与组件真值：[DESIGN.md](DESIGN.md)（令牌维护源：[apps/workbench/DESIGN.md](apps/workbench/DESIGN.md)）
+- 视觉与组件真值：[DESIGN.md](DESIGN.md)（令牌基线：[docs/design/tokens-baseline.md](docs/design/tokens-baseline.md)）
 - 角色细则：[orchestrator.md](.agents/roles/orchestrator.md) | [executor.md](.agents/roles/executor.md) | [qa.md](.agents/roles/qa.md)
 - 施工单模板：[docs/specs/_template.md](docs/specs/_template.md)
 - 实战排雷与红线孵化池：[docs/lessons-inbox.md](docs/lessons-inbox.md)

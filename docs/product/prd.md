@@ -2,7 +2,7 @@
 
 - **状态**：现行唯一产品权威
 - **更新日期**：2026-12-27
-- **配套文档**：[decisions-and-benchmarks.md](decisions-and-benchmarks.md) · [data-and-api.md](../data-and-api.md) · [architecture.md](../architecture.md) · [methodology.md](methodology.md) · [specs/README.md](specs/README.md) · [roadmap.md](roadmap.md) · [DESIGN.md](../../apps/workbench/DESIGN.md)
+- **配套文档**：[decisions-and-benchmarks.md](decisions-and-benchmarks.md) · [data-and-api.md](../data-and-api.md) · [architecture.md](../architecture.md) · [methodology.md](methodology.md) · [specs/README.md](specs/README.md) · [roadmap.md](roadmap.md) · [DESIGN.md](../../DESIGN.md)
 
 ---
 

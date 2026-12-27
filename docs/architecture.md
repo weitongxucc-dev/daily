@@ -3,16 +3,15 @@
 > 严控 100 行以内。只写“模块边界、生态分工、数据流向与不可违背的架构铁律”，不抄写具体函数实现。
 
 ## 1. 技术栈与运行形态
-- **现行工作台（`apps/workbench/`）**：Electron 桌面壳 + Node.js 本地宿主（`host.mjs`、`model.mjs`）+ 浏览器端界面（`public/`）。
-- **研究与审计原型（`apps/desktop/`）**：早期 TypeScript + Electron 原型，用于契约、Connector 审批、审计与导出回归。
-- **共享库（`packages/`）**：`contracts`、`runtime`、`connectors`（TypeScript）。
+- **新核心路线（待 Open Design 定稿后启动，见 [ADR-004](decisions/004-retire-legacy-code-and-rebuild-core.md)）**：`Electron + React + TypeScript + SQLite`。
+- **历史代码基线**：旧 `apps/workbench/`、`apps/desktop/`、`upstream/plane/`、`packages/plane-*` 已封存于标签 `archive/pre-code-cleanup-2026-12-27`，正通过 [001-retire-legacy-code.md](specs/active/001-retire-legacy-code.md) 退役删除。
+- **暂留共享库（`packages/`）**：`contracts`、`runtime`、`connectors`（TypeScript，零依赖 Node 22 原生测试）。
 - **低保真交互原型（`prototype/`）**：单文件本地 HTML 走查稿，不接真实模型或外部服务，不替代正式代码。
 
 ## 2. 目录职责与依赖铁律
-- `apps/workbench/public/`：只放界面与交互，严禁直接读写底层文件系统、数据库或持有凭据。
-- `apps/workbench/host.mjs` & `model.mjs`：本机宿主、持久化与 Harness 调度，严禁反向依赖前端 DOM。
-- `packages/contracts/`、`runtime/`、`connectors/`：跨端共享契约、运行时与连接器边界。
-- `packages/plane-adapter/`、`packages/plane-reuse/`、`upstream/plane/`：**历史隔离参考层**，严禁接入默认启动、测试或验收路径。
+- 新核心前端视图层：只放界面与交互，严禁直接读写底层文件系统、数据库或持有凭据。
+- 新核心宿主 / 业务层：本机宿主、SQLite 持久化与 Harness 调度，严禁反向依赖前端 DOM。
+- `packages/contracts/`、`runtime/`、`connectors/`：暂留共享契约、运行时与连接器边界，待新核心选型复用或替换。
 - `scripts/`：仓库治理、硬门禁检查（[check-governance.mjs](../scripts/check-governance.mjs)）与自动化脚本。
 - `docs/product/`：长期产品真值（PRD / 方法论 / 65 项功能规格）；`docs/specs/`：一次性 Issue 施工单。
 
@@ -37,4 +36,4 @@
 - **跨客户隔离**：内置只读企业流程图谱 MCP 仅暴露当前项目 `confirmed` 条目，严禁跨客户查询。
 - **执行层四位置解耦**：业务对象与任务生命周期不与单一本机 CLI 强绑定，架构兼容 `本机 Agent / 团队共享设备 / 客户内网 / 获授权云端 Agent`（首期落本机）。
 - **不吞错与未知不对账不重放**：持久化失败阻断成功回执；跨系统写入超时标 `unknown` 交人工对账。
-- **决策索引**：[ADR-001](decisions/001-harness-first-and-ecosystem-reuse.md) · [ADR-002](decisions/002-fde-four-stage-and-low-load-ux.md) · [ADR-003](decisions/003-fde-workspace-artifacts-and-no-feishu-rebuild.md) · `ADR-004`（待议：现有代码增删改路线，产品定案后立项）。
+- **决策索引**：[ADR-001](decisions/001-harness-first-and-ecosystem-reuse.md) · [ADR-002](decisions/002-fde-four-stage-and-low-load-ux.md) · [ADR-003](decisions/003-fde-workspace-artifacts-and-no-feishu-rebuild.md) · [ADR-004](decisions/004-retire-legacy-code-and-rebuild-core.md)。

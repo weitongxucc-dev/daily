@@ -1,6 +1,6 @@
 # OpenDesign 页面设计稿：Daily v1.0 核心工作台原型（R5）
 
-- **关联全局规范**：[DESIGN.md](../../DESIGN.md) · [apps/workbench/DESIGN.md](../../apps/workbench/DESIGN.md)
+- **关联全局规范**：[DESIGN.md](../../DESIGN.md) · [tokens-baseline.md](tokens-baseline.md)
 - **交互原型基准**：[prototype/daily-v6.html](../../prototype/daily-v6.html)（走查路径：[prototype/README.md](../../prototype/README.md)）
 - **主理人定稿状态**：走查打磨中（2026-12-27，未放行编码）
 
@@ -30,4 +30,4 @@
 - [x] `P0` 客户退回 → 修复 → 复验 → 签收（带退回/待验条款严禁签收）
 - [x] `P1` 隔天打开 → 今日简报 → 接替工作（变更影响传播 + 可复跑验收样本 + 业务效果对账）
 - [ ] 主理人完成 R6 浏览器实机走查并拍板定稿
-- [ ] 正式编码后通过 `orca browser` / Playwright 截图对照 `apps/workbench/DESIGN.md` 验收
+- [ ] 正式编码后通过 `orca browser` / Playwright 截图对照 `DESIGN.md` 与 `tokens-baseline.md` 验收

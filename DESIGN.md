@@ -1,11 +1,11 @@
 # 全局视觉与交互宪法 (DESIGN.md)
 
-> 本文件是 Daily v1.0 的全局视觉与低认知负载交互宪法，是所有前端、原型与 UI 施工单的唯一设计真值。底层 CSS 色彩/字体/圆角令牌的机器校验维护源为 [apps/workbench/DESIGN.md](apps/workbench/DESIGN.md)（与 `apps/workbench/public/style.css` 同步并由 `ux-audit.test.mjs` 断言）。
+> 本文件是 Daily v1.0 的全局视觉与低认知负载交互宪法，是所有前端、原型与 UI 施工单的唯一设计真值。底层 CSS 色彩/字体/圆角令牌基线保存在 [docs/design/tokens-baseline.md](docs/design/tokens-baseline.md)。
 
 ## 1. 审美锚点与整体气质
 - **参考标杆**：聚合 **Orca**（克制专业控制面、极薄底部状态栏、模板四件套）、**Gemini**（呼吸感三区侧栏、清爽三页签扩展中心、资料库与轻量笔记本）与 **Multica**（活项目背景、看板正面指派 Bot、统一活动流）的紧凑高密度工作台气质。
 - **视觉基调**：暖灰底壳 + 悬浮白色画布、随主题切换的克制蓝色主操作，零冗余装饰、拒绝无语义渐变与装饰性闪星；浅色与深色正文对比度 ≥ `4.5:1`，图标/焦点/状态线 ≥ `3:1`。
-- **字体与层级**：不联网加载字体；优先本机系统界面字体与苹方/微软雅黑，等宽数字对齐。详细色值、圆角与间距变量统一消费 [apps/workbench/DESIGN.md](apps/workbench/DESIGN.md) 头部 YAML 令牌。
+- **字体与层级**：不联网加载字体；优先本机系统界面字体与苹方/微软雅黑，等宽数字对齐。详细色值、圆角与间距变量统一消费 [docs/design/tokens-baseline.md](docs/design/tokens-baseline.md) 头部 YAML 令牌。
 
 ## 2. 已拍板的 8 条低认知负载布局红线
 1. **极简三区左侧栏（顶区固定 6 项）+ Bot 不展开**：顶区仅保留 `快捷会议 / 待办与审批 / 资料库 / Bot / 插件 / 更多`；新建对话统一收敛在左下「全部会话」旁 `+`/写字图标；Bot 不展开塞进侧栏；本机执行引擎、语音转写与云同步收进贴底 `⚙️ 设置`。
@@ -43,4 +43,4 @@
 
 ## 4. 视觉还原验收标准
 - **产品定案前**：在 [prototype/daily-v6.html](prototype/daily-v6.html)（低保真可交互原型）完成流程走查与零工程术语检查（`docs/design/workbench-v1-prototype.md`）。
-- **正式前端 PR**：宿主机代码门禁全绿后，通过 `orca browser`（或 Playwright）拉起本地页面截图，对照 OpenDesign 基准稿与 `apps/workbench/DESIGN.md` 逐项核对布局比例、对齐、对比度、文案人话度与四态完整性。
+- **正式前端 PR**：宿主机代码门禁全绿后，通过 `orca browser`（或 Playwright）拉起本地页面截图，对照 OpenDesign 基准稿与 `docs/design/tokens-baseline.md` 逐项核对布局比例、对齐、对比度、文案人话度与四态完整性。

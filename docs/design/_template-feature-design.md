@@ -17,6 +17,6 @@
 | **满载态 (Populated)** | 数据超长或条目很多 | 截断、滚动或虚拟列表规则，防止布局撑爆 |
 
 ## 3. 验收核对项
-- [ ] 100% 消费 `DESIGN.md` / `apps/workbench/DESIGN.md` 中的 Tokens，无硬编码色值
+- [ ] 100% 消费 `DESIGN.md` / `docs/design/tokens-baseline.md` 中的 Tokens，无硬编码色值
 - [ ] 无工程术语暴露
 - [ ] 已通过 `orca browser` / Playwright 实机截图对照基准稿验收

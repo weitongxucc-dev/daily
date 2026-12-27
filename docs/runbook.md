@@ -10,14 +10,11 @@
 
 ## 2. 常用精确命令（可直接写入施工单 `verify_commands`）
 - **治理硬门禁**：`node scripts/check-governance.mjs`
-- **安装工作台依赖**：`npm --prefix apps/workbench ci --workspaces=false`
-- **启动正式工作台桌面端**：`npm start`
-- **仅启动工作台本机宿主**：`npm run workbench:host`
-- **工作台设计令牌与 UX 校验**：`node --test apps/workbench/test/ux-audit.test.mjs`
-- **工作台全量测试**：`npm run test:workbench`
-- **根级契约/运行时/安全测试**：`npm test`
-- **根级类型检查**：`npm run typecheck`
-- **构建研究原型桌面端**：`npm run build:desktop`
+- **统一默认门禁（治理 + 契约 + 运行时/连接器）**：`npm test`
+- **契约测试**：`npm run test:contracts`
+- **运行时与连接器测试**：`npm run test:runtime`
+
+> 历史说明：旧版 `apps/workbench/`、`apps/desktop/` 与 `upstream/plane/` 已按 [ADR-004](decisions/004-retire-legacy-code-and-rebuild-core.md) 退役并封存于 Git 保护标签 `archive/pre-code-cleanup-2026-12-27`；Open Design 视觉定稿后将启动全新 `Electron + React + TypeScript + SQLite` 核心。
 
 ## 3. 低保真原型走查（不连接真实模型或后端）
 - 直接用 Chrome / Edge 打开 [prototype/daily-v6.html](../prototype/daily-v6.html)，走查路径见 [prototype/README.md](../prototype/README.md)。
@@ -25,5 +22,3 @@
 ## 4. 已知环境怪癖与绕过方式
 - **沙箱监听权限受限（`listen EPERM`）**：Codex 等沙箱环境可能禁止绑定本地端口，导致 HTTP/IPC 类测试假失败。施工者须如实标注为环境限制，统一由主控在宿主机终端运行完整门禁并回填真实结果。
 - **沙箱 `.git/index.lock` 权限限制**：部分沙箱内禁止写入 `.git/index.lock`，只读检查照常执行，涉及 `git commit` 由主控在获授权宿主终端完成。
-- **根级测试与工作台测试割裂**：当前 `npm test` 与 `npm run typecheck` 尚未完整覆盖 `apps/workbench/` 的 JS 代码；改动工作台时**必须**额外运行 `npm run test:workbench` 或对应测试文件，不得仅凭根级绿灯判定通过。
-- **可选依赖提示**：完整群协作测试在部分工作树若缺少 `parse5` 会无法启动，需如实记录未运行边界，严禁伪造通过或擅自安装未授权依赖。

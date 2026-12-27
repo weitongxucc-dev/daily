@@ -9,7 +9,7 @@
 - 轨迹级功能拆解与验收方法：[docs/product/methodology.md](product/methodology.md)
 - 当前单线排期板：[docs/product/roadmap.md](product/roadmap.md)
 - 65 项功能轨迹级规格分册：[docs/product/specs/README.md](product/specs/README.md)
-- 全局视觉规范与反模式禁令：[DESIGN.md](../DESIGN.md)（令牌维护源：[apps/workbench/DESIGN.md](../apps/workbench/DESIGN.md)）
+- 全局视觉规范与反模式禁令：[DESIGN.md](../DESIGN.md)（令牌基线：[docs/design/tokens-baseline.md](design/tokens-baseline.md)）
 - 单页原型与交互状态模板：[docs/design/_template-feature-design.md](design/_template-feature-design.md)
 - Daily v1.0 原型页面状态矩阵：[docs/design/workbench-v1-prototype.md](design/workbench-v1-prototype.md)
 
@@ -22,10 +22,11 @@
   - [ADR-001 本机 Harness 控制面与生态复用](decisions/001-harness-first-and-ecosystem-reuse.md)
   - [ADR-002 FDE 四阶段方法论与低认知负载交互](decisions/002-fde-four-stage-and-low-load-ux.md)
   - [ADR-003 FDE 六大基础载体与不重造飞书架构](decisions/003-fde-workspace-artifacts-and-no-feishu-rebuild.md)
+  - [ADR-004 退役旧代码基线并重建干净核心](decisions/004-retire-legacy-code-and-rebuild-core.md)
 
 ## 施工单生命周期（进入编码后启用）
 - 施工单标准模板：[docs/specs/_template.md](specs/_template.md)
-- 进行中：`docs/specs/active/`
+- 进行中：[001-retire-legacy-code.md](specs/active/001-retire-legacy-code.md)（`docs/specs/active/`）
 - 已归档（含 PR / CI 实测留证）：`docs/specs/archive/`
 
 ## 多 Agent 协作与角色手册

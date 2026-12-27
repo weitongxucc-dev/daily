@@ -25,8 +25,10 @@
 
 ## 接下来 3 步（按顺序串行）
 
-1. **里程碑 2 · 代码增删改路线拍板（`ADR-004`）**
-   - 待 V6 低保真 UI 三轮走查通过后，对照已定案的 `docs/product/prd.md`、`docs/data-and-api.md`、`docs/product/specs/` 与原型，逐模块裁定现有 `apps/workbench`、`apps/desktop`、`packages/*`、`upstream/plane`、`android/` 的「保留 / 改造 / 冻结 / 删除」，敲定原地瘦身还是干净重建新核心壳。
+1. **里程碑 2 · 旧代码退役与架构重置（[ADR-004](../decisions/004-retire-legacy-code-and-rebuild-core.md) 已采纳）**
+   - [x] 已建立永久保护标签 `archive/pre-code-cleanup-2026-12-27` 与令牌基线 `docs/design/tokens-baseline.md`；
+   - [ ] **并行线 A（Orca Tab 1 Codex → Tab 2 Claude）**：执行施工单 [001-retire-legacy-code.md](../specs/active/001-retire-legacy-code.md) 彻底删除退役代码；
+   - [ ] **并行线 B（Open Design 视觉定稿）**：主理人在 Open Design 定稿 6 张核心高保真页面并落盘 `docs/design/`。
 2. **里程碑 3 · 清洗 GitHub 现有 32 张开放 Issue**
    - 按新 PRD 与 `ADR-004` 范围，保留核心并重写验收条件，把非 v1 票明确标记原因后延期关闭。
 3. **里程碑 4 · 实施并跑通第一次与第二次连续实战交付**
