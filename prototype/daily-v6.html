@@ -1126,6 +1126,24 @@ kbd{font-family:inherit;font-size:.8125rem;border:1px solid var(--line);padding:
 .v6-stage-mark.s-deploy{background:#edf5f0;color:#2b6246;border-color:#cde2d6}
 .v6-stage-mark.s-evolve{background:#f8f3ea;color:#7c5418;border-color:#ebdcb9}
 
+
+.v6-know-layout{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(320px,1fr);gap:16px;align-items:start}
+.v6-know-main,.v6-know-side{display:flex;flex-direction:column;gap:14px;min-width:0}
+.v6-know-main .v6-node-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.v6-side-panel{border:1px solid #e1e3e6;border-radius:11px;background:#fff;padding:13px 14px}
+.v6-side-panel-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:9px}
+.v6-side-panel-head h3{font-size:.92rem;font-weight:600;display:flex;align-items:center;gap:7px;margin:0}
+.v6-doc-compact{display:flex;align-items:center;gap:9px;padding:7px 6px;border-bottom:1px solid #f0f1f3;border-radius:6px;cursor:pointer;font-size:.84rem}
+.v6-doc-compact:last-child{border-bottom:0}
+.v6-doc-compact:hover{background:#f7f8fa}
+.v6-sh-row{padding:8px 0;border-bottom:1px solid #f0f1f3;font-size:.83rem}
+.v6-sh-row:last-child{border-bottom:0}
+.v6-bot-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.v6-bot-chip{display:inline-flex;align-items:center;gap:5px;min-height:28px;padding:0 9px;border-radius:7px;border:1px solid #d9dce1;background:#f7f8fa;color:#555961;font-size:.79rem}
+.v6-bot-chip.on{background:#232426;border-color:#232426;color:#fff}
+.v6-prop-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:8px}
+@media(max-width:980px){.v6-know-layout,.v6-prop-grid{grid-template-columns:1fr}.v6-know-main .v6-node-grid{grid-template-columns:1fr}}
+
 </style>
 </head>
 <body>
@@ -5211,9 +5229,48 @@ function projectOverviewR2(p){
  '</section>'+runBanner
 }
 function projectKnowledgeR2(p){
- const kt=ui.knowledgeTab||'docs'
- const body=kt==='people'?projectPeopleV6(p):kt==='map'?projectGraphV6(p):docsList(p,p.docs,{name:'会议与客户资料'})
- return '<section class="block"><div class="v6-subtabs">'+[['docs','会议与客户资料'],['people','组织架构'],['map','企业流程图谱']].map(([k,lb])=>'<button type="button" class="v6-subtab '+(kt===k?'active':'')+'" '+act(()=>{ui.knowledgeTab=k;render()})+'>'+lb+'</button>').join('')+'</div>'+body+'</section>'
+ const t=team()
+ const pending=(p.proposals||[]).filter(pr=>pr.status==='pending')
+ const nodes=p.graphNodes||[],edges=p.graphEdges||[]
+ const nodeTitle=id=>nodes.find(n=>n.id===id)?.title||id
+ const propStrip=pending.length
+  ?'<div class="v6-card info-border" style="margin-bottom:14px;padding:12px 14px"><div class="row" style="justify-content:space-between;flex-wrap:wrap"><div class="v6-card-title" style="font-size:.9rem">待确认草稿提案（'+pending.length+'）<span class="v6-badge info">确认前不会提供给助手读取</span></div></div><div class="v6-prop-grid">'+
+   pending.map(pr=>'<div class="v6-card" style="margin:0;padding:11px 12px"><div class="v6-card-head" style="margin-bottom:5px"><b style="font-size:.86rem">'+x(pr.title)+'</b><span class="v6-quote-pill">'+x(pr.evidenceRef)+'</span></div><div class="small" style="line-height:1.5">'+x(pr.detail)+'</div><div class="v6-actions" style="margin-top:8px">'+control('批准入库','check',()=>applyProposal(p,pr,'accept'),'btn',13)+control('驳回','cross',()=>applyProposal(p,pr,'reject'),'soft danger',13)+'</div></div>').join('')+
+  '</div></div>':''
+ const graphCol='<div class="v6-know-main">'+
+  '<div class="v6-side-panel">'+
+   '<div class="v6-side-panel-head"><h3>'+ico('map',16)+'企业流程图谱 '+counter(nodes.length)+'</h3><div class="row" style="flex-wrap:wrap">'+
+    control('预览共享图谱内容','code',()=>previewGraphMcp(p),'soft',13)+
+    control('模拟资料更新','alert',()=>{const target=nodes.find(n=>n.id==='gn_rule_off')||nodes[0];if(!target)return;commit(()=>target.status='needs_review');toast('仅精确标记受影响节点「'+target.title+'」为「请复核」')},'soft',13)+
+    control('添加节点','plus',()=>addGraphNodeForm(p),'btn',13)+
+   '</div></div>'+
+   '<div class="v6-node-grid">'+nodes.map(n=>'<div class="v6-gnode '+(n.conflictWithId?'conflict':n.status==='needs_review'?'needs_review':'')+'">'+
+    '<div class="v6-card-head" style="margin-bottom:6px"><span class="v6-badge">'+x(GRAPH_KINDS[n.nodeKind]||n.nodeKind)+'</span>'+
+     (n.conflictWithId?'<span class="v6-badge danger">与纸面制度冲突</span>':n.status==='needs_review'?'<span class="v6-badge warn">来源已更新，请复核</span>':'<span class="v6-badge ok">已确认</span>')+'</div>'+
+    '<b>'+x(n.title)+'</b><div class="small" style="margin-top:4px;line-height:1.55">'+x(n.desc)+'</div>'+
+    '<div class="v6-quote-pill">'+x(n.evidenceRef)+'</div>'+
+    (n.status==='needs_review'?'<div class="v6-actions" style="margin-top:8px">'+control('复核完毕，确认有效','check',()=>commit(()=>n.status='confirmed'),'soft',13)+'</div>':'')+
+   '</div>').join('')+'</div>'+
+   (edges.length?'<div style="margin-top:14px"><div class="small" style="font-weight:600;margin-bottom:6px">关系连线（'+edges.length+'）</div><div class="v6-edge-list">'+edges.map(e=>'<div class="v6-edge-row"><b>'+x(nodeTitle(e.from))+'</b><span class="v6-badge">'+x(e.relation)+'</span><b>'+x(nodeTitle(e.to))+'</b><span class="spacer"></span><span class="v6-quote-pill">'+x(e.evidenceRef)+'</span></div>').join('')+'</div></div>':'')+
+  '</div></div>'
+ const docsPanel='<div class="v6-side-panel">'+
+  '<div class="v6-side-panel-head"><h3>'+ico('paper',15)+'会议与客户资料 '+counter(p.docs.length)+'</h3>'+control('新建资料','plus',()=>docForm(p.docs),'soft',13)+'</div>'+
+  (p.docs.length?p.docs.map(d=>'<div class="v6-doc-compact" '+target(()=>docForm(p.docs,d))+'>'+ico(d.kind==='voice'?'mic':d.kind==='map'?'map':d.kind==='sheet'?'list':'paper',15)+'<div class="grow trunc"><b>'+x(d.name)+'</b><div class="small">'+x(types[d.kind]||'文档')+' · '+x(d.time)+'</div></div>'+ico('right',13)+'</div>').join(''):'<div class="small">暂无资料</div>')+
+ '</div>'
+ const orgPanel='<div class="v6-side-panel">'+
+  '<div class="v6-side-panel-head"><h3>'+ico('people',15)+'客户组织与干系人 '+counter((p.stakeholders||[]).length)+'</h3>'+control('添加','plus',()=>stakeholderForm(p),'soft',13)+'</div>'+
+  ((p.stakeholders||[]).length?(p.stakeholders||[]).map(s=>'<div class="v6-sh-row"><div class="row" style="justify-content:space-between;flex-wrap:wrap"><div class="row" style="gap:6px">'+avatar(s.name)+'<b>'+x(s.name)+'</b><span class="v6-badge">'+x(s.dept)+'</span>'+(s.status==='departed'?'<span class="v6-badge danger">已离任</span>':'')+'</div><div class="row" style="gap:2px">'+control('改名','pen',()=>rename(s,'name','修改显示名'),'soft',12)+(s.status!=='departed'?control('交接','people',()=>departureHandoff(p,s),'soft danger',12):'')+'</div></div><div class="small" style="margin-top:4px">'+x(s.roleTag)+(s.stance?' · '+x(s.stance):'')+'</div></div>').join(''):'<div class="small">暂无客户干系人</div>')+
+ '</div>'
+ const teamPanel='<div class="v6-side-panel">'+
+  '<div class="v6-side-panel-head"><h3>'+ico('bot',15)+'项目助手与内部团队</h3>'+control('加成员','plus',()=>memberEdit(p),'soft',12)+'</div>'+
+  '<div class="small" style="margin-bottom:6px">点击开关本项目的助手（与会议共用）：</div>'+
+  '<div class="v6-bot-chips">'+t.bots.filter(b=>b.status==='active').map(b=>{
+   const on=(p.botIds||[]).includes(b.id)
+   return '<button type="button" class="v6-bot-chip '+(on?'on':'')+'" '+act(()=>{commit(()=>{p.botIds??=[];flipValue(p.botIds,b.id)});toast(on?'已移出本项目':'已编入本项目')})+'>'+(on?'✓ ':'+ ')+x(b.avatar||'🤖')+' '+x(b.name.replace(' Bot',''))+'</button>'
+  }).join('')+'</div>'+
+  (p.members||[]).map(m=>'<div class="v6-doc-compact" '+target(()=>memberEdit(p,m))+'>'+avatar(m.name)+'<span class="grow"><b>'+x(m.name)+'</b></span><span class="small">'+x(m.role)+'</span></div>').join('')+
+ '</div>'
+ return '<section class="block">'+propStrip+'<div class="v6-know-layout">'+graphCol+'<div class="v6-know-side">'+docsPanel+orgPanel+teamPanel+'</div></div></section>'
 }
 function projectActivityR2(p){
  const acts=p.activities||[]
