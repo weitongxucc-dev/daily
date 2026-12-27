@@ -23,6 +23,7 @@
 | 代码版本 / PR / CI | Git、GitHub、客户 CI | 发起获准操作、读取状态、按提交 SHA 判定验收 |
 | 设计 / 部署 / 监控 | Figma、现有部署与监控服务 | 关联链接与版本、审批发布、核实摘要与冒烟结果 |
 | 本地语音转写 | 本机 ASR（如 whisper.cpp / faster-whisper） | 双轨采音留存原音、时间轴、说话人绑定与证据回跳 |
+| 文档 / 多维表 / 表格 / PPT / 导图 / 画板 | 开源内核（TipTap/BlockNote、TanStack Table、React Flow、Excalidraw、Markmap、SheetJS、Marp/PptxGenJS）+ 飞书/Office | 开放格式落盘、证据锚点、活文档冲突提示与 Bot 协作 |
 | **客户问题、多 Bot 协作、企业图谱与业务签收** | **Daily** | **完整负责** |
 
 ## 4. 核心数据流（一句话链路）
@@ -33,4 +34,4 @@
 - **跨客户隔离**：内置只读企业流程图谱 MCP 仅暴露当前项目 `confirmed` 条目，严禁跨客户查询。
 - **执行层四位置解耦**：业务对象与任务生命周期不与单一本机 CLI 强绑定，架构兼容 `本机 Agent / 团队共享设备 / 客户内网 / 获授权云端 Agent`（首期落本机）。
 - **不吞错与未知不对账不重放**：持久化失败阻断成功回执；跨系统写入超时标 `unknown` 交人工对账。
-- **决策索引**：[ADR-001](decisions/001-harness-first-and-ecosystem-reuse.md)（Harness 优先与生态复用） · [ADR-002](decisions/002-fde-four-stage-and-low-load-ux.md)（FDE 四阶段与低负载交互） · `ADR-003`（待议：现有代码增删改路线，产品定案后立项）。
+- **决策索引**：[ADR-001](decisions/001-harness-first-and-ecosystem-reuse.md) · [ADR-002](decisions/002-fde-four-stage-and-low-load-ux.md) · [ADR-003](decisions/003-fde-workspace-artifacts-and-no-feishu-rebuild.md) · `ADR-004`（待议：现有代码增删改路线，产品定案后立项）。

@@ -5,7 +5,7 @@
 ## 0. 单一事实源指针（改结构必查此处）
 - **共享契约与类型**：`packages/contracts/src/`
 - **工作台核心状态与模型**：`apps/workbench/model.mjs`
-- **工作台本地宿主与持久化入口**：`apps/workbench/host.mjs`（当前为本地 JSON 原子替换，长期重构路线待 `ADR-003` 拍板）
+- **工作台本地宿主与持久化入口**：`apps/workbench/host.mjs`（当前为本地 JSON 原子替换，长期重构路线待 `ADR-004` 拍板）
 - **待办/轨迹/搜索前端投影**：`apps/workbench/public/pending-actions.js`、`chat-trace.js`、`workspace-search.js`
 - **产品总纲与 65 项功能范围**：[docs/product/prd.md](product/prd.md)
 

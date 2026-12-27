@@ -21,6 +21,7 @@
   - 模板：[000-template-adr.md](decisions/000-template-adr.md)
   - [ADR-001 本机 Harness 控制面与生态复用](decisions/001-harness-first-and-ecosystem-reuse.md)
   - [ADR-002 FDE 四阶段方法论与低认知负载交互](decisions/002-fde-four-stage-and-low-load-ux.md)
+  - [ADR-003 FDE 六大基础载体与不重造飞书架构](decisions/003-fde-workspace-artifacts-and-no-feishu-rebuild.md)
 
 ## 施工单生命周期（进入编码后启用）
 - 施工单标准模板：[docs/specs/_template.md](specs/_template.md)
