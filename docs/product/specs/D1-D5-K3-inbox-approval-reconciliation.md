@@ -1,7 +1,7 @@
 # D1–D5 / K3 · 统一收件箱、审批闸门、提案队列与未知副作用对账
 
 - **状态**：已定稿（轨迹级规格）
-- **所属总纲**：[PRD.md](../PRD.md)（D / K 组）· [DATA-CONTRACT.md](../DATA-CONTRACT.md)（第 1、3、6 节）· [METHODOLOGY.md](../METHODOLOGY.md)
+- **所属总纲**：[prd.md](../prd.md)（D / K 组）· [data-and-api.md](../../data-and-api.md)（第 1、3、6 节）· [methodology.md](../methodology.md)
 
 ## 1. 任务边界（含单点 10 问）
 

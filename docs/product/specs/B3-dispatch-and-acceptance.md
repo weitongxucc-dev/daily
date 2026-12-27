@@ -1,7 +1,7 @@
 # B3 · 派工与接单
 
 - **状态**：已定稿（轨迹级规格）
-- **所属总纲**：[PRD.md](../PRD.md)（B 组）· [DATA-CONTRACT.md](../DATA-CONTRACT.md)
+- **所属总纲**：[prd.md](../prd.md)（B 组）· [data-and-api.md](../../data-and-api.md)
 
 ## 任务边界
 - **目标**：FDE 在派工之后能确切知道当前哪名成员（真人或 Bot）承诺接手哪一版任务。暂时无人接手时，系统明确显示原由和下一步。

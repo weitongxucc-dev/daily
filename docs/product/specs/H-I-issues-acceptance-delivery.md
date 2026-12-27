@@ -1,7 +1,7 @@
 # H1–H4 / I1–I3 · 项目问题、验收标准、成果冻结与客户签收
 
 - **状态**：已起草（轨迹级规格，待用户确认）
-- **所属总纲**：[PRD.md](../PRD.md)（H / I 组、第 5 与第 8 节）· [DATA-CONTRACT.md](../DATA-CONTRACT.md)（第 1、2、4.2 节）· [METHODOLOGY.md](../METHODOLOGY.md)
+- **所属总纲**：[prd.md](../prd.md)（H / I 组、第 5 与第 8 节）· [data-and-api.md](../../data-and-api.md)（第 1、2、4.2 节）· [methodology.md](../methodology.md)
 
 ## 1. 任务边界（含单点 10 问）
 

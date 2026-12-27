@@ -1,7 +1,7 @@
 # F1–F4 · 快捷会议、双轨原音 ASR、会中多 Bot 研判与行动转办
 
 - **状态**：已定稿（轨迹级规格）
-- **所属总纲**：[PRD.md](../PRD.md)（F 组）· [DATA-CONTRACT.md](../DATA-CONTRACT.md)（第 3、4.1、6 节）· [METHODOLOGY.md](../METHODOLOGY.md)
+- **所属总纲**：[prd.md](../prd.md)（F 组）· [data-and-api.md](../../data-and-api.md)（第 3、4.1、6 节）· [methodology.md](../methodology.md)
 
 ## 1. 任务边界（含单点 10 问）
 

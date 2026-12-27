@@ -1,10 +1,10 @@
-# Daily 轨迹级功能规格索引（`docs/specs/`）
+# Daily 轨迹级功能规格索引（`docs/product/specs/`）
 
-所有进入开发阶段的功能，必须在此目录先完成达到 [METHODOLOGY.md](../METHODOLOGY.md) 标准的详细规格书，并经项目负责人确认。
+所有进入开发阶段的功能，必须在此目录先完成达到 [methodology.md](../methodology.md) 标准的详细规格书，并经项目负责人确认。
 
 ## 规格状态总表
 
-| 文档 | 覆盖范围（对照 [PRD.md](../PRD.md) 65 项总谱） | 状态 |
+| 文档 | 覆盖范围（对照 [prd.md](../prd.md) 65 项总谱） | 状态 |
 | --- | --- | --- |
 | [B3-dispatch-and-acceptance.md](B3-dispatch-and-acceptance.md) | `B3` 派工与接单 | 已定稿（轨迹级） |
 | [E4-trace-and-evidence.md](E4-trace-and-evidence.md) | `E4` 轨迹（标杆） | 已定稿（轨迹级，已纳入修复 `21.04` 强制规则） |

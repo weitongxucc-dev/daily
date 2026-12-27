@@ -1,7 +1,7 @@
 # A1–A5 / K1–K2 · Bot 名册与模板、项目编配、分层记忆、Skill 与扩展中心
 
 - **状态**：已确认方向，待原型走查验收（轨迹级规格）
-- **所属总纲**：[PRD.md](../PRD.md)（第 3、4、5 节，A / K 组）· [DATA-CONTRACT.md](../DATA-CONTRACT.md)（第 1、3、6 节）· [ARCHITECTURE.md](../ARCHITECTURE.md) · [ADR-0001](../adr/0001-harness-first-and-ecosystem-reuse.md) · [METHODOLOGY.md](../METHODOLOGY.md)
+- **所属总纲**：[prd.md](../prd.md)（第 3、4、5 节，A / K 组）· [data-and-api.md](../../data-and-api.md)（第 1、3、6 节）· [architecture.md](../../architecture.md) · [ADR-001](../../decisions/001-harness-first-and-ecosystem-reuse.md) · [methodology.md](../methodology.md)
 - **借鉴来源**：聚合 **Orca**（极简新建 Bot、模板预览四件套、权限标签与 `审核并安装`、`Skill Usage` 透视、极薄底部状态栏）、**Gemini**（清爽三 Tab 扩展中心：`探索 | 连接的应用 | 技能`，底层对应发现 / MCP 连接器 / Skill）与 **Agnes Harness**（`SKILL.md` 目录发现与优先级仲裁、`requiredMcp` 启动检查、`$Skill` 呼出、👍/👎 反馈转待审阅 Skill 草稿、记忆 `expires_at` 临时到期）。
 
 ## 1. 任务边界（含单点 10 问）
@@ -17,7 +17,7 @@
 - **倒查路径（问 8）**：从任意历史成果或 `E4` 轨迹记录，可反查当时的 `botId`、`roleRev`、`harnessId`、`memoryRefs`、`skillVersions` 与 `mcpGrantsSnapshot`（以及会话级 `Skill Usage`），即使该 Bot 日后改名、换引擎或 Skill 回滚也不丢失。
 - **异常与恢复（问 9）**：`requiredMcp` 未配置（标「需要配置」并给跳转）、Harness 掉线、Bot 在排队中被移出项目、高优先级同名 Skill 被停用（**禁止静默回退到低优先级同名项**）、AI 试图重提已拉黑记忆——全部显式阻断并给出可操作恢复路径。
 - **关闭重开与换人（问 10）**：重开应用后所有 Bot 身份、模板来源、项目授权、临时记忆到期时间、拉黑记忆黑名单与锁定版本保持一致；换第二名 FDE 接手项目可一眼看清哪些 Bot 在服役、缺哪些连接器、哪些记忆已人工锁定。
-- **明确排除的范围**：不在本模块自建多模型供应商管理控制台、API Key 池或 Windows DPAPI 凭据库（遵循 [ADR-0001](../adr/0001-harness-first-and-ecosystem-reuse.md)）；不把本机 CLI 凭据同步上云；不做后台自动偷跑 RSI 写回记忆或 Skill；**不静默扫描 `~/.claude/skills` 或 `~/.codex/skills`**。
+- **明确排除的范围**：不在本模块自建多模型供应商管理控制台、API Key 池或 Windows DPAPI 凭据库（遵循 [ADR-001](../../decisions/001-harness-first-and-ecosystem-reuse.md)）；不把本机 CLI 凭据同步上云；不做后台自动偷跑 RSI 写回记忆或 Skill；**不静默扫描 `~/.claude/skills` 或 `~/.codex/skills`**。
 
 ## 2. 统一活样本
 

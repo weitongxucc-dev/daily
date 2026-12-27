@@ -1,7 +1,7 @@
 # E4 · 轨迹（标杆规格）
 
 - **状态**：已定稿（轨迹级标杆，其他功能均须对齐此深度）
-- **所属总纲**：[PRD.md](../PRD.md)（E 组）· [DATA-CONTRACT.md](../DATA-CONTRACT.md)（第 5 节 `TraceSpan / TraceReader`）
+- **所属总纲**：[prd.md](../prd.md)（E 组）· [data-and-api.md](../../data-and-api.md)（第 5 节 `TraceSpan / TraceReader`）
 
 ## 任务边界
 - **使用者与场景**：FDE 要判断“财务退回 BX-0681 耗时 8 分钟，其中 478 秒发生在写入后通知环节”有没有依据，以及 Agent 实际读取的数据是否超出批准范围。

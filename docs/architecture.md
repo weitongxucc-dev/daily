@@ -1,0 +1,35 @@
+# 系统架构与目录地图 (architecture.md)
+
+> 严控 100 行以内。只写“模块边界、生态分工、数据流向与不可违背的架构铁律”，不抄写具体函数实现。
+
+## 1. 技术栈与运行形态
+- **现行工作台（`apps/workbench/`）**：Electron 桌面壳 + Node.js 本地宿主（`host.mjs`、`model.mjs`）+ 浏览器端界面（`public/`）。
+- **研究与审计原型（`apps/desktop/`）**：早期 TypeScript + Electron 原型，用于契约、Connector 审批、审计与导出回归。
+- **共享库（`packages/`）**：`contracts`、`runtime`、`connectors`（TypeScript）。
+- **低保真交互原型（`prototype/`）**：单文件本地 HTML 走查稿，不接真实模型或外部服务，不替代正式代码。
+
+## 2. 目录职责与依赖铁律
+- `apps/workbench/public/`：只放界面与交互，严禁直接读写底层文件系统、数据库或持有凭据。
+- `apps/workbench/host.mjs` & `model.mjs`：本机宿主、持久化与 Harness 调度，严禁反向依赖前端 DOM。
+- `packages/contracts/`、`runtime/`、`connectors/`：跨端共享契约、运行时与连接器边界。
+- `packages/plane-adapter/`、`packages/plane-reuse/`、`upstream/plane/`：**历史隔离参考层**，严禁接入默认启动、测试或验收路径。
+- `scripts/`：仓库治理、硬门禁检查（[check-governance.mjs](../scripts/check-governance.mjs)）与自动化脚本。
+- `docs/product/`：长期产品真值（PRD / 方法论 / 65 项功能规格）；`docs/specs/`：一次性 Issue 施工单。
+
+## 3. 生态能力复用分工（薄接入，不重造）
+| 用户需要的能力 | 成熟能力提供方 | Daily 负责什么 |
+| --- | --- | --- |
+| 模型与编程执行 | 用户已有 CLI / Harness（Claude Code、Codex、Kimi、OpenCode/ACP） | 选择执行者、确认授权、关联工作目录、收成果与轨迹 |
+| 代码版本 / PR / CI | Git、GitHub、客户 CI | 发起获准操作、读取状态、按提交 SHA 判定验收 |
+| 设计 / 部署 / 监控 | Figma、现有部署与监控服务 | 关联链接与版本、审批发布、核实摘要与冒烟结果 |
+| 本地语音转写 | 本机 ASR（如 whisper.cpp / faster-whisper） | 双轨采音留存原音、时间轴、说话人绑定与证据回跳 |
+| **客户问题、多 Bot 协作、企业图谱与业务签收** | **Daily** | **完整负责** |
+
+## 4. 核心数据流（一句话链路）
+- 用户输入 / 会议原音 → 前端状态层 → 本机宿主 IPC / HTTP → 授权校验 & Harness / 只读 MCP → 结构化结果、轨迹记录与原子持久化。
+
+## 5. 不可随意变更的架构与安全约束
+- **Renderer 隔离**：凭据、API Key、客户原件与本机 CLI 登录态严禁进入 Renderer 或云端同步。
+- **跨客户隔离**：内置只读企业流程图谱 MCP 仅暴露当前项目 `confirmed` 条目，严禁跨客户查询。
+- **不吞错与未知不对账不重放**：持久化失败阻断成功回执；跨系统写入超时标 `unknown` 交人工对账。
+- **决策索引**：[ADR-001](decisions/001-harness-first-and-ecosystem-reuse.md)（Harness 优先与生态复用） · [ADR-002](decisions/002-fde-four-stage-and-low-load-ux.md)（FDE 四阶段与低负载交互） · `ADR-003`（待议：现有代码增删改路线，产品定案后立项）。

@@ -1,7 +1,7 @@
 # B / C · 多 Bot 编队、语义分工、并行干预与团队合稿
 
 - **状态**：已定稿（轨迹级规格；`B3` 详见 [B3-dispatch-and-acceptance.md](B3-dispatch-and-acceptance.md)）
-- **所属总纲**：[PRD.md](../PRD.md)（B / C 组、第 4 节）· [DATA-CONTRACT.md](../DATA-CONTRACT.md)（第 3、4.1 节）· [METHODOLOGY.md](../METHODOLOGY.md)
+- **所属总纲**：[prd.md](../prd.md)（B / C 组、第 4 节）· [data-and-api.md](../../data-and-api.md)（第 3、4.1 节）· [methodology.md](../methodology.md)
 
 ## 1. 任务边界（含单点 10 问）
 

@@ -2,7 +2,7 @@
 
 - **状态**：现行唯一产品权威
 - **更新日期**：2026-12-27
-- **配套文档**：[PRODUCT-DECISIONS.md](PRODUCT-DECISIONS.md) · [DATA-CONTRACT.md](DATA-CONTRACT.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [METHODOLOGY.md](METHODOLOGY.md) · [specs/README.md](specs/README.md) · [ROADMAP.md](ROADMAP.md) · [DESIGN.md](../apps/workbench/DESIGN.md)
+- **配套文档**：[decisions-and-benchmarks.md](decisions-and-benchmarks.md) · [data-and-api.md](../data-and-api.md) · [architecture.md](../architecture.md) · [methodology.md](methodology.md) · [specs/README.md](specs/README.md) · [roadmap.md](roadmap.md) · [DESIGN.md](../../apps/workbench/DESIGN.md)
 
 ---
 
@@ -117,7 +117,7 @@
 
 ## 6. 全量产品架构总谱（15 组 · 65 个功能点）
 
-> **声明**：下表是 Daily 的**完整架构总谱**，用于确保跨模块数据关系与边界不漏项，**不代表首期同时开发 65 项**。开发与验收严格按第 8 节「三次连续实战交付」和 [ROADMAP.md](ROADMAP.md) 单线推进。每项规格状态见 [specs/README.md](specs/README.md)。
+> **声明**：下表是 Daily 的**完整架构总谱**，用于确保跨模块数据关系与边界不漏项，**不代表首期同时开发 65 项**。开发与验收严格按第 8 节「三次连续实战交付」和 [roadmap.md](roadmap.md) 单线推进。每项规格状态见 [specs/README.md](specs/README.md)。
 
 | 组别 | 数量 | 功能点清单 |
 | --- | ---: | --- |

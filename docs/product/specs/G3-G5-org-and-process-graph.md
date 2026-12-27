@@ -1,7 +1,7 @@
 # G3 / G5 · 渐进式客户组织架构与企业流程图谱（含只读 MCP）
 
 - **状态**：已定稿（轨迹级规格）
-- **所属总纲**：[PRD.md](../PRD.md)（G 组）· [DATA-CONTRACT.md](../DATA-CONTRACT.md)（第 3、4.1 节）· [METHODOLOGY.md](../METHODOLOGY.md)
+- **所属总纲**：[prd.md](../prd.md)（G 组）· [data-and-api.md](../../data-and-api.md)（第 3、4.1 节）· [methodology.md](../methodology.md)
 
 ## 1. 任务边界（含单点 10 问）
 

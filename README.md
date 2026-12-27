@@ -1,6 +1,6 @@
 # Daily
 
-Daily 是面向 FDE 驻场工程师与交付团队的、以 Bot 为一等公民的 AI 原生全生命周期工作台。定位、边界与当前排期见 [PRD v1.0](docs/PRD.md) 与 [ROADMAP](docs/ROADMAP.md)。
+Daily 是面向 FDE 驻场工程师与交付团队的、以 Bot 为一等公民的 AI 原生全生命周期工作台。定位、边界与当前排期见 [PRD v1.0](docs/product/prd.md) 与 [ROADMAP](docs/product/roadmap.md)。
 
 ## 启动正式 Daily 工作台
 
@@ -30,13 +30,13 @@ npm --prefix apps/desktop start
 ## 当前文档
 
 - [协作指南](AGENTS.md)
-- [Daily 产品总纲（PRD v1.0）](docs/PRD.md)
-- [数据契约与唯一权威规范](docs/DATA-CONTRACT.md)
-- [架构与生态边界](docs/ARCHITECTURE.md) · [ADR-0001](docs/adr/0001-harness-first-and-ecosystem-reuse.md)
-- [功能拆解与闭环验收方法](docs/METHODOLOGY.md)
-- [轨迹级功能规格索引](docs/specs/README.md)
-- [当前单线排期板](docs/ROADMAP.md)
-- [现行设计规范](apps/workbench/DESIGN.md)
+- [Daily 产品总纲（PRD v1.0）](docs/product/prd.md)
+- [数据契约与唯一权威规范](docs/data-and-api.md)
+- [架构与生态边界](docs/architecture.md) · [ADR-001](docs/decisions/001-harness-first-and-ecosystem-reuse.md)
+- [功能拆解与闭环验收方法](docs/product/methodology.md)
+- [轨迹级功能规格索引](docs/product/specs/README.md)
+- [当前单线排期板](docs/product/roadmap.md)
+- [全局视觉与交互宪法](DESIGN.md) · [工作台令牌源](apps/workbench/DESIGN.md)
 - [工作台启动与使用](apps/workbench/README.md)
 
 P0.3 端到端验收由 `npm test` 中的 `packages/runtime/src/p0.3-acceptance.test.ts` 执行，覆盖单 Agent、并行 Squad Run、REA CLI 失败、Evidence 汇总、Context 审核、Solution Issue 和 Markdown Deliverable 导出。验收结果分为三类。单 Agent 和 Squad 使用 `MockReaTransport`，CLI 错误使用临时可执行脚本模拟 JSON-over-stdin/stdout 协议，本地交付链路使用临时 JSON 文件和导出文件。测试没有连接真实 REA CLI 或 Plane 服务，真实 CLI 结果需要在配置了 `reaCli` 的目标桌面环境中单独记录。

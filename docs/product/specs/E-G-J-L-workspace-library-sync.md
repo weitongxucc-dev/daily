@@ -1,7 +1,7 @@
 # E1–E3 / E5 / G1–G2 / G4 / J1–J5 / L1–L4 · 会话、工作区、资料库、候选资产与云同步
 
 - **状态**：已起草（轨迹级规格，待用户确认）
-- **所属总纲**：[PRD.md](../PRD.md)（E / G / J / L 组、第 2 / 3 / 5 节）· [DATA-CONTRACT.md](../DATA-CONTRACT.md)（第 1、3、6 节）· [METHODOLOGY.md](../METHODOLOGY.md)
+- **所属总纲**：[prd.md](../prd.md)（E / G / J / L 组、第 2 / 3 / 5 节）· [data-and-api.md](../../data-and-api.md)（第 1、3、6 节）· [methodology.md](../methodology.md)
 
 ## 1. 任务边界（含单点 10 问）
 
