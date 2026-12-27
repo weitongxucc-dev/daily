@@ -25,6 +25,7 @@
 | 本地语音转写 | 本机 ASR（如 whisper.cpp / faster-whisper） | 双轨采音留存原音、时间轴、说话人绑定与证据回跳 |
 | 文档 / 多维表 / 表格 / PPT / 导图 / 画板 | 开源内核（TipTap/BlockNote、TanStack Table、React Flow、Excalidraw、Markmap、SheetJS、Marp/PptxGenJS）+ 飞书/Office | 开放格式落盘、证据锚点、活文档冲突提示与 Bot 协作 |
 | 飞书 / 钉钉 / 企微与客户旧网页 | 官方 OpenAPI / MCP（优先）+ 受控 Chrome / Playwright MCP（无 API 兜底） | 按项目隔离 Profile、人扫码登录、写前审批、截屏留证与 unknown 对账（不自研内置浏览器） |
+| 文件解析 / 数据沙箱 / 脱敏导出 / 接口与录屏取证 | Docling/MinerU、Python/DuckDB MCP、只读 DB/OpenAPI MCP、Pandoc/Typst、系统 Keychain 与录屏 | 证据坐标绑定、脚本哈希复算、本机脱敏映射与按客户项目物理隔离 |
 | **客户问题、多 Bot 协作、企业图谱与业务签收** | **Daily** | **完整负责** |
 
 ## 4. 核心数据流（一句话链路）
