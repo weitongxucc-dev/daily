@@ -24,12 +24,14 @@
 | 设计 / 部署 / 监控 | Figma、现有部署与监控服务 | 关联链接与版本、审批发布、核实摘要与冒烟结果 |
 | 本地语音转写 | 本机 ASR（如 whisper.cpp / faster-whisper） | 双轨采音留存原音、时间轴、说话人绑定与证据回跳 |
 | 文档 / 多维表 / 表格 / PPT / 导图 / 画板 | 开源内核（TipTap/BlockNote、TanStack Table、React Flow、Excalidraw、Markmap、SheetJS、Marp/PptxGenJS）+ 飞书/Office | 开放格式落盘、证据锚点、活文档冲突提示与 Bot 协作 |
+| 飞书 / 钉钉 / 企微与客户旧网页 | 官方 OpenAPI / MCP（优先）+ 受控 Chrome / Playwright MCP（无 API 兜底） | 按项目隔离 Profile、人扫码登录、写前审批、截屏留证与 unknown 对账（不自研内置浏览器） |
 | **客户问题、多 Bot 协作、企业图谱与业务签收** | **Daily** | **完整负责** |
 
 ## 4. 核心数据流（一句话链路）
 - 用户输入 / 会议原音 → 前端状态层 → 本机宿主 IPC / HTTP → 授权校验 & Harness / 只读 MCP → 结构化结果、轨迹记录与原子持久化。
 
 ## 5. 不可随意变更的架构与安全约束
+- **绝不重造轮子优先级**：`MCP / Skill / Tool 联动` > `成熟开源组件或设计` > `仅自建 Daily 不可替代的核心业务层`。
 - **Renderer 隔离**：凭据、API Key、客户原件与本机 CLI 登录态严禁进入 Renderer 或云端同步。
 - **跨客户隔离**：内置只读企业流程图谱 MCP 仅暴露当前项目 `confirmed` 条目，严禁跨客户查询。
 - **执行层四位置解耦**：业务对象与任务生命周期不与单一本机 CLI 强绑定，架构兼容 `本机 Agent / 团队共享设备 / 客户内网 / 获授权云端 Agent`（首期落本机）。
