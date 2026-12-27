@@ -10,17 +10,7 @@
     "noEmit": true,
     "jsx": "react-jsx",
     "esModuleInterop": true,
-    "types": ["node", "react"],
-    "typeRoots": ["./apps/desktop/node_modules/@types"]
+    "types": ["node"]
   },
-  "include": [
-    "packages/**/*.ts",
-    "apps/desktop/src/renderer/**/*.ts",
-    "apps/desktop/src/renderer/**/*.tsx"
-  ],
-  "exclude": [
-    "apps/desktop/node_modules",
-    "apps/desktop/dist",
-    "apps/desktop/dist-electron"
-  ]
+  "include": ["packages/**/*.ts"]
 }

@@ -29,7 +29,14 @@ verify_commands:
   - `apps/desktop/`
   - `apps/workbench/`（若删除后 `apps/` 为空可一并移除空目录）
   - `dist-electron/`（若当前工作区存在该未跟踪目录则移除）
+- **主控增补授权删除（因直接导入已退役的 `apps/desktop/src/main/services/daily-runtime.ts` 且写入 Electron stub）**：
+  - `packages/runtime/src/github-delivery.test.ts`
+  - `packages/runtime/src/issue-lifecycle-traceability.test.ts`
+  - `packages/runtime/src/p0.3-acceptance.test.ts`
+  - `packages/runtime/src/workspace-selection.test.ts`
+  - 上次运行失败测试时重新生成的空 `apps/` 目录（若存在）
 - **允许修改**：
+  - `packages/runtime/src/index.test.ts`：仅删除末尾 3 行注释与 `await import('./p0.3-acceptance.test.ts');`，保留全部 `InMemoryRunStore` 断言。
   - `package.json`：将 `"workspaces"` 收紧为 `["packages/*"]`；更新 `"scripts"` 为：
     - `"check:governance": "node scripts/check-governance.mjs"`
     - `"test:contracts": "node --experimental-strip-types packages/contracts/src/index.test.ts"`
@@ -43,14 +50,20 @@ verify_commands:
   - **严禁**执行 `git commit`、`git push`、`git tag` 或 `gh pr create`。
 
 ## 5. 本单专属红线（动态挂载自 `docs/lessons-inbox.md`）
-- [ ] **严守白名单**：绝不误删保留的 `packages/contracts/`、`packages/runtime/`、`packages/connectors/` 与 `prototype/`，绝不触碰禁区文档。
-- [ ] **诚实汇报实测结果**：在报告中完整列出删除的目录、修改后的 `package.json` 与 `tsconfig.workspace.json`，如实汇报 `node scripts/check-governance.mjs` 与 `npm test` 输出；沙箱受限时标注待宿主机复验，严禁伪造通过或关闭校验。
-- [ ] **根级测试统一口径**：确保 `npm test` 完整串联 `check:governance`、`test:contracts` 与 `test:runtime`，不再保留失效的 `test:plane` 或工作台脚本引用。
+- [x] **严守白名单**：绝不误删保留的 `packages/contracts/`、`packages/runtime/`、`packages/connectors/` 与 `prototype/`，绝不触碰禁区文档。
+- [x] **诚实汇报实测结果**：在报告中完整列出删除的目录、修改后的 `package.json` 与 `tsconfig.workspace.json`，如实汇报 `node scripts/check-governance.mjs` 与 `npm test` 输出；沙箱受限时标注待宿主机复验，严禁伪造通过或关闭校验。
+- [x] **根级测试统一口径**：确保 `npm test` 完整串联 `check:governance`、`test:contracts` 与 `test:runtime`，不再保留失效的 `test:plane` 或工作台脚本引用。
 
 ## 6. 验收清单与分级证据
-- [ ] 宿主机硬门禁（`verify_commands`）全部 `exit 0`（由主控在宿主机实跑）
-- [ ] 跨家族只读质检（Tab 2 Claude）裁决 `PASS` 且 `git status --short` 确认质检零写入
-- [ ] 确认 `packages/contracts/`、`packages/runtime/`、`packages/connectors/`、`prototype/`、`docs/` 完好无损
+- [x] 宿主机硬门禁（`verify_commands`）全部 `exit 0`（由主控在宿主机实跑）
+- [x] 跨家族只读质检（Tab 2 Claude）裁决 `PASS WITH NOTES`（`ctx_1e68d7dc9c4d`）且 `git status --short` 确认质检零写入
+- [x] 确认 `packages/contracts/`、`packages/runtime/`、`packages/connectors/`、`prototype/`、`docs/` 完好无损
 
 ## 7. 验证命令与实测结果
-（由主控在宿主机门禁完成后回填真实命令、耗时与通过数）
+（主控宿主机实跑，工作区：`/Volumes/Dujiangyan-VM/Orca/Daily/001-retire-legacy-code`）
+- `node scripts/check-governance.mjs` → `exit 0`（`Governance check PASSED`）
+- `npm test`（串联 `check:governance` + `test:contracts` + `test:runtime`）→ `exit 0`；运行时与连接器测试 **`28 pass / 0 fail / 0 skipped`**（耗时 `1748.06 ms`）
+- `git diff --check` → `exit 0`（无告警）
+- 目录清理检查：`test ! -e apps && test ! -e upstream` → `CLEAN_DIRS_OK`
+- `git status --short` 汇总：`428 D apps/`、`5241 D upstream/`、`15 D packages/`、`1 M packages/runtime/src/index.test.ts`、`1 M package.json`、`1 M tsconfig.workspace.json`、`1 M docs/specs/active/001-retire-legacy-code.md`（主控增补与门禁回填）。
+- **Tab 2 Claude 只读质检**：裁决 `PASS WITH NOTES`（dispatch `ctx_1e68d7dc9c4d`），主控逐字节核对确认质检过程零文件写入。
