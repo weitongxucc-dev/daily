@@ -1042,6 +1042,47 @@ kbd{font-family:inherit;font-size:.8125rem;border:1px solid var(--line);padding:
 .dialog.xlarge{width:min(100%,860px)}
 @media(max-width:740px){.v6-tpl-layout{grid-template-columns:1fr}}
 
+
+/* === Daily V6 Round 2 · 4-Stage Bot Kanban, M/N/O Delivery & Activity === */
+.v6-stage-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:11px;align-items:start}
+.v6-stage-col{background:#f7f8f9;border:1px solid #e1e3e7;border-radius:11px;padding:10px;display:flex;flex-direction:column;gap:9px;min-width:0}
+.v6-stage-head{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:2px 3px 6px;border-bottom:1px solid #e3e5e9;font-size:.88rem;font-weight:650}
+.v6-status-grp{display:flex;flex-direction:column;gap:6px}
+.v6-grp-toggle{display:flex;align-items:center;justify-content:flex-start;gap:5px;font-size:.76rem;color:#62666e;font-weight:600;padding:2px 3px;min-height:22px;width:100%}
+.v6-grp-toggle:hover{color:#1c1e22;background:#eceef1;border-radius:5px}
+.v6-kcard{border:1px solid #d9dce1;border-radius:9px;background:#fff;padding:10px 11px;display:flex;flex-direction:column;gap:6px;cursor:pointer;text-align:left;box-shadow:0 1px 2px #14161a06;transition:border-color .12s,box-shadow .12s}
+.v6-kcard:hover{border-color:#9da2ac;box-shadow:0 3px 10px #14161a0d}
+.v6-kcard.warn{border-color:#e2bd6a;background:#fffdf6}
+.v6-kcard.danger{border-color:#df9f99;background:#fff9f9}
+.v6-kcard-id{font-size:.73rem;color:#6f737b;display:flex;align-items:center;justify-content:space-between;gap:4px}
+.v6-kcard-title{font-size:.85rem;font-weight:600;line-height:1.45;color:#1e2024;overflow-wrap:anywhere}
+.v6-kcard-foot{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;font-size:.74rem;color:#60646c;margin-top:2px}
+.v6-status-grid5{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:9px;align-items:start}
+.v6-pr-table{border:1px solid #dcdfe4;border-radius:10px;overflow:auto;background:#fff}
+.v6-pr-table table{width:100%;border-collapse:collapse;font-size:.83rem;min-width:740px}
+.v6-pr-table th{background:#f7f8fa;color:#666a72;font-weight:600;text-align:left;padding:9px 12px;border-bottom:1px solid #e3e5e8;font-size:.76rem}
+.v6-pr-table td{padding:10px 12px;border-bottom:1px solid #eceef0;vertical-align:middle}
+.v6-pr-table tr:last-child td{border-bottom:0}
+.v6-pr-table tr:hover td{background:#fafbfc}
+.v6-lane{border:1px solid #e1e3e6;border-radius:10px;padding:11px 12px;margin-bottom:10px;background:#fafbfc}
+.v6-lane-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px}
+.v6-progress4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:14px 0 18px}
+.v6-prog-btn{border:1px solid #dcdde0;border-radius:10px;padding:11px 13px;background:#fff;display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left}
+.v6-prog-btn:hover{background:#f5f6f8;border-color:#9da2ac}
+.v6-term{background:#181a1f;color:#e5e7eb;border-radius:9px;padding:12px 14px;font:12px/1.65 ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;max-height:290px;overflow:auto;white-space:pre-wrap}
+.v6-term .err{color:#f87171}
+.v6-term .ok{color:#4ade80}
+.v6-term .seq{color:#6b7280;margin-right:8px}
+.v6-diff-pre{font:12px/1.6 ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;background:#f8f9fa;border:1px solid #e1e3e6;border-radius:9px;padding:10px 12px;overflow:auto;white-space:pre-wrap}
+.v6-diff-pre .add{display:block;background:#eaf6ee;color:#1e5d3a;padding:0 4px}
+.v6-diff-pre .del{display:block;background:#fcebea;color:#992e26;padding:0 4px}
+.v6-act-row{display:flex;align-items:flex-start;gap:11px;padding:11px 4px;border-bottom:1px solid var(--rule);font-size:.86rem}
+.v6-act-row:last-child{border-bottom:0}
+.v6-client-portal{border:2px solid #232426;border-radius:12px;padding:18px;background:#fff}
+.dialog.xxlarge{width:min(100%,960px)}
+@media(max-width:1120px){.v6-stage-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.v6-status-grid5{grid-template-columns:repeat(2,minmax(0,1fr))}.v6-lane-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:670px){.v6-stage-grid,.v6-status-grid5,.v6-progress4,.v6-lane-cards{grid-template-columns:1fr}}
+
 </style>
 </head>
 <body>
@@ -1743,14 +1784,74 @@ const navDefaults=()=>[
  tpl('plugin','插件','puzzle','Skill 技能（带版本回滚）与 MCP 连接器（三态授权可见）。'),
  tpl('more','更多','dots','收纳候选资产审阅等低频入口。')
 ]
-const tabDefaults=()=>[tpl('overview','总览','overview'),tpl('people','组织','people'),tpl('docs','会议资料','paper'),tpl('map','图谱','map'),tpl('teamrun','多 Bot 协作','bot'),tpl('issues','问题与验收','list'),tpl('delivery','交付','box')]
+const tabDefaults=()=>[tpl('overview','概览','overview'),tpl('board','看板','list'),tpl('knowledge','资料与图谱','map'),tpl('delivery','交付','box'),tpl('activity','活动','clock')]
 const newDoc=(name,kind='paper',time='',body='')=>({id:uid(),name,kind,time:time||today(),body})
 function today(){const t=new Date();return (t.getMonth()+1)+' 月 '+t.getDate()+' 日'}
 const ROLE_CLASSES={research:'调查与研究',plan:'规划与协调',execute:'执行与实现',review:'审查与验收'}
 const AUTONOMY_LABELS={read_only:'只读',draft:'可起草',approval_required:'需审批执行'}
 const HARNESS_OPTIONS=['Claude Code','Codex','Kimi Code','OpenCode / ACP']
 const GRAPH_KINDS={role:'组织角色',process:'业务流程',system:'IT 系统',form:'业务单据',rule_official:'显性规则',rule_implicit:'隐性潜规则'}
-const STD_TAB_IDS=new Set(['overview','people','docs','map','teamrun','issues','delivery','notes','ask'])
+const STD_TAB_IDS=new Set(['overview','board','knowledge','delivery','activity','people','docs','map','teamrun','issues','notes','ask'])
+const FDE_STAGES=[
+ {id:'discover',code:'01',name:'发现',desc:'取证、图谱、真问题 H-07 与方案基线 S-01'},
+ {id:'build',code:'02',name:'构建',desc:'工程接管、GitHub Issue/Worktree 并行开发、CI 与 PR'},
+ {id:'deploy',code:'03',name:'交付',desc:'候选制品 RC1/RC2、客户隔离试用、审批上线与签收'},
+ {id:'evolve',code:'04',name:'演进',desc:'业务指标追踪、线上报障、二期迭代与沉淀 Skill'}
+]
+const CARD_STATUSES=[
+ {id:'backlog',name:'待规划',defaultOpen:false},
+ {id:'todo',name:'待办',defaultOpen:false},
+ {id:'in_progress',name:'进行中',defaultOpen:true},
+ {id:'review',name:'审核中 / 待确认',defaultOpen:true},
+ {id:'done',name:'已完成',defaultOpen:false}
+]
+const stageName=id=>FDE_STAGES.find(s=>s.id===id)?.name||id
+const statusName=id=>CARD_STATUSES.find(s=>s.id===id)?.name||id
+function defaultFactoryCards(){
+ return [
+  {id:'card_01',code:'D-01',stage:'discover',status:'in_progress',title:'BX-0681 / 0682 / 0683 退单时差诊断（6 Bot 编队）',botId:'bot_planner',reviewerId:'bot_reviewer',ac:'H-07',kind:'teamrun',runId:'run_bx0681',summary:'已保留各 Bot 获准记忆/Skill/图谱权限，当前等待追加预算完成最终合稿。',dependsOn:[],updatedAt:'10 分钟前'},
+  {id:'card_02',code:'D-02',stage:'discover',status:'review',title:'锁定方案基线 S-01 与 AC1–AC4 验收标准',botId:'bot_planner',reviewerId:'',ac:'S-01',kind:'scope',summary:'比较「沿用现有系统加提醒」与「新建审批系统」，待周总拍板锁定 S-01。',dependsOn:[],updatedAt:'1 小时前'},
+  {id:'card_03',code:'D-03',stage:'discover',status:'done',title:'核对财务访谈原话 00:58 与跨部门加签潜规则',botId:'bot_evidence',reviewerId:'bot_reviewer',ac:'00:58 / 01:24',kind:'evidence',summary:'已定位原声时间点并将隐性潜规则标为「与纸面制度冲突」。',dependsOn:[],updatedAt:'昨天'},
+  {id:'card_41',code:'#41',stage:'build',status:'in_progress',title:'退单时间双字段记录与 60s 通道确认',botId:'bot_builder',reviewerId:'bot_reviewer',ac:'AC1',kind:'eng',repo:'expense-system',branch:'feat/41-return-timing',worktree:'wt-41',pr:'#110',prState:'open',ciState:'pass',ciText:'6/6 通过',githubUrl:'https://github.com/acme/expense-system/issues/41',humanControl:false,merged:false,dependsOn:[],summary:'拆分业务退回时间与通知送达时间，正常通道 60 逻辑秒内确认。',termLogs:[{seq:1,txt:'$ git worktree add ../wt-41 -b feat/41-return-timing'},{seq:2,txt:'$ npm test -- return-timing.test.ts'},{seq:3,txt:'PASS 6/6 tests (0.42s)',cls:'ok'}],diffText:'+++ src/return-timing.ts\n+  retSubmittedAt: event.submittedAt\n+  notifyDeliveredAt: receipt.deliveredAt\n--- src/return-timing.ts\n-  returnTime: receipt.deliveredAt',updatedAt:'5 分钟前'},
+  {id:'card_42',code:'#42',stage:'build',status:'review',title:'退单事件号幂等去重与补发',botId:'bot_builder',reviewerId:'bot_reviewer',ac:'AC2 / AC4',kind:'eng',repo:'expense-system',branch:'fix/42-dedupe',worktree:'wt-42',pr:'#111',prState:'changes_requested',ciState:'fail',ciText:'6/7 失败 (RET-02)',githubUrl:'https://github.com/acme/expense-system/issues/42',humanControl:false,merged:false,dependsOn:[],summary:'PR #111 独立审查发现二次退单 RET-02 被去重键误合并；必须先红后绿再合并。',termLogs:[{seq:1,txt:'$ git worktree add ../wt-42 -b fix/42-dedupe'},{seq:2,txt:'$ npm test -- dedupe.test.ts'},{seq:3,txt:'FAIL ret-02 duplicate-return-event merged unexpectedly (6/7)',cls:'err'}],diffText:'+++ src/dedupe.ts\n-  const key = expense.billId;\n+  const key = expense.billId; // 待改为 returnEventId 解决 RET-02',updatedAt:'刚刚'},
+  {id:'card_43',code:'#43',stage:'build',status:'todo',title:'失败重试上限与人工补偿队列',botId:'',reviewerId:'bot_reviewer',ac:'AC3',kind:'eng',repo:'expense-system',branch:'feat/43-retry-queue',worktree:'',pr:'',prState:'none',ciState:'none',ciText:'未开工',githubUrl:'https://github.com/acme/expense-system/issues/43',humanControl:false,merged:false,dependsOn:['card_41'],summary:'首次失败自动重试 ≤ 2 次，耗尽进人工对账队列；依赖 #41 合并后开工。',termLogs:[{seq:1,txt:'等待前置依赖 #41 合并后自动准备 Worktree…'}],diffText:'尚无代码变更',updatedAt:'2 小时前'},
+  {id:'card_44',code:'#44',stage:'build',status:'backlog',title:'修复 RC1 客户退回：二次退单 RET-02 被合并',botId:'bot_builder',reviewerId:'bot_reviewer',ac:'AC2',kind:'eng',repo:'expense-system',branch:'fix/44-ret02',worktree:'',pr:'',prState:'none',ciState:'fail',ciText:'先红复现中',githubUrl:'https://github.com/acme/expense-system/issues/44',humanControl:false,merged:false,dependsOn:['card_42'],summary:'源自 RC1 客户隔离试用退回记录，关联去重键缺陷。',termLogs:[{seq:1,txt:'复现样本 RET-02：同单二次退回仅发出 1 条提醒',cls:'err'}],diffText:'待 #42 方案合入后验证补丁',updatedAt:'15 分钟前'},
+  {id:'card_08',code:'RC1',stage:'deploy',status:'review',title:'RC1 候选制品与客户隔离试用（退回 RET-02）',botId:'bot_reviewer',reviewerId:'',ac:'O1 / O2',kind:'release',artifact:'rc1-sha:9a4e1c',summary:'内部测试 6/6 通过；客户隔离试用发现二次退单 RET-02 漏发并退回。',dependsOn:[],updatedAt:'15 分钟前'},
+  {id:'card_09',code:'RC2',stage:'deploy',status:'backlog',title:'RC2 复验、生产发布审批与冒烟验证',botId:'bot_planner',reviewerId:'',ac:'O3',kind:'release',artifact:'rc2-sha:7f8b2d',summary:'需 #42 合并并通过 7/7 测试后才可冻结制品、提交周总审批并上线。',dependsOn:['card_42'],updatedAt:'待前置'},
+  {id:'card_10',code:'E-01',stage:'evolve',status:'backlog',title:'退单时效指标验证（8 分钟 → 45 秒）与沉淀 Skill',botId:'bot_planner',reviewerId:'',ac:'O4 / J5',kind:'evolve',summary:'上线后跟踪 14 天真实退单时效并提名可复用核对 Skill 进入审阅区。',dependsOn:[],updatedAt:'待上线'}
+ ]
+}
+function defaultFactoryDelivery(){
+ return {
+  repo:'weitongxucc-dev/expense-system',
+  branch:'main',
+  baseSha:'425deee',
+  syncState:'已同步 GitHub · 1:1 镜像',
+  agentContext:'某制造集团 · 报销交付（S-01 退单提醒与补发）。\n• 上游事实权威：财务操作日志时间（非员工通知送达时间）。\n• 仓库职责：GitHub 保存需求原 Issue / PR / CI；Daily 管理业务语境、独立审查、审批与客户签收。\n• 硬红线：未经周总审批禁止生产发布；客户试用视图严格隐藏内部提示词、Bot 讨论与终端日志。',
+  releases:[
+   {id:'rc1',version:'RC1',sha:'9a4e1c',internalTest:'6/6 通过',deployState:'已退回（客户测出 RET-02）',notes:'仅覆盖单次退单；二次退回事件号被错误合并。'},
+   {id:'rc2',version:'RC2',sha:'7f8b2d',internalTest:'等待 #42 修复至 7/7',deployState:'待审批',notes:'修复去重键为 returnEventId，补充 RET-02 回归用例。'}
+  ],
+  prodState:'not_deployed',
+  customerSigned:false,
+  customerSignNote:'',
+  acChecks:[
+   {id:'AC1',label:'有效退单 60 逻辑秒内确认',state:'pass'},
+   {id:'AC2',label:'重放 RET-01 不多发，二次退单 RET-02 不漏发',state:'rejected'},
+   {id:'AC3',label:'通道失败自动重试 ≤ 2 次后进人工队列',state:'pending'},
+   {id:'AC4',label:'恢复后人工补发，旧失败留痕且不重发',state:'pending'}
+  ],
+  incidents:[]
+ }
+}
+function defaultFactoryActivities(){
+ return [
+  {id:'act_1',actor:'周总（客户）',kind:'customer',text:'在 RC1 隔离试用中将 AC2 标为退回（二次退单 RET-02 漏发）',cardCode:'RC1',at:'15 分钟前'},
+  {id:'act_2',actor:'独立审查 Bot',kind:'bot',text:'将 #42 PR #111 标为要求修改（CI 6/7 失败）',cardCode:'#42',at:'18 分钟前'},
+  {id:'act_3',actor:'张三',kind:'human',text:'将 #41 分配给 全栈执行与写作 Bot（独立 Worktree wt-41）',cardCode:'#41',at:'1 小时前'},
+  {id:'act_4',actor:'调研取证 Bot',kind:'bot',text:'提交隐性潜规则提案「跨部门超额需费用承担部门加签」',cardCode:'D-03',at:'昨天'}
+ ]
+}
 const SKILL_PRIORITY={project:500,team:400,personal:300,claude_user:200,codex_user:100,builtin:50}
 const SKILL_SOURCE_LABEL={project:'项目 .daily/skills',team:'团队复用库',personal:'个人 Skill',claude_user:'~/.claude/skills',codex_user:'~/.codex/skills',builtin:'内置包'}
 const BOT_TEMPLATES=[
@@ -1815,7 +1916,7 @@ function syncPrimaryBot(t){
 }
 function newProj(name,kind='folder',id=uid()){
  const book=kind==='book'
- return {id,name,kind,owner:'张三',tag:'',period:today(),phase:0,note:book?'轻量笔记本，用于资料、问答和笔记，不绑定客户流程。':'标准 FDE 模块，可添加子目录、会议笔记与自定义文档。',tabs:book?[tpl('notes','笔记','book'),tpl('docs','资料','paper'),tpl('ask','问答','chat')]:tabDefaults(),tasks:[],docs:[],members:[],stakeholders:[],botIds:book?[]:['bot_evidence','bot_planner','bot_builder','bot_reviewer'],graphNodes:[],graphEdges:[],proposals:[],teamRuns:[],edges:['业务规则','系统接口','验收标准'],deliveries:[]}
+ return {id,name,kind,owner:'张三',tag:'',period:today(),phase:0,note:book?'轻量笔记本，用于资料、问答和笔记，不绑定客户流程。':'标准 FDE 模块，可添加子目录、会议笔记与自定义文档。',tabs:book?[tpl('notes','笔记','book'),tpl('docs','资料','paper'),tpl('ask','问答','chat')]:tabDefaults(),tasks:[],docs:[],members:[],stakeholders:[],botIds:book?[]:['bot_evidence','bot_planner','bot_builder','bot_reviewer'],graphNodes:[],graphEdges:[],proposals:[],teamRuns:[],cards:[],activities:[],agentContext:'',repoInfo:null,deliveryState:null,edges:['业务规则','系统接口','验收标准'],deliveries:[]}
 }
 function newTeam(name){
  const bots=defaultBots()
@@ -1873,6 +1974,11 @@ function initial(){
    {item:'未覆盖场景：连续退回两次、通知未送达',state:'insufficient'}
   ]
  }]
+ p.cards=defaultFactoryCards()
+ p.activities=defaultFactoryActivities()
+ p.deliveryState=defaultFactoryDelivery()
+ p.agentContext=p.deliveryState.agentContext
+ p.repoInfo={repo:p.deliveryState.repo,branch:p.deliveryState.branch,baseSha:p.deliveryState.baseSha,syncState:p.deliveryState.syncState}
  p.edges=['报销审批规则','SAP 接口','退单验收']
  p.deliveries=[newDoc('报销流程验收方案','paper','12 月 25 日','检查审批路径、退单时间差和字段一致性。')]
  q.tasks=[task('确认来料质检的抽样规则',3,'王琳',23),task('核对医药留样温湿度记录表',0,'王琳',28,'仅限医药项目，严禁与制造项目互通。')];q.docs=[newDoc('批次追溯需求访谈','voice','12 月 22 日','从供应商批次核对到入库、抽检、留样和放行。')]
@@ -1922,7 +2028,21 @@ async function migrateDraft(data){
  t.approvals??=[]
  t.blockers??=[]
  t.reconciles??=[]
- for(const p of t.projects){p.stakeholders??=[];p.botIds??=[];p.graphNodes??=[];p.graphEdges??=[];p.proposals??=[];p.teamRuns??=[]}
+ for(const p of t.projects){
+  p.stakeholders??=[];p.botIds??=[];p.graphNodes??=[];p.graphEdges??=[];p.proposals??=[];p.teamRuns??=[];p.cards??=[];p.activities??=[];p.agentContext??=''
+  if(p.id==='factory'){
+   if(!p.cards.length)p.cards=defaultFactoryCards()
+   if(!p.activities.length)p.activities=defaultFactoryActivities()
+   if(!p.deliveryState)p.deliveryState=defaultFactoryDelivery()
+   if(!p.agentContext)p.agentContext=p.deliveryState.agentContext
+   if(!p.repoInfo)p.repoInfo={repo:p.deliveryState.repo,branch:p.deliveryState.branch,baseSha:p.deliveryState.baseSha,syncState:p.deliveryState.syncState}
+   // Upgrade legacy 7-tab factory layout to converged 5-tab layout cleanly
+   if(p.tabs.some(tb=>tb.id==='people'||tb.id==='teamrun'||tb.id==='issues')){
+    const customs=p.tabs.filter(tb=>!STD_TAB_IDS.has(tb.id))
+    p.tabs=[...tabDefaults(),...customs]
+   }
+  }
+ }
  syncPrimaryBot(t)
   for(const s of t.sessions){
    if(s.room)continue
@@ -1974,7 +2094,7 @@ let db=seed.data||initial(),writable=true
 try{let v=JSON.parse(localStorage.getItem(key));if(v?.v===1&&v.teams?.length)db=v}catch{writable=false}
 const team=()=>db.teams.find(t=>t.id===db.team)||db.teams[0], getP=id=>team().projects.find(t=>t.id===id),getS=id=>team().sessions.find(t=>t.id===id),getN=id=>team().nav.find(t=>t.id===id)
 const phone=()=>matchMedia('(max-width:900px)').matches
-const ui={mode:'edit',page:'new',pid:'',libTab:'personal',folder:'',refId:'',tab:'',sid:'',expanded:[],rail:!phone(),taskFilter:-1,projectFilter:'all',sessionFilter:'all',draft:'',attachment:'',custom:'',botOn:true,inboxTab:'all',selectedTasks:[],botDetailId:'',activeRunId:'',audioBar:null,botTab:'overview',pluginTab:'discover',pluginSearch:'',tplStage:'all',tplQuery:'',tplSelId:'tpl_pr_review'}
+const ui={mode:'edit',page:'new',pid:'',libTab:'personal',folder:'',refId:'',tab:'',sid:'',expanded:[],rail:!phone(),taskFilter:-1,projectFilter:'all',sessionFilter:'all',draft:'',attachment:'',custom:'',botOn:true,inboxTab:'all',selectedTasks:[],botDetailId:'',activeRunId:'',audioBar:null,botTab:'overview',pluginTab:'discover',pluginSearch:'',tplStage:'all',tplQuery:'',tplSelId:'tpl_pr_review',boardView:'stage',boardQuery:'',knowledgeTab:'docs',cardModalTab:'overview',collapsedGroups:{'discover:backlog':true,'discover:done':true,'build:backlog':true,'build:done':true,'deploy:backlog':true,'deploy:done':true,'evolve:backlog':true,'evolve:done':true}}
 function currentView(){
  const {page,pid,tab,sid,custom,libTab,folder,expanded,rail,mode}=ui
  return {page,pid,tab,sid,custom,libTab,folder,expanded,rail:phone()?true:rail,mode,traceKey:inConversation()?sessionKey():'',traceView:inConversation()?sessionState().view:'chat'}
@@ -2059,7 +2179,7 @@ function toolbar(){
  <div class="brand" ${target(fileMenu)} title="文件与帮助">${mark}<span class="word">Daily</span></div><span class="slash"></span>
  <button class="doctitle" ${act(fileMenu)}>${lab(db,'title')}${ico('down',14)}</button></div>
  <div class="modebar" role="group" aria-label="工作模式">${[['edit','pen','编辑'],['notes','note','标注'],['preview','eye','预览']].map(([k,i,t])=>btn(i,t,()=>mode(k),'mode '+(ui.mode===k?'on':''),16,t,`aria-pressed="${ui.mode===k}"`)).join('')}</div>
- <div class="tools"><span class="v6-banner" title="本地交互线框稿，未连接真实大模型或外部服务">V6 原型 · 第 1 轮 + Bot/Skill 重构（本地模拟）</span><span class="savestate" id="savestate">${ico(writable?'check':'help',15)}${writable?'已存本机':'仅本次有效'}</span>
+ <div class="tools"><span class="v6-banner" title="本地交互线框稿，未连接真实大模型或外部服务">V6 原型 · 第 2 轮（四阶段 Bot 看板 + 研发交付，本地模拟）</span><span class="savestate" id="savestate">${ico(writable?'check':'help',15)}${writable?'已存本机':'仅本次有效'}</span>
  ${editing()?btn('undo','撤销 ⌘ Z',()=>step(),'iconbtn',18,'',undo.length?'':'disabled')+btn('redo','重做 ⌘ ⇧ Z',()=>step(true),'iconbtn',18,'',redo.length?'':'disabled')+sep+btn('tune','布局',layoutPanel,'topbtn',17,'<span class="layoutlab">布局</span>'):''}
  ${btn('download','导出',exportMenu,'dark',16,'<span>导出</span>'+ico('down',13))}</div></header>`
 }
@@ -2117,12 +2237,16 @@ function project(p){
 }
 function moduleContent(p,tab){
  switch(tab.id){
-  case 'overview':return (p.kind!=='book'?overviewTeamBannerV6(p):'')+(db.layout.blocks.filter(k=>!db.layout.omit.includes(k)).map(k=>{
+  case 'overview':return (p.kind!=='book'?projectOverviewR2(p):'')+(db.layout.blocks.filter(k=>!db.layout.omit.includes(k)).map(k=>{
    const block=k==='tasks'?taskBoard(p):recent(p)
    return `<section class="block" ${drag(db.layout.blocks,k)}>${block}</section>`
   }).join('')||empty('总览内容已隐藏','调整布局',layoutPanel))
+  case 'board':return projectBoardR2(p)
+  case 'knowledge':return projectKnowledgeR2(p)
+  case 'delivery':return (p.kind!=='book'&&p.deliveryState?projectDeliveryR2(p):docsList(p,p.deliveries,tab))
+  case 'activity':return projectActivityR2(p)
   case 'issues':return `<section class="block">${taskBoard(p,false)}</section>`
-  case 'docs':case 'notes':case 'delivery':return docsList(p,tab.id==='delivery'?p.deliveries:p.docs,tab)
+  case 'docs':case 'notes':return docsList(p,p.docs,tab)
   case 'people':return projectPeopleV6(p)
   case 'map':return projectGraphV6(p)
   case 'teamrun':return projectTeamRunV6(p)
@@ -2415,6 +2539,8 @@ function render(fresh=false){
  input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}}
  if(fresh&&ui.page==='new'&&!phone()&&!overlay.firstChild&&sessionState().view==='chat')input.focus({preventScroll:true})
  }
+ const boardQ=$('#board-q')
+ if(boardQ)boardQ.oninput=()=>{ui.boardQuery=boardQ.value;render();const nq=$('#board-q');if(nq){nq.focus();nq.setSelectionRange(nq.value.length,nq.value.length)}}
  const extSearch=$('#ext-search')
  if(extSearch)extSearch.oninput=()=>{ui.pluginSearch=extSearch.value;render();const nf=$('#ext-search');if(nf){nf.focus();nf.setSelectionRange(nf.value.length,nf.value.length)}}
  const divider=$('.resizer')
@@ -4393,6 +4519,9 @@ function deepCloneEntity(o){
  dup.graphEdges=(dup.graphEdges||[]).map(e=>({...e,id:remap(e.id),from:idMap.get(e.from)||e.from,to:idMap.get(e.to)||e.to}))
  dup.proposals=(dup.proposals||[]).map(pr=>({...pr,id:remap(pr.id)}))
  dup.teamRuns=(dup.teamRuns||[]).map(r=>({...r,id:remap(r.id)}))
+ dup.cards=(dup.cards||[]).map(c=>({...c,id:remap(c.id)}))
+ dup.cards.forEach(c=>{c.dependsOn=(c.dependsOn||[]).map(d=>idMap.get(d)||d);if(c.runId)c.runId=idMap.get(c.runId)||c.runId})
+ dup.activities=(dup.activities||[]).map(a=>({...a,id:remap(a.id)}))
  return dup
 }
 function insertCounterexampleMenu(el,r){
@@ -4696,6 +4825,7 @@ function statusBarV6(){
   '<span><i class="dot-ok"></i> '+x(db.prefs.harness||'Claude Code')+'</span>'+
   '<span>'+ico('mic',12)+' 本机 ASR '+(db.prefs.asr?'就绪':'已关')+'</span>'+
   '<span class="spacer"></span>'+
+  '<button type="button" '+act(openPrQuickDrawer)+'>'+ico('code',12)+' PR / 议题 '+openEngCount()+'</button>'+
   '<button type="button" '+act(skillUsageModal)+'>'+ico('puzzle',12)+' Skill Usage · '+usableCnt+'</button>'+
   '<button type="button" '+act(()=>go('inbox'))+'>'+ico('inbox',12)+' 待办与审批 '+myInboxCount()+'</button>'+
  '</footer>'
@@ -4898,6 +5028,305 @@ function inboxPageV6(){
   '</div>'+
   '<div class="v6-subtabs">'+tabs.map(([k,lb,n])=>'<button class="v6-subtab '+(cur===k?'active':'')+'" '+act(()=>{ui.inboxTab=k;ui.taskFilter=-1;ui.selectedTasks=[];render()})+'>'+x(lb)+counter(n)+'</button>').join('')+'</div>'+
   body
+}
+
+
+/* === Daily V6 Round 2 · 4-Stage Bot Kanban & M/N/O Delivery Loop === */
+function logProjectActivity(p,actorLabel,kind,text,cardCode=''){
+ p.activities??=[]
+ p.activities.unshift({id:'act_'+uid(),actor:actorLabel,kind,text,cardCode,at:'刚刚'})
+}
+function openEngCount(){
+ let n=0
+ for(const p of team().projects)for(const c of p.cards||[]){
+  if(c.kind==='eng'&&c.status!=='done')n++
+ }
+ return n
+}
+function openPrQuickDrawer(){
+ const rows=[]
+ for(const p of team().projects)for(const c of p.cards||[]){
+  if(c.kind==='eng')rows.push({p,c})
+ }
+ modal('跨项目 PR / 议题快览（只读）',
+  '<p class="small" style="margin-bottom:10px">点击任意条目直接跳入所属客户项目的「看板 → PR 与议题」（保持跨客户隔离，不污染左上主导航）。</p>'+
+  '<div class="v6-pr-table"><table><thead><tr><th>ID</th><th>所属项目 / 标题</th><th>CI / 检查</th><th>PR</th><th></th></tr></thead><tbody>'+
+  rows.map(({p,c})=>'<tr><td><b>'+x(c.code)+'</b></td><td><span class="v6-badge">'+x(p.tag||p.name.slice(0,4))+'</span> '+x(c.title)+'</td><td><span class="v6-badge '+(c.ciState==='pass'?'ok':c.ciState==='fail'?'danger':'')+'">'+x(c.ciText)+'</span></td><td>'+x(c.pr||'—')+'</td><td><button type="button" class="soft" data-jump-pid="'+x(p.id)+'" data-jump-cid="'+x(c.id)+'">打开 →</button></td></tr>').join('')+
+  '</tbody></table></div><div class="bottom">'+control('关闭','',closeModal,'dark')+'</div>','wide')
+ overlay.querySelectorAll('button[data-jump-pid]').forEach(bt=>bt.onclick=()=>{
+  const p=getP(bt.dataset.jumpPid),c=p?.cards.find(it=>it.id===bt.dataset.jumpCid)
+  closeModal();ui.boardView='pr';navigateProject(p,'board');if(c)openCardWorkspace(p,c)
+ })
+}
+function projectOverviewR2(p){
+ const cards=p.cards||[]
+ const prog=FDE_STAGES.map(st=>{
+  const list=cards.filter(c=>c.stage===st.id)
+  const done=list.filter(c=>c.status==='done').length
+  return '<button type="button" class="v6-prog-btn" '+act(()=>{ui.boardView='stage';navigateProject(p,'board')})+'><div class="row" style="width:100%;justify-content:space-between"><b>'+st.code+' '+st.name+'</b><span class="v6-badge">'+done+'/'+list.length+'</span></div><div class="small" style="white-space:normal">'+x(st.desc)+'</div></button>'
+ }).join('')
+ const runBanner=overviewTeamBannerV6(p)
+ return '<section class="block">'+
+  '<div class="v6-progress4">'+prog+'</div>'+
+  '<div class="v6-card info-border"><div class="v6-card-head"><div class="v6-card-title">'+ico('bot',17)+'智能体上下文（自动喂给本项目全部 Bot · 学 Multica）</div>'+control('编辑上下文','pen',()=>form('编辑智能体上下文',textarea('ctx','活背景说明',p.agentContext||'','',6),v=>{commit(()=>{p.agentContext=v.ctx;logProjectActivity(p,db.account,'human','更新了项目智能体上下文','')});toast('已更新项目智能体上下文')},'保存','wide'),'soft',14)+'</div><div class="v6-card-body" style="white-space:pre-line">'+x(p.agentContext||'尚未填写项目背景')+'</div>'+
+  (p.repoInfo?'<div class="v6-meta-row"><span class="v6-badge info">GitHub: '+x(p.repoInfo.repo)+'</span><span class="v6-badge">分支: '+x(p.repoInfo.branch)+'</span><span class="v6-badge">baseSha: '+x(p.repoInfo.baseSha)+'</span><span class="v6-badge ok">'+x(p.repoInfo.syncState)+'</span></div>':'')+'</div>'+
+ '</section>'+runBanner
+}
+function projectKnowledgeR2(p){
+ const kt=ui.knowledgeTab||'docs'
+ const body=kt==='people'?projectPeopleV6(p):kt==='map'?projectGraphV6(p):docsList(p,p.docs,{name:'会议与客户资料'})
+ return '<section class="block"><div class="v6-subtabs">'+[['docs','会议与客户资料'],['people','组织架构 (G3)'],['map','企业流程图谱 (G5 · 只读 MCP)']].map(([k,lb])=>'<button type="button" class="v6-subtab '+(kt===k?'active':'')+'" '+act(()=>{ui.knowledgeTab=k;render()})+'>'+lb+'</button>').join('')+'</div>'+body+'</section>'
+}
+function projectActivityR2(p){
+ const acts=p.activities||[]
+ return '<section class="block"><div class="section-head"><div class="row"><h2>项目活动审计流（人 + Bot · 学 Multica）</h2>'+counter(acts.length)+'</div></div>'+
+  '<div class="v6-card">'+(acts.map(a=>'<div class="v6-act-row"><span class="v6-badge '+(a.kind==='bot'?'info':a.kind==='customer'?'warn':'ok')+'">'+(a.kind==='bot'?'Bot':a.kind==='customer'?'客户':'FDE')+'</span><div class="grow"><b>'+x(a.actor)+'</b> '+x(a.text)+(a.cardCode?' <span class="v6-badge">'+x(a.cardCode)+'</span>':'')+'</div><span class="small">'+x(a.at)+'</span></div>').join('')||'<div class="small">暂无活动记录</div>')+'</div></section>'
+}
+function canStartCard(p,c){
+ const blockers=(c.dependsOn||[]).map(id=>p.cards.find(x=>x.id===id)).filter(d=>d&&!(d.merged||d.status==='done'))
+ if(blockers.length)return {ok:false,reason:'前置依赖 '+blockers.map(b=>b.code).join('、')+' 尚未合并/完成，严禁跳过依赖开工'}
+ return {ok:true}
+}
+function canCompleteCard(p,c){
+ if(c.kind==='eng'){
+  const gaps=[]
+  if(c.ciState!=='pass')gaps.push('CI 检查未通过（'+c.ciText+'）')
+  if(c.prState!=='approved'&&c.prState!=='merged')gaps.push('独立审查尚未批准')
+  if(gaps.length)return {ok:false,reason:'禁止伪造合并事实：'+gaps.join(' · ')}
+ }
+ if(c.kind==='release'&&c.code==='RC2'){
+  if(p.deliveryState?.prodState!=='deployed')return {ok:false,reason:'生产发布尚未通过审批与冒烟验证，禁止标为完成'}
+ }
+ return {ok:true}
+}
+function startCardAction(p,c){
+ const chk=canStartCard(p,c)
+ if(!chk.ok){toast(chk.reason);return chk}
+ commit(()=>{
+  c.status='in_progress'
+  if(!c.botId)c.botId='bot_builder'
+  if(c.kind==='eng'&&!c.worktree){c.worktree='wt-'+c.code.replace('#','');c.termLogs??=[];c.termLogs.push({seq:(c.termLogs.length||0)+1,txt:'$ git worktree add ../'+c.worktree+' -b '+c.branch,cls:'ok'})}
+  c.updatedAt='刚刚'
+  logProjectActivity(p,db.account,'human','启动了任务（绑定 '+c.worktree+'）',c.code)
+ })
+ toast('已拉起隔离工作空间 '+c.worktree+' 并指派 '+getBot(c.botId)?.name)
+ return {ok:true}
+}
+function simulateNewPushOnCard(p,c){
+ commit(()=>{
+  c.prState='stale_review'
+  c.ciState='pending'
+  c.ciText='新 Push · 需重跑 CI'
+  c.termLogs??=[]
+  c.termLogs.push({seq:c.termLogs.length+1,txt:'[push] 检测到新提交 SHA，旧审查批准与旧 CI 绿灯已自动失效',cls:'err'})
+  c.updatedAt='刚刚'
+  logProjectActivity(p,'GitHub Sync','bot','新 Commit Push 使旧审批与旧 CI 绿灯失效，等待重验',c.code)
+ })
+ toast('新 Push 已使旧审查批准与旧 CI 绿灯失效！')
+}
+function fixRet02AndPassCi(p,c){
+ commit(()=>{
+  c.ciState='pass'
+  c.ciText='7/7 通过 (含 RET-02)'
+  c.diffText='+++ src/dedupe.ts\n-  const key = expense.billId;\n+  const key = expense.returnEventId; // 修复 RET-02 二次退单去重'
+  c.termLogs??=[]
+  c.termLogs.push({seq:c.termLogs.length+1,txt:'$ npm test -- dedupe.test.ts',cls:''},{seq:c.termLogs.length+2,txt:'PASS 7/7 tests (RET-02 verified green)',cls:'ok'})
+  c.updatedAt='刚刚'
+  if(p.deliveryState?.releases?.[1])p.deliveryState.releases[1].internalTest='7/7 通过（可冻结）'
+  logProjectActivity(p,getBot(c.botId||'bot_builder')?.name||'全栈执行 Bot','bot','修复去重键为 returnEventId，测试从 6/7 变为 7/7 绿灯',c.code)
+ })
+ toast('已修复 RET-02 并通过 7/7 测试')
+}
+function approveAndMergePr(p,c){
+ if(c.ciState!=='pass'){toast('CI 未通过，独立审查禁止批准合并');return {ok:false}}
+ commit(()=>{
+  c.prState='merged'
+  c.merged=true
+  c.status='done'
+  c.updatedAt='刚刚'
+  logProjectActivity(p,'独立审查 Bot','bot','批准并合并 '+c.pr+'（不自动关闭客户签收卡）',c.code)
+ })
+ toast(c.pr+' 已合并！注意：下游「交付」客户签收仍须独立验收。')
+ return {ok:true}
+}
+function newBoardCardModal(p){
+ form('新建看板卡片',
+  twocol(select('stage','所属阶段（FDE 四阶段）',FDE_STAGES.map(s=>[s.id,s.code+' '+s.name]),'discover'),select('status','初始状态',CARD_STATUSES.map(s=>[s.id,s.name]),'todo'))+
+  input('title','卡片标题','','例如：核对 SAP 退单错误码')+
+  select('botId','指派 Bot',[['','暂不指派'],...team().bots.filter(b=>b.status==='active').map(b=>[b.id,b.name])],'bot_evidence')+
+  textarea('summary','目标与验收口径','','',3),
+  v=>{
+   commit(()=>{
+    const code=(v.stage==='build'?'#':v.stage[0].toUpperCase()+'-')+Math.floor(50+Math.random()*40)
+    p.cards.unshift({id:'card_'+uid(),code,stage:v.stage,status:v.status,title:v.title,botId:v.botId,reviewerId:'bot_reviewer',ac:'',kind:v.stage==='build'?'eng':'scope',ciState:'none',ciText:'未运行',dependsOn:[],summary:v.summary,updatedAt:'刚刚'})
+    logProjectActivity(p,db.account,'human','创建了卡片「'+v.title+'」',code)
+   })
+   toast('已新建卡片到「'+stageName(v.stage)+'」')
+  },'创建')
+}
+function cardMiniHtml(p,c){
+ const b=c.botId?getBot(c.botId):null
+ const warn=c.ciState==='fail'||c.prState==='stale_review'||c.prState==='changes_requested'
+ return '<div class="v6-kcard '+(warn?'danger':'')+'" '+target(()=>openCardWorkspace(p,c))+'>'+
+  '<div class="v6-kcard-id"><b>'+x(c.code)+'</b><span>'+(c.ac?'<code>'+x(c.ac)+'</code>':'')+(c.pr?' · '+x(c.pr):'')+'</span></div>'+
+  '<div class="v6-kcard-title">'+x(c.title)+'</div>'+
+  '<div class="v6-kcard-foot"><span>'+(b?x(b.avatar||'🤖')+' '+x(b.name.replace(' Bot','')):'待派发')+'</span>'+
+   (c.ciState==='fail'?'<span class="v6-badge danger">CI 失败</span>':c.prState==='stale_review'?'<span class="v6-badge warn">需重审</span>':c.ciState==='pass'?'<span class="v6-badge ok">'+x(c.ciText)+'</span>':'')+
+  '</div></div>'
+}
+function projectBoardR2(p){
+ const cards=(p.cards||[]).filter(c=>!ui.boardQuery||(c.title+c.code+(c.ac||'')).toLowerCase().includes(ui.boardQuery.trim().toLowerCase()))
+ const view=ui.boardView||'stage'
+ const toggleGrp=k=>{ui.collapsedGroups??={};ui.collapsedGroups[k]=!ui.collapsedGroups[k];render()}
+ let body=''
+ if(view==='stage'){
+  body='<div class="v6-stage-grid">'+FDE_STAGES.map(st=>{
+   const sc=cards.filter(c=>c.stage===st.id)
+   return '<div class="v6-stage-col"><div class="v6-stage-head"><span>'+st.code+' · '+st.name+'</span>'+counter(sc.length)+'</div>'+
+    CARD_STATUSES.map(ss=>{
+     const items=sc.filter(c=>c.status===ss.id)
+     if(!items.length)return ''
+     const gKey=st.id+':'+ss.id
+     const collapsed=ui.collapsedGroups?.[gKey]??!ss.defaultOpen
+     return '<div class="v6-status-grp"><button type="button" class="v6-grp-toggle" '+act(()=>toggleGrp(gKey))+'>'+ico(collapsed?'right':'down',12)+'<span>'+ss.name+'</span><span class="muted">'+items.length+'</span></button>'+(collapsed?'':items.map(c=>cardMiniHtml(p,c)).join(''))+'</div>'
+    }).join('')+'</div>'
+  }).join('')+'</div>'
+ }else if(view==='status'){
+  body='<div class="v6-status-grid5">'+CARD_STATUSES.map(ss=>{
+   const items=cards.filter(c=>c.status===ss.id)
+   return '<div class="v6-stage-col"><div class="v6-stage-head"><span>'+ss.name+'</span>'+counter(items.length)+'</div>'+items.map(c=>'<div style="position:relative">'+cardMiniHtml(p,c).replace('<div class="v6-kcard-id">','<div class="v6-kcard-id"><span class="v6-badge">'+stageName(c.stage)+'</span>')+'</div>').join('')+'</div>'
+  }).join('')+'</div>'
+ }else if(view==='pr'){
+  const eng=cards.filter(c=>c.kind==='eng')
+  body='<div class="v6-pr-table"><table><thead><tr><th>ID</th><th>标题 / AC & 仓库</th><th>执行 Bot</th><th>独立审查</th><th>CI / 检查</th><th>PR / 状态</th><th>动作</th></tr></thead><tbody>'+
+   eng.map(c=>{
+    const b=c.botId?getBot(c.botId):null
+    const actionBtn=c.status==='todo'||c.status==='backlog'?control('开始 →','play',()=>startCardAction(p,c),'btn',13):c.prState==='changes_requested'||c.prState==='stale_review'?control('审阅 PR →','code',()=>{ui.cardModalTab='pr';openCardWorkspace(p,c)},'btn',13):control('看终端 →','code',()=>{ui.cardModalTab='terminal';openCardWorkspace(p,c)},'soft',13)
+    return '<tr><td><b>'+x(c.code)+'</b></td><td><b '+target(()=>openCardWorkspace(p,c))+'>'+x(c.title)+'</b><div class="small">'+x(c.repo||'')+' · '+x(c.ac||'')+(c.dependsOn?.length?' · 依赖 '+c.dependsOn.map(d=>p.cards.find(x=>x.id===d)?.code||d).join(','):'')+'</div></td><td>'+x(b?.name||'待派发')+'</td><td>'+x(getBot(c.reviewerId)?.name||'—')+'</td><td><span class="v6-badge '+(c.ciState==='pass'?'ok':c.ciState==='fail'?'danger':c.ciState==='pending'?'warn':'')+'">'+x(c.ciText)+'</span></td><td>'+(c.pr?'<span class="v6-badge '+(c.prState==='merged'?'ok':c.prState==='changes_requested'?'danger':c.prState==='stale_review'?'warn':'info')+'">'+x(c.pr)+' · '+x(c.prState)+'</span>':'—')+'</td><td>'+actionBtn+'</td></tr>'
+   }).join('')+'</tbody></table></div>'
+ }else{
+  const bots=[...team().bots.filter(b=>(p.botIds||[]).includes(b.id)),{id:'',avatar:'○',name:'待派发'}]
+  body=bots.map(b=>{
+   const items=cards.filter(c=>(c.botId||'')===b.id)
+   return '<div class="v6-lane"><div class="row"><b>'+x(b.avatar||'🤖')+' '+x(b.name)+'</b>'+counter(items.length)+'</div>'+(items.length?'<div class="v6-lane-cards">'+items.map(c=>cardMiniHtml(p,c)).join('')+'</div>':'<div class="small" style="margin-top:6px">当前空闲</div>')+'</div>'
+  }).join('')
+ }
+ return '<section class="block">'+
+  '<div class="section-head" style="flex-wrap:wrap;gap:10px"><div class="row"><h2>Bot + 四阶段看板（发现 → 构建 → 交付 → 演进）</h2>'+counter(cards.length)+'</div><div class="row" style="flex-wrap:wrap"><input type="search" id="board-q" style="width:170px;padding:6px 10px" placeholder="筛选卡片…" value="'+x(ui.boardQuery||'')+'">'+control('新建卡片','plus',()=>newBoardCardModal(p),'dark',14)+'</div></div>'+
+  '<div class="v6-subtabs">'+[['stage','阶段看板（默认）'],['status','状态列（Multica）'],['pr','PR 与议题（Orca）'],['bot','Bot 泳道']].map(([k,lb])=>'<button type="button" class="v6-subtab '+(view===k?'active':'')+'" '+act(()=>{ui.boardView=k;render()})+'>'+lb+'</button>').join('')+'</div>'+
+  body+
+  '<p class="small" style="margin-top:10px">反假状态红线：依赖未完禁开工；CI 失败或 PR 未批准禁拖入已完成；「开发卡已合并」绝不自动等同「客户已签收」。</p>'+
+ '</section>'
+}
+function openCardWorkspace(p,c){
+ if(c.kind==='teamrun'){
+  modal(c.code+' · '+c.title,projectTeamRunV6(p)+'<div class="bottom">'+control('关闭','',closeModal,'dark')+'</div>','xxlarge')
+  return
+ }
+ if(c.kind==='release'){
+  modal(c.code+' · '+c.title,projectDeliveryR2(p)+'<div class="bottom">'+control('关闭','',closeModal,'dark')+'</div>','xxlarge')
+  return
+ }
+ const t=ui.cardModalTab||'overview'
+ const tabs=c.kind==='eng'?[['overview','概览与 AC'],['terminal','实时终端 (Worktree)'],['diff','代码 Diff'],['pr','PR 与 CI'],['trace','E4 轨迹']]:[['overview','概览']]
+ const curTab=tabs.some(([k])=>k===t)?t:'overview'
+ let content=''
+ if(curTab==='terminal'){
+  content='<div class="row" style="margin-bottom:8px;justify-content:space-between"><span class="v6-badge">'+(c.worktree||'尚未创建 Worktree')+' · '+(c.branch||'—')+'</span>'+
+   '<div class="row"><button type="button" class="'+(c.humanControl?'dark':'soft')+'" data-card-act="takeover">'+(c.humanControl?'归还终端给 Bot':'人工接管终端（锁死 Bot 输入）')+'</button>'+
+   (c.code==='#42'&&c.ciState!=='pass'?'<button type="button" class="btn" data-card-act="fix-ci">修复 RET-02 并重跑 (→ 7/7)</button>':'')+'</div></div>'+
+   '<div class="v6-term">'+(c.termLogs||[{seq:1,txt:'等待运行…'}]).map(l=>'<div><span class="seq">'+String(l.seq).padStart(3,'0')+'</span><span class="'+(l.cls||'')+'">'+x(l.txt)+'</span></div>').join('')+'</div>'+
+   (c.humanControl?'<p class="small" style="margin-top:6px;color:#8a5d14">当前处于人工接管模式：已禁止 Bot 并发写入此终端。</p>':'')
+ }else if(curTab==='diff'){
+  content='<div class="v6-diff-pre">'+(c.diffText||'暂无变更').split('\n').map(line=>'<span class="'+(line.startsWith('+')?'add':line.startsWith('-')?'del':'')+'">'+x(line)+'</span>').join('')+'</div><p class="small" style="margin-top:8px">提交前自动扫描疑似凭据/越界文件，未确认删除直接阻断推送。</p>'
+ }else if(curTab==='pr'){
+  content='<div class="v6-card"><div class="v6-card-head"><div class="v6-card-title">'+x(c.pr||'尚未创建 PR')+' · '+x(c.title)+'</div><span class="v6-badge '+(c.ciState==='pass'?'ok':c.ciState==='fail'?'danger':'warn')+'">CI: '+x(c.ciText)+'</span></div>'+
+   '<div class="v6-card-body">独立审查人：<b>'+x(getBot(c.reviewerId)?.name||'未指定')+'</b>（禁止作者自批）<br>PR 审查态：<b>'+x(c.prState||'none')+'</b></div>'+
+   '<div class="v6-actions">'+
+    (c.code==='#42'&&c.ciState!=='pass'?'<button type="button" class="btn" data-card-act="fix-ci">修复 RET-02 并重跑 CI (→ 7/7)</button>':'')+
+    (c.pr?'<button type="button" class="soft" data-card-act="new-push">模拟新 Push（旧批准/绿灯失效）</button>':'')+
+    (c.pr&&c.prState!=='merged'?'<button type="button" class="dark" data-card-act="merge-pr">批准并合并 PR</button>':'')+
+   '</div></div>'
+ }else if(curTab==='trace'){
+  content='<div class="v6-card"><p class="small" style="margin-bottom:10px">点击跳入本会话对应的 E4 轨迹瀑布与单步详情（严格按 messageId 定位）。</p><button type="button" class="dark" data-card-act="open-trace">打开 E4 轨迹视图 →</button></div>'
+ }else{
+  content='<div class="v6-card"><div class="v6-card-head"><div class="v6-card-title"><span class="v6-badge info">'+stageName(c.stage)+'</span><span class="v6-badge">'+statusName(c.status)+'</span>'+(c.ac?'<span class="v6-badge">'+x(c.ac)+'</span>':'')+'</div><span class="small">'+x(c.updatedAt||'')+'</span></div><div class="v6-card-body">'+x(c.summary||'')+'</div>'+
+   '<div class="v6-actions">'+
+    (c.status==='todo'||c.status==='backlog'?'<button type="button" class="dark" data-card-act="start">开始 →（检查依赖并建 Worktree）</button>':'')+
+    (c.status!=='done'?'<button type="button" class="soft" data-card-act="try-done">尝试标为已完成（触发反假状态校验）</button>':'')+
+    (c.kind==='evolve'?'<button type="button" class="btn" data-card-act="nominate-skill">提名沉淀为待审阅 Skill 草稿</button>':'')+
+   '</div></div>'
+ }
+ modal(c.code+' · '+c.title,
+  '<div class="v6-subtabs">'+tabs.map(([k,lb])=>'<button type="button" class="v6-subtab '+(curTab===k?'active':'')+'" data-ctab="'+k+'">'+lb+'</button>').join('')+'</div>'+content+
+  '<div class="bottom">'+control('关闭','',closeModal,'soft')+'</div>','xxlarge')
+ overlay.querySelectorAll('button[data-ctab]').forEach(bt=>bt.onclick=()=>{ui.cardModalTab=bt.dataset.ctab;openCardWorkspace(p,c)})
+ overlay.querySelectorAll('button[data-card-act]').forEach(bt=>bt.onclick=()=>{
+  const a=bt.dataset.cardAct
+  if(a==='takeover'){commit(()=>{c.humanControl=!c.humanControl;logProjectActivity(p,db.account,'human',c.humanControl?'人工接管终端（已锁死 Bot 输入）':'归还终端给 Bot',c.code)});openCardWorkspace(p,c)}
+  else if(a==='fix-ci'){fixRet02AndPassCi(p,c);openCardWorkspace(p,c)}
+  else if(a==='new-push'){simulateNewPushOnCard(p,c);openCardWorkspace(p,c)}
+  else if(a==='merge-pr'){approveAndMergePr(p,c);openCardWorkspace(p,c)}
+  else if(a==='start'){const r=startCardAction(p,c);if(r.ok)openCardWorkspace(p,c)}
+  else if(a==='try-done'){const r=canCompleteCard(p,c);if(!r.ok)return toast(r.reason);commit(()=>{c.status='done';logProjectActivity(p,db.account,'human','将卡片标为已完成',c.code)});openCardWorkspace(p,c)}
+  else if(a==='open-trace'){closeModal();openAudit(false)}
+  else if(a==='nominate-skill'){commit(()=>{createFeedbackSkillDraft(p.name,'退单时效核对标准流程（来自 '+c.code+' 上线演进提名）','up');logProjectActivity(p,db.account,'human','提名沉淀待审阅 Skill 草稿',c.code)});toast('已提交至 插件 → Skill 待审阅草稿区')}
+ })
+}
+function triggerSmokeRollback(p){
+ const ds=p.deliveryState;if(!ds)return
+ commit(()=>{
+  ds.prodState='rolled_back'
+  ds.customerSigned=false
+  logProjectActivity(p,'发布系统','bot','RC2 冒烟检查失败，已自动止损回滚并阻断客户签收','RC2')
+ })
+ toast('冒烟失败：已执行回滚并阻断客户签收！')
+}
+function approveProdDeploy(p){
+ const ds=p.deliveryState;if(!ds)return
+ const c42=p.cards.find(c=>c.code==='#42')
+ if(c42&&c42.ciState!=='pass'){toast('#42 尚未通过 7/7 测试，禁止审批发布 RC2');return {ok:false}}
+ commit(()=>{
+  ds.prodState='deployed'
+  ds.releases[1].deployState='已发布并过冒烟'
+  logProjectActivity(p,'周总（审批）','customer','批准发布 RC2（'+ds.releases[1].sha+'），冒烟验证通过','RC2')
+ })
+ toast('RC2 已批准发布，现可在客户视角完成签收')
+ return {ok:true}
+}
+function customerPortalHtml(p){
+ const ds=p.deliveryState
+ // 严格隔离：绝不含任何内部提示词、Bot 对话、终端日志、仓库路径或凭据
+ return '<div class="v6-client-portal">'+
+  '<div class="row" style="justify-content:space-between;margin-bottom:10px"><h3>客户试用与签收视角 · '+x(p.name)+'</h3><span class="v6-badge ok">已隔离内部提示 / Bot 讨论 / 终端日志</span></div>'+
+  '<p class="small" style="margin-bottom:12px">当前候选版本：<b>RC2 ('+x(ds.releases[1].sha)+')</b> · 发布态：<b>'+x(ds.prodState==='deployed'?'已上线可验':ds.prodState==='rolled_back'?'已回滚（暂禁签收）':'待发布')+'</b></p>'+
+  ds.acChecks.map(ac=>'<div class="v6-edge-row"><span class="v6-badge '+(ac.state==='pass'?'ok':ac.state==='rejected'?'danger':'warn')+'">'+(ac.state==='pass'?'通过':ac.state==='rejected'?'退回':'待验')+'</span><b>'+x(ac.id)+'</b><span class="grow">'+x(ac.label)+'</span></div>').join('')+
+  '<div class="v6-actions" style="margin-top:14px">'+
+   (ds.customerSigned?'<span class="v6-badge ok">客户已正式签收</span>':'<button type="button" class="dark" data-cp-act="sign">客户确认签收</button><button type="button" class="soft danger" data-cp-act="reject">退回发现新问题</button>')+
+  '</div></div>'
+}
+function openCustomerPortalModal(p){
+ const ds=p.deliveryState
+ modal('独立客户试用与签收视角（O2）',customerPortalHtml(p)+'<div class="bottom">'+control('关闭','',closeModal,'soft')+'</div>','wide')
+ overlay.querySelectorAll('button[data-cp-act]').forEach(bt=>bt.onclick=()=>{
+  if(bt.dataset.cpAct==='sign'){
+   if(ds.prodState!=='deployed')return toast('生产发布未生效或已回滚，阻断正式签收！')
+   commit(()=>{ds.customerSigned=true;logProjectActivity(p,'周总（客户）','customer','正式签收 RC2 交付包','RC2')});openCustomerPortalModal(p)
+  }else{
+   commit(()=>{ds.customerSigned=false;ds.acChecks[1].state='rejected';logProjectActivity(p,'周总（客户）','customer','退回 RC2 并补充问题记录','RC2')});toast('已退回并保留历史版本记录');openCustomerPortalModal(p)
+  }
+ })
+}
+function projectDeliveryR2(p){
+ const ds=p.deliveryState
+ return '<section class="block">'+
+  '<div class="section-head"><div class="row"><h2>版本交付、发布与客户签收（O1–O4）</h2></div><div class="row">'+control('打开独立客户试用视角','eye',()=>openCustomerPortalModal(p),'dark',14)+'</div></div>'+
+  '<div class="v6-grid2">'+ds.releases.map(rel=>'<div class="v6-card '+(rel.id==='rc1'?'warn-border':ds.prodState==='rolled_back'?'danger-border':'info-border')+'"><div class="v6-card-head"><div class="v6-card-title">'+x(rel.version)+' 候选制品 <span class="v6-badge">'+x(rel.sha)+'</span></div><span class="v6-badge '+(rel.internalTest.includes('7/7')?'ok':'warn')+'">'+x(rel.internalTest)+'</span></div><div class="v6-card-body">'+x(rel.notes)+'<div class="small" style="margin-top:6px">状态：<b>'+x(rel.deployState)+'</b></div></div></div>').join('')+'</div>'+
+  '<div class="v6-card"><div class="v6-card-head"><div class="v6-card-title">生产发布与回滚演练（O3）</div><span class="v6-badge '+(ds.prodState==='deployed'?'ok':ds.prodState==='rolled_back'?'danger':'warn')+'">'+(ds.prodState==='deployed'?'已发布并过冒烟':ds.prodState==='rolled_back'?'冒烟失败已回滚（签收已阻断）':'待审批')+'</span></div>'+
+   '<div class="v6-actions">'+control('审批发布 RC2（需 #42 过 7/7）','check',()=>approveProdDeploy(p),'btn',14)+control('模拟冒烟失败 → 回滚并阻断签收','alert',()=>triggerSmokeRollback(p),'soft danger',14)+'</div></div>'+
+  '<div class="v6-card"><div class="v6-card-title" style="margin-bottom:8px">6 个独立完成节点（前一层成功绝不自动关闭后一层）</div>'+
+   '<div class="v6-meta-row">'+['1. Bot 完成编码 ✓','2. Issue 合并','3. 制品通过测试','4. 生产部署生效','5. 客户正式签收','6. 业务指标改善'].map((s,i)=>'<span class="v6-badge '+((i===0)||(i===3&&ds.prodState==='deployed')||(i===4&&ds.customerSigned)?'ok':'')+'">'+s+'</span>').join('')+'</div></div>'+
+ '</section>'
 }
 
 async function startDaily(){
