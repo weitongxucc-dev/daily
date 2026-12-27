@@ -1952,6 +1952,19 @@ function defaultExtensions(){
   {id:'ext_fde_pack',name:'FDE 现场诊断 Skill 套件',category:'skill',verified:false,permission:'full_access',summary:'含访谈提纲、潜规则挖掘与诊断报告脚本（需完整审查后安装）。',manifest:['SKILL.md','scripts/export-matrix.py'],installed:false}
  ]
 }
+
+function defaultCandidateAssets(){
+ return [
+  {id:'cand_01',name:'制造业退单时效核对方法',kind:'核对模板',body:'在 某制造集团 报销项目中验证：读取 /Users/zhangsan/work/logs 后分别计算财务退回、入库与员工送达耗时。',findings:['客户名称：某制造集团','本机路径：/Users/zhangsan/work/logs'],sanitized:false,status:'pending',source:'某制造集团 · 报销交付'},
+  {id:'cand_02',name:'跨部门审批潜规则访谈提纲',kind:'访谈提纲',body:'请客户拿出一笔近期被退回的单据：谁发起、谁复核、跨部门超额是否需要费用承担部门负责人加签？',findings:[],sanitized:true,status:'pending',source:'通用交付经验提名'}
+ ]
+}
+function defaultSyncConflicts(factoryId='factory'){
+ return [
+  {id:'conf_01',projectId:factoryId,docTitle:'报销审批流程图',localAuthor:'张三（本机）',localSummary:'补充：跨部门超额报销需由费用承担部门负责人加签（附访谈 01:24 依据）。',remoteAuthor:'王琳（另一台设备）',remoteSummary:'补充：单部门超额审批时限要求 2 个工作日内处理完毕。',resolved:false,resolution:''}
+ ]
+}
+
 function defaultBots(){
  return [
   {id:'bot_evidence',avatar:'🔍',name:'调研取证 Bot',host:'本地 Mac',roleClass:'research',roleRev:1,role:'读取已获批原件、访谈原话与脱敏日志，强挂证据锚点。',harness:'Claude Code',autonomy:'read_only',status:'active',skills:['sk_evidence'],triggers:['收到取证委托时'],mcpIds:['mcp_graph'],requiredMcpIds:['mcp_graph'],readiness:'ready',readinessNote:'Harness 可达 · 图谱只读已授权',completed:12,returned:0},
@@ -2000,7 +2013,7 @@ function newProj(name,kind='folder',id=uid()){
 }
 function newTeam(name){
  const bots=defaultBots()
- const t={id:uid(),name,nav:navDefaults(),projects:[],sessions:[],plugins:[{name:'会议纪要',type:'Skill',on:true},{name:'需求梳理',type:'Skill',on:true},{name:'腾讯会议',type:'MCP',on:false},{name:'飞书',type:'MCP',on:false},{name:'GitHub',type:'MCP',on:false}],bots,activeBotId:bots[0].id,skills:defaultSkills(),skillDrafts:[],importUserSkills:false,extensions:defaultExtensions(),mcps:defaultMcps(''),memories:[],approvals:[],blockers:[],reconciles:[],bot:{id:bots[0].id,name:bots[0].name,role:bots[0].role,memory:true,engine:bots[0].harness}}
+ const t={id:uid(),name,nav:navDefaults(),projects:[],sessions:[],plugins:[{name:'会议纪要',type:'Skill',on:true},{name:'需求梳理',type:'Skill',on:true},{name:'腾讯会议',type:'MCP',on:false},{name:'飞书',type:'MCP',on:false},{name:'GitHub',type:'MCP',on:false}],bots,activeBotId:bots[0].id,skills:defaultSkills(),skillDrafts:[],importUserSkills:false,extensions:defaultExtensions(),mcps:defaultMcps(''),memories:[],approvals:[],blockers:[],reconciles:[],candidateAssets:defaultCandidateAssets(),syncConflicts:defaultSyncConflicts(''),bot:{id:bots[0].id,name:bots[0].name,role:bots[0].role,memory:true,engine:bots[0].harness}}
  return t
 }
 function initial(){
@@ -2070,6 +2083,8 @@ function initial(){
  team.memories=defaultMemories(p.id)
  team.approvals=[{id:'ap_bx01',projectId:p.id,runId:'run_bx0681',botId:'bot_evidence',title:'只读查询脱敏退单时间字段',scopeCount:3,scopeItems:['BX-0681','BX-0682','BX-0683'],fields:'报销单号、财务退回时间、系统写入时间、通知送达时间（排除金额/姓名）',scopeHash:'sha256:bx3-readonly-v1',decision:'pending',executionStatus:'not_started',expiresAt:'7 天内有效'}]
  team.blockers=[{id:'blk_sap',projectId:p.id,missingKey:'sap_return_codes',title:'缺少《SAP 退单状态码映射表》',affectedTasks:['补齐 SAP 接口字段映射','BX-0681 连续退回测试'],tried:'已检索项目资料与接口字段清单，均无退单状态码枚举值。',note:'补交事实资料不会顺带授予任何写入权限。',status:'open',answer:''}]
+ team.candidateAssets=defaultCandidateAssets()
+ team.syncConflicts=defaultSyncConflicts(p.id)
  team.reconciles=[{id:'rec_fs01',projectId:p.id,idempotencyKey:'fs-sync-bx0681-001',target:'飞书多维表 · 状态回写（BX-0681）',rawError:'HTTP 502 / task_status=PENDING / err_code=503（仅底层诊断可见）',userMsg:'向飞书回写时网络中断，暂时无法确认对方是否已收到这条记录。当前未自动重试，避免产生重复行。',state:'unknown',createdAt:'12 月 26 日 11:05',externalId:''}]
  b.docs=[newDoc('SAP 接口规范','paper','12 月 25 日','调研范围\n\n• 组织编码与主数据同步\n• 审批结果回写\n• 费用科目映射'),newDoc('制造业 ERP 调研提纲','paper','12 月 21 日','从采购、财务、库存三个部门收集业务问题。')]
  team.projects=[p,q,b]
@@ -2108,6 +2123,8 @@ async function migrateDraft(data){
  t.approvals??=[]
  t.blockers??=[]
  t.reconciles??=[]
+ t.candidateAssets??=defaultCandidateAssets()
+ t.syncConflicts??=defaultSyncConflicts(t.projects.find(p=>p.kind==='folder')?.id||'')
  for(const p of t.projects){
   p.stakeholders??=[];p.botIds??=[];p.graphNodes??=[];p.graphEdges??=[];p.proposals??=[];p.teamRuns??=[];p.cards??=[];p.activities??=[];p.agentContext??=''
   if(p.id==='factory'){
@@ -2170,12 +2187,12 @@ async function migrateDraft(data){
 }
 
 
-const seed=JSON.parse($('#seed').textContent),key='DailyWf_V6_R3_'+seed.id
+const seed=JSON.parse($('#seed').textContent),key='DailyWf_V6_R4_'+seed.id
 let db=seed.data||initial(),writable=true
 try{let v=JSON.parse(localStorage.getItem(key));if(v?.v===1&&v.teams?.length)db=v}catch{writable=false}
 const team=()=>db.teams.find(t=>t.id===db.team)||db.teams[0], getP=id=>team().projects.find(t=>t.id===id),getS=id=>team().sessions.find(t=>t.id===id),getN=id=>team().nav.find(t=>t.id===id)
 const phone=()=>matchMedia('(max-width:900px)').matches
-const ui={mode:'edit',page:'new',pid:'',libTab:'personal',folder:'',refId:'',tab:'',sid:'',expanded:[],rail:!phone(),taskFilter:-1,projectFilter:'all',sessionFilter:'all',draft:'',attachment:'',custom:'',botOn:true,inboxTab:'all',selectedTasks:[],botDetailId:'',activeRunId:'',audioBar:null,botTab:'overview',pluginTab:'discover',pluginSearch:'',tplStage:'all',tplQuery:'',tplSelId:'tpl_pr_review',boardStage:'all',boardView:'kanban',boardQuery:'',knowledgeTab:'docs',cardModalTab:'overview',collapsedGroups:{'discover:backlog':true,'discover:done':true,'build:backlog':true,'build:done':true,'deploy:backlog':true,'deploy:done':true,'evolve:backlog':true,'evolve:done':true}}
+const ui={simSaveFail:false,mode:'edit',page:'new',pid:'',libTab:'personal',folder:'',refId:'',tab:'',sid:'',expanded:[],rail:!phone(),taskFilter:-1,projectFilter:'all',sessionFilter:'all',draft:'',attachment:'',custom:'',botOn:true,inboxTab:'all',selectedTasks:[],botDetailId:'',activeRunId:'',audioBar:null,botTab:'overview',pluginTab:'discover',pluginSearch:'',tplStage:'all',tplQuery:'',tplSelId:'tpl_pr_review',boardStage:'all',boardView:'kanban',boardQuery:'',knowledgeTab:'docs',cardModalTab:'overview',collapsedGroups:{'discover:backlog':true,'discover:done':true,'build:backlog':true,'build:done':true,'deploy:backlog':true,'deploy:done':true,'evolve:backlog':true,'evolve:done':true}}
 function currentView(){
  const {page,pid,tab,sid,custom,libTab,folder,expanded,rail,mode}=ui
  return {page,pid,tab,sid,custom,libTab,folder,expanded,rail:phone()?true:rail,mode,traceKey:inConversation()?sessionKey():'',traceView:inConversation()?sessionState().view:'chat'}
@@ -2215,6 +2232,7 @@ const counter=n=>`<span class="badge">${n}</span>`
 function toast(msg){clearTimeout(noticeTimer);$('#notify').textContent=msg;noticeTimer=setTimeout(()=>$('#notify').textContent='',2300)}
 function persist(){
  saved=str(db)
+ if(ui.simSaveFail){writable=false;return}
  if(db.teams.some(t=>t.sessions.some(s=>s.journal?.some(p=>p.store==='memory')))){writable=false;return}
  try{localStorage.setItem(key,saved);writable=true}catch{writable=false}
 }
@@ -2306,6 +2324,7 @@ function project(p){
  if(!p)return empty('还没有项目','新建项目',addProject)
  if(!p.tabs.find(t=>t.id===ui.tab))ui.tab=p.tabs[0]?.id
  const tab=p.tabs.find(t=>t.id===ui.tab)
+ const bookBanner=p.kind==='book'?'<div class="v6-card info-border" style="margin:12px 0 0;padding:10px 14px"><div class="row" style="justify-content:space-between;flex-wrap:wrap"><span class="small" style="color:#2e4675">轻量笔记本 · 仅存放个人调研与笔记，不绑定客户流程</span>'+control('新建项目事项（须选企业项目）','plus',()=>taskForm(p,null,{fromInbox:true}),'soft',13)+'</div></div>':''
  const focus=p.kind!=='book'&&['board','knowledge','delivery','activity'].includes(ui.tab)
  const tabsHtml=`<div class="tabs">${p.tabs.map(t=>`<div class="tab horizontal ${t.id===ui.tab?'active':''}" ${target(()=>navigateProject(p,t.id))} ${drag(p.tabs,t,true)} ${menuAt(el=>itemMenu(el,p.tabs,t,'模块'))}>${grip()}${ico(t.icon,16)}${lab(t)}</div>`).join('')}
  ${editing()?btn('plus','添加模块',()=>addTab(p),'iconbtn xs tabadd',16):''}</div>`
@@ -2318,7 +2337,7 @@ function project(p){
  <button class="smallflex ctrl" ${act(()=>rename(p,'owner','负责人'))}>${ico('person',15)}${lab(p,'owner','')}</button>${sep}
  <button class="smallflex ctrl" ${act(()=>rename(p,'period','项目日期'))}>${ico('cal',15)}${lab(p,'period','')}</button>
  </div></div>${db.layout.cover?coverPic(p.kind):''}</div>${tabsHtml}`
- return headerHtml+(tab?moduleContent(p,tab):empty('尚未添加模块','添加模块',()=>addTab(p)))
+ return headerHtml+bookBanner+(tab?moduleContent(p,tab):empty('尚未添加模块','添加模块',()=>addTab(p)))
 }
 function moduleContent(p,tab){
  switch(tab.id){
@@ -2452,7 +2471,7 @@ function welcome(){
  <textarea id="prompt" rows="2" aria-label="给项目助手发消息" placeholder="${x(db.names.startHint)}">${x(ui.draft)}</textarea>
  <div class="row controls">
  ${btn('add','添加上下文',contextMenu,'iconbtn',21)}
- ${btn('puzzle','调用 Skill ($)',skillPickerMenu,'iconbtn',17)}
+ ${btn('puzzle','调用技能 ($)',skillPickerMenu,'iconbtn',17)}
  ${btn('folder',p?.name||'关联项目',changeProject,'ctrl assign',16,`<span class="trunc">${x(p?.name||'关联项目')}</span>${ico('down',13)}`)}
  <span class="spacer"></span>
  <button class="ctrl botpick" ${act(botMenu)}>${ico('bot',16)}${lab(team().bot)}${ico('down',13)}</button>
@@ -2469,21 +2488,51 @@ function welcome(){
 }
 const personalFolder=id=>db.library.folders.find(f=>f.id===id)
 const projectEntries=()=>team().projects.flatMap(p=>[p.docs,p.deliveries,...p.tabs.filter(a=>a.docs).map(a=>a.docs)].flatMap(list=>list.map(d=>({d,p,list}))))
-function references(){
- return [...db.library.items.map(d=>({d,icon:d.url?'link':'paper',group:personalFolder(d.folder)?.name||db.names.personal})),...projectEntries().map(({d,p})=>({d,icon:p.kind,group:p.name}))]
+function references(scopePid=null){
+ const targetPid=scopePid===null?(ui.page==='project'?ui.pid:ui.page==='session'?(getS(ui.sid)?.pid||''):ui.pid):scopePid
+ const targetProj=targetPid?getP(targetPid):null
+ const entIsolated=targetProj&&targetProj.kind!=='book'
+ const projItems=projectEntries().filter(({p})=>!entIsolated||p.id===targetPid).map(({d,p})=>({d,icon:p.kind,group:p.name,isProject:true}))
+ const personalItems=db.library.items.map(d=>({d,icon:d.url?'link':'paper',group:personalFolder(d.folder)?.name||db.names.personal,isPersonal:true}))
+ return [...personalItems,...projItems]
 }
 function safeLink(value){
  if(!value)return ''
  try{const url=new URL(value);return ['http:','https:'].includes(url.protocol)?url.href:''}catch{return ''}
 }
+
+function isPersonalAttachment(){
+ return !!(ui.refId&&db.library.items.some(d=>d.id===ui.refId))
+}
+function sharePersonalToProject(refId,pid){
+ const src=db.library.items.find(d=>d.id===refId)
+ const p=getP(pid)
+ if(!src||!p||p.kind==='book')return {ok:false,reason:'请选择一个企业项目'}
+ const sanitizedBody=(src.body||'').replace(/某制造集团|某医药企业/g,'某客户企业').replace(/\/Users\/[^\s]+/g,'<工作目录>')
+ const newDocObj={id:uid(),name:src.name+'（脱敏共享）',kind:'paper',time:today(),body:sanitizedBody,sharedFromPersonalId:src.id}
+ commit(()=>{p.docs.unshift(newDocObj)})
+ return {ok:true,doc:newDocObj}
+}
+function openSharePersonalModal(){
+ const entProjects=team().projects.filter(p=>p.kind!=='book')
+ const defaultPid=(ui.page==='session'?getS(ui.sid)?.pid:ui.pid)||entProjects[0]?.id||''
+ form('脱敏共享到项目',
+  '<p class="small">默认情况下，个人资料在项目对话中<b>仅你本次会话可见</b>。点击确认后会生成一份独立副本写入所选项目资料库，不会改动你的个人原件。</p>'+
+  select('pid','目标企业项目',entProjects.map(p=>[p.id,p.name]),defaultPid),
+  v=>{const r=sharePersonalToProject(ui.refId,v.pid);if(r.ok)toast('已脱敏共享副本至「'+getP(v.pid)?.name+'」')},'生成脱敏副本')
+}
+
 function attachRef(d){
  if(!['new','session'].includes(ui.page))go('new')
  sessionState().view='chat'
  ui.refId=d.id;ui.attachment=d.name;render();$('#prompt')?.focus()
 }
 function pickReference(){
- modal('引用资料','<input type="search" id="refquery" style="width:100%" placeholder="查找个人或项目资料" aria-label="查找资料"><div id="results"></div>','wide')
- const list=references()
+ const targetPid=ui.page==='project'?ui.pid:ui.page==='session'?(getS(ui.sid)?.pid||''):ui.pid
+ const entIsolated=targetPid&&getP(targetPid)?.kind!=='book'
+ const notice=entIsolated?'<p class="small" style="margin-bottom:10px;padding:7px 10px;background:#f4f6fb;border:1px solid #d5dcef;border-radius:7px;color:#2f4a80">为保护客户隐私，仅显示个人资料与当前项目资料，其他客户项目已自动隔离。</p>':''
+ modal('引用资料',notice+'<input type="search" id="refquery" style="width:100%" placeholder="查找个人或当前项目资料" aria-label="查找资料"><div id="results"></div>','wide')
+ const list=references(targetPid)
  const update=()=>{
  const q=$('#refquery').value.trim().toLowerCase()
  $('#results').innerHTML=list.filter(a=>(a.d.name+' '+a.group).toLowerCase().includes(q)).map(a=>btn(a.icon,a.d.name,()=>{closeModal();attachRef(a.d)},'option',17,`<span class="grow trunc">${x(a.d.name)}</span><span class="small trunc">${x(a.group)}</span>`)).join('')||empty('没有匹配的资料')
@@ -2537,7 +2586,7 @@ function resourceMenu(el,d){
 }
 function libraryPage(){
  const f=personalFolder(ui.folder),personal=ui.libTab!=='collected',lib=db.library,n=getN('lib')
- const header=titleLine(n||'资料库',`<div class="row libtools">${btn('search','搜索',search,'iconbtn',18)}${personal?control('添加资料','plus',()=>resourceForm()):''}</div>`)
+ const header=titleLine(n||'资料库',`<div class="row libtools">${btn('search','搜索',search,'iconbtn',18)}${personal?control('导入文件','upload',()=>modal('导入文件说明','<p>支持导入常见文档、表格与 Markdown 文件。<b>加密文件或纯扫描图片</b>会如实提示无法解析，绝不伪装导入成功。</p><div class="bottom">'+control('知道了','',closeModal,'dark')+'</div>'),'soft',14)+control('添加资料','plus',()=>resourceForm()):''}</div>`)
  const tabs=`<div class="tabs libtabs">${['personal','collected'].map(k=>`<button class="tab ${ui.libTab===k?'active':''}" ${act(()=>openLibrary(k))}>${ico(k==='personal'?'person':'folder',17)}${label(k)}</button>`).join('')}</div>`
  if(!personal){
  const rows=projectEntries().map(({d,p,list})=>`<div class="docline" ${target(()=>docForm(list,d))}>${filePic(d.kind)}
@@ -2569,7 +2618,7 @@ function pageContent(){
  case 'lib':return libraryPage()
  case 'plugin':return pluginPageV6()
  case 'bot':return botPageV6()
- case 'more':return titleLine('候选资产审阅')+empty('暂时没有待审阅的资料')
+ case 'more':return morePageV6()
  case 'custom':{const a=getN(ui.custom)
  return a?titleLine(a,control('编辑内容','pen',()=>textEdit(a)))+`<div class="msg"><p>${x(a.body||a.note||'')}</p></div>`:newChat()}
  }
@@ -2577,10 +2626,10 @@ function pageContent(){
 function composer(){
  const p=getP(ui.pid)
  return `<div class="dock"><div class="composerbox">
- ${ui.attachment?`<div class="attachment">${control(ui.attachment,'cross',()=>{ui.attachment='';ui.refId='';render()},'pill',14)}</div>`:''}
+ ${ui.attachment?`<div class="attachment row" style="flex-wrap:wrap">${control(ui.attachment,'cross',()=>{ui.attachment='';ui.refId='';render()},'pill',14)}${isPersonalAttachment()?`<span class="v6-badge info">仅本次对话本人可见</span>${control('脱敏共享到项目','copy',openSharePersonalModal,'soft',13)}`:''}</div>`:''}
  <div class="composer">
  ${btn('add','添加上下文',contextMenu,'iconbtn',21)}
- ${btn('puzzle','调用 Skill ($)',skillPickerMenu,'iconbtn',17)}
+ ${btn('puzzle','调用技能 ($)',skillPickerMenu,'iconbtn',17)}
  <textarea rows="1" id="prompt" aria-label="给项目助手发消息" placeholder="${x(db.names.hint)}">${x(ui.draft)}</textarea>
  <button class="context ctrl" ${act(botMenu)}>${ico('bot',16)}${lab(team().bot)}${ico('down',13)}</button>${sep}
  ${btn('mic','语音输入演示',voiceDemo,'iconbtn',19)}
@@ -4904,12 +4953,16 @@ function skillUsageModal(){
   mcps.map(m=>'<div class="v6-edge-row"><b>'+x(m.name)+'</b><span class="spacer"></span><span class="v6-badge ok">已连通</span></div>').join('')+
   '<div class="bottom">'+control('前往扩展中心','puzzle',()=>{closeModal();ui.pluginTab='skill';go('plugin')},'soft',14)+control('关闭','',closeModal,'dark')+'</div>','wide')
 }
+function syncConflictCount(){return (team().syncConflicts||[]).filter(c=>!c.resolved).length}
 function statusBarV6(){
  const usableCnt=resolveSkills().filter(s=>s.usable).length
+ const cCnt=syncConflictCount()
+ const syncBtn='<button type="button" '+act(syncConflictModal)+'>'+(cCnt?'<span style="color:#8a5d14;font-weight:600">☁ '+cCnt+' 处同步冲突</span>':!writable?'<span style="color:#993b35;font-weight:600">⚠ 保存失败 · 点此处理</span>':'<span style="color:#2f6349">☁ 已同步</span>')+'</button>'
  return '<footer class="v6-statusbar" aria-label="工作台状态栏">'+
   '<span><i class="dot-ok"></i> '+x(db.prefs.harness||'Claude Code')+'</span>'+
-  '<span>'+ico('mic',12)+' 本机 ASR '+(db.prefs.asr?'就绪':'已关')+'</span>'+
+  '<span>'+ico('mic',12)+' 本机语音转写 '+(db.prefs.asr?'就绪':'已关')+'</span>'+
   '<span class="spacer"></span>'+
+  syncBtn+
   '<button type="button" '+act(openPrQuickDrawer)+'>'+ico('code',12)+' 代码与任务 '+openEngCount()+'</button>'+
   '<button type="button" '+act(skillUsageModal)+'>'+ico('puzzle',12)+' 已启用能力 · '+usableCnt+'</button>'+
   '<button type="button" '+act(()=>go('inbox'))+'>'+ico('inbox',12)+' 待办与审批 '+myInboxCount()+'</button>'+
@@ -5404,6 +5457,81 @@ function projectDeliveryR2(p){
  '</section>'
 }
 
+
+function sanitizeCandidateAsset(assetId){
+ const a=(team().candidateAssets||[]).find(x=>x.id===assetId)
+ if(!a)return {ok:false}
+ commit(()=>{
+  a.body=a.body.replace(/某制造集团|某医药企业/g,'某客户企业').replace(/\/Users\/[^\s]+/g,'<工作目录>')
+  a.findings=[]
+  a.sanitized=true
+ })
+ toast('已完成一键脱敏，现可发布至团队复用库')
+ return {ok:true}
+}
+function publishCandidateAsset(assetId,target){
+ const t=team(),a=(t.candidateAssets||[]).find(x=>x.id===assetId)
+ if(!a)return {ok:false,reason:'资产不存在'}
+ if(target==='team'&&!a.sanitized){
+  toast('仍含敏感信息，请先一键脱敏后再发布到团队复用库')
+  return {ok:false,reason:'未脱敏禁止发布至团队复用库'}
+ }
+ commit(()=>{
+  a.status=target==='team'?'published_team':'published_personal'
+  if(target==='team'){
+   t.skills.unshift({id:'sk_'+uid(),slug:'reused-'+uid().slice(0,4),name:a.name,source:'team',priority:400,enabled:true,trusted:true,currentVersion:'v1.0',versions:[{v:'v1.0',summary:a.body}],botIds:[]})
+  }else{
+   db.library.items.unshift({id:uid(),name:a.name,folder:'methods',kind:'笔记',url:'',time:today(),body:a.body})
+  }
+ })
+ toast(target==='team'?'已发布至团队复用库（插件 → 技能）':'已保存至个人资料库')
+ return {ok:true}
+}
+function morePageV6(){
+ const list=team().candidateAssets||[]
+ return titleLine('候选资产审阅')+
+  '<p class="small" style="margin:-14px 0 18px">仅审阅你手动提名的经验与模板；包含客户名、本机路径或密钥时禁止直接发布到团队复用库。</p>'+
+  list.map(a=>'<div class="v6-card '+(a.status==='pending'&&!a.sanitized?'warn-border':'')+'">'+
+   '<div class="v6-card-head"><div class="v6-card-title"><b>'+x(a.name)+'</b><span class="v6-badge">'+x(a.kind)+'</span>'+
+    (a.status==='published_team'?'<span class="v6-badge ok">已发布到团队</span>':a.status==='published_personal'?'<span class="v6-badge info">已存个人库</span>':a.sanitized?'<span class="v6-badge ok">隐私检查通过</span>':'<span class="v6-badge danger">含敏感信息 · 待脱敏</span>')+
+   '</div><span class="small">'+x(a.source)+'</span></div>'+
+   '<div class="v6-card-body">'+x(a.body)+'</div>'+
+   (a.findings.length?'<div class="v6-meta-row">'+a.findings.map(f=>'<span class="v6-badge danger">'+x(f)+'</span>').join('')+'</div>':'')+
+   (a.status==='pending'?'<div class="v6-actions">'+
+    (!a.sanitized?control('一键脱敏替换','check',()=>sanitizeCandidateAsset(a.id),'btn',14):'')+
+    control('存至个人库','person',()=>publishCandidateAsset(a.id,'personal'),'soft',14)+
+    '<button type="button" class="'+(a.sanitized?'dark':'btn')+'" '+act(()=>publishCandidateAsset(a.id,'team'))+'>发布到团队复用库</button>'+
+    control('驳回','cross',()=>commit(()=>a.status='rejected'),'soft danger',14)+
+   '</div>':'')+
+  '</div>').join('')
+}
+function resolveSyncConflict(conflictId,mode){
+ const c=(team().syncConflicts||[]).find(x=>x.id===conflictId)
+ if(!c)return {ok:false}
+ const p=getP(c.projectId)
+ commit(()=>{
+  c.resolved=true
+  c.resolution=mode
+  if(mode==='both'&&p){
+   p.docs.unshift({id:uid(),name:c.docTitle+'（同事王琳副本）',kind:'map',time:today(),body:c.remoteSummary})
+  }
+  if(p)logProjectActivity(p,db.account,'human','处理了「'+c.docTitle+'」的同步冲突（'+({mine:'保留我的版本',remote:'采用同事版本',both:'保留两份'})[mode]+'）','')
+ })
+ toast('同步冲突已处理，未发生静默覆盖')
+ return {ok:true}
+}
+function syncConflictModal(){
+ const list=(team().syncConflicts||[]).filter(c=>!c.resolved)
+ const body='<p class="small" style="margin-bottom:12px;padding:8px 10px;border-radius:7px;background:#edf5f0;border:1px solid #cde2d6;color:#285a40">本机执行引擎登录态与密钥仅保存在本机，永不上传云端。</p>'+
+  (!writable?'<div class="v6-card danger-border"><b>本次保存未能写入磁盘</b><div class="small" style="margin-top:4px">当前修改仍保留在页面中，未弹出「已保存」提示。你可以重试或导出本地备份。</div><div class="v6-actions">'+control('重试保存','cycle',()=>{ui.simSaveFail=false;persist();closeModal();render();toast('重试保存成功')},'btn',14)+control('导出本地备份','download',downloadDraft,'soft',14)+'</div></div>':'')+
+  (list.length?list.map(c=>'<div class="v6-card warn-border"><div class="v6-card-head"><div class="v6-card-title">同步冲突 · '+x(c.docTitle)+'</div><span class="v6-badge warn">未覆盖</span></div>'+
+   '<div class="v6-grid2" style="margin-top:8px"><div class="v6-diff-box"><b>'+x(c.localAuthor)+'</b><br>'+x(c.localSummary)+'</div><div class="v6-diff-box"><b>'+x(c.remoteAuthor)+'</b><br>'+x(c.remoteSummary)+'</div></div>'+
+   '<div class="v6-actions"><button type="button" class="soft" data-sync-id="'+x(c.id)+'" data-sync-mode="mine">保留我的版本</button><button type="button" class="soft" data-sync-id="'+x(c.id)+'" data-sync-mode="remote">采用同事版本</button><button type="button" class="dark" data-sync-id="'+x(c.id)+'" data-sync-mode="both">保留两份（另存副本）</button></div></div>').join(''):'<div class="v6-card"><span class="v6-badge ok">☁ 当前无待处理同步冲突</span></div>')+
+  '<div class="bottom">'+control(ui.simSaveFail?'恢复正常保存':'测试保存失败保护','alert',()=>{ui.simSaveFail=!ui.simSaveFail;persist();syncConflictModal();render()},'soft',14)+'<span class="spacer"></span>'+control('关闭','',closeModal,'dark')+'</div>'
+ modal('团队同步与备份',body,'wide')
+ overlay.querySelectorAll('button[data-sync-id]').forEach(bt=>bt.onclick=()=>{resolveSyncConflict(bt.dataset.syncId,bt.dataset.syncMode);syncConflictModal();render()})
+}
+
 async function startDaily(){
  await migrateDraft(db)
  const fp=getP('factory')
@@ -5415,6 +5543,8 @@ async function startDaily(){
   if(!t.blockers?.length)t.blockers=fresh.blockers
   if(!t.reconciles?.length)t.reconciles=fresh.reconciles
   if(!t.memories?.length)t.memories=fresh.memories
+  if(!t.candidateAssets?.length)t.candidateAssets=defaultCandidateAssets()
+  if(!t.syncConflicts?.length)t.syncConflicts=defaultSyncConflicts('factory')
  }
  persist()
  if(ui.traceSelection&&currentChat()?.spans?.some(t=>t.id===ui.traceSelection.id)){

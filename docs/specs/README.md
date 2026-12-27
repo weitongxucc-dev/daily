@@ -14,5 +14,5 @@
 | [B-C-multi-bot-orchestration.md](B-C-multi-bot-orchestration.md) | `B1 / B2 / B4 / B5 / C1–C4` 多 Bot 编队、干预、复核与合稿（8 项） | 已定稿（轨迹级） |
 | [D1-D5-K3-inbox-approval-reconciliation.md](D1-D5-K3-inbox-approval-reconciliation.md) | `D1–D5 / K3` 统一收件箱、审批闸门、提案与 `unknown` 对账（6 项） | 已定稿（轨迹级） |
 | [A-K1-K2-bots-memory-plugins.md](A-K1-K2-bots-memory-plugins.md) | `A1–A5 / K1–K2` Bot 名册与模板、极简创建、分层记忆、三 Tab 扩展中心与 Skill 规范（7 项） | 已确认方向，待原型走查验收 |
-| *待补 · 第 2 批* | `H1–H4 / I1–I3` 问题、验收标准、证据提交、客户交付包与签收 | 待拆解 |
-| *待补 · 第 2 批* | `E1–E3 / E5 / G1–G2 / G4 / J1–J5 / L1–L4` 会话、工作区、项目目录、资料/笔记本、候选资产与云同步 | 待拆解 |
+| [H-I-issues-acceptance-delivery.md](H-I-issues-acceptance-delivery.md) | `H1–H4 / I1–I3` 项目问题、验收标准、证据提交、交付包冻结与客户隔离签收（7 项） | 已起草（轨迹级，待确认） |
+| [E-G-J-L-workspace-library-sync.md](E-G-J-L-workspace-library-sync.md) | `E1–E3 / E5 / G1–G2 / G4 / J1–J5 / L1–L4` 会话、工作区、项目目录、资料/笔记本、候选资产与云同步（16 项） | 已起草（轨迹级，待确认） |

@@ -123,14 +123,14 @@
 | **B · 任务指挥与调度** | 5 | `B1` 目标委派 · `B2` 任务拆解与依赖编排 · `B3` 派工与接单（[详设](specs/B3-dispatch-and-acceptance.md)） · `B4` 团队执行总览 · `B5` 运行干预与人工接管（[B/C 详设](specs/B-C-multi-bot-orchestration.md)） |
 | **C · Bot 间协作** | 4 | `C1` 成果交接 · `C2` 独立复核 · `C3` 分歧裁决 · `C4` 团队合稿（[B/C 详设](specs/B-C-multi-bot-orchestration.md)） |
 | **D · 待办与人工决策** | 5 | `D1` 统一收件箱 · `D2` 个人事项管理 · `D3` 操作审批 · `D4` 业务提案确认 · `D5` 阻塞求助与补充输入（[D/K3 详设](specs/D1-D5-K3-inbox-approval-reconciliation.md)） |
-| **E · 会话与执行查证** | 5 | `E1` 与 Bot 对话 · `E2` 会话归属与历史管理 · `E3` 上下文与资料引用 · `E4` 轨迹（[标杆详设](specs/E4-trace-and-evidence.md)） · `E5` 会话工作区 |
+| **E · 会话与执行查证** | 5 | `E1` 与 Bot 对话 · `E2` 会话归属与历史管理 · `E3` 上下文与资料引用（[E/G/J/L 详设](specs/E-G-J-L-workspace-library-sync.md)） · `E4` 轨迹（[标杆详设](specs/E4-trace-and-evidence.md)） · `E5` 会话工作区 |
 | **F · 快捷会议** | 4 | `F1` 会议双轨录音（留原音）与本地 ASR 转写 · `F2` Bot 会中研判（语义防误判） · `F3` 会议纪要与归档 · `F4` 会议行动幂等转办（[F 详设](specs/F1-F4-quick-meeting-and-asr.md)） |
-| **G · 企业项目** | 5 | `G1` 项目建档与生命周期（含复制深度重映射） · `G2` 项目总览 · `G3` 渐进式客户组织与责任分工 · `G4` 项目混合目录与文档 · `G5` 渐进式企业流程图谱（含只读 MCP）（[G3/G5 详设](specs/G3-G5-org-and-process-graph.md)） |
-| **H · 问题与验收** | 4 | `H1` 项目问题管理 · `H2` 验收标准与样本范围 · `H3` 提交处理结果与证据 · `H4` 验收、退回与复验 |
-| **I · 成果与客户交付** | 3 | `I1` 工作成果转入项目 · `I2` 交付包与版本冻结 · `I3` 签收、退回与补交 |
-| **J · 资料与知识复用** | 5 | `J1` 个人资料库 · `J2` 文件导入与解析边界 · `J3` 跨项目资料检索与汇总（库） · `J4` 普通笔记本（资料/笔记分离） · `J5` 候选资产审阅 |
+| **G · 企业项目** | 5 | `G1` 项目建档与生命周期（含复制深度重映射） · `G2` 项目总览 · `G3` 渐进式客户组织与责任分工 · `G4` 项目混合目录与文档（[E/G/J/L 详设](specs/E-G-J-L-workspace-library-sync.md)） · `G5` 渐进式企业流程图谱（含只读 MCP）（[G3/G5 详设](specs/G3-G5-org-and-process-graph.md)） |
+| **H · 问题与验收** | 4 | `H1` 项目问题管理 · `H2` 验收标准与样本范围 · `H3` 提交处理结果与证据 · `H4` 验收、退回与复验（[H/I 详设](specs/H-I-issues-acceptance-delivery.md)） |
+| **I · 成果与客户交付** | 3 | `I1` 工作成果转入项目 · `I2` 交付包与版本冻结 · `I3` 签收、退回与补交（[H/I 详设](specs/H-I-issues-acceptance-delivery.md)） |
+| **J · 资料与知识复用** | 5 | `J1` 个人资料库 · `J2` 文件导入与解析边界 · `J3` 跨项目资料检索与汇总（库） · `J4` 普通笔记本（资料/笔记分离） · `J5` 候选资产审阅（[E/G/J/L 详设](specs/E-G-J-L-workspace-library-sync.md)） |
 | **K · 技能与工具** | 3 | `K1` Skill 技能管理 · `K2` MCP 工具接入与分级授权（[A/K1–K2 详设](specs/A-K1-K2-bots-memory-plugins.md)） · `K3` 工具执行与结果核对（[D/K3 详设](specs/D1-D5-K3-inbox-approval-reconciliation.md)） |
-| **L · 工作空间与数据** | 4 | `L1` 账号与团队空间 · `L2` 全局搜索与正文/原话定位 · `L3` 本地保存、备份与恢复 · `L4` 云同步与冲突处理 |
+| **L · 工作空间与数据** | 4 | `L1` 账号与团队空间 · `L2` 全局搜索与正文/原话定位 · `L3` 本地保存、备份与恢复 · `L4` 云同步与冲突处理（[E/G/J/L 详设](specs/E-G-J-L-workspace-library-sync.md)） |
 | **M · 产品方案与研发计划** | 4 | `M1` 解决方案与范围基线 · `M2` 工程接管与仓库绑定 · `M3` 研发事项与 GitHub Issue 映射 · `M4` 迭代与开发看板（[M–O 详设](specs/M-O-engineering-delivery.md)） |
 | **N · 工程执行与协作** | 5 | `N1` 隔离开发空间与任务接管 · `N2` 任务终端与命令控制 · `N3` 变更审阅与提交 · `N4` PR、独立审查与集成 · `N5` 自动检查与失败修复（[M–O 详设](specs/M-O-engineering-delivery.md)） |
 | **O · 版本发布与运行维护** | 4 | `O1` 候选版本与可验证制品 · `O2` 预览环境与客户试用 · `O3` 生产发布、验证与回滚 · `O4` 运行效果、报障与持续维护（[M–O 详设](specs/M-O-engineering-delivery.md)） |
