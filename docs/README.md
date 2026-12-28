@@ -23,6 +23,7 @@
   - [ADR-002 FDE 四阶段方法论与低认知负载交互](decisions/002-fde-four-stage-and-low-load-ux.md)
   - [ADR-003 FDE 六大基础载体与不重造飞书架构](decisions/003-fde-workspace-artifacts-and-no-feishu-rebuild.md)
   - [ADR-004 退役旧代码基线并重建干净核心](decisions/004-retire-legacy-code-and-rebuild-core.md)
+  - [ADR-005 Daily v1.0 核心技术架构、最小切面与前置实验](decisions/005-v1-core-tech-architecture.md)
 
 ## 施工单生命周期（进入编码后启用）
 - 施工单标准模板：[docs/specs/_template.md](specs/_template.md)

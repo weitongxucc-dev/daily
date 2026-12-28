@@ -48,9 +48,11 @@
 
 ---
 
-## 4. 最小核心数据模型
+## 4. 最小核心数据模型（12 个统一工作对象）
 
 所有关联一律使用**稳定唯一 ID**（禁止用名称、简称、数组下标或列表位置做关联键）。
+
+> **统一权威铁律（消除看板 / Bot 队列 / 审批多套账断点）**：看板、Bot 工作队列、常驻主控 **`Fdeer`** 首页控制室、轨迹与交付 5 处视图，一律投影自同一套 SQLite **12 核心工作对象**：**`Bot` · `WorkItem` · `Assignment` · `WorkStep` · `Run` · `Dependency` · `AgentMessage` · `Artifact` · `Review` · `Decision` · `Acceptance` · `ToolAttempt`**。`Fdeer` 记忆严格分为 4 层（个人偏好 / 全局脱敏状态摘要 / 按 `projectId` 隔离项目上下文 / 按任务动态加载上下文），严禁跨客户混读原件。
 
 ### 4.1 现场业务、Bot 与协作层
 | 实体 | 关键字段 | 关键约束 |
@@ -58,11 +60,13 @@
 | `TeamSpace / Project` | `teamId, projectId, kind(folder\|book), ownerId, visibility, syncState` | 复制项目必须深度重映射所有子对象 ID 并清除不应继承的权限 |
 | `Meeting / AudioSegment / Utterance` | `meetingId, segmentId, startMs, endMs, audioRef, speakerId, text, status(interim\|final\|pending_review), editedFrom` | 中断半句标 `pending_review` 不进结论；改名同步主标题；删除会议保留任务快照并明示原句不可回看 |
 | `Source / Evidence` | `sourceId, version, kind, readableScope, failedPages, anchor(page\|sheet!cell\|timeMs), stance(quote\|record\|counter\|unknown)` | 只有链接无正文时不得声称已读页码；同名文件更新不改变旧回答引用版本 |
-| `OrgEntity / ProcessGraph` | `entityId, kind(role\|process\|rule\|form\|kpi\|term\|stakeholder), status(draft\|confirmed), conflictFlag, evidenceRefs[], validFrom, validTo?, supersededBy?` | 仅 `confirmed` 条目进入内置只读企业图谱 MCP，严禁跨客户查询；借鉴 Graphiti（Apache 2.0）双时序思路，规则变更时标旧边失效而不覆盖历史 |
+| `OrgEntity / ProcessGraph` | `entityId, kind(role\|process\|rule\|form\|kpi\|term\|stakeholder), status(draft\|confirmed), conflictFlag, evidenceRefs[], validFrom, recordedAt, validTo?, supersededBy?` | 仅 `confirmed` 条目进入内置只读企业图谱 MCP，严禁跨客户查询；借鉴 Graphiti（Apache 2.0）**完整双时态模型**（区分业务生效时间 `validFrom` 与系统获知时间 `recordedAt`），规则变更时标旧边失效而不覆盖历史修订 |
 | `Bot / Membership / Assignment` | `botId, roleRev, harnessBinding, projectGrants, requestId, taskId, taskRev, lease, status` | 同任务同版本仅一名有效执行者；改派使旧写回租约失效，迟到稿留存历史不覆盖 |
+| `Dependency` | `depId, itemId, dependsOnItemId, requiredArtifactVersion?, gateMode(auto_advance\|human_gate)` | 安排/启动/验收三点校验且绑定上游成果版本号；上游重开或出新版自动将下游退回等待/标过期 |
+| `ToolAttempt` | `attemptId, projectId, runId, idempotencyKey, targetSystem, actionKind, status(pending\|succeeded\|failed\|unknown), receiptRef?` | 跨系统写入先落意图账本；断连超时标 `unknown` 先对账，**严禁自动重放或中途盲切引擎重跑** |
 | `AgentMessage` | `messageId, projectId, fromBotId, fromSessionId, toBotId?, toSessionId?, threadId, hopCount, status(sent\|replied\|expired\|escalated), evidenceGrade(anchored\|unverified_peer_note), fileLeaseScope?, traceId` | 强制 `projectId` 围栏（禁跨客户互问）、`hopCount <= 2` 与单卡互问预算；无证据口头答复标 `unverified_peer_note` 禁自动升格为企业图谱；消息态 ≠ 任务/验收完成态 |
 | `EventWatcher` | `watcherId, projectId, itemId, targetType(pr_ci\|client_reply\|post_launch_metric), triggerRule, wakePolicy(on_failure_or_decision), lastCheckedAt, status(watching\|woken\|paused\|unknown)` | 等待期由确定性事件/定时规则监听（0 模型 Token 消耗）；断连超时标 `unknown`；重启后从持久化订阅恢复 |
-| `WorkItem`（**单一工作项权威**） | `itemId, projectId, stage(discover\|build\|deploy\|evolve), status(todo\|in_progress\|review\|done), ownerUserId, executorMode(single_bot\|multi_bot\|human_self), executorId, executionEngine?, reviewerId, approverId, deliveryType(software\|process\|config), sourceMeetingId?, sourceSessionId?, runId?, dependsOn[]` | 会议行动项、临时对话转卡、收件箱事项与看板卡片**共享同一 `WorkItem` 记录，严禁并行维护两套任务列表**；拆清「工作负责人（人） / 实际执行者 / 执行引擎（仅 Bot 执行使用）」，指派真人自做时绝不拉起 Bot 或代码目录 |
+| `WorkItem`（**单一工作项权威**） | `itemId, projectId, stage(discover\|build\|deploy\|evolve), status(todo\|in_progress\|review\|done), executorMode(single_bot\|multi_bot\|self), executorId, executionEngine?, reviewerId, deliveryType(software\|process\|config), sourceMeetingId?, sourceSessionId?, runId?, dependsOn[]` | 会议行动项、临时对话转卡、收件箱事项与看板卡片**共享同一 `WorkItem` 记录，严禁并行维护两套任务列表**；v1.0 单人 FDE 简化为 **`单 Bot / 多 Bot 协作 / 我自己做`**（v2.0 再扩多人同事），选「我自己做」绝不拉起 Bot 或代码目录 |
 | `ChangeImpactLink` | `impactId, projectId, sourceEventId, affectedNodeIds[], affectedScopeRevs[], affectedItemIds[], affectedCriterionIds[], status(pending_review\|acknowledged\|updated)` | 会议或制度变更后精确传播影响范围，未确认前仅提醒不自动改写正式基线 |
 | `AcceptanceCase` | `caseId, projectId, scenario, inputFixtureRef, expectedOutcome, lastVerifiedReleaseId?, lastEngine?, verdict(pass\|fail\|untested)` | **与底层模型/引擎无关的客户真实回归样本套件**，换模型/换 Bot/发新版均可复跑 |
 | `BusinessOutcome` | `outcomeId, projectId, metricName, baselineValue, observedValue, targetValue, dataSource, period, sampleSize, definition, confoundersNote, verifiedAt` | 强制记录口径、样本量与混杂因素，防把同期外部变化误归功于软件 |
@@ -153,6 +157,9 @@ export interface TraceReader {
 5. **6 个独立完成节点硬门禁（严禁虚假完成）**：
    - 上线发布前必须满足：关联开发任务**已合并**且全部阻断回归项已关闭（仅测试通过但未合并/回归未清硬阻断发布）；
    - 客户正式签收前必须满足：发布状态为**已上线生效**且**全部必需验收标准均为 `pass`**（存在任意 `rejected` 或 `pending` 均硬阻断签收）。
+6. **4 层设置作用域 × 4 类生效规则契约（v1.0 单人 FDE 本地优先）**：
+   - **作用域（4 层）**：`全局/本机 → 客户项目 → Bot → 任务`（v2.0 扩充团队层）。
+   - **生效规则（4 类，绝不混用）**：① **使用偏好**（更具体层级覆盖默认）；② **安全权限**（所有层级限制取最严交集，全局/个人开关严禁绕过项目安全墙）；③ **资源预算**（受各级剩余额度共同约束，开工前预留且超支拦截）；④ **历史执行事实**（**冻结快照**，修改全局默认执行引擎或设置绝不改写已启动或历史任务的记录）。
 
 ## 7. 契约变更红线
 - 凡修改接口入参、出参、错误码、持久化 schema 或核心实体字段，必须同步更新共享契约、迁移与对应单测，**严禁只改一端**。
