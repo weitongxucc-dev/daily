@@ -1,12 +1,12 @@
 # Daily
 
-Daily 是面向 AI 原生 FDE / 企业交付团队的**入企实施交付工作台**（兼容软件研发与流程、制度、配置等非软件交付）；**v1.0 收紧为单人 FDE 本地优先**。定位、边界与当前排期见 [PRD v1.0](docs/product/prd.md) 与 [roadmap.md](docs/product/roadmap.md)。
+**Daily，让一个人拥有一支能够与自己共同成长的 AI 专业团队（L4）。** v1.0 首站单人本地优先，深度服务独立 FDE 入企实施交付（兼容软件研发与流程、制度、配置等非软件交付）。定位、边界与当前排期见 [PRD v1.0](docs/product/prd.md) 与 [roadmap.md](docs/product/roadmap.md)。
 
 ## 当前阶段
 
 仓库已按 [ADR-004](docs/decisions/004-retire-legacy-code-and-rebuild-core.md) 启动旧代码基线退役（完整历史代码封存于 Git 保护标签 `archive/pre-code-cleanup-2026-12-27`），并同步推进 Open Design 高保真视觉定稿；定稿后将以干净的 **`Electron + React + TypeScript + SQLite`** 重建新核心。
 
-- **低保真可交互原型**：直接用 Chrome / Edge 打开 [prototype/daily-v6.html](prototype/daily-v6.html)（走查指引：[prototype/README.md](prototype/README.md)）。
+- **设计与验收**。当前设计在 Open Design 中迭代，见[页面与验收矩阵](docs/design/workbench-v1-prototype.md)。[旧版原型](prototype/README.md) 只供回看流程。
 - **本地验证命令（Node.js 22.15+）**：
   - 治理硬门禁：`node scripts/check-governance.mjs`
   - 契约与运行时测试：`npm test`（暂留 `packages/contracts`、`packages/runtime`、`packages/connectors`）
