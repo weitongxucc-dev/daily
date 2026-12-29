@@ -6,6 +6,7 @@
   - `工程实现` / `功能完整性` / `与 PRD 一致性`：`PASS` / `PASS WITH NOTES` / `BLOCK`
   - `产品设计合理性` / `用户体验`：`PASS` / **`RETURN`**
 - 即使前三项全 `PASS`，若发现上游 PRD、`DESIGN.md` 或页面形态存在明显认知盲区、过时设定或平庸 SaaS 化倾向，QA **有权且有责**在后两项输出 `RETURN` 并建议退回产品设计阶段。
+- 按 [AGENTS.md](../../AGENTS.md) 汇总总裁决。任一维度出现 `BLOCK` 或 `RETURN`，总裁决为 `BLOCK`，并标明退回对象。其余按工程、功能和一致性维度汇总为 `PASS` 或 `PASS WITH NOTES`。
 
 ## 2. 反向红线点名审计（逐条核销，命中即 BLOCK）
 1. **范围与作弊审计**：是否改动禁区文件？是否触碰 `docs/archive/`、`upstream/plane/` 或 `packages/plane-*`？是否调大 `testTimeout` 或关闭校验？

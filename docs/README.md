@@ -11,7 +11,7 @@
 - 67 项功能轨迹级规格分册：[docs/product/specs/README.md](product/specs/README.md)
 - 全局视觉规范与反模式禁令：[DESIGN.md](../DESIGN.md)（令牌基线：[docs/design/tokens-baseline.md](design/tokens-baseline.md)）
 - 单页原型与交互状态模板：[docs/design/_template-feature-design.md](design/_template-feature-design.md)
-- Daily v1.0 原型页面状态矩阵：[docs/design/workbench-v1-prototype.md](design/workbench-v1-prototype.md)
+- Open Design 设计源与当前版本验收矩阵：[docs/design/workbench-v1-prototype.md](design/workbench-v1-prototype.md)
 
 ## 技术与架构真值（代码外不可见的约束）
 - 系统架构与目录边界地图：[docs/architecture.md](architecture.md)

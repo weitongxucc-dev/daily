@@ -16,8 +16,8 @@
 
 > 历史说明：旧版 `apps/workbench/`、`apps/desktop/` 与 `upstream/plane/` 已按 [ADR-004](decisions/004-retire-legacy-code-and-rebuild-core.md) 退役并封存于 Git 保护标签 `archive/pre-code-cleanup-2026-12-27`；Open Design 视觉定稿后将启动全新 `Electron + React + TypeScript + SQLite` 核心。
 
-## 3. 低保真原型走查（不连接真实模型或后端）
-- 直接用 Chrome / Edge 打开 [prototype/daily-v6.html](../prototype/daily-v6.html)，走查路径见 [prototype/README.md](../prototype/README.md)。
+## 3. 原型走查
+- 现行设计源与待验旅程见[页面矩阵](design/workbench-v1-prototype.md)。如需复现旧版示例，按 [V6 走查说明](../prototype/README.md) 本地打开，结果仅适用于历史样本。
 
 ## 4. 已知环境怪癖与绕过方式
 - **沙箱监听权限受限（`listen EPERM`）**：Codex 等沙箱环境可能禁止绑定本地端口，导致 HTTP/IPC 类测试假失败。施工者须如实标注为环境限制，统一由主控在宿主机终端运行完整门禁并回填真实结果。
