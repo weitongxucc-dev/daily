@@ -1,0 +1,17 @@
+*.wav
+*.caf
+*.pcm
+*.m4a
+*.mp3
+*.aiff
+*.bin
+*.gguf
+*.onnx
+*.safetensors
+.models/
+models/
+.build/
+build/
+__pycache__/
+*.sqlite*
+*.tmp
