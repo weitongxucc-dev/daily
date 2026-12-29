@@ -1,0 +1,11 @@
+{
+  "name": "daily-meeting-asr-experiment",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "mkdir -p .build && /usr/bin/swiftc -target arm64-apple-macosx15.0 -parse-as-library Probe.swift -o .build/probe",
+    "probe": "npm run build && .build/probe --probe",
+    "test": "npm run build && node --test --test-reporter=spec meeting.test.mjs",
+    "benchmark": "node benchmark.mjs"
+  }
+}
