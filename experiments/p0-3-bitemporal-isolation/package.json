@@ -1,0 +1,7 @@
+{
+  "name": "p0-3-bitemporal-isolation",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.13" },
+  "scripts": { "test": "node --test --test-reporter=spec *.test.mjs" }
+}
