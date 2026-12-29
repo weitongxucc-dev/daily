@@ -1,0 +1,4 @@
+.run-*/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm

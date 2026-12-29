@@ -1,0 +1,7 @@
+{
+  "name": "p0-4-scheduler-recovery",
+  "private": true,
+  "type": "module",
+  "engines": { "node": "^22.16.0 || >=24" },
+  "scripts": { "test": "node tests.mjs" }
+}
