@@ -21,15 +21,15 @@
    - [ ] **并行线 B（Open Design 视觉定稿）**：主理人在 Open Design 定稿 6 张核心高保真页面并落盘 `docs/design/`；
    - [ ] **并行线 C（设计收口）**：完成「全产品 4 层设置与控制体系」逐项定稿，并核对 5 大核心专题（成员管理 / 单聊 / 群聊 / 统一看板 / 单人管多项目）无逻辑断点。
 2. **里程碑 2.5 · 7 项单人本机 P0 前置技术实验（先证伪底座，再大干编码）**
-   - [ ] `P0-1` **双 Agent 零传话协作（12 条验收）**：Claude Code + Codex 零外部记忆依赖完成互问挂起续办、Worktree 改码、独立审查、强杀恢复、外部动作不重放与成本留痕；
+   - [x] `P0-1` **双 Agent 零传话协作（12 条验收）**：已完成本机确定性底座验证（`15/15`、Tab 2 `PASS WITH NOTES`），归档见 [002-exp-p0-1-dual-agent.md](../specs/archive/002-exp-p0-1-dual-agent.md) · [REPORT.md](../../experiments/p0-1-dual-agent/REPORT.md)（联网双模型联调留待里程碑 4）；
    - [ ] `P0-2` **多 Bot Token 经济性对照实验**：实测单 Bot / 执行+复核 / 多 Bot 并行的「每份合格成果平均成本」、耗时与错误率；
-   - [ ] `P0-3` **双时态上下文与跨客户隔离实验**（含 `validFrom / recordedAt` 与 `projectId` 围栏）；
-   - [ ] `P0-4` **调度核心三路线对比与休眠/重启/`unknown` 恢复**（对比 OpenMausBot Runtime / LangGraph / 自研 SQLite 状态机 + ETag 增量补拉）；
+   - [ ] `P0-3` **双时态上下文与跨客户隔离实验**（含 `validFrom / recordedAt` 与 `projectId` 围栏，施工单 [005-exp-p0-3-bitemporal-isolation.md](../specs/active/005-exp-p0-3-bitemporal-isolation.md)）；
+   - [ ] `P0-4` **调度核心三路线对比与休眠/重启/`unknown` 恢复**（对比 OpenMausBot Runtime / LangGraph / 自研 SQLite 状态机 + ETag 增量补拉，施工单 [004-exp-p0-4-scheduler-recovery.md](../specs/active/004-exp-p0-4-scheduler-recovery.md)）；
    - [ ] `P0-5` **真实 GitHub 研发交付与 `#42/#44` 退回复验**；
-   - [ ] `P0-6` **高标准双轨采音、本机实时 ASR 与会中副驾驶验证**（实测麦克风+系统音双轨采音、分段原音、本机实时/增量转写准确率与内存峰值、说话人锚点及低打扰口径冲突追问延迟）；
+   - [x] `P0-6` **高标准双轨采音、本机实时 ASR 与会中副驾驶验证**：已完成双轨预检、分段恢复与禁网离线 `whisper-cli` vs `MLX Qwen3-ASR 0.6B 4bit` 同台对照（`10/10`、Tab 2 `PASS WITH NOTES`），归档见 [003-exp-p0-6-meeting-asr.md](../specs/archive/003-exp-p0-6-meeting-asr.md) · [REPORT.md](../../experiments/p0-6-meeting-asr/REPORT.md)（真机双人线上通话人工复测留待里程碑 4）；
    - [ ] `P0-7` **统一看板控盘实验**。
 3. **里程碑 3 · 清洗 GitHub 现有 32 张开放 Issue**
-   - 按新 PRD（单人 FDE 本地优先最小切面）与 `ADR-004 / ADR-005` 范围，保留核心并重写验收条件，把非 v1 票明确标记原因后延期关闭。
+   - [x] 已于 2026-12-29 完成全量清洗：`32 → 15` 张开放 `v1.0-core`（14 张打 `deferred` 附说明关闭，3 张已完成/取代关闭），无失败/未知回执。
 4. **里程碑 4 · 渐进构建 v1.0 最小切面并跑通终极出厂验收**
    - 按 **6 阶段顺序**推进：单 Bot 能工作 → 可靠暂停恢复 → 长期身份/队列/经验 → 双 Bot 协作复核 → 统一看板自驱动 → 端到端客户交付闭环（拿 `BX-0681` 脱敏案例打穿第一次与第二次连续实战交付）。
    - **v1.0 必验 · 场景一「FDE 全程不传话」**：本机宿主内 Claude Code 调研 Bot 与 Codex 开发 Bot 通过 Daily 原生 `AgentMail` MCP 直接完成一次问答、证据核对、任务续办与交接（触发全部安全熔断），FDE 仅在业务决策点介入。

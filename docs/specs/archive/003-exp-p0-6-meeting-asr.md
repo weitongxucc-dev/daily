@@ -41,9 +41,9 @@ verify_commands:
 - **绝对禁区**：`AGENTS.md`、`DESIGN.md`、`README.md`、`docs/`、`packages/`、`scripts/`、`prototype/`、`experiments/p0-1-dual-agent/`、根目录 `package.json`、`tsconfig.workspace.json`；**严禁**执行 `git commit`、`git push` 或将大体积音频/模型权重纳入 Git 跟踪。
 
 ## 5. 本单专属红线（动态挂载自 [lessons-inbox.md](../../lessons-inbox.md)）
-- [ ] **`[AI]` 严禁手写正则分类否定句与待核实提议**：面对「我不同意这个方案」「还没有同意」「大家决定不实施」「我们按费用承担部门走吧，先查下制度」等活样本，必须通过结构化语义接口契约判定分类，严禁正则硬匹配放行进共识。
-- [ ] **`[后端]` 严禁吞错丢失原音与转写**：禁止空 `catch {}`；模拟写盘或纪要生成失败时，必须阻断“已保存”回执、保留已落盘 `AudioSegment` 与 `Utterance`，并支持单独重试。
-- [ ] **`[后端]` 严禁伪装录音与越权读图谱**：权限被拒或某路音轨缺失必须如实回报 `mic` / `system` 轨独立状态；会中副驾驶只读挂载当前 `projectId` 的 `confirmed` 事实，严禁跨客户读取或读取未确认 `draft` 事实。
+- [x] **`[AI]` 严禁手写正则分类否定句与待核实提议**：面对「我不同意这个方案」「还没有同意」「大家决定不实施」「我们按费用承担部门走吧，先查下制度」等活样本，必须通过结构化语义接口契约判定分类，严禁正则硬匹配放行进共识。
+- [x] **`[后端]` 严禁吞错丢失原音与转写**：禁止空 `catch {}`；模拟写盘或纪要生成失败时，必须阻断“已保存”回执、保留已落盘 `AudioSegment` 与 `Utterance`，并支持单独重试。
+- [x] **`[后端]` 严禁伪装录音与越权读图谱**：权限被拒或某路音轨缺失必须如实回报 `mic` / `system` 轨独立状态；会中副驾驶只读挂载当前 `projectId` 的 `confirmed` 事实，严禁跨客户读取或读取未确认 `draft` 事实。
 
 ## 6. 验收清单与分级证据
 ### 6.1 P0-6 核心验收项（须在 `experiments/p0-6-meeting-asr/REPORT.md` 逐条附真实输出）
@@ -56,10 +56,23 @@ verify_commands:
 7. **否定句对抗与写盘失败阻断**：覆盖三条否定反例与写纪要失败阻断回执，汇总成 `REPORT.md`（明确给出 macOS v1.0 推荐双轨方案、离线 ASR 引擎取舍及真机麦克风+线上会议人工复测清单）。
 
 ### 6.2 通用交付门禁
-- [ ] 四路径闭环测试覆盖：正常完成 / 反向核对 / 异常恢复 / 修改重开
-- [ ] 宿主机硬门禁（`verify_commands`）全部 `exit 0`（由主控在宿主机实跑）
-- [ ] 跨家族只读质检（Tab 2 Claude）裁决 `PASS` 或 `PASS WITH NOTES` 且 `git status --short` 确认零写入
-- [ ] 严格区分「无头自动化/管线实测」与「真机双人线上会议人工录音复测」边界
+- [x] 四路径闭环测试覆盖：正常完成 / 反向核对 / 异常恢复 / 修改重开
+- [x] 宿主机硬门禁（`verify_commands`）全部 `exit 0`（由主控在宿主机实跑）
+- [x] 跨家族只读质检（Tab 2 Claude）裁决 `PASS WITH NOTES`（`ctx_b16f8e4c4f98`）且 `git status --short --untracked-files=all` 确认零写入
+- [x] 严格区分「无头自动化/管线实测」与「真机双人线上会议人工录音复测」边界
 
 ## 7. 验证命令与实测结果
-（待主控在宿主机门禁完成后回填真实命令、耗时与通过数）
+- **分支与合并**：`weitongxucc-dev/003-exp-p0-6-meeting-asr @ 75879c5`（10 个新增文件，零音频/权重入仓），已合入 `main`。
+- **实验报告**：[REPORT.md](../../../experiments/p0-6-meeting-asr/REPORT.md)
+- **宿主机硬门禁（均 `exit 0`）**：
+  - `node scripts/check-governance.mjs` → `Governance check PASSED`
+  - `DAILY_WHISPER_MODEL=/Volumes/Dujiangyan-VM/AI视频日记/models/whisper/ggml-small.bin npm --prefix experiments/p0-6-meeting-asr test` → **`10 pass / 0 fail / 0 skipped`**（耗时 `5243.12ms`）
+  - Swift 编译：`/usr/bin/swiftc -target arm64-apple-macosx15.0 -parse-as-library Probe.swift -o .build/probe` 零诊断，`mic`/`system` 预检均为 `authorized` 且 `recording: false`。
+  - **离线中文 ASR 实测（`12.1645s` `Tingting` 合成普通话，`sandbox-exec` 禁用网络）**：
+    - `whisper-cli 1.9.1 small`：`2032.60ms` / `RTF 0.167` / RSS `834 MB` / 权重 `488 MB` / 精确命中 `3/5`
+    - `MLX Qwen3-ASR 0.6B 4bit`（缓存于忽略目录 `.models/qwen3-asr/`）：`8123.37ms` / `RTF 0.668` / RSS `887 MB` / 权重 `708 MB` / 精确命中 `4/5`（两者均漏掉精确单号 `BX-0681`，必须保留原音复核）。
+- **Tab 2（Claude）跨家族只读质检**：`dispatchId=ctx_b16f8e4c4f98`（`msg_c868d7ad614a`），零写入核验 `10/10`，5 维裁决：`工程实现=PASS WITH NOTES / 功能完整性=PASS WITH NOTES / 与PRD一致性=PASS / 产品设计合理性=PASS / 用户体验=PASS / 总裁决=PASS WITH NOTES`。
+- **非阻断备注登记（责任人：里程碑 4 正式会议模块施工单）**：
+  1. `asr.mjs:40` 实验 CLI 将子进程 `stderr` 拼入报错，正式 UI 须转为纯中文人话提示；
+  2. `meeting.mjs:52-58` `rename` 后入库前崩溃的孤儿 WAV 窗口须在正式版补启动对账；
+  3. **未验收边界**：真实语义模型立场判断、ASR/NLU/UI 端到端追问延迟、以及双人线上通话采音/串音/蓝牙切换人工复测（见 `REPORT.md` 末尾清单）。

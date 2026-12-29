@@ -31,9 +31,9 @@ verify_commands:
 - **隐私边界**：实验数据一律使用 `BX-0681 / BX-0682 / BX-0683` 脱敏合成样本；严禁写入任何真实 API Key、Token 或客户原件；严禁扫描 `~/.claude/skills`、`~/.codex/skills` 或其他 AI 工具的历史对话。
 
 ## 5. 本单专属红线（动态挂载自 [lessons-inbox.md](../../lessons-inbox.md)）
-- [ ] **`[AI]` 严禁正则硬解语义与复核结论**：分工、否定句识别与 `ReviewVerdict` 判定必须走结构化字段校验（`verified / conflict / insufficient / uncovered`），严禁正则匹配第一行 `^pass` 或手写关键词加权。
-- [ ] **`[AI]` 多 Bot 协作显式保留已授权能力且不洗白权限**：编队/委派步骤必须显式快照并继承当前项目已获授权的 `memoryRefs / skillRefs / mcpGrants / repoGrant`，严禁一刀切清空；严格透传 `origin` 并硬阻断跨 `projectId` 串读。
-- [ ] **`[后端]` 不吞错、不偷扫、未知副作用不自动重放**：禁止空 `catch {}` 吞掉 SQLite 落盘或回执异常；禁止静默扫描本机其他 AI 历史/Skill；`ToolAttempt` 超时或断连必须结算为 `unknown`，严禁自动重试造成重复副作用。
+- [x] **`[AI]` 严禁正则硬解语义与复核结论**：分工、否定句识别与 `ReviewVerdict` 判定必须走结构化字段校验（`verified / conflict / insufficient / uncovered`），严禁正则匹配第一行 `^pass` 或手写关键词加权。
+- [x] **`[AI]` 多 Bot 协作显式保留已授权能力且不洗白权限**：编队/委派步骤必须显式快照并继承当前项目已获授权的 `memoryRefs / skillRefs / mcpGrants / repoGrant`，严禁一刀切清空；严格透传 `origin` 并硬阻断跨 `projectId` 串读。
+- [x] **`[后端]` 不吞错、不偷扫、未知副作用不自动重放**：禁止空 `catch {}` 吞掉 SQLite 落盘或回执异常；禁止静默扫描本机其他 AI 历史/Skill；`ToolAttempt` 超时或断连必须结算为 `unknown`，严禁自动重试造成重复副作用。
 
 ## 6. 验收清单与分级证据
 ### 6.1 P0-1 的 12 条可复现验收项（须在 `experiments/p0-1-dual-agent/REPORT.md` 逐条附真实输出）
@@ -51,10 +51,23 @@ verify_commands:
 12. **四口径成本账单与实验报告**：区分 `订阅 / API 实额 / 估算 / 本地` 四类口径（未报标未知），完整留存 `E4` 轨迹并在 `REPORT.md` 给出“底座选型建议与已知缺口”。
 
 ### 6.2 通用交付门禁
-- [ ] 四路径闭环测试覆盖：正常完成 / 反向核对 / 异常恢复 / 修改重开（含上述熔断与禁自批对抗反例）
-- [ ] 宿主机硬门禁（`verify_commands`）全部 `exit 0`（由主控在宿主机实跑）
-- [ ] 跨家族只读质检（Tab 2 Claude）裁决 `PASS` 或 `PASS WITH NOTES` 且 `git status --short` 确认零写入
-- [ ] 区分「纯本地确定性模拟验证」与「真实联网模型调用实测」边界，严禁拿模拟结果冒充线上模型表现
+- [x] 四路径闭环测试覆盖：正常完成 / 反向核对 / 异常恢复 / 修改重开（含上述熔断与禁自批对抗反例）
+- [x] 宿主机硬门禁（`verify_commands`）全部 `exit 0`（由主控在宿主机实跑）
+- [x] 跨家族只读质检（Tab 2 Claude）裁决 `PASS WITH NOTES`（`ctx_90f4737221d2`）且 `git status --short --untracked-files=all` 确认零写入
+- [x] 区分「纯本地确定性模拟验证」与「真实联网模型调用实测」边界，严禁拿模拟结果冒充线上模型表现
 
 ## 7. 验证命令与实测结果
-（待主控在宿主机门禁完成后回填真实命令、耗时与通过数）
+- **分支与合并**：`weitongxucc-dev/002-exp-p0-1-dual-agent @ 8294d88`（13 个新增文件，无音频/密钥/依赖膨胀），已合入 `main`。
+- **实验报告**：[REPORT.md](../../../experiments/p0-1-dual-agent/REPORT.md)
+- **宿主机硬门禁（均 `exit 0`）**：
+  - `node scripts/check-governance.mjs` → `Governance check PASSED`
+  - `npm --prefix experiments/p0-1-dual-agent test` → **`15 pass / 0 fail / 0 skipped`**（耗时 `1513.53ms`）
+  - 实时隔离探测：`claude 2.1.358`、`codex-cli 0.180.0`（`app-server --listen stdio://` `initialize` 成功）、`pi 1.10.0`（`--mode rpc --offline` `get_state` 成功）。
+- **Tab 2（Claude）跨家族只读质检**：`dispatchId=ctx_90f4737221d2`（`msg_5e9b73c62819`），零写入核验 `13/13`，5 维裁决：`工程实现=PASS WITH NOTES / 功能完整性=PASS WITH NOTES / 与PRD一致性=PASS WITH NOTES / 产品设计合理性=PASS / 用户体验=PASS / 总裁决=PASS WITH NOTES`。
+- **非阻断备注登记（责任人：里程碑 4 正式底座施工单）**：
+  1. `REPORT.md:7` 对 `packages/connectors/src/mcp.ts` 措辞改为“参考未直接复用”（文档备注）；
+  2. `mail.mjs:120-122` 普通答复标 `anchored` 在正式版须同复核一样强制核验已 `get_evidence`；
+  3. `mail.mjs:92` 非 `ready` 对端统一记 `deadlock`（安全保守升级），正式版细分状态原因；
+  4. `probe.mjs:10` 移除本机绝对路径硬编码，正式接入前补齐 `claude` SDK 流式握手测试；
+  5. `schema.sql:28` / `tools.mjs:15` 正式版补齐 `Notify`、`expired`、`fileLeaseScope`、`later` 唤醒与预算帽（已在 `REPORT.md` 披露）；
+  6. **未验收边界**：真实联网双模型协作质量、实际账户权限与在线计费留待里程碑 4 官方 SDK 联调验收。
