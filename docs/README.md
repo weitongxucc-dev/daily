@@ -8,7 +8,7 @@
 - 产品决策、标杆借鉴与 Q1–Q5：[docs/product/decisions-and-benchmarks.md](product/decisions-and-benchmarks.md)
 - 轨迹级功能拆解与验收方法：[docs/product/methodology.md](product/methodology.md)
 - 当前单线排期板：[docs/product/roadmap.md](product/roadmap.md)
-- 65 项功能轨迹级规格分册：[docs/product/specs/README.md](product/specs/README.md)
+- 67 项功能轨迹级规格分册：[docs/product/specs/README.md](product/specs/README.md)
 - 全局视觉规范与反模式禁令：[DESIGN.md](../DESIGN.md)（令牌基线：[docs/design/tokens-baseline.md](design/tokens-baseline.md)）
 - 单页原型与交互状态模板：[docs/design/_template-feature-design.md](design/_template-feature-design.md)
 - Daily v1.0 原型页面状态矩阵：[docs/design/workbench-v1-prototype.md](design/workbench-v1-prototype.md)
@@ -20,7 +20,7 @@
 - 架构决策记录（决策墓碑）：
   - 模板：[000-template-adr.md](decisions/000-template-adr.md)
   - [ADR-001 本机 Harness 控制面与生态复用](decisions/001-harness-first-and-ecosystem-reuse.md)
-  - [ADR-002 FDE 四阶段方法论与低认知负载交互](decisions/002-fde-four-stage-and-low-load-ux.md)
+  - [ADR-002 FDE 四拍架构（事实→立项→构建→演进）与低认知负载交互](decisions/002-fde-four-stage-and-low-load-ux.md)
   - [ADR-003 FDE 六大基础载体与不重造飞书架构](decisions/003-fde-workspace-artifacts-and-no-feishu-rebuild.md)
   - [ADR-004 退役旧代码基线并重建干净核心](decisions/004-retire-legacy-code-and-rebuild-core.md)
   - [ADR-005 Daily v1.0 核心技术架构、最小切面与前置实验](decisions/005-v1-core-tech-architecture.md)

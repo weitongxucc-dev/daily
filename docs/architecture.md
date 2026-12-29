@@ -13,7 +13,7 @@
 - `apps/host/`（独立后台 `daily-host`）：单一 SQLite 12 对象权威、调度与恢复、Harness 适配、Built-in MCP 与事件监听，严禁反向依赖前端 DOM。
 - `packages/contracts/`、`runtime/`、`connectors/`：暂留共享契约、运行时与连接器边界，待新核心选型复用或替换。
 - `scripts/`：仓库治理、硬门禁检查（[check-governance.mjs](../scripts/check-governance.mjs)）与自动化脚本。
-- `docs/product/`：长期产品真值（PRD / 方法论 / 65 项功能规格）；`docs/specs/`：一次性 Issue 施工单。
+- `docs/product/`：长期产品真值（PRD / 方法论 / 67 项功能规格）；`docs/specs/`：一次性 Issue 施工单。
 
 ## 3. 生态能力复用分工（薄接入，不重造）
 | 用户需要的能力 | 成熟能力提供方 | Daily 负责什么 |
@@ -23,7 +23,7 @@
 | 设计 / 部署 / 监控 | Figma、现有部署与监控服务 | 关联链接与版本、审批发布、核实摘要与冒烟结果 |
 | 本地语音转写 | 本机 ASR（如 whisper.cpp / faster-whisper） | 双轨采音留存原音、时间轴、说话人绑定与证据回跳 |
 | 文档 / 多维表 / 表格 / PPT / 导图 / 画板 | 开源内核（TipTap/BlockNote、TanStack Table、React Flow、Excalidraw、Markmap、SheetJS、Marp/PptxGenJS）+ 飞书/Office | 开放格式落盘、证据锚点、活文档冲突提示与 Bot 协作 |
-| 飞书 / 钉钉 / 企微与客户旧网页 | 官方 OpenAPI / MCP（优先）+ 受控 Chrome / Playwright MCP（无 API 兜底） | 按项目隔离 Profile、人扫码登录、写前审批、截屏留证与 unknown 对账（不自研内置浏览器） |
+| 飞书 / 钉钉 / 企微与客户旧网页 | 官方 OpenAPI / MCP（优先）+ 受控 Chrome / Playwright MCP（无 API 兜底） | 按项目隔离 Profile、人扫码登录、写前审批、截屏留证与 unknown 对账（右侧工作区内置按项目隔离的 Electron WebContentsView 预览与批注标签；不从零自研独立通用浏览器软件） |
 | 文件解析 / 数据沙箱 / 脱敏导出 / 接口与录屏取证 | Docling/MinerU、Python/DuckDB MCP、只读 DB/OpenAPI MCP、Pandoc/Typst、系统 Keychain 与录屏 | 证据坐标绑定、脚本哈希复算、本机脱敏映射与按客户项目物理隔离 |
 | 跨工具记忆与跨进程 Agent 互通 | 个人/认知记忆可选 MCP（**`Hindsight` MIT**、OpenMemory/Mem0 Apache 2.0、Obsidian、自带 Nowledge Mem）；跨进程对齐 A2A（Apache 2.0）或可选 Nowledge Bridge | 客户项目正式共享记忆（含 `validFrom / recordedAt` 双时态事实）与本地轻量 Bot 互问（`AgentMail` MCP）由 Daily 内置并按 `projectId` 物理隔离 |
 | Token 经济性与 AI 质量评测（Evals） | 底层 SDK / API 原始用量回执与本地脱敏回归样本套件 | 区分订阅/API/估算/本地 4 类口径（未知标未知）、核算「每份合格成果平均成本」、换模型/改规则自动回归 |

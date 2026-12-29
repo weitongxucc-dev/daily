@@ -5,7 +5,7 @@
 
 ## 1. 任务边界（含单点 10 问）
 
-- **真实场景（问 1）**：1–2 名 FDE 面对客户“报销审批太慢，想做套新审批系统”的诉求，需要**只交代一次目标**，就指挥一支各司其职的 Bot 团队（4 类核心职责常驻 + 自由自建专职 Bot）并行调查、独立反证/复核并合成一份可直接用于决策的报告——而不是自己开 6 个聊天窗口反复搬运上下文和拼文档。
+- **真实场景（问 1）**：v1.0 聚焦单人 FDE 本地优先（兼容未来 1–5 人小团队协作）面对客户“报销审批太慢，想做套新审批系统”的诉求，需要**只交代一次目标**，就指挥一支各司其职的 Bot 团队（4 类核心职责常驻 + 自由自建专职 Bot）并行调查、独立反证/复核并合成一份可直接用于决策的报告——而不是自己开 6 个聊天窗口反复搬运上下文和拼文档。
 - **覆盖范围（问 2）**：`B1` 目标委派、`B2` 语义拆解与依赖编排、`B4` 团队执行总览（Fleet Monitor）、`B5` 运行干预与人工接管、`B6` 跨 Bot 定向询问与异步续办、`C1` 成果版本交接、`C2` 独立复核、`C3` 分歧裁决、`C4` 团队合稿、`C5` 事件驱动型交付跟进助手（Babysitter 模式）。
 - **4 种一等协作语义**：所有跨 Bot 互动必须显式声明 **`Consult`（咨询，只答不擅自干） / `Work`（委派，执行交成果） / `Notify`（通知，知会不建子任务） / `Review`（独立复核，禁自批）**。
 - **常驻主控 `Fdeer` 边界（3 条安全螺丝）**：① 首页状态数字与待办骨架由 `daily-host` **0 Token 毫秒直出**，`Fdeer` 仅对话或定时汇总按需推理；② 跨项目仅读脱敏状态摘要，深度合稿留在单项目隔离会话；③ 高危审批/规则冲突/范围变更由程序硬直通，`Fdeer` 仅排序写建议、无权私吞或代批（且不可用时看板与专职 Bot 照常运转）。
@@ -45,7 +45,7 @@
 - `Delegation`: `{ delegationId, projectId, goal, budget, used, stopPolicy(pause|continue), status(draft|active|budget_paused|failed|completed|canceled|revoked) }`
 - `TeamStep`: `{ stepId, delegationId, botId, roleRev, capabilitySnapshot{memoryRefs, skillRefs, mcpGrants, repoGrant?}, dependsOn[], status, activeAssignmentId, acceptedArtifactVersion?, manualEditsProtected }`
 - `ArtifactHandoff`: `{ handoffId, fromStepId, toStepId, artifactId, version, status(offered|accepted|rejected|stale), note? }`
-- `ReviewVerdict`: `{ verdictId, targetArtifactVersion, reviewerBotId | reviewerUserId, checks[{item, status(verified|conflict|insufficient), evidenceRefs[]}] }`
+- `ReviewVerdict`: `{ verdictId, targetArtifactVersion, reviewerBotId | reviewerUserId, checks[{item, status(verified|conflict|insufficient|uncovered), evidenceRefs[]}] }`（严格区分「证据不足（已查无定论）」与「未覆盖（尚未检查）」）
 - `AgentMessage`: `{ messageId, projectId, fromBotId, fromSessionId, toBotId?, toSessionId?, threadId, hopCount, status(sent|replied|expired|escalated), evidenceGrade(anchored|unverified_peer_note), fileLeaseScope?, traceId }`（硬约束：`projectId` 同域围栏、`hopCount <= 2`、`unverified_peer_note` 禁升格图谱、消息态 ≠ 任务完成态）
 - `EventWatcher`: `{ watcherId, projectId, itemId, targetType(pr_ci|client_reply|post_launch_metric), triggerRule, wakePolicy(on_failure_or_decision), lastCheckedAt, status(watching|woken|paused|unknown) }`（等待期 0 Token 消耗，重启从持久化订阅恢复）
 

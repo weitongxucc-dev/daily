@@ -25,4 +25,4 @@
 - **错峰跑重测试**：同一时间最多只允许 1 条线跑全量测试套件，其余线同步写代码或做只读审查。
 
 ## 5. 收官与归档
-- 主理人确认后白名单 `git add` 提 PR → 盯云端 CI → 合并 → 删 worktree → 将施工单移入 `docs/specs/archive/` 并补全 PR/CI 证据 → 新踩的坑写入 [docs/lessons-inbox.md](../../docs/lessons-inbox.md)（若为第 2 次复发，同步升级为脚本门禁或宪法红线）。
+- 主理人确认后白名单 `git add` 提 PR → 盯云端 CI → 合并 → 删 worktree → 将施工单移入 `docs/specs/archive/` 并补全 PR/CI 证据（允许非阻断 `PASS WITH NOTES` 归档，但必须逐条登记备注性质、责任人与后续跟进位置）→ 新踩的坑写入 [docs/lessons-inbox.md](../../docs/lessons-inbox.md)（若为第 2 次复发，同步升级为脚本门禁或宪法红线）。

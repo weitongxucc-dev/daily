@@ -1,14 +1,14 @@
 ---
 id: 001-example-issue
 type: frontend | backend | ai-logic | infra-tool
-baseline_ref: origin/main
+baseline_ref: main
 verify_commands:
   - "node scripts/check-governance.mjs"
 ---
 # 施工单：<任务标题>
 
 ## 1. 目标与立项快照
-- **基线提交**：`main @ <commit_hash>`
+- **基线提交**：`main @ <commit_hash>`（必须填写当前已提交的精确哈希，禁止以未提交工作区冒充基线）
 - **关联产品规格**：`docs/product/specs/<spec>.md`（未写出轨迹级规格不得立项）
 - **要解决的问题**：一句话说清本次 Issue 的业务或工程目标。
 
@@ -33,7 +33,7 @@ verify_commands:
 ## 6. 验收清单与分级证据
 - [ ] 四路径闭环验证：正常完成 / 反向核对 / 异常恢复 / 修改重开（自然语言入口须附对抗反例）
 - [ ] 宿主机硬门禁（`verify_commands`）全部 `exit 0`（由主控在宿主机实跑；改动 `apps/workbench` 必含工作台测试）
-- [ ] 跨家族只读质检（Tab 2）裁决 `PASS` 且 `git status --short` 确认质检零写入
+- [ ] 跨家族只读质检（Tab 2）裁决 `PASS` 或 `PASS WITH NOTES`（若带备注，须逐条确认属非阻断项并登记责任人与跟进位置），且 `git status --short` 确认质检零写入
 - [ ] 云端 CI 目标检查项全绿
 - [ ] 真实交互 / 视觉还原 / 端到端验收（若本单未覆盖，保持未勾选并注明边界）
 

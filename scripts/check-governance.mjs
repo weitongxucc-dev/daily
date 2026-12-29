@@ -48,6 +48,7 @@ function checkMarkdownLinks() {
     path.join(ROOT, "AGENTS.md"),
     path.join(ROOT, "DESIGN.md"),
     path.join(ROOT, "README.md"),
+    path.join(ROOT, "THIRD_PARTY_NOTICES.md"),
     path.join(ROOT, "prototype/README.md"),
     ...walkFiles(path.join(ROOT, "docs"), [".md"]),
     ...walkFiles(path.join(ROOT, ".agents"), [".md"]),
@@ -108,10 +109,59 @@ function checkUiJargon() {
   }
 }
 
+function checkDocConsistency() {
+  const totalFiles = [
+    "docs/product/prd.md",
+    "docs/README.md",
+    "docs/architecture.md",
+    "docs/product/specs/README.md",
+    "docs/data-and-api.md",
+  ];
+  for (const rel of totalFiles) {
+    const full = path.join(ROOT, rel);
+    if (!fs.existsSync(full)) {
+      errors.push(`跨文档一致性检查缺失文件: ${rel}`);
+      continue;
+    }
+    const content = fs.readFileSync(full, "utf8");
+    if (/65\s*(项|个功能点)/.test(content)) {
+      errors.push(`过期功能总数拦截: ${rel} 仍残留 "65 项/个功能点"`);
+    }
+    if (!/\b67\b/.test(content)) {
+      errors.push(`功能总数缺失: ${rel} 未包含现行总数 "67"`);
+    }
+  }
+
+  for (const rel of ["docs/product/prd.md", "docs/product/specs/README.md"]) {
+    const full = path.join(ROOT, rel);
+    if (!fs.existsSync(full)) continue;
+    const content = fs.readFileSync(full, "utf8");
+    for (const id of ["B6", "C5"]) {
+      if (!new RegExp(`\\b${id}\\b`).test(content)) {
+        errors.push(`功能编号缺失: ${rel} 缺少 "${id}"`);
+      }
+    }
+  }
+
+  const akPath = path.join(ROOT, "docs/product/specs/A-K1-K2-bots-memory-plugins.md");
+  if (fs.existsSync(akPath)) {
+    const akLines = fs.readFileSync(akPath, "utf8").split(/\r?\n/);
+    const a4Row = akLines.find((line) => /^\|\s*\*\*A4\*\*/.test(line)) || "";
+    const a5Row = akLines.find((line) => /^\|\s*\*\*A5\*\*/.test(line)) || "";
+    if (!a4Row || !/(入组|编配|授权)/.test(a4Row)) {
+      errors.push(`编号漂移拦截: A-K1-K2-bots-memory-plugins.md 中 **A4** 未对应入组/编配授权`);
+    }
+    if (!a5Row || !/记忆/.test(a5Row)) {
+      errors.push(`编号漂移拦截: A-K1-K2-bots-memory-plugins.md 中 **A5** 未对应记忆管理`);
+    }
+  }
+}
+
 checkLineLimit("AGENTS.md", 120);
 checkLineLimit("docs/README.md", 80);
 checkLineLimit("docs/architecture.md", 100);
 checkMarkdownLinks();
+checkDocConsistency();
 checkTrackedEnv();
 checkUiJargon();
 
@@ -121,6 +171,6 @@ if (errors.length > 0) {
   process.exit(1);
 } else {
   console.log(
-    "Governance check PASSED (AGENTS.md <= 120, docs/README.md <= 80, docs/architecture.md <= 100, links & safety OK)."
+    "Governance check PASSED (AGENTS.md <= 120, docs/README.md <= 80, docs/architecture.md <= 100, links, consistency & safety OK)."
   );
 }

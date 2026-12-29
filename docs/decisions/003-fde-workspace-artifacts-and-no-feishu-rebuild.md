@@ -41,7 +41,7 @@ FDE 在客户现场日常离不开**活文档、表格、PPT、多维表格、�
 
 ### 第三层：外部平台与浏览双通道联动（内置隔离预览 + MCP 优先 + 受控 Chrome 兜底）
 - **内置开发与客户后台预览标签（v1.0 必做核心）**：右侧多标签通用工作区内置按客户项目物理隔离 Session 的 **Electron `WebContentsView`** 浏览器标签，直接打开本地开发预览（如 `localhost:4173`）与免强风控的客户业务后台，支持 **「点选元素」与「框选批注」** 将局部截图与 DOM 结构直接注入左侧主对话。
-- **通道 A（主力首选）· 官方 OpenAPI / MCP**：飞书（v1 优先）、钉钉 / 企业微信（按需接入）以及 GitHub 等生态一律优先走官方接口或 MCP，默认只读，写入与发送必须人工审批；
+- **通道 A（主力首选）· 官方 OpenAPI / MCP**：飞书（**v1.0 严格只读**，仅拉取日程/指定文档/多维表；写操作与逐次写审批划归 `v1.5`）、钉钉 / 企业微信（按需接入）以及 GitHub 等生态一律优先走官方接口或 MCP，默认只读，开放写能力后写入与发送必须人工审批；
 - **通道 B（强风控/无 API 兜底）· 受控 Chrome（Playwright / Chrome DevTools MCP）**：当遇到强风控/证书/U盾、或客户 IT 不批自建应用权限（如企微文档、钉钉后台/宜搭、老旧 ERP/OA 网页）时，按客户项目隔离独立浏览器 Profile，一键切至本机受控 Chrome **由 FDE 本人扫码登录**（绝不绕过验证码/风控，不存明文密码）；读页面留存「URL + 截图 + 正文快照」，网页写操作必须预览审批并支持人工接管，断连超时标 `unknown` 附截图对账；
 - **本机专业办公套件通道**：每个文档、表格与演示稿均提供 **`用本机应用打开`**（Excel / PowerPoint / WPS）与标准格式导入/导出（`.docx / .xlsx / .pptx / .pdf`）。
 
@@ -53,10 +53,10 @@ FDE 在客户现场日常离不开**活文档、表格、PPT、多维表格、�
 ### FDE 现场 8 项配套基础设施（全走 MCP / 开源 / 系统能力）
 | # | 基础设施 | 分期 | 不造轮子的复用方案 | Daily 增量价值 |
 | --- | --- | --- | --- | --- |
-| 1 | **万能文件与扫描件解析** | `v1.0` | Docling / MinerU / Marker | 统一转为带页码与坐标的可追溯证据 |
+| 1 | **万能文件与扫描件解析** | `v1.0` | Docling / MinerU / Marker | 统一转为带页码与坐标的可追溯证据；**加密或纯扫描/无法识别页必须如实标明「未解析，需人工核对」，严禁冒充已读** |
 | 2 | **本地轻量数据分析沙箱** | `v1.0` | Python / DuckDB MCP + ECharts / Vega | 留存分析脚本与数据哈希供独立复核（严禁模型心算） |
 | 3 | **本地隐私脱敏工具箱** | `v1.0` | 本机确定性脱敏映射规则 | 替换表永不出本机，发模型与沉淀复用库前一键打码 |
-| 4 | **一键正式交付包导出中心** | `v1.0` | Pandoc / Typst / PptxGenJS / SheetJS | 打包带封面、目录、签收页的 `.docx/.pdf/.pptx/.xlsx` |
+| 4 | **一键正式交付包导出中心** | `v1.0` | Pandoc / Typst / SheetJS（`.pptx` 生成划归 `v1.5`） | `v1.0` 优先输出可核对的带封面、目录、签收页 `.md/.html/.pdf/.xlsx` 交付包（从零生成可编辑 `.pptx` 放 `v1.5`） |
 | 5 | **按客户隔离的本机凭据保险箱** | `v1.0` | 系统密钥链（Keychain / Credential Manager）+ 独立 Chrome Profile | 客户登录态、VPN 与环境变量按项目物理隔离且永不上云 |
 | 6 | **现场录屏与截图标注取证** | `v1.5` | 系统录屏/截图 + 轻量标注 | 直接挂到问题或验收项，替代冗长文字复现 |
 | 7 | **客户接口与数据库只读探查** | `v1.5` | 只读 DB MCP（MySQL/Postgres/SQLite）+ OpenAPI / HTTP 探测 | 输出自动脱敏后入证据链，严禁未授权写库 |
@@ -64,7 +64,7 @@ FDE 在客户现场日常离不开**活文档、表格、PPT、多维表格、�
 
 ### 跨工具记忆、Bot 互通与跨网络/治理层开源生态选型（商业友好协议优先）
 - **两层记忆分工**：客户项目共享工作记忆由 Daily 内置 SQLite + 只读图谱 MCP 负责（借鉴 **Graphiti / Apache 2.0** 双时序字段 `validFrom / validTo`，按 `projectId` 物理隔离、零外部收费门槛）；FDE 个人跨工具通用记忆开放标准 MCP 插件，优先免费开源 **Mem0 / OpenMemory MCP（Apache 2.0）** 与 **Obsidian**，同时兼容用户自带（BYO）**Nowledge Mem**（闭源商业版、免费限 50 条，绝不作必装底座；**Cognee / Apache 2.0** 为二期多源建图备选；**Basic Memory** 因核心 `AGPL-3.0` 禁止打包）。
-- **Bot 间直连通信**：`v1.0` 由 Daily 本机宿主内置极薄 **`AgentMail` MCP**（借鉴 `mcp_agent_mail` 异步信箱 + 文件租约，配 4 条安全熔断，零外部进程）；对外跨进程互通优先对齐 **Google A2A（Apache 2.0）** 或纯 MIT 的 **`agent-mailbox-mcp`**，**Nowledge Bridge** 作为 `P1` 可选跨工具适配器。
+- **Bot 间直连通信**：`v1.0` 由 Daily 本机宿主内置极薄 **`AgentMail` MCP**（借鉴 `mcp_agent_mail` 异步信箱 + 文件租约，配 [`B6` 具名 7 项安全护栏](../product/specs/B-C-multi-bot-orchestration.md)，零外部进程）；对外跨进程互通优先对齐 **Google A2A（Apache 2.0）** 或纯 MIT 的 **`agent-mailbox-mcp`**，**Nowledge Bridge** 作为 `P1` 可选跨工具适配器。
 - **跨设备/客户内网组网与 Agent 治理网关（`P1/P2`，`v1.0` 仅预留四位置接口零外挂）**：组网首选 **Headscale + Tailscale 客户端（BSD-3）** 或应用层零信任 **OpenZiti（Apache 2.0）**（独立部署亦兼容 **NetBird + NetBird MCP**，但严禁打包 `AGPLv3` 服务端且严禁沿用默认全通策略）；模型/MCP/A2A 权限与预算治理网关首选 **`agentgateway`（Linux 基金会 AAIF / Apache 2.0）** 或 **LiteLLM Proxy（MIT）**。
 
 ### 分期落地节奏
