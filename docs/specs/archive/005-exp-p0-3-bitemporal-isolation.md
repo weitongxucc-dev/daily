@@ -28,9 +28,9 @@ verify_commands:
 - **绝对禁区**：`AGENTS.md`、`DESIGN.md`、`docs/`、`packages/`、`scripts/`、`prototype/`、其他 `experiments/*`、根目录 `package.json`；**严禁** `git commit` / `git push`；严禁使用任何真实客户数据。
 
 ## 5. 本单专属红线（动态挂载自 [lessons-inbox.md](../../lessons-inbox.md)）
-- [ ] **`[AI]` 严禁正则硬解制度变更与语义冲突**：规则冲突、来源支持/反对与影响传播必须基于显式图谱边、实体 ID 与结构化字段，严禁按节点标题字符串或正则硬匹配。
-- [ ] **`[后端]` 严禁跨客户串读与 `draft` 泄漏**：`daily_graph` MCP 仅由宿主绑定当前 `projectId`（工具 schema 禁止模型传 `projectId`），并硬过滤仅返回 `confirmed` 状态；`制造项目` 请求 `医药项目` ID 必须硬拒绝并记审计（绝不返回空数组冒充“没有”）。
-- [ ] **`[后端]` 不吞错、不覆盖人工修改**：禁止空 `catch {}`；AI 提案永不静默覆盖人工编辑/锁定的节点；历史签认快照保留当时显示名，绝不被干系人改名篡改。
+- [x] **`[AI]` 严禁正则硬解制度变更与语义冲突**：规则冲突、来源支持/反对与影响传播必须基于显式图谱边、实体 ID 与结构化字段，严禁按节点标题字符串或正则硬匹配。
+- [x] **`[后端]` 严禁跨客户串读与 `draft` 泄漏**：`daily_graph` MCP 仅由宿主绑定当前 `projectId`（工具 schema 禁止模型传 `projectId`），并硬过滤仅返回 `confirmed` 状态；`制造项目` 请求 `医药项目` ID 必须硬拒绝并记审计（绝不返回空数组冒充“没有”）。
+- [x] **`[后端]` 不吞错、不覆盖人工修改**：禁止空 `catch {}`；AI 提案永不静默覆盖人工编辑/锁定的节点；历史签认快照保留当时显示名，绝不被干系人改名篡改。
 
 ## 6. 验收清单与分级证据
 1. **三层存储与 SQLite WAL + FTS5 双时态检索**：按 `(validAt, recordedAt)` 精确查询任意历史截面，FTS5 全文检索严格受 `projectId` 隔离。
@@ -40,8 +40,17 @@ verify_commands:
 5. **人工修订锁定防 AI 静默覆盖**：人工锁定某节点后，AI 新提案只能生成差异 `draft` 待审，主节点内容完好保留。
 6. **第三层认知记忆 `fail-open` 与注入定界符护栏**：模拟外部记忆服务超时/抛错时主流程正常继续（`fail-open` + 告警），召回内容强制包裹不可信数据隔离标记。
 7. **`REPORT.md` 实测汇总**：列明全部断言、边界与里程碑 4 建议。
-- [ ] 宿主机硬门禁（`verify_commands`）全部 `exit 0`
-- [ ] Tab 2（Claude）跨家族只读质检通过且确认零写入
+- [x] 宿主机硬门禁（`verify_commands`）全部 `exit 0`
+- [x] Tab 2（Claude）跨家族只读质检通过（`ctx_4a81f613f4ae`）且确认零写入
 
 ## 7. 验证命令与实测结果
-（待主控在宿主机门禁完成后回填）
+- **分支与合并**：`weitongxucc-dev/005-exp-p0-3-bitemporal-isolation @ 9c07553`（11 个新增文件，零外部依赖），已合入 `main`。
+- **实验报告**：[REPORT.md](../../../experiments/p0-3-bitemporal-isolation/REPORT.md)
+- **宿主机硬门禁（均 `exit 0`）**：
+  - `node scripts/check-governance.mjs` → `Governance check PASSED`
+  - `npm --prefix experiments/p0-3-bitemporal-isolation test` → **`13 pass / 0 fail / 0 skipped`**（耗时 `835.94ms`）
+- **Tab 2（Claude）跨家族只读质检**：`dispatchId=ctx_4a81f613f4ae`（`msg_b12bf82b265b`），零写入核验 `11/11`，5 维裁决：`工程实现=PASS WITH NOTES / 功能完整性=PASS WITH NOTES / 与PRD一致性=PASS / 产品设计合理性=PASS / 用户体验=PASS / 总裁决=PASS WITH NOTES`。
+- **非阻断备注登记（责任人：里程碑 4 图谱与记忆底座施工单）**：
+  1. `server.mjs:90` 运维日志 `stderr` 含原始错误码（非 UI 文案，正式版不透出前端）；
+  2. `server.mjs:26-29` / `schema.sql:124-127` 拒绝审计待在 `E4` 调用层补记被探测 `nodeId`/`query`；
+  3. `graph.mjs:99,106` 本轮仅覆盖一跳依赖与 `v1→v2` 一轮，多跳传播与真实 `Hindsight`/`Mem0`/LLM 插件隔离留待里程碑 4 实测。

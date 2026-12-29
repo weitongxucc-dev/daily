@@ -28,9 +28,9 @@ verify_commands:
 - **绝对禁区**：`AGENTS.md`、`DESIGN.md`、`docs/`、`packages/`、`scripts/`、`prototype/`、其他 `experiments/*`、根目录 `package.json`；**严禁** `git commit` / `git push`。
 
 ## 5. 本单专属红线（动态挂载自 [lessons-inbox.md](../../lessons-inbox.md)）
-- [ ] **`[后端]` 禁止空 `catch {}` 吞错**：检查点、租约、状态迁移或补拉游标落盘失败必须抛出并阻断成功回执，严禁静默丢失状态。
-- [ ] **`[后端]` 未知副作用严禁自动重放**：外部写入超时/断连或崩溃时已发出未回执的 `ToolAttempt` 必须结算为 `unknown` 交人工对账，重启/补拉不得自动重放。
-- [ ] **`[后端]` 人工接管与停止必须使旧租约失效**：用户暂停/停止/接管后，旧 Worker 迟到返回的写入必须被租约版本号（`fencingToken`）硬拦截并仅留审计记录，严禁覆盖接替者或人工修改。
+- [x] **`[后端]` 禁止空 `catch {}` 吞错**：检查点、租约、状态迁移或补拉游标落盘失败必须抛出并阻断成功回执，严禁静默丢失状态。
+- [x] **`[后端]` 未知副作用严禁自动重放**：外部写入超时/断连或崩溃时已发出未回执的 `ToolAttempt` 必须结算为 `unknown` 交人工对账，重启/补拉不得自动重放。
+- [x] **`[后端]` 人工接管与停止必须使旧租约失效**：用户暂停/停止/接管后，旧 Worker 迟到返回的写入必须被租约版本号（`fencingToken`）硬拦截并仅留审计记录，严禁覆盖接替者或人工修改。
 
 ## 6. 验收清单与分级证据
 1. **三路线同负载量化对照表**：在同一双 Agent 协作+挂起+中断+恢复场景下对比路线 A/B/C 的恢复准确率、LOC、依赖数、吞吐耗时与心智成本（诚实区分实装包 vs 等价模式实现）。
@@ -39,8 +39,19 @@ verify_commands:
 4. **真实 `SIGKILL` 崩溃恢复**：派发子进程在任务中间 `SIGKILL`，重启后从 SQLite 恢复已完成步、挂起中断点与在途 `unknown` 意图，零丢稿、零重复副作用。
 5. **人工接管 Fencing Token 防覆盖**：接管触发新租约号后，旧 Worker 携带旧租约迟到提交被硬拒绝并留痕，人工稿完整保留。
 6. **写盘失败阻断与 `REPORT.md` 选型结论**：模拟 SQLite 触发器写失败阻断状态推进，输出清晰推荐路线（为里程碑 4 拍板）。
-- [ ] 宿主机硬门禁（`verify_commands`）全部 `exit 0`
-- [ ] Tab 2（Claude）跨家族只读质检通过且确认零写入
+- [x] 宿主机硬门禁（`verify_commands`）全部 `exit 0`
+- [x] Tab 2（Claude）跨家族只读质检通过（`ctx_f6a94c4dab54`）且确认零写入
 
 ## 7. 验证命令与实测结果
-（待主控在宿主机门禁完成后回填）
+- **分支与合并**：`weitongxucc-dev/004-exp-p0-4-scheduler-recovery @ fae4baa`（13 个新增文件，零外部依赖），已合入 `main`。
+- **实验报告**：[REPORT.md](../../../experiments/p0-4-scheduler-recovery/REPORT.md)（推荐路线 A：租约 + 单步预算 + 本机 SQLite WAL）。
+- **宿主机硬门禁（均 `exit 0`）**：
+  - `node scripts/check-governance.mjs` → `Governance check PASSED`
+  - `npm --prefix experiments/p0-4-scheduler-recovery test` → `A/B/C` 各 `8/8`、`A budget halt passed`、`sharedLOC=227 externalDeps=0`
+  - 宿主机 `n=30` 实测：`A` `routeLOC=25 p50/p95=1.78/4.15ms 486.4 runs/s` | `B` `routeLOC=46 p50/p95=2.04/3.96ms 424.3 runs/s` | `C` `routeLOC=20 p50/p95=1.72/9.51ms 404.1 runs/s`。
+- **Tab 2（Claude）跨家族只读质检**：`dispatchId=ctx_f6a94c4dab54`（`msg_f3b1c64abacf`），零写入核验 `13/13`，5 维裁决：`工程实现=PASS WITH NOTES / 功能完整性=PASS / 与PRD一致性=PASS / 产品设计合理性=PASS / 用户体验=PASS / 总裁决=PASS WITH NOTES`。
+- **非阻断备注登记（责任人：里程碑 4 调度底座施工单）**：
+  1. 预算停机仅在路线 A 实现（`A.mjs:14-15`），B/C 为无预算基线；
+  2. `http.mjs:25` `bytes:0` 为常量（由 `!result.data` 守护）；
+  3. 吞吐与分位数为单次本机采样；
+  4. `reconcile` 后人工对账完成路径、物理合盖休眠、真实切网与多宿主竞争留待里程碑 4 补齐。
