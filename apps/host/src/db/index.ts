@@ -4,16 +4,30 @@ import { HostError, denied, required } from '../errors.ts'
 
 export type DB = DatabaseSync
 
+const callbacks = new WeakMap<DB, (() => void)[]>()
+
+export function afterCommit(db: DB, notify: () => void) {
+  const pending = callbacks.get(db)
+  if (pending) pending.push(notify)
+  else if (!db.isTransaction) notify()
+}
+
 export function transaction<T>(db: DB, action: () => T, mode: 'write' | 'read' = 'write'): T {
   db.exec(mode === 'read' ? 'BEGIN' : 'BEGIN IMMEDIATE')
+  const pending: (() => void)[] = []
+  callbacks.set(db, pending)
+  let result: T
   try {
-    const result = action()
+    result = action()
     db.exec('COMMIT')
-    return result
   } catch (error) {
     if (db.isTransaction) db.exec('ROLLBACK')
     throw error
+  } finally {
+    callbacks.delete(db)
   }
+  for (const notify of pending) notify()
+  return result
 }
 
 const migrations = ['./schema.sql', './v2.sql', './v3.sql', './v4.sql', './v5.sql', './v6.sql']

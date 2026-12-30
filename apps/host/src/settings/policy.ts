@@ -6,7 +6,7 @@ export type Preferences = { engine: string, permissions: string[], budget: numbe
 export type Changes = Partial<Preferences>
 export type Scope = 'global' | 'project' | 'bot' | 'task'
 const factory: Preferences = { engine: 'scripted', permissions: ['execute', 'tool'], budget: 60 }
-const engines = ['scripted', 'claude', 'codex', 'pi']
+const engines = ['scripted', 'claude', 'codex', 'pi', 'opencode']
 const keys = Object.keys(factory) as (keyof Preferences)[]
 
 export function cents(amount: number) {

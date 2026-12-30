@@ -4,7 +4,7 @@ import { delimiter, isAbsolute, join } from 'node:path'
 // Inspect executable metadata only. Do not spawn a CLI, load a profile or expose paths.
 export function probe(env = { PATH: process.env.PATH ?? '' }) {
   const dirs = env.PATH.split(delimiter).filter(isAbsolute)
-  return ['claude', 'codex', 'pi', 'git'].map(engine => ({
+  return ['claude', 'codex', 'pi', 'opencode', 'git'].map(engine => ({
     engine, available: dirs.some(dir => {
       const file = join(dir, engine)
       try {
@@ -22,7 +22,8 @@ export type Step = import('../service/economics.ts').Cost & {
   role: 'assistant' | 'tool', title: string, content: string, artifact?: string
 }
 export type Context = { projectId: string, itemId: string, botId: string, runId: string,
-  title: string, signal: AbortSignal, fencingToken: number, checkpointStep: number }
+  title: string, signal: AbortSignal, fencingToken: number, checkpointStep: number,
+  dbPath?: string, leaseTtlMs?: number, renewLease?: (runId: string, fencingToken: number) => void }
 export interface HarnessAdapter {
   readonly id: string
   readonly capabilities: readonly string[]

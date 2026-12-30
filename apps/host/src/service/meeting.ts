@@ -1,3 +1,4 @@
+import { notify } from './events.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import { type DB, bot, membership, project, transaction } from '../db/index.ts'
 import { check, denied, fields, HostError, required } from '../errors.ts'
@@ -65,8 +66,8 @@ export function openMeeting(db: DB, input: Open) {
     const id = randomUUID()
     check(db.prepare('INSERT INTO meetings VALUES(?,?,?,?,?,?,NULL,NULL)')
       .run(id, projectId, required(title), status === 'recording' ? status : 'paused', cadence, Date.now()).changes === 1)
-    if (note !== undefined) insertLine(db, id, { text: required(note), speakerLabel: '我的手记' }, false)
-    if (utterance !== undefined) insertLine(db, id, utterance, false)
+    if (note !== undefined) insertLine(db, id, projectId, { text: required(note), speakerLabel: '我的手记' }, false)
+    if (utterance !== undefined) insertLine(db, id, projectId, utterance, false)
     return { ...meeting(db, id, projectId), meetingId: id }
   })
 }
@@ -134,7 +135,7 @@ function withinSegment(db: DB, id: string, segmentId: string, start: number, end
     .get(id, required(segmentId), start, end)) denied()
 }
 
-function insertLine(db: DB, id: string, input: Entry, recording: boolean) {
+function insertLine(db: DB, id: string, projectId: string | null, input: Entry, recording: boolean) {
   fields(input, ['text','speakerLabel','speakerId','segmentId','startMs','endMs','status','classification'])
   const { text, segmentId, speakerId, speakerLabel = '发言人', startMs = 0, endMs = startMs,
     status = 'final', classification: kind = 'discussion' } = input
@@ -146,13 +147,14 @@ function insertLine(db: DB, id: string, input: Entry, recording: boolean) {
   check(db.prepare(`INSERT INTO utterances(utteranceId,meetingId,segmentId,startMs,endMs,speakerId,speakerLabel,
     text,status,classification) VALUES(?,?,?,?,?,?,?,?,?,?)`).run(uid, id, segmentId ?? null, startMs, endMs,
       speakerId ?? null, required(speakerLabel), required(text), status, classification(kind)).changes === 1)
+  notify(db, { type: 'meeting.utterance', projectId, meetingId: id, utteranceId: uid })
   return db.prepare(lines + ' AND utteranceId=?').get(id, uid)!
 }
 
 export function addUtterance(db: DB, id: string, input: Scope & Entry) {
   return transaction(db, () => {
     const { projectId, ...entry } = input
-    return insertLine(db, id, entry, meeting(db, id, projectId).status === 'recording')
+    return insertLine(db, id, projectId, entry, meeting(db, id, projectId).status === 'recording')
   })
 }
 
@@ -177,6 +179,7 @@ export function editUtterance(db: DB, id: string, uid: string, input: Edit) {
       WHERE meetingId=? AND utteranceId=?`).run(text ?? old.text, changed ? old.text : old.edited_from,
       kind === undefined ? (changed ? 'discussion' : old.classification) : classification(kind),
       status ?? old.status, endMs ?? old.endMs, changed ? '[]' : old.reviewed_by, id, uid).changes === 1)
+    notify(db, { type: 'meeting.utterance', projectId: input.projectId, meetingId: id, utteranceId: uid })
     const row = read.get(id, uid)!
     return { ...row, editedFrom: row.edited_from, unsynced: Boolean(row.unsynced) }
   })
@@ -220,6 +223,7 @@ export function promoteAction(db: DB, id: string, input: Action) {
         botId ?? null, required(ownerId), dueAt, feedbackAt).changes === 1)
     check(db.prepare(`INSERT INTO meeting_task_links VALUES(?,?,?,?,?,?,?,?,?,?,0)`)
       .run(id, utteranceId, actionIndex, projectId, itemId, line.text, ownerId, dueAt, feedbackAt, Date.now()).changes === 1)
+    notify(db, { type: 'home.updated', projectId })
     return read.get(id, utteranceId, actionIndex)!
   })
 }

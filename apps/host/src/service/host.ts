@@ -1,3 +1,4 @@
+import { notify } from './events.ts'
 import { randomUUID } from 'node:crypto'
 import { bot, item, project } from '../db/index.ts'
 import { check, fields, HostError, required } from '../errors.ts'
@@ -45,6 +46,7 @@ export class Host extends Runner {
         const projectId = project(db, required(patch.projectId))
         db.prepare(`INSERT INTO project_memberships VALUES(?,?,?)
           ON CONFLICT(projectId,botId) DO UPDATE SET active=excluded.active`).run(projectId, botId, Number(patch.member))
+        notify(db, { type: 'home.updated', projectId })
         return { ...current, member: Number(patch.member) }
       }
       check(Object.keys(patch).length)
@@ -57,6 +59,9 @@ export class Host extends Runner {
         check(typeof patch.active === 'boolean')
         if (!patch.active && current.always_active) throw new HostError('ALWAYS_ACTIVE', '首席幕僚需要一直在岗。', 409)
         db.prepare('UPDATE bots SET active=? WHERE botId=?').run(Number(patch.active), botId)
+        for (const row of db.prepare('SELECT projectId FROM project_memberships WHERE botId=?').all(botId)) {
+          notify(db, { type: 'home.updated', projectId: String(row.projectId) })
+        }
       }
       return bot(db, botId)
     })
@@ -84,6 +89,7 @@ export class Host extends Runner {
     const itemId = randomUUID()
     this.db.prepare('INSERT INTO work_items(itemId,projectId,title,executorMode,botId) VALUES(?,?,?,?,?)')
       .run(itemId, projectId, required(title, '请填写工作标题。'), executorMode, botId ?? null)
+    notify(this.db, { type: 'home.updated', projectId })
     return { itemId, projectId, title, executorMode, botId }
   }
 

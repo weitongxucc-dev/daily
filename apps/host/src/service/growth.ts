@@ -1,3 +1,4 @@
+import { notify } from './events.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import { type DB, bot, membership, transaction } from '../db/index.ts'
 import { check, denied, fields, HostError, required } from '../errors.ts'
@@ -70,6 +71,7 @@ export function proposeGrowth(db: DB, botId: string, input: Draft) {
       fingerprint,sanitization_status,detected_secrets,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)`)
       .run(id, projectId, botId, title, JSON.stringify(triggerTags), abstractDraft, digest,
         detected.length ? 'blocked' : 'passed', JSON.stringify(detected), Date.now())
+    notify(db, { type: 'home.updated', projectId })
     return proposal(db.prepare('SELECT * FROM bot_growth_proposals WHERE proposalId=?').get(id)!)
   })
 }
@@ -100,6 +102,7 @@ export function reviewGrowth(db: DB, proposalId: string, input: Review) {
         return null
       }
     }
+    notify(db, { type: 'home.updated', projectId })
     const review_status = decision === 'approve' ? 'approved' : 'rejected_blocked'
     db.prepare('UPDATE bot_growth_proposals SET review_status=?,reviewed_at=? WHERE proposalId=?')
       .run(review_status, Date.now(), proposalId)

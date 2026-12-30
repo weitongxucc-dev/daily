@@ -1,3 +1,4 @@
+import { notify } from './events.ts'
 import { randomUUID } from 'node:crypto'
 import { type DB, bot, item, membership, project, transaction } from '../db/index.ts'
 import { check, denied, fields, HostError, required } from '../errors.ts'
@@ -39,6 +40,8 @@ export type Delivery = ReturnType<typeof record>
 export function event(db: DB, id: string, action: string, detail: unknown) {
   check(db.prepare('INSERT INTO delivery_events(deliveryId,action,detail,recordedAt) VALUES(?,?,?,?)')
     .run(id, action, JSON.stringify(detail), Date.now()).changes === 1)
+  const row = db.prepare('SELECT projectId FROM delivery_packages WHERE deliveryId=?').get(id)!
+  notify(db, { type: 'delivery.updated', projectId: String(row.projectId), deliveryId: id })
 }
 
 export function deliveries(db: DB, projectId: string) {
