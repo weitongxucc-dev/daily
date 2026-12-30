@@ -25,9 +25,9 @@ verify_commands:
 - **绝对禁区**：`AGENTS.md`、`DESIGN.md`、`docs/`、`packages/`、`scripts/`、`prototype/`、`experiments/`、`apps/desktop/`、根 `package.json`；**严禁** `git commit` / `git push`；**严禁**读取用户真实凭据或使用真实客户数据。
 
 ## 5. 本单专属红线（动态挂载自 [lessons-inbox.md](../../lessons-inbox.md)）
-- [ ] **`[后端]` 严禁跨客户串读与 `draft` 泄漏**：`daily_graph` MCP 仅由宿主启动时绑定单一 `projectId`（schema 禁传 `projectId`），严格只返回 `confirmed` 条目；跨项目探测必须硬拒绝并记录被探测 `entityId / query` 审计日志（收口 `005` 备注）。
-- [ ] **`[后端]` 人工锁定防 AI 覆写与脱敏防重提**：`human_locked=1` 的事实/图谱节点与成长资产禁止 AI 静默覆盖；成长提案脱敏未通过严禁批准为跨项目资产，被驳回内容记入指纹拉黑防换名重提。
-- [ ] **`[AI/后端]` 零正则硬解语义、零空 `catch {}`、状态真实性**：变更传播仅基于显式图谱边与实体 ID；第三层记忆超时/抛错必须 `fail-open` 不卡主流程；测试临时库统一放 `os.tmpdir()` 并清理。
+- [x] **`[后端]` 严禁跨客户串读与 `draft` 泄漏**：`daily_graph` MCP 仅由宿主启动时绑定单一 `projectId`（schema 禁传 `projectId`），严格只返回 `confirmed` 条目；跨项目探测必须硬拒绝并记录被探测 `entityId / query` 审计日志（收口 `005` 备注）。
+- [x] **`[后端]` 人工锁定防 AI 覆写与脱敏防重提**：`human_locked=1` 的事实/图谱节点与成长资产禁止 AI 静默覆盖；成长提案脱敏未通过严禁批准为跨项目资产，被驳回内容记入指纹拉黑防换名重提。
+- [x] **`[AI/后端]` 零正则硬解语义、零空 `catch {}`、状态真实性**：变更传播仅基于显式图谱边与实体 ID；第三层记忆超时/抛错必须 `fail-open` 不卡主流程；测试临时库统一放 `os.tmpdir()` 并清理。
 
 ## 6. 验收清单与分级证据
 1. **`v3` 事务性迁移（`src/db/v3.sql` + `src/db/index.ts`）**：兼容已填充的 `v1/v2` 库平滑升至 `v3`，拒开未来未知版本 `> 3`；新增 `bot_soul_versions`、`bot_growth_proposals`、`bot_growth_assets`、`fact_overview_blocks`、`graph_entities`、`graph_edges`、`change_impact_links`、`graph_audit_log`。
@@ -42,8 +42,18 @@ verify_commands:
    - 保持 `127.0.0.1`-only；新增 SOUL、Bot 队列、Growth 提案/资产、Facts、Graph 实体/截面/影响查询路由；
    - 对齐 `pauseRun`：对陈旧/非最新 `runId` 抛 `STALE_LEASE`（收口 `010` 备注 1）。
 6. **四路径与隔离闭环测试（`tests/`）**：覆盖 `v1/v2→v3` 迁移、身份连续性与 SOUL 回滚、脱敏拦截/驳回防换名重提/锁定撤销、双时态截面与精准影响传播、真实 stdio `daily_graph` MCP 对抗与审计、记忆 `fail-open`、陈旧 `pauseRun` 拒绝及全部新 HTTP 路由。
-- [ ] 宿主机硬门禁（`verify_commands`）全部 `exit 0`
-- [ ] Tab 2（Claude）跨家族只读质检通过且零写入
+- [x] 宿主机硬门禁（`verify_commands`）全部 `exit 0`
+- [x] Tab 2（Claude）跨家族只读质检通过（`ctx_5a2654a4ac91`）且零写入
 
 ## 7. 验证命令与实测结果
-（待主控在宿主机门禁完成后回填）
+- **分支与合并**：`weitongxucc-dev/011-m4-stage3-identity-graph-growth @ 4dc4403`（`6 M + 10 ??`，源码单文件最大 `212` 行，零外部依赖），已合入 `main @ 9a5d017`。
+- **宿主机硬门禁（均 `exit 0`）**：
+  - `git diff --check` → `exit 0`
+  - `node scripts/check-governance.mjs` → `Governance check PASSED`
+  - `npm --prefix apps/host test` → **`53 pass / 0 fail / 0 skipped`**（耗时 `2691.21ms`）
+- **Tab 2（Claude）跨家族只读质检**：`dispatchId=ctx_5a2654a4ac91`（`msg_b49f6dc28d22`），零写入核验 `16/16`，5 维裁决：`工程实现=PASS WITH NOTES / 功能完整性=PASS WITH NOTES / 与PRD一致性=PASS WITH NOTES / 产品设计合理性=PASS WITH NOTES / 用户体验=PASS WITH NOTES / 总裁决=PASS WITH NOTES`。
+- **非阻断备注登记（责任人：阶段 4 [012](../active/012-m4-stage4-dual-bot-collab-cost.md) 及后续阶段）**：
+  1. `mcp/daily-graph.ts:13` 等 SQLite 连接补 `PRAGMA busy_timeout = 5000`（转交 `012`）；
+  2. `growth.ts:26` 订单正则须含数字避免误拦 `cross-project`，`server.ts:118` 空 `tags=` 视作无筛选（转交 `012`）；
+  3. 后续按需补：`matches/root` 内部字段响应剥离、`change_impact_links` 确认流转接口与 HTTP 写边路由、`growth.ts:63` 校验 `bot.active`。
+- **未验收边界**：真实模型/真实 CLI、外部记忆服务（Hindsight/Mem0/Nowledge Mem）、真实凭据/客户数据与 UI 均留待后续阶段验收。
