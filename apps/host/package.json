@@ -1,0 +1,9 @@
+{
+  "name": "daily-host",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --experimental-strip-types --test --test-concurrency=1 tests/*.test.ts",
+    "start": "node --experimental-strip-types src/index.ts"
+  }
+}
