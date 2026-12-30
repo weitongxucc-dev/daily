@@ -1,0 +1,7 @@
+{
+  "name": "p0-7-board-control",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.16" },
+  "scripts": { "test": "node --test --test-reporter=spec board.test.mjs" }
+}
