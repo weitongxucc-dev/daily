@@ -34,8 +34,10 @@ export function projectWork(db: DB, projectId?: string, options: Projection = {}
       WHEN w.status='review' AND w.needs_independent_review=0 THEN 'confirmation'
       WHEN w.status NOT IN ('done','cancelled') AND (w.due_at<=? OR w.feedback_at<=?) THEN 'due'
     END AS reason,
-    (SELECT t.attemptId FROM tool_attempts t JOIN runs x USING(projectId,runId)
-      WHERE x.projectId=w.projectId AND x.itemId=w.itemId AND t.status='unknown' ORDER BY t.rowid LIMIT 1) attemptId
+    coalesce((SELECT t.attemptId FROM tool_attempts t JOIN runs x USING(projectId,runId)
+      WHERE x.projectId=w.projectId AND x.itemId=w.itemId AND t.status='unknown' ORDER BY t.rowid LIMIT 1),
+      (SELECT g.attemptId FROM delivery_git_attempts g JOIN delivery_packages p USING(projectId,deliveryId)
+        WHERE p.projectId=w.projectId AND p.upstreamId=w.itemId AND g.status='unknown' LIMIT 1)) attemptId
     FROM work_items w LEFT JOIN runs r ON r.projectId=w.projectId AND r.itemId=w.itemId
       AND r.fencing_token=(SELECT max(fencing_token) FROM runs WHERE projectId=w.projectId AND itemId=w.itemId)
     ${sources ? `LEFT JOIN meeting_task_links l ON l.projectId=w.projectId AND l.itemId=w.itemId
@@ -45,7 +47,7 @@ export function projectWork(db: DB, projectId?: string, options: Projection = {}
     .all(now, now, projectId ?? null, projectId ?? null, botId ?? null, botId ?? null, itemId ?? null, itemId ?? null)
   return rows.map(row => {
     const decision = row.attemptId ? 'unknown' : row.reason
-    const column = row.status === 'done' ? 'done'
+    const column = row.status === 'done' || row.status === 'cancelled' ? 'done'
       : row.status === 'todo' || (row.status === 'paused' && decision === 'permission') ? 'queued'
       : row.status === 'review' || (decision && decision !== 'due') ? 'review' : 'active'
     return { ...row, projectId: String(row.projectId), itemId: String(row.itemId), column, decision,
@@ -70,6 +72,7 @@ export function decide(db: DB, itemId: string, input: Decision) {
   required(detail, '请说明本次决定的依据。')
   return transaction(db, () => {
     const row = item(db, projectId, itemId)
+    check(!row.delivery_review, '请从交付清单逐项复验。')
     const before = projectWork(db, projectId, { itemId })[0]
     if (before.attemptId) throw new HostError('RECONCILE_REQUIRED', '请先核对之前的操作结果。', 409)
     let status: string, reason: string | null = null

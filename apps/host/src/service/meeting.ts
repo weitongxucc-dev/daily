@@ -227,6 +227,13 @@ export function promoteAction(db: DB, id: string, input: Action) {
 export function archiveMeeting(db: DB, id: string, input: Scope & { targetProjectId?: string, summary: string }) {
   fields(input, ['projectId','targetProjectId','summary'])
   return transaction(db, () => {
+    if (input.projectId === null) {
+      meeting(db, id, null)
+      const linked = db.prepare('SELECT projectId FROM meeting_task_links WHERE meetingId=?').get(id)
+      if (linked && linked.projectId !== input.targetProjectId) {
+        throw new HostError('LINKED_PROJECT', '请将会议归档到已派发任务的项目。', 409)
+      }
+    }
     const projectId = destination(db, id, input)
     interrupt(db, id)
     check(db.prepare(`UPDATE meetings SET projectId=?,status='archived',summary=?,archivedAt=? WHERE meetingId=?`)

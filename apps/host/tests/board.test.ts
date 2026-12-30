@@ -10,6 +10,14 @@ import { Host } from '../src/service/host.ts'
 import { ScriptedAdapter } from '../src/harness/index.ts'
 import { openDatabase, type DB } from '../src/db/index.ts'
 
+test('cancelled work stays visible only in the finished column', async t => {
+  const { host, db, projectId, itemId } = fixture(t, new ScriptedAdapter('cancel'))
+  await host.run(projectId, itemId)
+  const columns = board(db, projectId)
+  assert.equal(columns.active.length, 0)
+  assert.deepEqual(columns.done.map(row => [row.itemId, row.status]), [[itemId, 'cancelled']])
+})
+
 function human(db: DB, projectId: string, itemId: string, decision: string) {
   return decide(db, itemId, { projectId, actor: 'human', decision, detail: '核对原件后确认' })
 }

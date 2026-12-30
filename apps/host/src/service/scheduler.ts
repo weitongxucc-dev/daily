@@ -34,6 +34,7 @@ export function renewLease(db: DB, runId: string, fencingToken: number, ttlMs?: 
 export function claim(db: DB, adapter: HarnessAdapter, owner: string, projectId: string, itemId: string,
   options: RunOptions, resumeId?: string) {
   const row = item(db, projectId, itemId)
+  check(!row.delivery_review, '请从交付清单逐项复验。')
   function admitWork() {
     if (row.decision_reason || row.status === 'done') {
       throw new HostError('DECISION_REQUIRED', '请先确认如何重新安排这项工作。', 409)
