@@ -32,7 +32,8 @@
    - [x] 已于 2026-12-29 完成全量清洗：`32 → 15` 张开放 `v1.0-core`（14 张打 `deferred` 附说明关闭，3 张已完成/取代关闭），无失败/未知回执。
 4. **里程碑 4 · 渐进构建 v1.0 最小切面并跑通终极出厂验收**
    - [x] **阶段 1 · `apps/host/` 核心底座**：已完成单一 SQLite 12 对象权威、4 层×5 铁律设置、只读引擎探测、单 Bot `E4` 执行与仅回环 HTTP API（`20/20`、零外部依赖、Tab 2 `PASS WITH NOTES`），归档见 [009-m4-stage1-daily-host-core.md](../specs/archive/009-m4-stage1-daily-host-core.md)；
-   - [ ] **阶段 2 · 路线 A 租约、暂停恢复与 `unknown` 对账**：施工单 [010-m4-stage2-lease-recovery-unknown.md](../specs/active/010-m4-stage2-lease-recovery-unknown.md)（进行中）；
+   - [x] **阶段 2 · 路线 A 租约、暂停恢复与 `unknown` 对账**：已完成增量迁移 `v1→v2`、中文 FTS5 `trigram`、单步租约/检查点续跑/预算熔断、休眠恢复与 `unknown` 零重放人工对账（`41/41`、Tab 2 `PASS WITH NOTES`），归档见 [010-m4-stage2-lease-recovery-unknown.md](../specs/archive/010-m4-stage2-lease-recovery-unknown.md)；
+   - [ ] **阶段 3 · 长期身份、双时态事实、只读图谱 MCP 与脱敏成长经验**：施工单 [011-m4-stage3-identity-graph-growth.md](../specs/active/011-m4-stage3-identity-graph-growth.md)（进行中）；
    - 按 **6 阶段顺序**推进：单 Bot 能工作 → 可靠暂停恢复 → 长期身份/队列/经验 → 双 Bot 协作复核 → 统一看板自驱动 → 端到端客户交付闭环（拿 `BX-0681` 脱敏案例打穿第一次与第二次连续实战交付）。
    - **v1.0 必验 · 场景一「FDE 全程不传话」**：本机宿主内 Claude Code 调研 Bot 与 Codex 开发 Bot 通过 Daily 原生 `AgentMail` MCP 直接完成一次问答、证据核对、任务续办与交接（触发全部安全熔断），FDE 仅在业务决策点介入。
    - **v1.0 终极出厂验收演练（单人本机 · 含第三次实战出厂边界）**：1 位 FDE 在本机同时管理 3 个客户项目 + 多 Bot 并行 + 需求变更 + 1 次执行失败 + 1 次客户退回 + 1 次审查失败 + 1 次设备休眠恢复，要求 **30 秒内找到真正需要自己拍板的事项**且不丢稿、不串客户、不重放外部动作；客户侧完成真实操作、正式签收接管且另一名 FDE 零口头接手即达出厂门槛，跨周/跨月业务指标标为「待观察」持续回访（不拿签收冒充“已改善”）。
