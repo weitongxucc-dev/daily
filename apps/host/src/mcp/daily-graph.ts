@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite'
-import { createInterface } from 'node:readline'
+import { type Dict, error, object, serve } from './stdio.ts'
 import { LATEST_VERSION, project, transaction, version } from '../db/index.ts'
 import { check, required } from '../errors.ts'
 import { snapshotGraph } from '../service/graph.ts'
@@ -8,9 +8,11 @@ import { snapshotGraph } from '../service/graph.ts'
 const [, , path, projectId, botId] = process.argv
 required(botId)
 const reader = new DatabaseSync(required(path), { readOnly: true })
+reader.exec('PRAGMA busy_timeout=5000')
 check(version(reader) === LATEST_VERSION)
 project(reader, projectId)
 const audit = new DatabaseSync(path)
+audit.exec('PRAGMA busy_timeout=5000')
 const record = audit.prepare(`INSERT INTO graph_audit_log(projectId,botId,recorded_at,entityId,query,outcome,reason,hits)
   VALUES(?,?,?,?,?,?,?,?)`)
 const grant = reader.prepare(`SELECT 1 FROM project_memberships m JOIN bots b USING(botId)
@@ -24,17 +26,8 @@ const tool = {
     additionalProperties: false, maxProperties: 1 }
 }
 
-type Dict = Record<string, unknown>
-function object(value: unknown): value is Dict {
-  return !!value && typeof value === 'object' && !Array.isArray(value)
-}
-
 function only(value: unknown, keys: string[]): value is Dict {
   return object(value) && Object.keys(value).every(key => keys.includes(key))
-}
-
-function error(code: number, message: string) {
-  return { error: { code, message } }
 }
 
 function probe(request: Dict) {
@@ -106,33 +99,8 @@ function dispatch(request: Dict) {
   return error(-32601, '请求的方法不可用。')
 }
 
-function send(id: unknown, body: unknown) {
-  process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, ...(body as Dict) }) + '\n')
-}
-
 try {
-  for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
-    let request: unknown
-    try {
-      request = JSON.parse(line)
-    } catch (err) {
-      if (!(err instanceof SyntaxError)) throw err
-      send(null, error(-32700, '消息格式有误。'))
-      continue
-    }
-    if (!object(request) || request.jsonrpc !== '2.0' || typeof request.method !== 'string' ||
-        ('id' in request && !Number.isSafeInteger(request.id) && typeof request.id !== 'string')) {
-      send(null, error(-32600, '请求格式有误。'))
-      continue
-    }
-    try {
-      const response = dispatch(request)
-      if ('id' in request) send(request.id, response)
-    } catch (err) {
-      console.error('Graph or audit unavailable', err instanceof Error ? err.name : 'unknown')
-      if ('id' in request) send(request.id, error(-32603, '暂时无法完成查询。'))
-    }
-  }
+  await serve(dispatch)
 } finally {
   reader.close()
   audit.close()

@@ -1,14 +1,33 @@
 import { randomUUID } from 'node:crypto'
 import { type DB, bot, item, membership, transaction } from '../db/index.ts'
-import { check, HostError, required } from '../errors.ts'
+import { recordCost } from './economics.ts'
+import { check, denied, HostError, required } from '../errors.ts'
 import type { HarnessAdapter, Step } from '../harness/index.ts'
 import { preflight, resolve } from '../settings/policy.ts'
 import { appendStep, runRecord } from './traces.ts'
 
-export type RunOptions = { estimates?: number[], requestId?: string }
+export type RunOptions = { estimates?: number[], requestId?: string, leaseTtlMs?: number }
 export type Lease = { projectId: string, runId: string, fencingToken: number }
 type Result = 'completed' | 'failed' | 'cancelled' | 'paused'
-const ttl = 60_000
+
+function expiry(now: number, ttlMs: number) {
+  check(Number.isSafeInteger(ttlMs) && ttlMs > 0 && Number.isSafeInteger(now + ttlMs))
+  return now + ttlMs
+}
+
+export function renewLease(db: DB, runId: string, fencingToken: number, ttlMs?: number, scope?: string) {
+  const row = db.prepare('SELECT projectId FROM runs WHERE runId=?').get(required(runId)) ?? denied()
+  const projectId = String(row.projectId)
+  if (scope !== undefined && projectId !== scope) denied()
+  check(Number.isSafeInteger(fencingToken) && fencingToken > 0)
+  return guarded(db, { projectId, runId, fencingToken }, run => {
+    const expiresAt = Math.max(Number(run.lease_expires_at), expiry(Date.now(), ttlMs === undefined ? run.leaseTtlMs : ttlMs))
+    const updated = db.prepare('UPDATE runs SET lease_expires_at=? WHERE projectId=? AND runId=?')
+      .run(expiresAt, projectId, runId)
+    check(updated.changes === 1)
+    return { runId, fencingToken, leaseExpiresAt: expiresAt }
+  })
+}
 
 // Caller holds BEGIN IMMEDIATE throughout admission, including budget reservations.
 export function claim(db: DB, adapter: HarnessAdapter, owner: string, projectId: string, itemId: string,
@@ -47,15 +66,16 @@ export function claim(db: DB, adapter: HarnessAdapter, owner: string, projectId:
   const reserved = preflight(db, { projectId, itemId, botId }, policy,
     options.estimates === undefined ? [0] : options.estimates, [...adapter.requiredPermissions], undefined, minimum)
   const assignmentId = randomUUID(), runId = randomUUID(), now = Date.now()
+  const ttl = options.leaseTtlMs === undefined ? (resumeId ? Number(last!.lease_ttl_ms) : 60_000) : options.leaseTtlMs
   const fencingToken = Number(last?.fencing_token ?? 0) + 1
   db.prepare("INSERT INTO assignments VALUES(?,?,?,?,?,?,'running')")
     .run(assignmentId, requestId, projectId, itemId, botId, now)
   db.prepare(`INSERT INTO runs(runId,projectId,assignmentId,itemId,botId,status,startMs,adapter,settings,
-    reservedCents,fencing_token,lease_owner,lease_expires_at,checkpoint_step,spent_cents,resumed_from_run_id)
-    VALUES(?,?,?,?,?,'running',?,?,?,?,?,?,?,?,?,?)`)
+    reservedCents,fencing_token,lease_owner,lease_expires_at,checkpoint_step,spent_cents,resumed_from_run_id,lease_ttl_ms)
+    VALUES(?,?,?,?,?,'running',?,?,?,?,?,?,?,?,?,?,?)`)
     .run(runId, projectId, assignmentId, itemId, botId, now, adapter.id,
-      JSON.stringify({ ...policy, roleRev: member.roleRev }), reserved, fencingToken, owner, now + ttl,
-      checkpointStep, spent, resumeId ?? null)
+      JSON.stringify({ ...policy, roleRev: member.roleRev }), reserved, fencingToken, owner, expiry(now, ttl),
+      checkpointStep, spent, resumeId ?? null, ttl)
   db.prepare("UPDATE work_items SET status='running' WHERE projectId=? AND itemId=?").run(projectId, itemId)
   const title = String(row.title)
   appendStep(db, projectId, runId, 'user', '工作要求', title)
@@ -77,12 +97,25 @@ export function settle(db: DB, projectId: string, runId: string, status: Result,
     status = 'paused'
     reason ??= 'reconciliation_required'
   }
+  const waits = db.prepare(`UPDATE agent_messages SET status='expired'
+    WHERE projectId=? AND runId=? AND status='sent'`).run(projectId, runId)
+  if (status === 'completed' && (waits.changes || db.prepare(`SELECT 1 FROM agent_messages
+    WHERE projectId=? AND runId=? AND status='escalated'`).get(projectId, runId))) {
+    status = 'paused'
+    reason = waits.changes ? 'peer_unanswered' : 'peer_escalated'
+    output = undefined
+  }
   const title = { completed: '已交出成果', failed: '执行失败', paused: '已暂停', cancelled: '已取消' }[status]
   const { stepId, endMs } = appendStep(db, projectId, runId, 'assistant', title, output ?? title,
     status === 'failed' ? 'error' : 'done')
   db.prepare(`UPDATE runs SET status=?,endMs=?,pause_reason=?,lease_owner=NULL,lease_expires_at=NULL
     WHERE projectId=? AND runId=?`).run(status, endMs, reason ?? null, projectId, runId)
-  if (status === 'completed') artifact(db, projectId, runId, stepId, output)
+  if (status === 'completed') {
+    artifact(db, projectId, runId, stepId, output)
+    if (!db.prepare('SELECT 1 FROM cost_ledger WHERE projectId=? AND runId=?').get(projectId, runId)) {
+      recordCost(db, projectId, runId, stepId, { costBucket: run.adapter === 'scripted' ? 'local' : 'estimated' })
+    }
+  }
   db.prepare('UPDATE assignments SET status=? WHERE projectId=? AND assignmentId=?')
     .run(status, projectId, run.assignmentId)
   db.prepare('UPDATE work_items SET status=? WHERE projectId=? AND itemId=?')
@@ -126,8 +159,8 @@ export function debit(db: DB, run: Run, costCents = 0) {
 }
 
 export function checkpoint(db: DB, projectId: string, runId: string) {
-  db.prepare(`UPDATE runs SET checkpoint_step=checkpoint_step+1,lease_expires_at=?
-    WHERE projectId=? AND runId=? AND status='running'`).run(Date.now() + ttl, projectId, runId)
+  db.prepare(`UPDATE runs SET checkpoint_step=checkpoint_step+1,lease_expires_at=max(lease_expires_at,?+lease_ttl_ms)
+    WHERE projectId=? AND runId=? AND status='running'`).run(Date.now(), projectId, runId)
 }
 
 export function commitStep(db: DB, lease: Lease, step: Step) {
@@ -136,9 +169,10 @@ export function commitStep(db: DB, lease: Lease, step: Step) {
     if (db.prepare("SELECT 1 FROM tool_attempts WHERE runId=? AND status='pending'").get(runId)) {
       throw new HostError('BUSY', '请等待当前操作结束。', 409)
     }
-    if (!debit(db, run, step.costCents)) return false
+    if (!debit(db, run, step.costCents ?? undefined)) return false
     const { stepId } = appendStep(db, projectId, runId, step.role, step.title, step.content)
     if (step.artifact !== undefined) artifact(db, projectId, runId, stepId, step.artifact)
+    recordCost(db, projectId, runId, stepId, step)
     checkpoint(db, projectId, runId)
     return true
   })

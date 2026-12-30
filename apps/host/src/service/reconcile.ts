@@ -2,11 +2,12 @@ import { randomUUID } from 'node:crypto'
 import { type DB, project, transaction } from '../db/index.ts'
 import { check, denied, HostError, required } from '../errors.ts'
 import { checkpoint, debit, guarded, type Lease, settle } from './scheduler.ts'
+import { recordCost, type Cost } from './economics.ts'
 import { appendStep } from './traces.ts'
 
-export type ExternalAction = Lease & {
+export type ExternalAction = Lease & Cost & {
   actionKind: string, targetSystem: string, idempotencyKey: string, payloadDigest: string,
-  timeoutMs?: number, costCents?: number
+  timeoutMs?: number
 }
 export type Executor = (key: string, signal: AbortSignal) => Promise<string | null | undefined>
 export type Reconciliation = {
@@ -79,12 +80,13 @@ export async function executeExternalAction(db: DB, action: ExternalAction, exec
         (a.status IN ('pending','unknown') OR (a.status='succeeded' AND a.target_system=?
           AND a.action_kind=? AND a.payload_digest=?))))`).get(projectId, key, run.itemId, target, kind, digest)
     if (conflict) throw new HostError('DUPLICATE_ACTION', '已有这项操作的记录，请先核对结果。', 409)
-    if (!debit(db, run, costCents)) return
+    if (!debit(db, run, costCents ?? undefined)) return
     const { stepId } = appendStep(db, projectId, runId, 'tool', '外部操作', '已登记操作，等待核对结果。', 'pending')
     const saved = db.prepare(`INSERT INTO tool_attempts(attemptId,projectId,runId,stepId,idempotency_key,
       target_system,action_kind,payload_digest,fencing_token,status) VALUES(?,?,?,?,?,?,?,?,?,'pending')`)
       .run(id, projectId, runId, stepId, key, target, kind, digest, fencingToken)
     if (saved.changes !== 1) throw new HostError('INTENT_MISSING', '未能保存操作记录，已停止执行。', 500)
+    recordCost(db, projectId, runId, stepId, action)
     return stepId
   })
   if (!stepId) throw new HostError('BUDGET_EXCEEDED', '可用预算不足，工作已暂停。', 409)

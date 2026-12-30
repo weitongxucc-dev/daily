@@ -23,7 +23,7 @@ function scan(db: DB, projectId: string, parts: string[]) {
   const compact = text.replace(/[-.()‐‑–—]/gu, '')
   if (/1[3-9]\d{9}/u.test(compact)) found.add('phone')
   if (/\d{8}/u.test(compact)) found.add('long_id')
-  if (/[a-z]{2,12}[-_‐‑–—][a-z0-9]{4,}/u.test(text)) found.add('order')
+  if (/[a-z]{2,12}[-_‐‑–—](?=[a-z0-9]*\d)[a-z0-9]{2,}/u.test(text)) found.add('order')
   return [...found]
 }
 
