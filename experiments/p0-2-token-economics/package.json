@@ -1,0 +1,10 @@
+{
+  "name": "daily-p0-2-token-economics",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.16" },
+  "scripts": {
+    "test": "node --test --test-reporter=spec experiment.test.mjs",
+    "benchmark": "node benchmark.mjs"
+  }
+}
