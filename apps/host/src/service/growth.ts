@@ -97,8 +97,11 @@ export function reviewGrowth(db: DB, proposalId: string, input: Review) {
       checkBlacklist(db, botId, String(row.fingerprint))
       const detected = scan(db, projectId, [String(row.title), String(row.abstract_draft), ...proposal(row).trigger_tags])
       if (row.sanitization_status === 'blocked' || detected.length) {
-        if (detected.length) db.prepare(`UPDATE bot_growth_proposals SET sanitization_status='blocked',
-          detected_secrets=? WHERE proposalId=?`).run(JSON.stringify(detected), proposalId)
+        if (detected.length) {
+          db.prepare(`UPDATE bot_growth_proposals SET sanitization_status='blocked',
+            detected_secrets=? WHERE proposalId=?`).run(JSON.stringify(detected), proposalId)
+          notify(db, { type: 'home.updated', projectId })
+        }
         return null
       }
     }

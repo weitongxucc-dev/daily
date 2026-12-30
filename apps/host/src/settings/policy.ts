@@ -48,7 +48,7 @@ export function locate(db: DB, target: Target) {
 }
 
 function readLayer(db: DB, scope: Scope, target: Target): Changes {
-  const row = db.prepare(`SELECT value FROM settings_overrides
+  const row = db.prepare(`SELECT json_remove(value,'$.speech') value FROM settings_overrides
     WHERE scope=? AND projectId IS ? AND botId IS ? AND itemId IS ?`)
     .get(scope, target.projectId ?? null, target.botId ?? null, target.itemId ?? null)
   return row ? JSON.parse(String(row.value)) : {}
@@ -101,9 +101,15 @@ export function edit(db: DB, target: Target, action: 'set' | 'follow' | 'default
   } else check(changes === undefined)
   const value = action === 'set' ? { ...readLayer(db, scope, target), ...changes } : factory
   const args = [scope, target.projectId ?? null, target.botId ?? null, target.itemId ?? null]
-  db.prepare('DELETE FROM settings_overrides WHERE scope=? AND projectId IS ? AND botId IS ? AND itemId IS ?')
-    .run(...args)
-  if (action !== 'follow') db.prepare('INSERT INTO settings_overrides VALUES(?,?,?,?,?)').run(...args, JSON.stringify(value))
+  // General preferences and speech policy share a scope but reset independently.
+  const where = 'scope=? AND projectId IS ? AND botId IS ? AND itemId IS ?'
+  const row = db.prepare("SELECT json_extract(value,'$.speech') speech FROM settings_overrides WHERE " + where)
+    .get(...args)
+  const next = action === 'follow' ? {} : { ...value }
+  if (row?.speech) Object.assign(next, { speech: JSON.parse(String(row.speech)) })
+  if (!Object.keys(next).length) db.prepare('DELETE FROM settings_overrides WHERE ' + where).run(...args)
+  else db.prepare('INSERT INTO settings_overrides VALUES(?,?,?,?,?) ON CONFLICT DO UPDATE SET value=excluded.value')
+    .run(...args, JSON.stringify(next))
 }
 
 export function preflight(db: DB, target: Required<Target>, policy: Policy, estimates: number[], tools: string[],

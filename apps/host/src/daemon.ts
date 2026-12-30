@@ -24,8 +24,15 @@ function lock(directory: string) {
   try {
     guard.exec('BEGIN IMMEDIATE')
     if (existsSync(path)) {
-      const { pid } = JSON.parse(readFileSync(path, 'utf8'))
-      if (!Number.isSafeInteger(pid) || pid <= 0) throw busy
+      const corrupt = new HostError('HOST_LOCK_CORRUPT', '运行锁文件已损坏，请检查后再试。', 409)
+      const content = readFileSync(path, 'utf8')
+      let pid
+      try {
+        pid = JSON.parse(content)?.pid
+      } catch {
+        throw corrupt
+      }
+      if (!Number.isSafeInteger(pid) || pid <= 0 || pid > 0x7fffffff) throw corrupt
       try {
         process.kill(pid, 0)
         throw busy
@@ -49,7 +56,8 @@ function lock(directory: string) {
   }
 }
 
-type Options = { dataDir?: string, port?: number, host?: string, adapters?: ConstructorParameters<typeof Host>[1] }
+type Options = { dataDir?: string, port?: number, host?: string, adapters?: ConstructorParameters<typeof Host>[1],
+  audio?: ConstructorParameters<typeof Host>[2] }
 
 export async function startHostDaemon(options: Options = {}) {
   const directory = options.dataDir ?? join(homedir(), '.daily')
@@ -64,7 +72,11 @@ export async function startHostDaemon(options: Options = {}) {
   }
   try {
     db = openDatabase(join(directory, 'daily.sqlite'))
-    const service = new Host(db, options.adapters)
+    const service = new Host(db, options.adapters, {
+      probeBinary: process.env.DAILY_AUDIO_PROBE || join(import.meta.dirname, '../.build/probe'),
+      captureBinary: process.env.DAILY_AUDIO_CAPTURE || join(import.meta.dirname, '../.build/capture'),
+      ...options.audio
+    })
     const recovery = service.recoverOnStartup()
     const server = await listen(service, options.port, options.host)
     let closing: Promise<void> | undefined

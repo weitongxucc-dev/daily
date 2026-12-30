@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { get, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -14,6 +14,8 @@ import { startHostDaemon, nextRestartDelayMs } from '../src/daemon.ts'
 import { ScriptedAdapter, type Context } from '../src/harness/index.ts'
 import { listen } from '../src/server.ts'
 import { EventBus, notify, type HostEvent } from '../src/service/events.ts'
+import { proposeGrowth, reviewGrowth } from '../src/service/growth.ts'
+import { HostError } from '../src/errors.ts'
 import { openMeeting } from '../src/service/meeting.ts'
 import { createDelivery } from '../src/service/delivery-record.ts'
 import { updateDelivery } from '../src/service/delivery.ts'
@@ -204,6 +206,52 @@ for (const signal of ['SIGINT','SIGTERM'] as const) {
     }
   })
 }
+
+test('stale PID is replaced under guard and removed on shutdown', async t => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'daily-lock-'))
+  t.after(() => rmSync(dataDir, { recursive: true, force: true }))
+  const child = spawn(process.execPath, ['-e', ''], { shell: false })
+  await once(child, 'close')
+  assert.throws(() => process.kill(child.pid!, 0), { code: 'ESRCH' })
+  const lock = join(dataDir, 'host.lock')
+  writeFileSync(lock, JSON.stringify({ pid: child.pid }))
+  const daemon = await startHostDaemon({ dataDir })
+  try {
+    assert.equal(JSON.parse(readFileSync(lock, 'utf8')).pid, process.pid)
+    await assert.rejects(startHostDaemon({ dataDir }), { code: 'HOST_BUSY' })
+  } finally {
+    await daemon.close()
+  }
+  assert.equal(existsSync(lock), false)
+})
+
+test('corrupt lock stays untouched and reports a safe conflict', async t => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'daily-lock-'))
+  t.after(() => rmSync(dataDir, { recursive: true, force: true }))
+  const path = join(dataDir, 'host.lock')
+  for (const value of ['{"pid":', 'null', '{"pid":0}', '']) {
+    writeFileSync(path, value)
+    await assert.rejects(startHostDaemon({ dataDir }), e => e instanceof HostError &&
+      e.code === 'HOST_LOCK_CORRUPT' && e.status === 409 && e.message === '运行锁文件已损坏，请检查后再试。')
+    assert.equal(readFileSync(path, 'utf8'), value)
+  }
+})
+
+test('approval re-scan broadcasts the committed blocked status to home', t => {
+  const { host, db, projectId, botId } = fixture(t)
+  const draft = proposeGrowth(db, botId, { projectId, title: '复盘', abstractDraft: '青山经验' })
+  assert.equal(draft.sanitization_status, 'passed')
+  db.prepare('UPDATE projects SET name=? WHERE projectId=?').run('青山', projectId)
+  const events: string[] = []
+  host.events.subscribe(event => {
+    assert.equal(db.isTransaction, false)
+    events.push(event.type)
+  }, projectId)
+  assert.throws(() => reviewGrowth(db, draft.proposalId, { projectId, actor: 'human', decision: 'approve' }),
+    { code: 'UNSANITIZED' })
+  assert.equal(db.prepare('SELECT sanitization_status FROM bot_growth_proposals').get()!.sanitization_status, 'blocked')
+  assert.deepEqual(events, ['home.updated'])
+})
 
 test('watchdog caps backoff and refuses a crash loop', () => {
   assert.deepEqual([1,2,3,4,5,6,7,20].map(nextRestartDelayMs), [500,1000,2000,4000,8000,10000,null,null])

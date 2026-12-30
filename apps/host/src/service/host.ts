@@ -1,3 +1,4 @@
+import { CaptureManager, type AudioOptions } from '../audio/capture.ts'
 import { notify } from './events.ts'
 import { randomUUID } from 'node:crypto'
 import { bot, item, project } from '../db/index.ts'
@@ -8,6 +9,19 @@ import { Runner } from './runner.ts'
 import { getBotQueue, updateProfile } from './identity.ts'
 
 export class Host extends Runner {
+  readonly audio: CaptureManager
+
+  constructor(db: ConstructorParameters<typeof Runner>[0], adapters?: ConstructorParameters<typeof Runner>[1],
+    options?: AudioOptions) {
+    super(db, adapters)
+    this.audio = new CaptureManager(db, options)
+  }
+
+  async shutdown() {
+    const results = await Promise.allSettled([super.shutdown(), this.audio.shutdown()])
+    for (const result of results) if (result.status === 'rejected') throw result.reason
+  }
+
   projects() {
     return this.db.prepare('SELECT * FROM projects').all()
   }

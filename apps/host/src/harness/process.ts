@@ -6,6 +6,7 @@ export type CliOptions = { executable?: string, args?: string[], timeoutMs?: num
 type Request = CliOptions & {
   executable: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, input: string, rpc: boolean,
   onLine: (line: string) => boolean
+  continuous?: boolean
 }
 
 export function cliError(message = '助手未能完成工作，请检查本机设置后再试。') {
@@ -14,7 +15,12 @@ export function cliError(message = '助手未能完成工作，请检查本机�
 
 // Keep the lease until the process tree has stopped. Never send diagnostics to the trace.
 export async function runProcess(context: Context, request: Request) {
-  const { signal, runId, fencingToken, leaseTtlMs = 60_000, renewLease } = context
+  return runChild(context.signal, request, context)
+}
+
+// Continuous recorders flush their last segment on SIGTERM. Drain stdout before returning.
+export async function runChild(signal: AbortSignal, request: Request, context?: Context) {
+  const { runId = '', fencingToken = 0, leaseTtlMs = 60_000, renewLease } = context ?? {}
   const { executable, args, cwd, env, timeoutMs = 600_000, killGraceMs = 500 } = request
   signal.throwIfAborted()
   // Recheck ownership after preparing the private config and before starting a paid process.
@@ -67,10 +73,10 @@ export async function runProcess(context: Context, request: Request) {
     failure = error
     stopTree()
   }
-  const abort = () => fail(new DOMException('工作已停止。', 'AbortError'))
+  const abort = () => request.continuous ? stopTree() : fail(new DOMException('工作已停止。', 'AbortError'))
   const broken = () => fail(cliError())
   signal.addEventListener('abort', abort, { once: true })
-  const deadline = setTimeout(() => fail(cliError('等待助手响应超时，请稍后再试。')), timeoutMs)
+  const deadline = request.continuous ? undefined : setTimeout(() => fail(cliError('等待助手响应超时，请稍后再试。')), timeoutMs)
   const heartbeat = renewLease && setInterval(() => {
     if (failure) return
     try {
@@ -100,12 +106,18 @@ export async function runProcess(context: Context, request: Request) {
     pending = lines.pop()!
     for (const value of lines) line(value)
     if (pending.length > 1024 * 1024) fail(cliError('助手的回复过长，请分次处理。'))
-  }).on('end', () => line(pending))
+  }).on('end', () => {
+    line(pending)
+    if (request.continuous) stopTree()
+  })
   // A grandchild can outlive the CLI and hold its pipes open.
   child.once('exit', () => { if (group) stopTree() })
   child.once('close', code => {
     closed = true
-    if (code !== 0 && !failure) failure = stderr.length ? cliError() : cliError('助手意外停止，请稍后再试。')
+    const terminated = request.continuous && signal.aborted && code === null
+    if (code !== 0 && !failure && !terminated) {
+      failure = stderr.length ? cliError() : cliError('助手意外停止，请稍后再试。')
+    }
     if (!escalation || !group || !send(0)) finishReap()
   })
   try {
@@ -113,6 +125,7 @@ export async function runProcess(context: Context, request: Request) {
     else child.stdin.end(request.input)
     await done.promise
     if (failure) throw failure
+    if (request.continuous) return
     signal.throwIfAborted()
     renewLease?.(runId, fencingToken)
     signal.throwIfAborted()

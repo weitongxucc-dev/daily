@@ -16,6 +16,7 @@ import { controlRoom } from './service/home.ts'
 import { board, decide } from './service/board.ts'
 import { planDependency } from './service/dependencies.ts'
 import { EventStreams } from './routes/events.ts'
+import { audioRoute } from './routes/audio.ts'
 import { meetingRoute } from './routes/meetings.ts'
 import { deliveryRoute } from './routes/delivery.ts'
 import type { Reviewer } from './service/copilot.ts'
@@ -57,7 +58,8 @@ async function route(host: Host, req: IncomingMessage, res: ServerResponse, stre
   if (path[0] === 'deliveries' || (path[0] === 'projects' && path[2] === 'deliveries') || pathname === '/engines/gh-probe') {
     return deliveryRoute(host.db, req.method!, path, query, data)
   }
-  if (path[0] === 'meetings') return meetingRoute(host.db, req.method!, path, query, data, reviewer)
+  if (path[0] === 'audio') return audioRoute(host, req.method + ' ' + pathname, query, data)
+  if (path[0] === 'meetings') return meetingRoute(host, req.method!, path, query, data, reviewer)
   switch (req.method + ' ' + pathname) {
     case 'GET /events': return streams.open(host, req, res, query)
     case 'GET /health': return { ok: true }
