@@ -16,7 +16,7 @@ export function transaction<T>(db: DB, action: () => T, mode: 'write' | 'read' =
   }
 }
 
-const migrations = ['./schema.sql', './v2.sql', './v3.sql']
+const migrations = ['./schema.sql', './v2.sql', './v3.sql', './v4.sql']
 export const LATEST_VERSION = migrations.length
 
 export function version(db: DB) {
@@ -34,6 +34,7 @@ export function openDatabase(path: string) {
   if (existsSync(path)) {
     const reader = new DatabaseSync(path, { readOnly: true })
     try {
+      reader.exec('PRAGMA busy_timeout=5000')
       version(reader)
     } finally {
       reader.close()
@@ -41,7 +42,7 @@ export function openDatabase(path: string) {
   }
   const db = new DatabaseSync(path)
   try {
-    db.exec('PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL')
+    db.exec('PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL')
     transaction(db, () => {
       const current = version(db)
       db.exec('CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY, appliedMs INTEGER NOT NULL) STRICT')

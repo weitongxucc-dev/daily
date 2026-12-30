@@ -18,8 +18,9 @@ export function probe(env = { PATH: process.env.PATH ?? '' }) {
   }))
 }
 
-// Offline emissions are free by default. Chargeable steps report integer cents.
-export type Step = { role: 'assistant' | 'tool', title: string, content: string, costCents?: number, artifact?: string }
+export type Step = import('../service/economics.ts').Cost & {
+  role: 'assistant' | 'tool', title: string, content: string, artifact?: string
+}
 export type Context = { projectId: string, itemId: string, botId: string, runId: string,
   title: string, signal: AbortSignal, fencingToken: number, checkpointStep: number }
 export interface HarnessAdapter {

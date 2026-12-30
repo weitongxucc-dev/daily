@@ -4,7 +4,7 @@ import { check, HostError, required } from '../errors.ts'
 import { type HarnessAdapter, ScriptedAdapter } from '../harness/index.ts'
 import { resolve, type Policy } from '../settings/policy.ts'
 import { runRecord } from './traces.ts'
-import { claim, commitStep, guarded, settle, type RunOptions } from './scheduler.ts'
+import { claim, commitStep, guarded, renewLease, settle, type RunOptions } from './scheduler.ts'
 import { recoverOnStartup } from './recovery.ts'
 import { executeExternalAction, reconcileToolAttempt, toolAttempts,
   type ExternalAction, type Executor, type Reconciliation } from './reconcile.ts'
@@ -107,6 +107,10 @@ export class Runner {
     })
     this.controllers.get(runId)?.abort()
     return runRecord(db, projectId, runId)
+  }
+
+  renewLease(runId: string, fencingToken: number, ttlMs?: number) {
+    return renewLease(this.db, runId, fencingToken, ttlMs)
   }
 
   pauseRun(projectId: string, runId: string) {

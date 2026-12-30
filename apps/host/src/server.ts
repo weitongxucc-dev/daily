@@ -7,6 +7,11 @@ import { originalMessage, traces } from './service/traces.ts'
 import { appendSoul, soulHistory } from './service/identity.ts'
 import { growthAssets, patchGrowth, proposals, proposeGrowth, reviewGrowth } from './service/growth.ts'
 import { facts, impacts, saveEntity, saveFact, snapshotGraph } from './service/graph.ts'
+import { messages, sendMessage } from './service/collab.ts'
+import { reviews, submitReview } from './service/review.ts'
+import { summarizeEconomics } from './service/economics.ts'
+import { createWatcher, evaluateWatcher, watchers } from './service/watcher.ts'
+import { renewLease } from './service/scheduler.ts'
 
 const loopback = '127.0.0.1'
 
@@ -115,7 +120,7 @@ async function route(host: Host, req: IncomingMessage, res: ServerResponse) {
       case 'POST growth/proposals': return proposeGrowth(db, id, data)
       case 'GET growth/assets':
         fields(query, ['tags', 'topK'])
-        return growthAssets(db, id, query.tags?.split(','), query.topK === undefined ? undefined : Number(query.topK))
+        return growthAssets(db, id, query.tags ? query.tags.split(',') : undefined, query.topK === undefined ? undefined : Number(query.topK))
       case 'PATCH growth/assets': return patchGrowth(db, id, data)
     }
   }
@@ -131,6 +136,16 @@ async function route(host: Host, req: IncomingMessage, res: ServerResponse) {
     }
     fields(query, [])
     switch (action) {
+      case 'GET messages': return messages(db, id)
+      case 'POST messages': {
+        const { fromBotId, ...input } = data
+        return sendMessage(db, id, fromBotId, input)
+      }
+      case 'GET reviews': return reviews(db, id)
+      case 'POST reviews': return submitReview(db, id, data)
+      case 'GET economics': return summarizeEconomics(db, id)
+      case 'GET watchers': return watchers(db, id)
+      case 'POST watchers': return createWatcher(db, id, data)
       case 'GET facts': return facts(db, id)
       case 'POST facts': return saveFact(db, id, data)
       case 'GET graph/entities': return snapshotGraph(db, id).entities
@@ -142,15 +157,20 @@ async function route(host: Host, req: IncomingMessage, res: ServerResponse) {
     const [resource, id, action] = path
     const { projectId, ...options } = data
     if (resource === 'work-items' && (action === 'run' || action === 'runs')) {
-      fields(data, ['projectId', 'requestId', 'estimates'])
+      fields(data, ['projectId', 'requestId', 'estimates', 'leaseTtlMs'])
       if (action === 'run') return host.run(projectId, id, options)
       const run = host.startRun(projectId, id, options)
       res.statusCode = 202
       return { runId: run.runId, fencingToken: run.fencingToken }
     }
+    if (resource === 'watchers' && action === 'evaluate') return evaluateWatcher(db, projectId, id, options)
     if (resource === 'runs') {
+      if (action === 'heartbeat') {
+        fields(data, ['projectId','fencingToken','ttlMs'])
+        return renewLease(db, id, data.fencingToken, data.ttlMs, required(projectId))
+      }
       if (action === 'resume') {
-        fields(data, ['projectId', 'requestId', 'estimates'])
+        fields(data, ['projectId', 'requestId', 'estimates', 'leaseTtlMs'])
         const run = host.resumeRun(projectId, id, options)
         res.statusCode = 202
         return { runId: run.runId, fencingToken: run.fencingToken }
