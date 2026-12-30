@@ -4,6 +4,9 @@ import { HostError, check, fields, required } from './errors.ts'
 import { probe } from './harness/index.ts'
 import { type Host } from './service/host.ts'
 import { originalMessage, traces } from './service/traces.ts'
+import { appendSoul, soulHistory } from './service/identity.ts'
+import { growthAssets, patchGrowth, proposals, proposeGrowth, reviewGrowth } from './service/growth.ts'
+import { facts, impacts, saveEntity, saveFact, snapshotGraph } from './service/graph.ts'
 
 const loopback = '127.0.0.1'
 
@@ -88,6 +91,52 @@ async function route(host: Host, req: IncomingMessage, res: ServerResponse) {
       fields(query, ['projectId', 'status'])
       return host.toolAttempts(required(projectId, '请先选择项目。'), query.status)
     case 'GET /engines/probe': return probe()
+  }
+  const { db } = host
+  if (path[0] === 'bots' && path.length >= 3) {
+    const [, id, ...rest] = path
+    switch (req.method + ' ' + rest.join('/')) {
+      case 'GET soul':
+        fields(query, [])
+        return soulHistory(db, id)
+      case 'POST soul':
+        fields(data, ['content', 'updatedBy'])
+        return appendSoul(db, id, { content: required(data.content), updatedBy: required(data.updatedBy) })
+      case 'POST soul/rollback':
+        fields(data, ['version', 'updatedBy'])
+        check(typeof data.version === 'number')
+        return appendSoul(db, id, { version: data.version, updatedBy: required(data.updatedBy) })
+      case 'GET queue':
+        fields(query, ['projectId'])
+        return host.getBotQueue(id, required(projectId))
+      case 'GET growth/proposals':
+        fields(query, ['projectId'])
+        return proposals(db, id, required(projectId))
+      case 'POST growth/proposals': return proposeGrowth(db, id, data)
+      case 'GET growth/assets':
+        fields(query, ['tags', 'topK'])
+        return growthAssets(db, id, query.tags?.split(','), query.topK === undefined ? undefined : Number(query.topK))
+      case 'PATCH growth/assets': return patchGrowth(db, id, data)
+    }
+  }
+  if (req.method === 'POST' && path.length === 4 && path[0] === 'growth' && path[1] === 'proposals'
+      && path[3] === 'review') return reviewGrowth(db, path[2], data)
+  if (path[0] === 'projects' && path.length >= 3) {
+    const [, id, ...rest] = path
+    const action = req.method + ' ' + rest.join('/')
+    if (action === 'GET graph/snapshot') {
+      fields(query, ['validAt', 'recordedAt'])
+      const timestamp = (s?: string) => s === undefined ? undefined : Number(required(s))
+      return snapshotGraph(db, id, { validAt: timestamp(query.validAt), recordedAt: timestamp(query.recordedAt) })
+    }
+    fields(query, [])
+    switch (action) {
+      case 'GET facts': return facts(db, id)
+      case 'POST facts': return saveFact(db, id, data)
+      case 'GET graph/entities': return snapshotGraph(db, id).entities
+      case 'POST graph/entities': return saveEntity(db, id, data)
+      case 'GET graph/impacts': return impacts(db, id)
+    }
   }
   if (req.method === 'POST' && path.length === 3) {
     const [resource, id, action] = path

@@ -40,6 +40,7 @@ test('two connections, single lease, resume latest checkpoint only, stale token 
   assert.throws(() => commitStep(db, old, step), { code: 'STALE_LEASE' })
   assert.throws(() => commitStep(db, { ...next, fencingToken: old.fencingToken }, step), { code: 'STALE_LEASE' })
   assert.throws(() => host.cancel(projectId, firstId), { code: 'STALE_LEASE' })
+  assert.throws(() => host.pauseRun(projectId, firstId), { code: 'STALE_LEASE' })
   adapter.hold.resolve()
   assert.equal((await first).status, 'paused')
   assert.equal(runRecord(db, projectId, next.runId).status, 'completed')
