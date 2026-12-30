@@ -92,10 +92,12 @@ export class Runner {
     const db = this.db
     transaction(db, () => {
       const run = runRecord(db, projectId, runId)
+      const newer = db.prepare('SELECT 1 FROM runs WHERE projectId=? AND itemId=? AND fencing_token>?')
+        .get(projectId, run.itemId, run.fencingToken)
+      if (newer || (status === 'paused' && (run.status !== 'running' || Number(run.lease_expires_at) <= Date.now()))) {
+        throw new HostError('STALE_LEASE', '请操作最近一次工作。', 409)
+      }
       if (status === 'cancelled' && run.status === 'paused') {
-        const newer = db.prepare('SELECT 1 FROM runs WHERE projectId=? AND itemId=? AND fencing_token>?')
-          .get(projectId, run.itemId, run.fencingToken)
-        if (newer) throw new HostError('STALE_LEASE', '请操作最近一次工作。', 409)
         db.prepare("UPDATE runs SET status='cancelled',pause_reason=NULL WHERE runId=?").run(runId)
         db.prepare("UPDATE assignments SET status='cancelled' WHERE assignmentId=?").run(run.assignmentId)
         db.prepare("UPDATE work_items SET status='cancelled' WHERE itemId=?").run(run.itemId)

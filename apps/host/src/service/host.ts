@@ -4,6 +4,7 @@ import { check, fields, HostError, required } from '../errors.ts'
 import { edit, type Changes, type Target } from '../settings/policy.ts'
 import { compare, snapshot, type Snapshot } from '../settings/snapshot.ts'
 import { Runner } from './runner.ts'
+import { getBotQueue, updateProfile } from './identity.ts'
 
 export class Host extends Runner {
   projects() {
@@ -28,19 +29,26 @@ export class Host extends Runner {
     return bot(this.db, botId)
   }
 
-  patchBot(botId: string, patch: { active?: boolean, hidden?: boolean, projectId?: string, member?: boolean }) {
-    fields(patch, ['active', 'hidden', 'projectId', 'member'])
+  getBotQueue(botId: string, projectId: string) {
+    return getBotQueue(this.db, botId, projectId)
+  }
+
+  patchBot(botId: string, patch: { active?: boolean, hidden?: boolean, projectId?: string, member?: boolean,
+    name?: string, role?: string }) {
+    fields(patch, ['active', 'hidden', 'projectId', 'member', 'name', 'role'])
     const db = this.db
     return this.change(patch.projectId, () => {
       const current = bot(db, botId)
       if ('member' in patch || 'projectId' in patch) {
-        check(typeof patch.member === 'boolean' && !('active' in patch) && !('hidden' in patch))
+        fields(patch, ['projectId', 'member'])
+        check(typeof patch.member === 'boolean')
         const projectId = project(db, required(patch.projectId))
         db.prepare(`INSERT INTO project_memberships VALUES(?,?,?)
           ON CONFLICT(projectId,botId) DO UPDATE SET active=excluded.active`).run(projectId, botId, Number(patch.member))
         return { ...current, member: Number(patch.member) }
       }
-      check('active' in patch || 'hidden' in patch)
+      check(Object.keys(patch).length)
+      updateProfile(db, botId, patch)
       if ('hidden' in patch) {
         check(typeof patch.hidden === 'boolean')
         db.prepare('UPDATE bots SET hidden=? WHERE botId=?').run(Number(patch.hidden), botId)

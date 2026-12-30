@@ -32,7 +32,7 @@ test('migrate populated v1, recover legacy live run, retain tool receipt, split 
   db.close()
   const next = openDatabase(path)
   const host = new Host(next)
-  assert.deepEqual(next.prepare('SELECT version FROM schema_migrations ORDER BY version').all().map(x => x.version), [1, 2])
+  assert.deepEqual(next.prepare('SELECT version FROM schema_migrations ORDER BY version').all().map(x => x.version), [1, 2, 3])
   assert.deepEqual(next.prepare('PRAGMA foreign_key_check').all(), [])
   assert.equal(host.searchItems('p', '核对')[0].itemId, 'i')
   assert.equal(host.searchItems('p', '对样例')[0].itemId, 'i')
@@ -50,7 +50,35 @@ test('migrate populated v1, recover legacy live run, retain tool receipt, split 
   assert.equal(tool.idempotencyKey, 'key')
   assert.equal(tool.target_system, 'local')
   assert.equal(tool.action_kind, '核对')
-  assert.equal(again.prepare('SELECT count(*) n FROM schema_migrations').get()!.n, 2)
+  assert.equal(again.prepare('SELECT count(*) n FROM schema_migrations').get()!.n, 3)
+})
+
+test('populated v2 upgrades atomically, retains its lease and refuses user_version 4', t => {
+  const { db, path } = legacy(t)
+  db.exec(readFileSync(new URL('../src/db/v2.sql', import.meta.url), 'utf8'))
+  db.exec(`INSERT INTO schema_migrations VALUES(2,20);
+    UPDATE runs SET fencing_token=73, spent_cents=250;
+    CREATE TRIGGER stop BEFORE INSERT ON schema_migrations BEGIN SELECT RAISE(ABORT,'disk'); END`)
+  db.close()
+  assert.throws(() => openDatabase(path), /disk/)
+  const old = new DatabaseSync(path)
+  assert.equal(old.prepare('SELECT max(version) v FROM schema_migrations').get()!.v, 2)
+  assert.equal(old.prepare('SELECT * FROM bots').get()!.role, undefined)
+  assert.equal(old.prepare("SELECT 1 FROM sqlite_schema WHERE name='graph_entities'").get(), undefined)
+  old.exec('DROP TRIGGER stop')
+  old.close()
+  const next = openDatabase(path)
+  assert.equal(next.prepare('SELECT max(version) v FROM schema_migrations').get()!.v, 3)
+  assert.deepEqual(next.prepare('PRAGMA foreign_key_check').all(), [])
+  const run = next.prepare('SELECT * FROM runs').get()!
+  assert.equal(run.fencing_token, 73)
+  assert.equal(run.spent_cents, 250)
+  assert.equal(next.prepare('SELECT receiptRef FROM tool_attempts').get()!.receiptRef, 'receipt')
+  next.exec('PRAGMA user_version=4')
+  next.close()
+  const before = readFileSync(path)
+  assert.throws(() => openDatabase(path), { code: 'SCHEMA_VERSION' })
+  assert.deepEqual(readFileSync(path), before)
 })
 
 test('future database refused byte-for-byte without changing journal mode', t => {

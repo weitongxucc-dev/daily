@@ -4,10 +4,10 @@ import { HostError, denied, required } from '../errors.ts'
 
 export type DB = DatabaseSync
 
-export function transaction<T>(db: DB, write: () => T): T {
-  db.exec('BEGIN IMMEDIATE')
+export function transaction<T>(db: DB, action: () => T, mode: 'write' | 'read' = 'write'): T {
+  db.exec(mode === 'read' ? 'BEGIN' : 'BEGIN IMMEDIATE')
   try {
-    const result = write()
+    const result = action()
     db.exec('COMMIT')
     return result
   } catch (error) {
@@ -16,10 +16,10 @@ export function transaction<T>(db: DB, write: () => T): T {
   }
 }
 
-const migrations = ['./schema.sql', './v2.sql']
+const migrations = ['./schema.sql', './v2.sql', './v3.sql']
 export const LATEST_VERSION = migrations.length
 
-function version(db: DB) {
+export function version(db: DB) {
   const present = db.prepare("SELECT 1 FROM sqlite_schema WHERE name='schema_migrations'").get()
   const rows = present ? db.prepare('SELECT version FROM schema_migrations ORDER BY version').all() : []
   if (Number(db.prepare('PRAGMA user_version').get()!.user_version) > LATEST_VERSION ||
