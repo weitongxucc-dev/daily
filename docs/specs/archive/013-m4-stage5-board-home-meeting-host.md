@@ -24,9 +24,9 @@ verify_commands:
 - **绝对禁区**：`AGENTS.md`、`DESIGN.md`、`docs/`、`packages/`、`scripts/`、`prototype/`、`experiments/`、`apps/desktop/`、根 `package.json`；**严禁** `git commit` / `git push`；**严禁**发起真实付费模型调用或读取用户真实凭据。
 
 ## 5. 本单专属红线（动态挂载自 [lessons-inbox.md](../../lessons-inbox.md)）
-- [ ] **`[后端]` 单一 `work_items` 权威与状态真实性**：看板、Bot 队列、`Fdeer` 首页控盘严格同源投影；`ready` 态会议零落盘；已归档会议严格只读；`self` 任务绝不拉起 Bot；停用 Bot（如关闭紫烟）绝不自动重新启用。
-- [ ] **`[AI]` 禁逐句调模型与禁正则硬解语义**：会中副驾驶按批次窗口通过可注入结构化评审契约研判（仅只读当前项目 `confirmed` 事实），零正则硬分类自然语言；`pending_review` 半句严禁进入共识/行动提取。
-- [ ] **`[后端]` 幂等转办、跨项目隔离与零空 `catch {}`**：`meeting_task_links` 以 `(meetingId, utteranceId, actionIndex)` 唯一约束且独立于 `classification`；编辑原话绝不静默覆盖 `confirmed_snapshot`；未归属会议跨新建/切换项目仍可访问；测试临时库统一放 `os.tmpdir()` 并清理。
+- [x] **`[后端]` 单一 `work_items` 权威与状态真实性**：看板、Bot 队列、`Fdeer` 首页控盘严格同源投影；`ready` 态会议零落盘；已归档会议严格只读；`self` 任务绝不拉起 Bot；停用 Bot（如关闭紫烟）绝不自动重新启用。
+- [x] **`[AI]` 禁逐句调模型与禁正则硬解语义**：会中副驾驶按批次窗口通过可注入结构化评审契约研判（仅只读当前项目 `confirmed` 事实），零正则硬分类自然语言；`pending_review` 半句严禁进入共识/行动提取。
+- [x] **`[后端]` 幂等转办、跨项目隔离与零空 `catch {}`**：`meeting_task_links` 以 `(meetingId, utteranceId, actionIndex)` 唯一约束且独立于 `classification`；编辑原话绝不静默覆盖 `confirmed_snapshot`；未归属会议跨新建/切换项目仍可访问；测试临时库统一放 `os.tmpdir()` 并清理。
 
 ## 6. 验收清单与分级证据
 1. **`v5` 事务性迁移（`src/db/v5.sql` + `src/db/index.ts`）与 `012` 备注 1、2 收口**：
@@ -57,8 +57,19 @@ verify_commands:
    - 3 项目 36 项并发 + 5 类并发故障 + `Fdeer` 0-LLM 首页精准度（`FP=0 / FN=0`）+ 三点依赖与上游重开阻断 + 停用 Bot 不自动启用；
    - 快捷会议全生命周期（`ready` 零写、双轨原音、断连 `pending_review`、批次副驾驶仅读当前项目 `confirmed`、`00:58` 双时间幂等转办与改分类不重单、修订差异提示、纪要写失败保留原音重试、未归属跨项目归档保留、改名/删除快照保真）；
    - 全部新增仅回环 HTTP 路由实测。
-- [ ] 宿主机硬门禁（`verify_commands`）全部 `exit 0`
-- [ ] Tab 2（Claude）跨家族只读质检通过且零写入
+- [x] 宿主机硬门禁（`verify_commands`）全部 `exit 0`
+- [x] Tab 2（Claude）跨家族只读质检通过且零写入
 
 ## 7. 验证命令与实测结果
-（待主控在宿主机门禁完成后回填）
+- **分支与合并**：`weitongxucc-dev/013-m4-stage5-board-home-meeting-host @ a69d825dbdde95b87adff3f0a809693006b85d7a`（20 个文件严格限定在 `apps/host/`：`10 M + 10 ??`，共 2476 行，单文件最大 `246` 行 `src/service/meeting.ts`，`src/server.ts` `226` 行，零新增外部 npm 依赖），已合并至 `main @ ca9480cd30f2083c9ce035aae9dda5575b6247f6`。
+- **宿主机硬门禁与合并后复验**（均 `exit 0`）：
+  - `node scripts/check-governance.mjs` → `Governance check PASSED`
+  - `git diff --check` → `exit 0`
+  - `npm --prefix apps/host test` → **`83 pass / 0 fail / 0 cancelled / 0 skipped`**（合并后复测耗时 `9987.090042ms`；3 项目 36 项命中 5 项、`FP=0 FN=0`、降噪 `86.11%`、首页零模型零适配器）
+- **Tab 2（Claude）跨家族只读质检**：`dispatchId=ctx_936c8e6b47b5` / `taskId=task_e8bfa1896398`（`msg_6f9468f07397`），零写入核验 `20/20`，裁决：**`PASS WITH NOTES`**（5/5 维度全 `PASS`，`0 BLOCK`）。
+- **非阻断备注登记**：
+  1. `src/service/meeting.ts:188-194` 未归属会议若已存在项目 `P` 的 `meeting_task_links` 且归档未传 `targetProjectId`，会导致已归档会议不在 `P` 列表可见（已排入 `014` 收口）；
+  2. `src/service/board.ts:48-50` `work_items.status = 'cancelled'` 落在 `active` 列（已排入 `014` 移入 `done` 并保留 `cancelled` 状态）；
+  3. `src/service/copilot.ts:33-34` 副驾驶仅读 `confirmed_fact` 未含 `frozen_decision`（保守侧收窄，后续按需放开）；
+  4. 已归档会议仍允许改主标题与删除（与 `F1–F4 §3` 对齐），所有录音/转写/转办写操作均返回 `ARCHIVED`。
+- **未验收边界**：纯后端无 UI/浏览器端到端验收；未接真实设备双轨采音、本机离线 ASR 或付费模型调用。
