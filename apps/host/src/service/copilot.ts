@@ -1,0 +1,71 @@
+import { type DB, bot, membership, transaction } from '../db/index.ts'
+import { check, denied, fields, required } from '../errors.ts'
+import { snapshotGraph } from './graph.ts'
+import { meeting, type Scope } from './meeting.ts'
+
+type Request = Scope & { botId: string, mention?: string }
+type Finding = { utteranceId: string, kind: 'risk' | 'reply' | 'action' | 'dispute' | 'consensus' | 'open_question',
+  text: string, evidenceId?: string }
+type Batch = ReturnType<typeof prepare>
+export type Reviewer = (batch: NonNullable<Batch>) => Finding[] | Promise<Finding[]>
+
+function authorize(db: DB, projectId: string | null, botId: string) {
+  if (!bot(db, botId).active) denied()
+  if (projectId !== null) membership(db, projectId, botId)
+}
+
+function prepare(db: DB, id: string, input: Request) {
+  const { projectId, botId, mention } = input
+  const { mode } = meeting(db, id, projectId)
+  authorize(db, projectId, botId)
+  // Mentions are explicit composer tokens, never inferred from speech or free text.
+  if (mention !== undefined) check(mention === '@' + botId)
+  if (mode === 'mention_only' && !mention) return
+  const ready = db.prepare(`SELECT utteranceId,startMs,endMs,speakerId,speakerLabel,text
+    FROM utterances WHERE meetingId=? AND status='final'
+      AND (? OR NOT EXISTS(SELECT 1 FROM json_each(reviewed_by) WHERE value=?))
+    ORDER BY startMs,rowid`).all(id, Number(Boolean(mention)), botId)
+  if (!ready.length) return
+  const start = Number(ready[0].startMs)
+  const utterances = mention ? ready : ready.filter(u => Number(u.startMs) < start + 60_000)
+  const speakers = new Set(utterances.map(u => u.speakerId ?? u.speakerLabel))
+  if (!mention && speakers.size < 2 && !ready.some(u => Number(u.endMs) >= start + 45_000)) return
+  const facts = projectId === null ? [] : db.prepare(`SELECT blockId,content,provenance_refs FROM fact_overview_blocks
+    WHERE projectId=? AND confirmation_tier='confirmed_fact' AND conflict_pending=0`).all(projectId)
+  const graph = projectId === null ? { entities: [], edges: [] } : snapshotGraph(db, projectId, {}, true)
+  return { meetingId: id, projectId, botId, mention, mode, utterances, facts, ...graph }
+}
+
+// Review outside the SQLite transaction. Recheck authorization and the exact batch before publishing.
+export async function reviewBatch(db: DB, id: string, input: Request, reviewer?: Reviewer) {
+  fields(input, ['projectId','botId','mention'])
+  const batch = transaction(db, () => prepare(db, id, input), 'read')
+  if (!batch) return { suggestions: [] }
+  if (!reviewer) return { suggestions: [], unavailable: true }
+  const snapshot = JSON.stringify(batch)
+  const results = await reviewer(structuredClone(batch))
+  check(Array.isArray(results))
+  return transaction(db, () => {
+    const current = prepare(db, id, input)
+    // New speech can arrive while the reviewer is working. Leave it for the next window.
+    const ids = new Set(batch.utterances.map(u => u.utteranceId))
+    if (current) current.utterances = current.utterances.filter(u => ids.has(u.utteranceId))
+    check(snapshot === JSON.stringify(current), '会议内容已更新，请重新核对。')
+    const evidence = new Set([...batch.facts.map(f => f.blockId), ...batch.entities.map(e => e.entityId),
+      ...batch.edges.map(e => e.edgeId)])
+    const suggestions = results.map(result => {
+      fields(result, ['utteranceId','kind','text','evidenceId'])
+      const line = batch.utterances.find(u => u.utteranceId === result.utteranceId)
+      check(line && ['risk','reply','action','dispute','consensus','open_question'].includes(result.kind))
+      if (result.kind === 'reply') check(batch.mention)
+      if (result.kind === 'risk' || result.evidenceId !== undefined) check(evidence.has(required(result.evidenceId)))
+      return { ...result, text: required(result.text), status: 'draft', startMs: line.startMs }
+    })
+    if (!batch.mention) {
+      const mark = db.prepare(`UPDATE utterances SET reviewed_by=json_insert(reviewed_by,'$[#]',?)
+        WHERE meetingId=? AND utteranceId=?`)
+      for (const line of batch.utterances) check(mark.run(input.botId, id, line.utteranceId).changes === 1)
+    }
+    return { suggestions }
+  })
+}

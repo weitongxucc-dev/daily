@@ -32,7 +32,7 @@ test('migrate populated v1, recover legacy live run, retain tool receipt, split 
   db.close()
   const next = openDatabase(path)
   const host = new Host(next)
-  assert.deepEqual(next.prepare('SELECT version FROM schema_migrations ORDER BY version').all().map(x => x.version), [1, 2, 3, 4])
+  assert.deepEqual(next.prepare('SELECT version FROM schema_migrations ORDER BY version').all().map(x => x.version), [1, 2, 3, 4, 5])
   assert.deepEqual(next.prepare('PRAGMA foreign_key_check').all(), [])
   assert.equal(host.searchItems('p', '核对')[0].itemId, 'i')
   assert.equal(host.searchItems('p', '对样例')[0].itemId, 'i')
@@ -50,10 +50,10 @@ test('migrate populated v1, recover legacy live run, retain tool receipt, split 
   assert.equal(tool.idempotencyKey, 'key')
   assert.equal(tool.target_system, 'local')
   assert.equal(tool.action_kind, '核对')
-  assert.equal(again.prepare('SELECT count(*) n FROM schema_migrations').get()!.n, 4)
+  assert.equal(again.prepare('SELECT count(*) n FROM schema_migrations').get()!.n, 5)
 })
 
-test('populated v2 upgrades atomically, retains its lease and refuses user_version 5', t => {
+test('populated v2 upgrades atomically, retains its lease and refuses user_version 6', t => {
   const { db, path } = legacy(t)
   db.exec(readFileSync(new URL('../src/db/v2.sql', import.meta.url), 'utf8'))
   db.exec(`INSERT INTO schema_migrations VALUES(2,20);
@@ -68,13 +68,13 @@ test('populated v2 upgrades atomically, retains its lease and refuses user_versi
   old.exec('DROP TRIGGER stop')
   old.close()
   const next = openDatabase(path)
-  assert.equal(next.prepare('SELECT max(version) v FROM schema_migrations').get()!.v, 4)
+  assert.equal(next.prepare('SELECT max(version) v FROM schema_migrations').get()!.v, 5)
   assert.deepEqual(next.prepare('PRAGMA foreign_key_check').all(), [])
   const run = next.prepare('SELECT * FROM runs').get()!
   assert.equal(run.fencing_token, 73)
   assert.equal(run.spent_cents, 250)
   assert.equal(next.prepare('SELECT receiptRef FROM tool_attempts').get()!.receiptRef, 'receipt')
-  next.exec('PRAGMA user_version=5')
+  next.exec('PRAGMA user_version=6')
   next.close()
   const before = readFileSync(path)
   assert.throws(() => openDatabase(path), { code: 'SCHEMA_VERSION' })
@@ -103,7 +103,7 @@ test('v3 mail and verdict survive a failed v4 migration, upgrade, reopen and fut
   old.close()
   const next = openDatabase(path)
   assert.equal(next.prepare('PRAGMA busy_timeout').get()!.timeout, 5000)
-  assert.equal(next.prepare('SELECT max(version) v FROM schema_migrations').get()!.v, 4)
+  assert.equal(next.prepare('SELECT max(version) v FROM schema_migrations').get()!.v, 5)
   assert.equal(next.prepare('SELECT * FROM reviews').get()!.author_bot_id, 'fdeer')
   assert.equal(JSON.parse(String(next.prepare('SELECT checks FROM reviews').get()!.checks)), '待核实')
   assert.equal(next.prepare('SELECT * FROM agent_messages').get()!.content, '输入')
@@ -111,11 +111,44 @@ test('v3 mail and verdict survive a failed v4 migration, upgrade, reopen and fut
   next.close()
   const again = openDatabase(path)
   assert.equal(again.prepare('SELECT * FROM reviews').get()!.verdict, 'returned')
-  again.exec('INSERT INTO schema_migrations VALUES(5,0)')
+  again.exec('INSERT INTO schema_migrations VALUES(6,0)')
   again.close()
   const before = readFileSync(path)
   assert.throws(() => openDatabase(path), { code: 'SCHEMA_VERSION' })
   assert.deepEqual(readFileSync(path), before)
+})
+
+test('v4 rollback removes all v5 changes, then migrates once with original data intact', t => {
+  const { db, path } = legacy(t)
+  for (const i of [2,3,4]) {
+    db.exec(readFileSync(new URL('../src/db/v' + i + '.sql', import.meta.url), 'utf8'))
+    db.prepare('INSERT INTO schema_migrations VALUES(?,0)').run(i)
+  }
+  db.exec(`UPDATE runs SET status='completed';
+    UPDATE work_items SET status='review';
+    INSERT INTO artifacts VALUES('output','p','r','s',1,'working','原稿');
+    INSERT INTO reviews VALUES('first','p','output',1,'zhiwei','fdeer','[]','needs_review');
+    INSERT INTO reviews VALUES('last','p','output',1,'zhiwei','fdeer','[]','approved');
+    INSERT INTO work_items(itemId,projectId,title,executorMode,botId,status)
+      VALUES('waiting','p','等待检查','single_bot','fdeer','review');
+    CREATE TRIGGER stop BEFORE INSERT ON schema_migrations BEGIN SELECT RAISE(ABORT,'disk'); END`)
+  db.close()
+  assert.throws(() => openDatabase(path), /disk/)
+  const old = new DatabaseSync(path)
+  assert.equal(old.prepare('SELECT max(version) v FROM schema_migrations').get()!.v, 4)
+  assert.equal(old.prepare("SELECT name FROM sqlite_schema WHERE name='meetings'").get(), undefined)
+  assert.equal(old.prepare('SELECT * FROM work_items').get()!.needs_independent_review, undefined)
+  old.exec('DROP TRIGGER stop')
+  old.close()
+  for (let i = 0; i < 2; i++) {
+    const next = openDatabase(path)
+    assert.equal(next.prepare('SELECT max(version) v FROM schema_migrations').get()!.v, 5)
+    assert.deepEqual(next.prepare('SELECT * FROM work_items ORDER BY itemId').all()
+      .map(row => [row.itemId,row.needs_independent_review,row.decision_reason]), [['i',0,null],['waiting',1,null]])
+    assert.equal(next.prepare('SELECT receiptRef FROM tool_attempts').get()!.receiptRef, 'receipt')
+    assert.deepEqual(next.prepare('PRAGMA foreign_key_check').all(), [])
+    next.close()
+  }
 })
 
 test('future database refused byte-for-byte without changing journal mode', t => {

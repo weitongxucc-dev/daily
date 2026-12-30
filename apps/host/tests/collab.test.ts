@@ -159,7 +159,13 @@ test('two real MCP processes enforce identity, inbox scope, revocation and proje
     assert.deepEqual(messages(db, other), [])
     const sent = (await a.call('ask_peer', ask)).result.structuredContent
     const inbox = async () => (await b.call('read_inbox')).result.structuredContent.messages
-    assert.deepEqual(await inbox(), [sent])
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      // A second writer would block on the reservation. A WAL reader sees committed mail.
+      assert.deepEqual(await inbox(), [sent])
+    } finally {
+      db.exec('ROLLBACK')
+    }
     const reply = { parentId: sent.messageId, kind: 'reply', content: '回复' }
     assert.ok((await a.call('reply', reply)).error)
     assert.equal((await b.call('reply', reply)).result.structuredContent.evidenceGrade, 'unverified_peer_note')

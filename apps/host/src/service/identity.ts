@@ -1,5 +1,6 @@
 import { type DB, bot, membership, transaction } from '../db/index.ts'
 import { check, fields, required } from '../errors.ts'
+import { projectWork } from './board.ts'
 
 export function updateProfile(db: DB, botId: string, patch: { name?: string, role?: string }) {
   if ('name' in patch) db.prepare('UPDATE bots SET name=? WHERE botId=?').run(required(patch.name), botId)
@@ -33,9 +34,5 @@ export function appendSoul(db: DB, botId: string, input: { content: string, upda
 
 export function getBotQueue(db: DB, botId: string, projectId: string) {
   membership(db, projectId, botId)
-  return db.prepare(`SELECT w.*,r.runId,r.status AS runStatus,r.fencing_token FROM work_items w
-    LEFT JOIN runs r ON r.projectId=w.projectId AND r.itemId=w.itemId AND r.botId=w.botId
-      AND r.fencing_token=(SELECT max(fencing_token) FROM runs
-        WHERE projectId=w.projectId AND itemId=w.itemId AND botId=w.botId)
-    WHERE w.projectId=? AND w.botId=? ORDER BY w.rowid`).all(projectId, botId)
+  return projectWork(db, projectId, { botId })
 }

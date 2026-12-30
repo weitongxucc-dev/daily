@@ -12,6 +12,11 @@ import { reviews, submitReview } from './service/review.ts'
 import { summarizeEconomics } from './service/economics.ts'
 import { createWatcher, evaluateWatcher, watchers } from './service/watcher.ts'
 import { renewLease } from './service/scheduler.ts'
+import { controlRoom } from './service/home.ts'
+import { board, decide } from './service/board.ts'
+import { planDependency } from './service/dependencies.ts'
+import { meetingRoute } from './routes/meetings.ts'
+import type { Reviewer } from './service/copilot.ts'
 
 const loopback = '127.0.0.1'
 
@@ -35,7 +40,7 @@ async function body(req: IncomingMessage) {
   }
 }
 
-async function route(host: Host, req: IncomingMessage, res: ServerResponse) {
+async function route(host: Host, req: IncomingMessage, res: ServerResponse, reviewer?: Reviewer) {
   const authority = loopback + ':' + req.socket.localPort
   if (req.headers.host !== authority || (req.headers.origin && req.headers.origin !== 'http://' + authority)) {
     throw new HostError('LOCAL_ONLY', '仅允许从本机访问。', 403)
@@ -47,8 +52,12 @@ async function route(host: Host, req: IncomingMessage, res: ServerResponse) {
   if (req.method !== 'GET') check(!searchParams.size)
   const data = req.method === 'GET' ? {} : await body(req)
   const projectId = query.projectId
+  if (path[0] === 'meetings') return meetingRoute(host.db, req.method!, path, query, data, reviewer)
   switch (req.method + ' ' + pathname) {
     case 'GET /health': return { ok: true }
+    case 'GET /home/control-room':
+      fields(query, ['projectId'])
+      return controlRoom(host.db, projectId)
     case 'GET /projects': return host.projects()
     case 'POST /projects':
       fields(data, ['name'])
@@ -136,6 +145,7 @@ async function route(host: Host, req: IncomingMessage, res: ServerResponse) {
     }
     fields(query, [])
     switch (action) {
+      case 'GET board': return board(db, id)
       case 'GET messages': return messages(db, id)
       case 'POST messages': {
         const { fromBotId, ...input } = data
@@ -155,6 +165,8 @@ async function route(host: Host, req: IncomingMessage, res: ServerResponse) {
   }
   if (req.method === 'POST' && path.length === 3) {
     const [resource, id, action] = path
+    if (resource === 'work-items' && action === 'dependencies') return planDependency(db, id, data)
+    if (resource === 'work-items' && action === 'decide') return decide(db, id, data)
     const { projectId, ...options } = data
     if (resource === 'work-items' && (action === 'run' || action === 'runs')) {
       fields(data, ['projectId', 'requestId', 'estimates', 'leaseTtlMs'])
@@ -192,14 +204,14 @@ async function route(host: Host, req: IncomingMessage, res: ServerResponse) {
   throw new HostError('NOT_FOUND', '找不到请求的内容。', 404)
 }
 
-export async function listen(service: Host, port = 0, host = loopback) {
+export async function listen(service: Host, port = 0, host = loopback, reviewer?: Reviewer) {
   if (host !== loopback) throw new HostError('LOCAL_ONLY', '仅允许从本机访问。', 403)
   check(Number.isInteger(port) && port >= 0 && port <= 65535)
   const server = createServer(async (req, res) => {
     res.setHeader('Content-Type', 'application/json; charset=utf-8')
     res.setHeader('Cache-Control', 'no-store')
     try {
-      const response = await route(service, req, res)
+      const response = await route(service, req, res, reviewer)
       res.end(JSON.stringify(response))
     } catch (error) {
       const problem = error instanceof HostError ? error :

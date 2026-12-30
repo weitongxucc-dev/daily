@@ -16,7 +16,7 @@ export function transaction<T>(db: DB, action: () => T, mode: 'write' | 'read' =
   }
 }
 
-const migrations = ['./schema.sql', './v2.sql', './v3.sql', './v4.sql']
+const migrations = ['./schema.sql', './v2.sql', './v3.sql', './v4.sql', './v5.sql']
 export const LATEST_VERSION = migrations.length
 
 export function version(db: DB) {
