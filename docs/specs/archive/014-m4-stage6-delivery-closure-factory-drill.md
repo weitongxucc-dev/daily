@@ -24,9 +24,9 @@ verify_commands:
 - **绝对禁区**：`AGENTS.md`、`DESIGN.md`、`docs/`、`packages/`、`scripts/`、`prototype/`、`experiments/`、`apps/desktop/`、根 `package.json`；**严禁** `git commit` / `git push`；**严禁**向真实远端 GitHub 写入、发起真实付费模型调用或读取用户真实凭据。
 
 ## 5. 本单专属红线（动态挂载自 [lessons-inbox.md](../../lessons-inbox.md)）
-- [ ] **`[工具]` 严禁跳过前层硬门禁**：6 层完成节点（`产出完成 → 任务验收 → 制品核验 → 正式生效 → 客户签收 → 业务改善`）前置未满足硬阻断后层；带 `return / env_blocked / needs_review` 条款、缺生效凭据或交接未齐备时严禁客户签收；签收后交付包冻结不可篡改。
-- [ ] **`[后端]` `unknown` 先落盘再执行 & 零重放**：本地 Git 推/合前先持久化 `unknown` 意图，超时/断连保持 `unknown` 待人工对账，严禁自动重放；客户签收与业务改善严格分离（签收绝不冒充已改善）。
-- [ ] **`[安全]` 独立客户视图零泄漏与临时目录清理**：导出视图严禁夹带内部轨迹、终端输出、diff、旁白追问、提示词、成本、Bot 内部讨论与本机绝对路径；全部测试临时库与 bare Git 仓放 `os.tmpdir()` 并清理，零空 `catch {}`。
+- [x] **`[工具]` 严禁跳过前层硬门禁**：6 层完成节点（`产出完成 → 任务验收 → 制品核验 → 正式生效 → 客户签收 → 业务改善`）前置未满足硬阻断后层；带 `return / env_blocked / needs_review` 条款、缺生效凭据或交接未齐备时严禁客户签收；签收后交付包冻结不可篡改。
+- [x] **`[后端]` `unknown` 先落盘再执行 & 零重放**：本地 Git 推/合前先持久化 `unknown` 意图，超时/断连保持 `unknown` 待人工对账，严禁自动重放；客户签收与业务改善严格分离（签收绝不冒充已改善）。
+- [x] **`[安全]` 独立客户视图零泄漏与临时目录清理**：导出视图严禁夹带内部轨迹、终端输出、diff、旁白追问、提示词、成本、Bot 内部讨论与本机绝对路径；全部测试临时库与 bare Git 仓放 `os.tmpdir()` 并清理，零空 `catch {}`。
 
 ## 6. 验收清单与分级证据
 1. **`v6` 事务性迁移（`src/db/v6.sql` + `src/db/index.ts`）与 `013` 备注 1、2 收口**：
@@ -49,8 +49,18 @@ verify_commands:
    - `v1–v5 → v6` 迁移、`> 6` 逐字节拒开，及 `013` 备注 1、2 回归测试；
    - 首次交付（`v1` 因 `AC2` 退回 → `#42` 原责修复 → `#44` 先红后绿复验）→ 第二次交付（`v2` 5 类混合交付件逐件核验 → 客户本人签收冻结 → 6 态效果对账 + 客户视图零泄漏断言）；
    - 第三次终极出厂演练：3 个并发客户项目 + 多 Bot + 1 次需求变更 + 1 次执行失败 + 1 次客户退回 + 1 次审查失败 + 1 次休眠恢复 `unknown` 零重放 → `Fdeer` 0-LLM 首页精准浮出全部需人拍板事项（`FP=0 / FN=0`），零跨客户泄漏，且第二名 FDE 可凭完整可追溯记录零口头接手。
-- [ ] 宿主机硬门禁（`verify_commands`）全部 `exit 0`
-- [ ] Tab 2（Claude）跨家族只读质检通过且零写入
+- [x] 宿主机硬门禁（`verify_commands`）全部 `exit 0`
+- [x] Tab 2（Claude）跨家族只读质检通过且零写入
 
 ## 7. 验证命令与实测结果
-（待主控在宿主机门禁完成后回填）
+- **分支与合并**：`weitongxucc-dev/014-m4-stage6-delivery-closure-factory-drill @ 9c5fe153162e99feb5632370760bbd916f4156b4`（18 个文件严格限定在 `apps/host/`：`8 M + 10 ??`，共 2804 行，单文件最大 `253` 行 `src/service/meeting.ts`，`src/server.ts` `230` 行，零新增外部 npm 依赖），已合并至 `main @ b1dfa5fb237a4cac1fe415fbf03e07322dabe801`。
+- **宿主机硬门禁与合并后复验**（均 `exit 0`）：
+  - `node scripts/check-governance.mjs` → `Governance check PASSED`
+  - `git diff --check` → `exit 0`
+  - `npm --prefix apps/host test` → **`92 pass / 0 fail / 0 cancelled / 0 skipped`**（合并后复测耗时 `17592.859125ms`）
+- **Tab 2（Claude）跨家族只读质检**：`dispatchId=ctx_18274eb76bc0` / `taskId=task_8735328a3de7`（`msg_cf9372a8e543`），零写入核验 `18/18`，裁决：**`PASS WITH NOTES`**（工程实现 `PASS WITH NOTES`；功能完整性 / 与 PRD 一致性均 `PASS`；产品设计合理性 / 用户体验 `N/A` 纯后端）。
+- **非阻断备注登记**：
+  1. `v6.sql:8/12` `delivery_packages.stage` CHECK 含 `improved`，但库内保持 `signed`、`improved` 为读取时派生以保护冻结快照；
+  2. `git-delivery.ts:82-90` 传输阶段任意本地错误均保守结算为 `unknown` 待人工对账（严防误重放）；
+  3. `delivery.ts:132` `advance` 在 `accepted` 阶段即调用 `ready()`，要求凭据/条款/交接自 `accepted` 起齐备（严于分阶段最低语义）。
+- **未验收边界**：纯后端无 UI/浏览器端到端验收；仅验证本地 bare Git 仓与 `gh --version` 只读探测，未写远端 GitHub，未接入真实客户部署、真实业务观测、真实双轨采音/ASR 或付费模型调用。
