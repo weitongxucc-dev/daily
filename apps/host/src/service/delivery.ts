@@ -1,3 +1,4 @@
+import { notify } from './events.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import { type DB, transaction } from '../db/index.ts'
 import { check, fields, required } from '../errors.ts'
@@ -163,7 +164,11 @@ function sign(db: DB, d: Delivery, input: Input) {
 export function updateDelivery(db: DB, projectId: string, id: string, action: string, input: Input) {
   return transaction(db, () => {
     const d = record(db, projectId, id)
-    if (action === 'outcomes') return observe(db, d, input)
+    if (action === 'outcomes') {
+      const result = observe(db, d, input)
+      notify(db, { type: 'delivery.updated', projectId, deliveryId: id })
+      return result
+    }
     gate(!d.frozenAt, '已签收版本不可更改。')
     if (action === 'sign') {
       event(db, id, action, input)

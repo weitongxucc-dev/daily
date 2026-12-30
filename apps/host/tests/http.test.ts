@@ -35,7 +35,7 @@ test('real loopback API, project scope, permission and storage errors', async t 
   }
   assert.ok((await call('/health')).ok)
   assert.equal((await fetch(base + '/health', { headers: { Origin: 'https://example.invalid' } })).status, 403)
-  assert.deepEqual((await call('/engines/probe')).map((p: { engine: string }) => p.engine), ['claude', 'codex', 'pi', 'git'])
+  assert.deepEqual((await call('/engines/probe')).map((p: { engine: string }) => p.engine), ['claude', 'codex', 'pi', 'opencode', 'git'])
   const { projectId } = await call('/projects', 'POST', { name: '新项目' })
   assert.equal((await call('/projects')).at(-1).projectId, projectId)
   const { botId } = await call('/bots', 'POST', { name: '协作助手' })

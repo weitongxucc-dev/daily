@@ -6,7 +6,7 @@ import { openDatabase } from '../src/db/index.ts'
 import { Host } from '../src/service/host.ts'
 import { type HarnessAdapter, ScriptedAdapter, type Context } from '../src/harness/index.ts'
 
-export function fixture(t: TestContext, adapter?: HarnessAdapter, botId = 'fdeer') {
+export function fixture(t: TestContext, adapter: HarnessAdapter = new ScriptedAdapter(), botId = 'fdeer') {
   const dir = mkdtempSync(join(tmpdir(), 'daily-host-009-'))
   const path = join(dir, 'test.sqlite')
   t.after(() => rmSync(dir, { recursive: true, force: true }))

@@ -1,3 +1,4 @@
+import { notify } from './events.ts'
 import { randomUUID } from 'node:crypto'
 import { verifyDependencies } from './dependencies.ts'
 import { type DB, bot, membership, project, transaction } from '../db/index.ts'
@@ -46,6 +47,7 @@ export function submitReview(db: DB, projectId: string, input: Review) {
       AND ?=(SELECT artifactId FROM artifacts WHERE runId=? ORDER BY rowid DESC LIMIT 1)`)
       .run(Number(verdict !== 'approved'), verdict === 'approved' ? null : 'disputed', projectId, author.itemId,
         author.runId, projectId, author.itemId, artifactId, author.runId)
+    notify(db, { type: 'home.updated', projectId })
     return { ...input, projectId, verdictId, authorBotId: author.botId, verdict }
   })
 }

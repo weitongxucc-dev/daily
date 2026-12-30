@@ -1,3 +1,4 @@
+import { notify } from './events.ts'
 import { type DB, item, project, transaction } from '../db/index.ts'
 import { check, fields, HostError, required } from '../errors.ts'
 import { verifyDependencies } from './dependencies.ts'
@@ -90,6 +91,7 @@ export function decide(db: DB, itemId: string, input: Decision) {
       check(decision === 'reopen' ? row.status === 'done' :
         row.status !== 'running' && row.status !== 'done' && (row.status !== 'todo' || before.decision))
       if (before.runStatus === 'paused') {
+        notify(db, { type: 'run.cancelled', projectId, runId: String(before.runId) })
         db.prepare("UPDATE runs SET status='cancelled' WHERE runId=?").run(before.runId)
         db.prepare("UPDATE assignments SET status='cancelled' WHERE assignmentId=(SELECT assignmentId FROM runs WHERE runId=?)")
           .run(before.runId)
@@ -109,6 +111,7 @@ export function decide(db: DB, itemId: string, input: Decision) {
     check(db.prepare(`INSERT INTO work_item_transitions(projectId,itemId,actorId,decision,from_status,to_status,
       previous_reason,detail,decided_at) VALUES(?,?,?,?,?,?,?,?,?)`)
       .run(projectId, itemId, actor, decision, row.status, status, before.decision, detail, Date.now()).changes === 1)
+    notify(db, { type: 'home.updated', projectId })
     return projectWork(db, projectId, { itemId })[0]
   })
 }

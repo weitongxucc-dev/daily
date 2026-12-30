@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { type DB, bot, item, membership, transaction } from '../db/index.ts'
+import { notify } from './events.ts'
 import { recordCost } from './economics.ts'
 import { verifyDependencies } from './dependencies.ts'
 import { check, denied, HostError, required } from '../errors.ts'
@@ -26,6 +27,7 @@ export function renewLease(db: DB, runId: string, fencingToken: number, ttlMs?: 
     const updated = db.prepare('UPDATE runs SET lease_expires_at=? WHERE projectId=? AND runId=?')
       .run(expiresAt, projectId, runId)
     check(updated.changes === 1)
+    notify(db, { type: 'run.heartbeat', projectId, runId, leaseExpiresAt: expiresAt })
     return { runId, fencingToken, leaseExpiresAt: expiresAt }
   })
 }
@@ -45,6 +47,7 @@ export function claim(db: DB, adapter: HarnessAdapter, owner: string, projectId:
     admitWork()
     check(row.status === 'todo' || row.status === 'in_progress')
     db.prepare("UPDATE work_items SET status='in_progress' WHERE projectId=? AND itemId=?").run(projectId, itemId)
+    notify(db, { type: 'home.updated', projectId })
     return { kind: 'self' as const, itemId, status: 'in_progress' }
   }
   const requestId = options.requestId === undefined ? randomUUID() : required(options.requestId)
@@ -71,6 +74,7 @@ export function claim(db: DB, adapter: HarnessAdapter, owner: string, projectId:
   if (!member.active) throw new HostError('DISABLED', '这位助手已停用，请重新选择。', 409)
   membership(db, projectId, botId)
   const policy = resolve(db, { projectId, itemId }, adapter.capabilities)
+  if (resumeId) policy.engine = runRecord(db, projectId, resumeId).settings.engine
   const checkpointStep = resumeId ? Number(last!.checkpoint_step) : 0
   const spent = resumeId ? Number(last!.spent_cents) : 0
   const minimum = resumeId ? Math.max(spent, Number(last!.required_cents)) : 0
@@ -90,6 +94,7 @@ export function claim(db: DB, adapter: HarnessAdapter, owner: string, projectId:
   db.prepare("UPDATE work_items SET status='running',needs_independent_review=0 WHERE projectId=? AND itemId=?")
     .run(projectId, itemId)
   const title = String(row.title)
+  notify(db, { type: 'run.started', projectId, runId })
   appendStep(db, projectId, runId, 'user', '工作要求', title)
   return { kind: 'new' as const, ref: { projectId, itemId, botId, runId, fencingToken, checkpointStep }, title }
 }
@@ -122,6 +127,7 @@ export function settle(db: DB, projectId: string, runId: string, status: Result,
     status === 'failed' ? 'error' : 'done')
   db.prepare(`UPDATE runs SET status=?,endMs=?,pause_reason=?,lease_owner=NULL,lease_expires_at=NULL
     WHERE projectId=? AND runId=?`).run(status, endMs, reason ?? null, projectId, runId)
+  notify(db, { type: `run.${status}`, projectId, runId })
   if (status === 'completed') {
     artifact(db, projectId, runId, stepId, output)
     if (!db.prepare('SELECT 1 FROM cost_ledger WHERE projectId=? AND runId=?').get(projectId, runId)) {
@@ -183,6 +189,7 @@ export function commitStep(db: DB, lease: Lease, step: Step) {
     }
     if (!debit(db, run, step.costCents ?? undefined)) return false
     const { stepId } = appendStep(db, projectId, runId, step.role, step.title, step.content)
+    notify(db, { type: 'run.step', projectId, runId, stepId })
     if (step.artifact !== undefined) artifact(db, projectId, runId, stepId, step.artifact)
     recordCost(db, projectId, runId, stepId, step)
     checkpoint(db, projectId, runId)

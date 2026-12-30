@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { type DB, bot, transaction } from '../db/index.ts'
 import { check, HostError, required } from '../errors.ts'
-import { type HarnessAdapter, ScriptedAdapter } from '../harness/index.ts'
+import type { HarnessAdapter } from '../harness/index.ts'
+import { EngineRegistry } from '../harness/registry.ts'
+import { eventsFor, notify, type EventBus } from './events.ts'
 import { resolve, type Policy } from '../settings/policy.ts'
 import { runRecord } from './traces.ts'
 import { claim, commitStep, guarded, renewLease, settle, type RunOptions } from './scheduler.ts'
@@ -26,17 +28,26 @@ function tightened(previous: Policy, next: Policy) {
 
 export class Runner {
   readonly db: DB
-  readonly adapter: HarnessAdapter
+  readonly events: EventBus
+  private adapters: HarnessAdapter | EngineRegistry
+  private closing = false
+  private active = new Set<Promise<void>>()
   private owner = randomUUID()
   private controllers = new Map<string, AbortController>()
 
-  constructor(db: DB, adapter: HarnessAdapter = new ScriptedAdapter()) {
+  constructor(db: DB, adapters: HarnessAdapter | EngineRegistry = new EngineRegistry()) {
     this.db = db
-    this.adapter = adapter
+    this.events = eventsFor(db)
+    this.adapters = adapters
   }
 
   settings(target: Parameters<typeof resolve>[1]) {
-    return resolve(this.db, target, this.adapter.capabilities)
+    if (!(this.adapters instanceof EngineRegistry)) return resolve(this.db, target, this.adapters.capabilities)
+    const defaults = this.adapters.resolve().capabilities
+    const policy = resolve(this.db, target, defaults)
+    const { capabilities } = this.adapters.resolve(policy.engine)
+    return defaults.length === capabilities.length && defaults.every(p => capabilities.includes(p))
+      ? policy : resolve(this.db, target, capabilities)
   }
 
   // Apply the change and fence late results in one transaction. Abort only after commit.
@@ -99,6 +110,7 @@ export class Runner {
       }
       if (status === 'cancelled' && run.status === 'paused') {
         db.prepare("UPDATE runs SET status='cancelled',pause_reason=NULL WHERE runId=?").run(runId)
+        notify(db, { type: 'run.cancelled', projectId, runId })
         db.prepare("UPDATE assignments SET status='cancelled' WHERE assignmentId=?").run(run.assignmentId)
         db.prepare("UPDATE work_items SET status='cancelled' WHERE itemId=?").run(run.itemId)
       } else {
@@ -122,11 +134,22 @@ export class Runner {
   }
 
   private admit(projectId: string, itemId: string, options: RunOptions, resumeId?: string, asyncOnly = false) {
+    check(!this.closing, '工作台正在关闭。')
     return transaction(this.db, () => {
-      const result = claim(this.db, this.adapter, this.owner, projectId, itemId, options, resumeId)
+      const adapter = this.adapters instanceof EngineRegistry
+        ? this.adapters.resolve(resumeId ? runRecord(this.db, projectId, resumeId).adapter
+          : this.settings({ projectId, itemId }).engine)
+        : this.adapters
+      const result = claim(this.db, adapter, this.owner, projectId, itemId, options, resumeId)
       if (asyncOnly) check(result.kind !== 'self', '请先为这项工作选择助手。')
-      return result
+      return result.kind === 'new' ? { ...result, adapter } : result
     })
+  }
+
+  async shutdown() {
+    this.closing = true
+    for (const controller of this.controllers.values()) controller.abort()
+    await Promise.all(this.active)
   }
 
   async run(projectId: string, itemId: string, options: RunOptions = {}) {
@@ -153,19 +176,27 @@ export class Runner {
     return this.startRun(projectId, String(run.itemId), options, runId)
   }
 
-  private async drive({ ref, title }: NewRun) {
+  private async drive({ ref, title, adapter }: NewRun & { adapter: HarnessAdapter }) {
     const db = this.db
     const { projectId, runId } = ref
     const controller = new AbortController()
+    const done = Promise.withResolvers<void>()
+    this.active.add(done.promise)
     this.controllers.set(runId, controller)
+    const unsubscribe = this.events.subscribe(event => {
+      if ((event.type === 'run.paused' || event.type === 'run.cancelled') && event.runId === runId) controller.abort()
+    }, projectId)
     const { signal } = controller
     let writeFailure: unknown
     try {
-      const output = await this.adapter.execute({ ...ref, title, signal }, step => {
+      const dbPath = String(db.prepare('PRAGMA database_list').get()!.file)
+      const leaseTtlMs = runRecord(db, projectId, runId).leaseTtlMs
+      const output = await adapter.execute({ ...ref, title, signal, dbPath, leaseTtlMs,
+        renewLease: (id, token) => this.renewLease(id, token) }, step => {
         signal.throwIfAborted()
         if (writeFailure) throw writeFailure
         try {
-          if (step.role === 'tool' && !this.adapter.requiredPermissions.includes('tool')) {
+          if (step.role === 'tool' && !adapter.requiredPermissions.includes('tool')) {
             throw new HostError('PERMISSION_DENIED', '这项操作尚未授权。', 403)
           }
           if (!commitStep(db, ref, step)) controller.abort()
@@ -177,11 +208,14 @@ export class Runner {
         signal.throwIfAborted()
       })
       if (writeFailure) throw writeFailure
+      signal.throwIfAborted()
       guarded(db, ref, () => settle(db, projectId, runId, 'completed', undefined, output))
     } catch (error) {
       const cancelled = signal.aborted || (error instanceof Error && error.name === 'AbortError')
       try {
-        guarded(db, ref, () => settle(db, projectId, runId, cancelled ? 'cancelled' : 'failed'))
+        guarded(db, ref, () => this.closing
+          ? settle(db, projectId, runId, 'paused', 'host_shutdown')
+          : settle(db, projectId, runId, cancelled ? 'cancelled' : 'failed'))
       } catch (failure) {
         if (!(failure instanceof HostError && failure.code === 'STALE_LEASE')) throw failure
       }
@@ -190,7 +224,10 @@ export class Runner {
         throw new HostError('EXECUTION_FAILED', '这次工作未能完成，请查看执行记录。', 500, { runId })
       }
     } finally {
+      unsubscribe()
       this.controllers.delete(runId)
+      this.active.delete(done.promise)
+      done.resolve()
     }
     return runRecord(db, projectId, runId)
   }

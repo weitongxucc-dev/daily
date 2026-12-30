@@ -15,6 +15,7 @@ import { renewLease } from './service/scheduler.ts'
 import { controlRoom } from './service/home.ts'
 import { board, decide } from './service/board.ts'
 import { planDependency } from './service/dependencies.ts'
+import { EventStreams } from './routes/events.ts'
 import { meetingRoute } from './routes/meetings.ts'
 import { deliveryRoute } from './routes/delivery.ts'
 import type { Reviewer } from './service/copilot.ts'
@@ -41,7 +42,7 @@ async function body(req: IncomingMessage) {
   }
 }
 
-async function route(host: Host, req: IncomingMessage, res: ServerResponse, reviewer?: Reviewer) {
+async function route(host: Host, req: IncomingMessage, res: ServerResponse, streams: EventStreams, reviewer?: Reviewer) {
   const authority = loopback + ':' + req.socket.localPort
   if (req.headers.host !== authority || (req.headers.origin && req.headers.origin !== 'http://' + authority)) {
     throw new HostError('LOCAL_ONLY', '仅允许从本机访问。', 403)
@@ -58,6 +59,7 @@ async function route(host: Host, req: IncomingMessage, res: ServerResponse, revi
   }
   if (path[0] === 'meetings') return meetingRoute(host.db, req.method!, path, query, data, reviewer)
   switch (req.method + ' ' + pathname) {
+    case 'GET /events': return streams.open(host, req, res, query)
     case 'GET /health': return { ok: true }
     case 'GET /home/control-room':
       fields(query, ['projectId'])
@@ -211,13 +213,15 @@ async function route(host: Host, req: IncomingMessage, res: ServerResponse, revi
 export async function listen(service: Host, port = 0, host = loopback, reviewer?: Reviewer) {
   if (host !== loopback) throw new HostError('LOCAL_ONLY', '仅允许从本机访问。', 403)
   check(Number.isInteger(port) && port >= 0 && port <= 65535)
+  const streams = new EventStreams()
   const server = createServer(async (req, res) => {
     res.setHeader('Content-Type', 'application/json; charset=utf-8')
     res.setHeader('Cache-Control', 'no-store')
     try {
-      const response = await route(service, req, res, reviewer)
-      res.end(JSON.stringify(response))
+      const response = await route(service, req, res, streams, reviewer)
+      if (!res.headersSent) res.end(JSON.stringify(response))
     } catch (error) {
+      if (res.headersSent) return res.destroy()
       const problem = error instanceof HostError ? error :
         new HostError('INTERNAL_ERROR', '操作未能完成，请检查本机存储空间后再试。', 500)
       res.statusCode = problem.status
@@ -226,5 +230,5 @@ export async function listen(service: Host, port = 0, host = loopback, reviewer?
   })
   server.listen(port, loopback)
   await once(server, 'listening')
-  return server
+  return Object.assign(server, { closeStreams: () => streams.close() })
 }

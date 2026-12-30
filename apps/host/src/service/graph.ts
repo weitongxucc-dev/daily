@@ -1,3 +1,4 @@
+import { notify } from './events.ts'
 import { randomUUID } from 'node:crypto'
 import { type DB, bot, item, membership, project, transaction } from '../db/index.ts'
 import { check, denied, fields, HostError, required } from '../errors.ts'
@@ -41,6 +42,7 @@ export function saveFact(db: DB, projectId: string, input: Fact) {
   fields(input, [...authors, 'blockId', 'section', 'confirmationTier', 'content', 'provenanceRefs'])
   return write(db, () => {
     authorize(db, projectId, input)
+    notify(db, { type: 'home.updated', projectId })
     const { actor, blockId, section, confirmationTier, content, provenanceRefs } = input
     const id = blockId === undefined ? randomUUID() : required(blockId)
     const read = db.prepare('SELECT * FROM fact_overview_blocks WHERE projectId=? AND blockId=?')
@@ -163,6 +165,7 @@ export function saveEntity(db: DB, projectId: string, input: Entity, now = Date.
   fields(input, [...changes, 'entityId', 'kind', 'name', 'description'])
   return write(db, () => {
     authorize(db, projectId, input)
+    notify(db, { type: 'home.updated', projectId })
     const id = input.entityId === undefined ? randomUUID() : required(input.entityId)
     const old = input.entityId === undefined ? undefined : latest(db, 'graph_entities', projectId, id)
     if (input.actor === 'ai' && old?.human_locked) {

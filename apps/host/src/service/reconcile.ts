@@ -1,3 +1,4 @@
+import { notify } from './events.ts'
 import { randomUUID } from 'node:crypto'
 import { type DB, project, transaction } from '../db/index.ts'
 import { check, denied, HostError, required } from '../errors.ts'
@@ -42,6 +43,7 @@ export function reconcileToolAttempt(db: DB, projectId: string, id: string, inpu
       WHERE projectId=? AND attemptId=? AND status='unknown'`)
       .run(applied ? 'succeeded' : 'failed', actor, Date.now(), note, receipt, projectId, id)
     updateStep(db, String(row.stepId), applied)
+    notify(db, { type: 'home.updated', projectId })
     // A confirmed effect consumes its step; continuation must skip it even after another restart.
     if (applied) db.prepare(`UPDATE runs SET checkpoint_step=checkpoint_step+1
       WHERE projectId=? AND runId=? AND status='paused'`).run(projectId, row.runId)
@@ -86,6 +88,7 @@ export async function executeExternalAction(db: DB, action: ExternalAction, exec
       target_system,action_kind,payload_digest,fencing_token,status) VALUES(?,?,?,?,?,?,?,?,?,'pending')`)
       .run(id, projectId, runId, stepId, key, target, kind, digest, fencingToken)
     if (saved.changes !== 1) throw new HostError('INTENT_MISSING', '未能保存操作记录，已停止执行。', 500)
+    notify(db, { type: 'run.step', projectId, runId, stepId })
     recordCost(db, projectId, runId, stepId, action)
     return stepId
   })
