@@ -24,9 +24,9 @@ verify_commands:
 - **绝对禁区**：`AGENTS.md`、`DESIGN.md`、`docs/`、`packages/`、`scripts/`、`prototype/`、`experiments/`、`apps/desktop/`、根 `package.json`；**严禁** `git commit` / `git push`；**严禁**在 `npm test` 中发起真实付费模型调用、写入远端服务或读取用户真实凭据。
 
 ## 5. 本单专属红线（动态挂载自 [lessons-inbox.md](../../lessons-inbox.md)）
-- [ ] **`[安全]` 零凭据泄漏与零 `shell: true`**：子进程一律 `shell: false`、清理敏感环境变量；MCP 临时配置文件落 `os.tmpdir()` 且权限 `0o600`，退出/中断必在 `finally` 中删除；严禁在报错信息中暴露原始 `stderr`、堆栈或绝对路径。
-- [ ] **`[AI]` 成本 `unknown` 保真与 `Run` 级引擎锁定**：CLI 未上报或无法解析费用时一律保留 `null`（`unknown`），严禁填 `0` 冒充免费；按 `Run` 固定解析后的执行引擎，不受中途全局切换影响。
-- [ ] **`[后端]` 孤儿进程清零、SSE 隔离与零空 `catch {}`**：`AbortSignal`/超时/暂停/取消时按 `SIGTERM → SIGKILL` 回收子进程；SSE 严格按 `projectId` 隔离并在断开时移除监听器；所有临时文件/目录放 `os.tmpdir()` 并清理。
+- [x] **`[安全]` 零凭据泄漏与零 `shell: true`**：子进程一律 `shell: false`、清理敏感环境变量；MCP 临时配置文件落 `os.tmpdir()` 且权限 `0o600`，退出/中断必在 `finally` 中删除；严禁在报错信息中暴露原始 `stderr`、堆栈或绝对路径。
+- [x] **`[AI]` 成本 `unknown` 保真与 `Run` 级引擎锁定**：CLI 未上报或无法解析费用时一律保留 `null`（`unknown`），严禁填 `0` 冒充免费；按 `Run` 固定解析后的执行引擎，不受中途全局切换影响。
+- [x] **`[后端]` 孤儿进程清零、SSE 隔离与零空 `catch {}`**：`AbortSignal`/超时/暂停/取消时按 `SIGTERM → SIGKILL` 回收子进程；SSE 严格按 `projectId` 隔离并在断开时移除监听器；所有临时文件/目录放 `os.tmpdir()` 并清理。
 
 ## 6. 验收清单与分级证据
 1. **多引擎只读探测与适配器注册表（`src/harness/index.ts`、`src/harness/registry.ts`）**：
@@ -48,8 +48,13 @@ verify_commands:
    - 4 个适配器全部用 `os.tmpdir()` 下真实 OS 模拟 CLI 子进程验证（零付费调用）：流式 `E4` 落盘、未知成本 `null` 保真、`0o600` MCP 配置直连真实 `daily-graph.ts` / `agent-mail.ts` 并在成功与中断后均清理、顽固子进程 `SIGTERM → SIGKILL` 零孤儿、自动租约心跳跨越短 TTL、畸形输出与非零退出脱敏报错。
    - 真实回环 SSE 实时推送、`projectId` 严格隔离、`Last-Event-ID` 补拉与断连清理。
    - 守护锁文件互斥、优雅关机、启动恢复与退避熔断；原有 92 项测试保持全绿。
-- [ ] 宿主机硬门禁（`verify_commands`）全部 `exit 0`
-- [ ] Tab 2（Claude）跨家族只读质检通过且零写入
+- [x] 宿主机硬门禁（`verify_commands`）全部 `exit 0`
+- [x] Tab 2（Claude）跨家族只读质检通过且零写入
 
 ## 7. 验证命令与实测结果
-（待主控在宿主机门禁完成后回填）
+- 工作树提交：`d62dc0ebd6b6e23ed06e51fe70f4a91d5a9c354a`（28 文件，全部位于 `apps/host/`，零外部 npm 依赖，最大单文件 `meeting.ts` 257 行）
+- 合并提交：`5baa963c767617c8003c6c4b10a406c00c6be1b8`（`main`）
+- `node scripts/check-governance.mjs` → `exit 0`（`Governance check PASSED`）
+- `npm --prefix apps/host test` → `exit 0`（`112 pass / 0 fail / 0 skipped`，`17166.261ms`）
+- Tab 2（Claude）独立只读 5 维质检：`PASS WITH NOTES`（`ctx_ba90fbfac480` / `msg_275af5ed8269`，零写入 `28` 项不变，新套连跑 3 遍全绿；无 `BLOCK` / `RETURN`）。
+- 结转至阶段 8（`016`）的非阻塞备注：(1) 陈旧 PID 锁文件分支补自动化测试；(2) 损坏 `host.lock` JSON 映射纯中文 `HostError`；(3) `growth` 审批拦截敏感信息分支补发 `home.updated`。未验收边界：真实 4 CLI 联网集成因 `DAILY_LIVE_SMOKE=1` 按规未在 `npm test` 执行。
