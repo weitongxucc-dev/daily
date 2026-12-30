@@ -24,9 +24,9 @@ verify_commands:
 - **绝对禁区**：`AGENTS.md`、`DESIGN.md`、`docs/`、`packages/`、`scripts/`、`prototype/`、`experiments/`、`apps/desktop/`、根 `package.json`；**严禁** `git commit` / `git push`；**严禁**在 `npm test` 中下载模型、访问外网或依赖实体麦克风。
 
 ## 5. 本单专属红线（动态挂载自 [lessons-inbox.md](../../lessons-inbox.md)）
-- [ ] **`[安全]` 零路径/stderr 泄漏与零 `shell: true`**：所有外部命令（探针、采音侧车、ASR）一律 `shell: false`；临时 WAV 落 `os.tmpdir()` 且权限 `0o600`，无论成败必在 `finally` 中删除；接口与报错严禁暴露本机绝对路径、原始 `stderr` 或堆栈。
-- [ ] **`[隐私]` 涉密纯离线硬隔离与权限诚实**：`--probe` 严禁请求系统权限或开启流；`offlineOnly=true` 时拒绝非离线引擎并强制 `HF_HUB_OFFLINE=1`、`TRANSFORMERS_OFFLINE=1`、`HF_HUB_DISABLE_TELEMETRY=1`（支持 macOS `/usr/bin/sandbox-exec` 断网沙箱）。
-- [ ] **`[后端]` 孤儿进程清零、音频零损坏与零空 `catch {}`**：采音侧车异常断开自动标会议 `paused` 并把未完转写置 `pending_review`；停止/暂停/守护关闭按 `SIGTERM → SIGKILL`（含 `ESRCH` 早退）清理子进程；ASR 失败绝不损坏已落盘原音。
+- [x] **`[安全]` 零路径/stderr 泄漏与零 `shell: true`**：所有外部命令（探针、采音侧车、ASR）一律 `shell: false`；临时 WAV 落 `os.tmpdir()` 且权限 `0o600`，无论成败必在 `finally` 中删除；接口与报错严禁暴露本机绝对路径、原始 `stderr` 或堆栈。
+- [x] **`[隐私]` 涉密纯离线硬隔离与权限诚实**：`--probe` 严禁请求系统权限或开启流；`offlineOnly=true` 时拒绝非离线引擎并强制 `HF_HUB_OFFLINE=1`、`TRANSFORMERS_OFFLINE=1`、`HF_HUB_DISABLE_TELEMETRY=1`（支持 macOS `/usr/bin/sandbox-exec` 断网沙箱）。
+- [x] **`[后端]` 孤儿进程清零、音频零损坏与零空 `catch {}`**：采音侧车异常断开自动标会议 `paused` 并把未完转写置 `pending_review`；停止/暂停/守护关闭按 `SIGTERM → SIGKILL`（含 `ESRCH` 早退）清理子进程；ASR 失败绝不损坏已落盘原音。
 
 ## 6. 验收清单与分级证据
 1. **阶段 7 QA 备注收口（`src/daemon.ts`、`src/service/growth.ts`、`tests/sse-daemon.test.ts`）**：
@@ -46,8 +46,14 @@ verify_commands:
 5. **四路径闭环测试（`tests/audio-asr.test.ts` + `tests/sse-daemon.test.ts`）**：
    - 预检解析与诚实回退；双轨模拟侧车落盘/SHA-256/断流/零孤儿回收；`whisper` 与 `qwen3_asr` 模拟子进程、`0o600` 临时 WAV 必删、策略收紧、`mic/system` 映射、`done/failed` 保全原音、SSE `meeting.utterance` 推送。
    - 补齐 `015` 3 条备注测试；原有 112 项测试保持全绿。
-- [ ] 宿主机硬门禁（`verify_commands`）全部 `exit 0`
-- [ ] Tab 2（Claude）跨家族只读质检通过且零写入
+- [x] 宿主机硬门禁（`verify_commands`）全部 `exit 0`
+- [x] Tab 2（Claude）跨家族只读质检通过且零写入
 
 ## 7. 验证命令与实测结果
-（待主控在宿主机门禁完成后回填）
+- 工作树提交：`37eff2df456a3d7856b470a88be846a4392fee30`（22 文件，全部位于 `apps/host/`，零外部 npm 依赖，最大单文件 `tests/audio-asr.test.ts` 274 行）
+- 合并提交：`d70ce769d2d4bb7ec731f36327f99b22bee9c5c7`（`main`）
+- `node scripts/check-governance.mjs` → `exit 0`（`Governance check PASSED`）
+- `npm --prefix apps/host test` → `exit 0`（`135 pass / 0 fail / 0 skipped`，`23520.190583ms`）
+- `swiftc -typecheck`（`Probe.swift` / `Capture.swift`）→ `exit 0`（含 1 条 macOS 27 deprecation warning）
+- Tab 2（Claude）独立只读 5 维质检：`PASS WITH NOTES`（`ctx_18fcbbc739d3` / `msg_4d747505bdad`，零写入 `22` 项不变；无 `BLOCK` / `RETURN`）。
+- 阶段 7（`015`）全部 3 条非阻塞备注已关闭。本轮结转至后续集成阶段的非阻塞备注：(1) 策略中止时把 `pending` 片段标成 `failed` 而非保留 `pending`；(2) `offlineOnly` 字段已存储但运行时未分枝（离线环境变量与沙箱始终强制开启，无绕过风险）；(3) 嵌套 `utterance` 校验失败在侧车启动后才返回 `503`；(4) `Capture.swift` 不主动申请系统权限（需由桌面壳在授权流引导）。未验收边界：真机麦克风、`ScreenCaptureKit` 实采、未部署预授权 `.build/probe` 与 `.build/capture`、真实 `whisper-cli / MLX` 推理与 `sandbox-exec` 实测、以及纯后端 worktree 无 UI 首启旅程。
