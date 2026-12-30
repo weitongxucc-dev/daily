@@ -27,10 +27,10 @@ verify_commands:
 - **绝对禁区**：`AGENTS.md`、`DESIGN.md`、`docs/`、`packages/`、`scripts/`、`prototype/`、`experiments/`、根 `package.json`；**严禁** `git commit` / `git push`；**严禁**在 `npm test` 中发起真实付费模型调用、访问外网或依赖实体麦克风。
 
 ## 5. 本单专属红线（动态挂载自 [lessons-inbox.md](../../lessons-inbox.md)）
-- [ ] **`[安全]` Electron 隔离与零凭据进 Renderer**：`contextIsolation: true`、`nodeIntegration: false`、`sandbox: true`、严格 CSP（`default-src 'self'`）；Renderer 严禁直接接触 `fs`、SQLite、环境变量或 API Key；仅暴露冻结的 `window.daily` 最小桥接接口。
-- [ ] **`[隔离]` `WebContentsView` 按项目隔离与协议白名单**：使用 `session.fromPartition('persist:daily-project-' + projectId)`，严格仅放行 `http:` / `https:`，阻断 `file:` / `javascript:` / `data:`。
-- [ ] **`[真实性]` 零假数据与零工程黑话**：严禁硬编码示例客户/会议/任务；空库首启呈现干净空态；面向用户的界面与报错严禁出现工程术语（通过 `scripts/check-governance.mjs` 前端黑话扫描）。
-- [ ] **`[宿主]` 守护退避熔断与零孤儿进程**：`HostSupervisor` 启动 `apps/host/src/index.ts` 一律 `shell: false`；macOS 关窗保活后台，退出应用时优雅关闭 `daily-host` 零孤儿残留；崩溃重启带退避上限与熔断。
+- [x] **`[安全]` Electron 隔离与零凭据进 Renderer**：`contextIsolation: true`、`nodeIntegration: false`、`sandbox: true`、严格 CSP（`default-src 'self'`）；Renderer 严禁直接接触 `fs`、SQLite、环境变量或 API Key；仅暴露冻结的 `window.daily` 最小桥接接口。
+- [x] **`[隔离]` `WebContentsView` 按项目隔离与协议白名单**：使用 `session.fromPartition('persist:daily-project-' + projectId)`，严格仅放行 `http:` / `https:`，阻断 `file:` / `javascript:` / `data:`。
+- [x] **`[真实性]` 零假数据与零工程黑话**：严禁硬编码示例客户/会议/任务；空库首启呈现干净空态；面向用户的界面与报错严禁出现工程术语（通过 `scripts/check-governance.mjs` 前端黑话扫描）。
+- [x] **`[宿主]` 守护退避熔断与零孤儿进程**：`HostSupervisor` 启动 `apps/host/src/index.ts` 一律 `shell: false`；macOS 关窗保活后台，退出应用时优雅关闭 `daily-host` 零孤儿残留；崩溃重启带退避上限与熔断。
 
 ## 6. 验收清单与分级证据
 1. **Electron 主进程、Preload 与 `HostSupervisor`（`apps/desktop/electron/`）**：
@@ -50,8 +50,20 @@ verify_commands:
    - `host-bridge.test.ts`：以 `os.tmpdir()` `DAILY_DATA_DIR` 真实拉起 `daily-host`，串联健康检查、回环围栏、零数据首页 → 建项目 → 建助手 → 建任务并运行 → SSE `run.*` → 待开始会议（0 行落库）→ 发言 → 归档 → 跨项目隔离 → 优雅退出零孤儿。
    - `security.test.ts`：验证 Electron 安全配置、URL 白名单拦截、项目分区隔离、退避熔断及零路径/凭据泄漏。
    - 无头 Chromium 冒烟验证构建产物 `apps/desktop/dist` 直连真实回环 `daily-host`：零控制台/页面报错、零工程黑话、新建项目刷新后持久化留存。
-- [ ] 宿主机硬门禁（`verify_commands`）全部 `exit 0`
-- [ ] Tab 2（Claude）跨家族只读质检通过且零写入
+- [x] 宿主机硬门禁（`verify_commands`）全部 `exit 0`
+- [x] Tab 2（Claude）跨家族只读质检通过且零写入
 
 ## 7. 验证命令与实测结果
-（待主控在宿主机门禁完成后回填）
+- 工作树提交：`4d9d26ace44e271afac1f03733211c087f064990`（26 文件：`apps/desktop/` 25 项 + `apps/host/src/index.ts` `+3/-1`，最大单文件 `tests/browser.test.ts` 205 行，`apps/host/` 保持零外部依赖）
+- 合并提交：`312b1d51f58f1d12c5a3d8ac825ee9bb0b74df3b`（`main`）
+- 首轮 Tab 2 阻断（`ctx_5c0990431141` / `msg_7be8e19d555a`）已于 Fix 1 收口：`electron/transport.ts` 移除裸 `[/\\]` 误杀并保留真实凭据与路径拦截，透传安全中文 `userMessage`，同步收口 `/audio/policy` 跨组件刷新、`ipc.ts` 销毁守卫与熔断停止轮询、`Bots.tsx` 取消清草稿、`Projects.tsx` 显式报错重试、`host-supervisor.ts` `stop()/launch()` 竞态、`main.tsx` 搜索框 `Esc stopPropagation`、`project-browser.ts` 销毁守卫与 `Dock.tsx` `.catch()`。
+- 主分支合并后全量实测：
+  - `npm --prefix apps/desktop ci` → `exit 0`
+  - `node scripts/check-governance.mjs` → `exit 0`（`Governance check PASSED`）
+  - `npm --prefix apps/host test` → `exit 0`（`135 pass / 0 fail / 0 skipped`）
+  - `npm --prefix apps/desktop run typecheck` → `exit 0`
+  - `npm --prefix apps/desktop run build` → `exit 0`（Vite 对依赖 `"use client"` 1 条非阻断提示）
+  - `npm --prefix apps/desktop test` → `exit 0`（`12 pass / 0 fail / 0 skipped`，`5686.917584ms`）
+  - `npm --prefix apps/desktop run test:electron` → `exit 0`（`Electron bridge, project web sessions and host lifetime passed`）
+- Tab 2（Claude）复审：`PASS WITH NOTES`（`ctx_36af6044e40e` / `msg_2d72db08d47f`，零写入 `26` 项不变；无 `BLOCK` / `RETURN`）。
+- 结转至阶段 10 的非阻塞备注：(1) `electron/transport.ts` `unixPath`/`windowsPath` 补强中文紧邻路径、`/Applications`、`C:/` 与 `file:///` 识别；(2) `safeMessage` 字符集当前较保守；(3) `apps/host/src/service/recovery.ts` 崩溃后恢复 `recording` 会议状态（及若干小 UX 备注）。未验收边界：打包 `.dmg`/签名/公证、外部站点真实浏览、硬件麦克风/ASR、付费 CLI 与慢速长任务暂停续跑。
