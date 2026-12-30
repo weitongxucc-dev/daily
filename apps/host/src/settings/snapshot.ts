@@ -17,8 +17,8 @@ function freeze<T>(value: T): T {
 // Global and customer snapshots are separate. Neither can replace the other's rows.
 export function snapshot(db: DB, projectId?: string): Snapshot {
   if (projectId !== undefined) project(db, projectId)
-  const entries = db.prepare(`SELECT botId,itemId,value FROM settings_overrides
-    WHERE projectId IS ? ORDER BY scope,botId,itemId`).all(projectId ?? null).map(row => {
+  const entries = db.prepare(`SELECT botId,itemId,json_remove(value,'$.speech') value FROM settings_overrides
+    WHERE projectId IS ? AND json_remove(value,'$.speech') <> '{}' ORDER BY scope,botId,itemId`).all(projectId ?? null).map(row => {
     const target: Target = projectId ? { projectId } : {}
     if (row.botId) target.botId = String(row.botId)
     if (row.itemId) target.itemId = String(row.itemId)

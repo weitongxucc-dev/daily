@@ -1,3 +1,4 @@
+import { requireCapture } from '../audio/policy.ts'
 import { notify } from './events.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import { type DB, bot, membership, project, transaction } from '../db/index.ts'
@@ -55,6 +56,7 @@ export function openMeeting(db: DB, input: Open) {
   fields(input, ['projectId','title','mode','status','note','utterance'])
   const { projectId = null, title = '快捷会议', status = 'ready', note, utterance } = input
   check(status === 'ready' || status === 'recording')
+  if (status === 'recording') requireCapture(db, projectId)
   const cadence = mode(input.mode === undefined ? 'batch' : input.mode)
   if (note !== undefined) required(note)
   if (utterance !== undefined) required(utterance?.text)
@@ -84,7 +86,8 @@ export function patchMeeting(db: DB, id: string, input: Patch) {
     check(status !== undefined || title !== undefined || input.mode !== undefined)
     if (status !== undefined) {
       check(['paused','disconnected','recording'].includes(status))
-      if (status !== 'recording') interrupt(db, id)
+      if (status === 'recording') requireCapture(db, projectId)
+      else interrupt(db, id)
     }
     check(db.prepare('UPDATE meetings SET title=?,status=?,mode=? WHERE meetingId=?')
       .run(title === undefined ? row.title : required(title), status === 'disconnected' ? 'paused' : status ?? row.status,
@@ -110,6 +113,7 @@ export function saveSegment(db: DB, id: string, input: Segment) {
         .run(transcriptionState, id, segmentId).changes) denied()
     } else {
       fields(input, ['projectId','track','startMs','endMs','audioBase64','sha256','transcriptionState'])
+      requireCapture(db, projectId)
       check(row.status === 'recording' && (track === 'mic' || track === 'system'))
       times(startMs!, endMs!)
       check(endMs! > startMs!)
@@ -135,7 +139,7 @@ function withinSegment(db: DB, id: string, segmentId: string, start: number, end
     .get(id, required(segmentId), start, end)) denied()
 }
 
-function insertLine(db: DB, id: string, projectId: string | null, input: Entry, recording: boolean) {
+export function insertLine(db: DB, id: string, projectId: string | null, input: Entry, recording: boolean) {
   fields(input, ['text','speakerLabel','speakerId','segmentId','startMs','endMs','status','classification'])
   const { text, segmentId, speakerId, speakerLabel = '发言人', startMs = 0, endMs = startMs,
     status = 'final', classification: kind = 'discussion' } = input
