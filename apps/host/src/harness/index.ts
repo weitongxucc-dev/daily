@@ -18,13 +18,16 @@ export function probe(env = { PATH: process.env.PATH ?? '' }) {
   }))
 }
 
-export type Step = { role: 'assistant' | 'tool', title: string, content: string }
+// Offline emissions are free by default. Chargeable steps report integer cents.
+export type Step = { role: 'assistant' | 'tool', title: string, content: string, costCents?: number, artifact?: string }
 export type Context = { projectId: string, itemId: string, botId: string, runId: string,
-  title: string, signal: AbortSignal }
+  title: string, signal: AbortSignal, fencingToken: number, checkpointStep: number }
 export interface HarnessAdapter {
   readonly id: string
   readonly capabilities: readonly string[]
   readonly requiredPermissions: readonly string[]
+  // checkpointStep counts committed emissions, excluding input and terminal trace entries.
+  // Start at this zero-based offset. External writes must go through executeExternalAction.
   execute(context: Context, emit: (step: Step) => void): Promise<string>
 }
 
@@ -39,9 +42,9 @@ export class ScriptedAdapter implements HarnessAdapter {
     this.requiredPermissions = scenario === 'tool' ? ['tool'] : []
   }
 
-  async execute({ signal }: Context, emit: (step: Step) => void) {
+  async execute({ signal, checkpointStep }: Context, emit: (step: Step) => void) {
     signal.throwIfAborted()
-    if (this.scenario === 'tool') emit({ role: 'tool', title: '核对样例', content: '已核对离线样例。' })
+    if (this.scenario === 'tool' && checkpointStep === 0) emit({ role: 'tool', title: '核对样例', content: '已核对离线样例。' })
     if (this.scenario === 'fail') throw new Error('Scripted failure')
     if (this.scenario === 'cancel') throw new DOMException('Cancelled', 'AbortError')
     signal.throwIfAborted()
