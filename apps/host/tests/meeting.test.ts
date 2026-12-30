@@ -99,7 +99,9 @@ test('dual tracks, retryable ASR, interruption, dual-time promotion, edit diff, 
   assert.throws(() => db.exec('DELETE FROM meeting_task_links'))
   patchMeeting(db, id, recording)
   const archive = { ...free, targetProjectId: projectId, summary: '核对事项' }
-  assert.throws(() => archiveMeeting(db, id, { ...archive, targetProjectId: other }))
+  for (const targetProjectId of [undefined, other]) {
+    assert.throws(() => archiveMeeting(db, id, { ...archive, targetProjectId }), { status: 409 })
+  }
   db.exec("CREATE TRIGGER disk BEFORE UPDATE OF summary ON meetings BEGIN SELECT RAISE(ABORT,'disk'); END")
   assert.throws(() => archiveMeeting(db, id, archive), /disk/)
   assert.equal(read().segments.length, 2)
