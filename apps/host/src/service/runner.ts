@@ -1,33 +1,17 @@
 import { randomUUID } from 'node:crypto'
-import { type DB, bot, item, membership, transaction } from '../db/index.ts'
-import { check, denied, HostError, required } from '../errors.ts'
+import { type DB, bot, transaction } from '../db/index.ts'
+import { check, HostError, required } from '../errors.ts'
 import { type HarnessAdapter, ScriptedAdapter } from '../harness/index.ts'
-import { preflight, resolve, type Policy } from '../settings/policy.ts'
-import { appendStep, runRecord } from './traces.ts'
+import { resolve, type Policy } from '../settings/policy.ts'
+import { runRecord } from './traces.ts'
+import { claim, commitStep, guarded, settle, type RunOptions } from './scheduler.ts'
+import { recoverOnStartup } from './recovery.ts'
+import { executeExternalAction, reconcileToolAttempt, toolAttempts,
+  type ExternalAction, type Executor, type Reconciliation } from './reconcile.ts'
 
+export type { RunOptions }
 type RunRef = { projectId: string, itemId: string, botId: string, runId: string }
-type Result = 'completed' | 'failed' | 'cancelled' | 'paused'
-export type RunOptions = { estimates?: number[], requestId?: string }
-
-function settle(db: DB, ref: RunRef, status: Result, output?: string) {
-  const { projectId, runId, itemId } = ref
-  const run = db.prepare("SELECT assignmentId FROM runs WHERE projectId=? AND runId=? AND status='running'")
-    .get(projectId, runId)
-  if (!run) return
-  const title = { completed: '已交出成果', failed: '执行失败', paused: '已暂停', cancelled: '已取消' }[status]
-  const { stepId, endMs } = appendStep(db, projectId, runId, 'assistant', title, output ?? title,
-    status === 'failed' ? 'error' : 'done')
-  db.prepare('UPDATE runs SET status=?,endMs=? WHERE projectId=? AND runId=?')
-    .run(status, endMs, projectId, runId)
-  if (status === 'completed') {
-    db.prepare('INSERT INTO artifacts(artifactId,projectId,runId,stepId,version,content) VALUES(?,?,?,?,1,?)')
-      .run(randomUUID(), projectId, runId, stepId, required(output))
-  }
-  db.prepare('UPDATE assignments SET status=? WHERE projectId=? AND assignmentId=?')
-    .run(status, projectId, run.assignmentId)
-  db.prepare('UPDATE work_items SET status=? WHERE projectId=? AND itemId=?')
-    .run(status === 'completed' ? 'review' : status, projectId, itemId)
-}
+type NewRun = Extract<ReturnType<typeof claim>, { kind: 'new' }>
 
 function tightened(previous: Policy, next: Policy) {
   if (previous.permissions.some(p => !next.permissions.includes(p))) return true
@@ -43,6 +27,7 @@ function tightened(previous: Policy, next: Policy) {
 export class Runner {
   readonly db: DB
   readonly adapter: HarnessAdapter
+  private owner = randomUUID()
   private controllers = new Map<string, AbortController>()
 
   constructor(db: DB, adapter: HarnessAdapter = new ScriptedAdapter()) {
@@ -70,7 +55,7 @@ export class Runner {
         const active = db.prepare('SELECT active FROM project_memberships WHERE projectId=? AND botId=?')
           .get(projectId, botId)?.active
         if (!active || !bot(db, botId).active || tightened(previous[i], this.settings({ projectId, itemId }))) {
-          settle(db, ref, 'paused')
+          settle(db, projectId, ref.runId, 'paused', 'settings_changed')
           stopped.push(ref.runId)
         }
       })
@@ -80,59 +65,91 @@ export class Runner {
     return result
   }
 
-  cancel(projectId: string, runId: string) {
+  recoverOnStartup(nowMs = Date.now()) {
+    const { runIds, ...counts } = recoverOnStartup(this.db, nowMs)
+    for (const id of runIds) this.controllers.get(id)?.abort()
+    return counts
+  }
+
+  toolAttempts(projectId: string, status?: string) {
+    return toolAttempts(this.db, projectId, status)
+  }
+
+  reconcileToolAttempt(projectId: string, id: string, input: Reconciliation) {
+    return reconcileToolAttempt(this.db, projectId, id, input)
+  }
+
+  async executeExternalAction(action: ExternalAction, execute: Executor) {
+    try {
+      return await executeExternalAction(this.db, action, execute)
+    } finally {
+      const controller = this.controllers.get(action.runId)
+      if (controller && runRecord(this.db, action.projectId, action.runId).status !== 'running') controller.abort()
+    }
+  }
+
+  private stop(projectId: string, runId: string, status: 'paused' | 'cancelled') {
     const db = this.db
     transaction(db, () => {
-      const ref = db.prepare('SELECT * FROM runs WHERE projectId=? AND runId=?')
-        .get(required(projectId), required(runId)) as RunRef | undefined
-      if (!ref) denied()
-      settle(db, ref, 'cancelled')
+      const run = runRecord(db, projectId, runId)
+      if (status === 'cancelled' && run.status === 'paused') {
+        const newer = db.prepare('SELECT 1 FROM runs WHERE projectId=? AND itemId=? AND fencing_token>?')
+          .get(projectId, run.itemId, run.fencingToken)
+        if (newer) throw new HostError('STALE_LEASE', '请操作最近一次工作。', 409)
+        db.prepare("UPDATE runs SET status='cancelled',pause_reason=NULL WHERE runId=?").run(runId)
+        db.prepare("UPDATE assignments SET status='cancelled' WHERE assignmentId=?").run(run.assignmentId)
+        db.prepare("UPDATE work_items SET status='cancelled' WHERE itemId=?").run(run.itemId)
+      } else {
+        settle(db, projectId, runId, status, status === 'paused' ? 'manual' : undefined)
+      }
     })
     this.controllers.get(runId)?.abort()
     return runRecord(db, projectId, runId)
   }
 
-  private claim(projectId: string, itemId: string, options: RunOptions) {
-    const db = this.db
-    const row = item(db, projectId, itemId)
-    if (row.executorMode === 'self') {
-      db.prepare("UPDATE work_items SET status='in_progress' WHERE projectId=? AND itemId=?").run(projectId, itemId)
-      return { kind: 'self' as const, itemId, status: 'in_progress' }
-    }
-    const requestId = options.requestId === undefined ? randomUUID() : required(options.requestId)
-    const prior = db.prepare(`SELECT r.runId,r.itemId FROM assignments a JOIN runs r USING(projectId,assignmentId)
-      WHERE a.projectId=? AND a.requestId=?`).get(projectId, requestId)
-    if (prior) {
-      check(prior.itemId === itemId)
-      return { kind: 'prior' as const, runId: String(prior.runId) }
-    }
-    if (row.status === 'running') throw new HostError('BUSY', '这项工作正在进行中。', 409)
-    const botId = String(row.botId)
-    const member = bot(db, botId)
-    if (!member.active) throw new HostError('DISABLED', '这位助手已停用，请重新选择。', 409)
-    membership(db, projectId, botId)
-    const policy = this.settings({ projectId, itemId })
-    const reserved = preflight(db, { projectId, itemId, botId }, policy,
-      options.estimates === undefined ? [0] : options.estimates, [...this.adapter.requiredPermissions])
-    const assignmentId = randomUUID(), runId = randomUUID(), now = Date.now()
-    db.prepare("INSERT INTO assignments VALUES(?,?,?,?,?,?,'running')")
-      .run(assignmentId, requestId, projectId, itemId, botId, now)
-    db.prepare("INSERT INTO runs VALUES(?,?,?,?,?,'running',?,NULL,?,?,?)")
-      .run(runId, projectId, assignmentId, itemId, botId, now, this.adapter.id,
-        JSON.stringify({ ...policy, roleRev: member.roleRev }), reserved)
-    db.prepare("UPDATE work_items SET status='running' WHERE projectId=? AND itemId=?").run(projectId, itemId)
-    const title = String(row.title)
-    appendStep(db, projectId, runId, 'user', '工作要求', title)
-    return { kind: 'new' as const, ref: { projectId, itemId, botId, runId }, title }
+  pauseRun(projectId: string, runId: string) {
+    return this.stop(projectId, runId, 'paused')
+  }
+
+  cancel(projectId: string, runId: string) {
+    return this.stop(projectId, runId, 'cancelled')
+  }
+
+  private admit(projectId: string, itemId: string, options: RunOptions, resumeId?: string, asyncOnly = false) {
+    return transaction(this.db, () => {
+      const result = claim(this.db, this.adapter, this.owner, projectId, itemId, options, resumeId)
+      if (asyncOnly) check(result.kind !== 'self', '请先为这项工作选择助手。')
+      return result
+    })
   }
 
   async run(projectId: string, itemId: string, options: RunOptions = {}) {
+    const result = this.admit(projectId, itemId, options)
+    if (result.kind === 'self') return result
+    if (result.kind === 'prior') return runRecord(this.db, projectId, result.runId)
+    return this.drive(result)
+  }
+
+  startRun(projectId: string, itemId: string, options: RunOptions = {}, resumeId?: string) {
+    const result = this.admit(projectId, itemId, options, resumeId, true)
+    check(result.kind !== 'self')
+    if (result.kind === 'prior') return runRecord(this.db, projectId, result.runId)
+    const receipt = runRecord(this.db, projectId, result.ref.runId)
+    void this.drive(result).catch(error => {
+      // The asynchronous caller already has a receipt. Keep provider/storage text private.
+      console.error('Daily run stopped', receipt.runId, error instanceof HostError ? error.code : 'STORAGE_ERROR')
+    })
+    return receipt
+  }
+
+  resumeRun(projectId: string, runId: string, options: RunOptions = {}) {
+    const run = runRecord(this.db, projectId, runId)
+    return this.startRun(projectId, String(run.itemId), options, runId)
+  }
+
+  private async drive({ ref, title }: NewRun) {
     const db = this.db
-    const claim = transaction(db, () => this.claim(projectId, itemId, options))
-    if (claim.kind === 'self') return claim
-    if (claim.kind === 'prior') return runRecord(db, projectId, claim.runId)
-    const { ref, title } = claim
-    const { runId } = ref
+    const { projectId, runId } = ref
     const controller = new AbortController()
     this.controllers.set(runId, controller)
     const { signal } = controller
@@ -140,26 +157,32 @@ export class Runner {
     try {
       const output = await this.adapter.execute({ ...ref, title, signal }, step => {
         signal.throwIfAborted()
-        if (step.role === 'tool' && !this.adapter.requiredPermissions.includes('tool')) {
-          throw new HostError('PERMISSION_DENIED', '这项操作尚未授权。', 403)
-        }
+        if (writeFailure) throw writeFailure
         try {
-          transaction(db, () => {
-            if (runRecord(db, projectId, runId).status !== 'running') throw new DOMException('Stopped', 'AbortError')
-            appendStep(db, projectId, runId, step.role, step.title, step.content)
-          })
+          if (step.role === 'tool' && !this.adapter.requiredPermissions.includes('tool')) {
+            throw new HostError('PERMISSION_DENIED', '这项操作尚未授权。', 403)
+          }
+          if (!commitStep(db, ref, step)) controller.abort()
         } catch (error) {
-          writeFailure = error
+          if (error instanceof HostError && error.code === 'STALE_LEASE') controller.abort()
+          else writeFailure = error
           throw error
         }
+        signal.throwIfAborted()
       })
       if (writeFailure) throw writeFailure
-      transaction(db, () => settle(db, ref, 'completed', output))
+      guarded(db, ref, () => settle(db, projectId, runId, 'completed', undefined, output))
     } catch (error) {
       const cancelled = signal.aborted || (error instanceof Error && error.name === 'AbortError')
-      transaction(db, () => settle(db, ref, cancelled ? 'cancelled' : 'failed'))
+      try {
+        guarded(db, ref, () => settle(db, projectId, runId, cancelled ? 'cancelled' : 'failed'))
+      } catch (failure) {
+        if (!(failure instanceof HostError && failure.code === 'STALE_LEASE')) throw failure
+      }
       if (writeFailure) throw writeFailure
-      if (!cancelled) throw new HostError('EXECUTION_FAILED', '这次工作未能完成，请查看执行记录。', 500, { runId })
+      if (runRecord(db, projectId, runId).status === 'failed') {
+        throw new HostError('EXECUTION_FAILED', '这次工作未能完成，请查看执行记录。', 500, { runId })
+      }
     } finally {
       this.controllers.delete(runId)
     }

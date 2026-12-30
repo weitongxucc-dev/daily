@@ -15,8 +15,8 @@ export class HostError extends Error {
   }
 }
 
-export function check(valid: unknown): asserts valid {
-  if (!valid) throw new HostError('INVALID_INPUT', '请检查填写的内容。')
+export function check(valid: unknown, hint = '请检查填写的内容。'): asserts valid {
+  if (!valid) throw new HostError('INVALID_INPUT', hint)
 }
 
 export function fields(value: unknown, keys: string[]): asserts value is Record<string, unknown> {
@@ -24,8 +24,8 @@ export function fields(value: unknown, keys: string[]): asserts value is Record<
   check(Object.keys(value).every(key => keys.includes(key)))
 }
 
-export function required(value: unknown): string {
-  check(typeof value === 'string' && value.trim().length && !value.includes('\0'))
+export function required(value: unknown, hint?: string): string {
+  check(typeof value === 'string' && value.trim().length && !value.includes('\0'), hint)
   return value
 }
 

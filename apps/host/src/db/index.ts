@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { HostError, denied, required } from '../errors.ts'
 
 export type DB = DatabaseSync
@@ -16,18 +16,38 @@ export function transaction<T>(db: DB, write: () => T): T {
   }
 }
 
+const migrations = ['./schema.sql', './v2.sql']
+export const LATEST_VERSION = migrations.length
+
+function version(db: DB) {
+  const present = db.prepare("SELECT 1 FROM sqlite_schema WHERE name='schema_migrations'").get()
+  const rows = present ? db.prepare('SELECT version FROM schema_migrations ORDER BY version').all() : []
+  if (Number(db.prepare('PRAGMA user_version').get()!.user_version) > LATEST_VERSION ||
+      rows.length > LATEST_VERSION || rows.some((r, i) => r.version !== i + 1)) {
+    throw new HostError('SCHEMA_VERSION', '暂时无法打开这个版本的数据，请先更新应用。')
+  }
+  return rows.length
+}
+
 export function openDatabase(path: string) {
+  // Closing even an unused writable connection may checkpoint a future version's WAL.
+  if (existsSync(path)) {
+    const reader = new DatabaseSync(path, { readOnly: true })
+    try {
+      version(reader)
+    } finally {
+      reader.close()
+    }
+  }
   const db = new DatabaseSync(path)
   try {
     db.exec('PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL')
     transaction(db, () => {
+      const current = version(db)
       db.exec('CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY, appliedMs INTEGER NOT NULL) STRICT')
-      const versions = db.prepare('SELECT version FROM schema_migrations').all()
-      if (!versions.length) {
-        db.exec(readFileSync(new URL('./schema.sql', import.meta.url), 'utf8'))
-        db.prepare('INSERT INTO schema_migrations VALUES(1,?)').run(Date.now())
-      } else if (versions.length !== 1 || versions[0].version !== 1) {
-        throw new HostError('SCHEMA_VERSION', '暂时无法打开这个版本的数据，请先更新应用。')
+      for (let i = current; i < LATEST_VERSION; i++) {
+        db.exec(readFileSync(new URL(migrations[i], import.meta.url), 'utf8'))
+        db.prepare('INSERT INTO schema_migrations VALUES(?,?)').run(i + 1, Date.now())
       }
     })
     return db

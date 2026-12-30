@@ -11,7 +11,7 @@ const keys = Object.keys(factory) as (keyof Preferences)[]
 
 export function cents(amount: number) {
   check(typeof amount === 'number' && amount >= 0 && Number.isSafeInteger(Math.round(amount * 100))
-    && Math.round(amount * 100) / 100 === amount)
+    && Math.round(amount * 100) / 100 === amount, '请输入非负金额，最多保留两位小数。')
   return Math.round(amount * 100)
 }
 
@@ -86,6 +86,7 @@ export function resolve(db: DB, target: Target, capabilities: readonly string[])
     : origins[key] === 'project' && scope !== 'project' ? '跟随项目' : '单独指定']))
   return { scope, engine, pinned: layers.some(([s, v]) => s === 'bot' && !!v.engine),
     permissions, budget: Math.min(...Object.values(limits)), limits, origins, sources,
+    isExplicitOverride: Object.fromEntries(keys.map(key => [key, Object.hasOwn(layers.at(-1)![1], key)])),
     override: layers.at(-1)![1] }
 }
 
@@ -105,20 +106,21 @@ export function edit(db: DB, target: Target, action: 'set' | 'follow' | 'default
   if (action !== 'follow') db.prepare('INSERT INTO settings_overrides VALUES(?,?,?,?,?)').run(...args, JSON.stringify(value))
 }
 
-export function preflight(db: DB, target: Required<Target>, policy: Policy, estimates: number[], tools: string[]) {
+export function preflight(db: DB, target: Required<Target>, policy: Policy, estimates: number[], tools: string[],
+  excludeRun?: string, minimumCents = 0) {
   check(Array.isArray(tools) && tools.every(t => required(t)))
   const denied = ['execute', ...tools].filter(p => !policy.permissions.includes(p))
   if (denied.length) throw new HostError('PERMISSION_DENIED', '这项工作需要更多授权，请先确认权限。', 403)
   check(Array.isArray(estimates) && estimates.length)
-  const total = estimates.reduce((sum, n) => sum + cents(n), 0)
+  const total = Math.max(minimumCents, estimates.reduce((sum, n) => sum + cents(n), 0))
   check(Number.isSafeInteger(total))
   // Device-wide accounting returns a scalar only. All other totals are scoped to this project.
   const used = db.prepare(`SELECT coalesce(sum(reservedCents),0) AS global,
     coalesce(sum(reservedCents) FILTER(WHERE projectId=?),0) AS project,
     coalesce(sum(reservedCents) FILTER(WHERE projectId=? AND botId=?),0) AS bot,
     coalesce(sum(reservedCents) FILTER(WHERE projectId=? AND itemId=?),0) AS task
-    FROM runs WHERE status='running'`).get(target.projectId, target.projectId, target.botId,
-      target.projectId, target.itemId)!
+    FROM runs WHERE status='running' AND runId IS NOT ?`).get(target.projectId, target.projectId, target.botId,
+      target.projectId, target.itemId, excludeRun ?? null)!
   const violations = Object.entries(policy.limits).flatMap(([scope, limit]) => {
     const reserved = Number(used[scope])
     if (total + reserved <= cents(limit)) return []

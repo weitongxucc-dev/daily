@@ -12,12 +12,15 @@ export function runRecord(db: DB, projectId: string, runId: string) {
   const row = db.prepare('SELECT * FROM runs WHERE projectId=? AND runId=?')
     .get(required(projectId), required(runId)) ?? denied()
   return { ...row, runId, projectId, adapter: String(row.adapter), status: String(row.status),
+    itemId: String(row.itemId), botId: String(row.botId), assignmentId: String(row.assignmentId),
+    lease_expires_at: row.lease_expires_at, spent_cents: Number(row.spent_cents), reservedCents: Number(row.reservedCents),
+    fencingToken: Number(row.fencing_token), checkpointStep: Number(row.checkpoint_step),
     startMs: Number(row.startMs), endMs: row.endMs === null ? null : Number(row.endMs),
     settings: JSON.parse(String(row.settings)) as Policy & { roleRev: number } }
 }
 
 export function appendStep(db: DB, projectId: string, runId: string,
-  role: 'user' | 'assistant' | 'tool', title: string, content: string, status: 'done' | 'error' = 'done') {
+  role: 'user' | 'assistant' | 'tool', title: string, content: string, status: 'done' | 'error' | 'pending' = 'done') {
   const last = db.prepare(`SELECT max(stepIndex) AS idx,max(endMs) AS endMs FROM work_steps
     JOIN trace_spans USING(projectId,runId,stepId) WHERE projectId=? AND runId=?`).get(projectId, runId)!
   const startMs = Number(last.endMs ?? db.prepare('SELECT startMs FROM runs WHERE projectId=? AND runId=?')
@@ -32,9 +35,11 @@ export function appendStep(db: DB, projectId: string, runId: string,
   db.prepare('INSERT INTO agent_messages VALUES(?,?,?,?,?)').run(messageId, projectId, runId, role, content)
   db.prepare('INSERT INTO trace_spans VALUES(?,?,?,?,1,?,?,?,?,?,?)')
     .run(id, projectId, runId, stepId, role, lane, messageId, startMs, endMs, JSON.stringify(detail))
-  if (role === 'tool') {
-    db.prepare("INSERT INTO tool_attempts VALUES(?,?,?,?,?,'local',?,'succeeded',?)")
-      .run(randomUUID(), projectId, runId, stepId, randomUUID(), title, messageId)
+  if (role === 'tool' && status === 'done') {
+    db.prepare(`INSERT INTO tool_attempts(attemptId,projectId,runId,stepId,idempotency_key,
+      target_system,action_kind,status,receiptRef,fencing_token)
+      SELECT ?,projectId,runId,?,?,'local',?,'succeeded',?,fencing_token FROM runs WHERE projectId=? AND runId=?`)
+      .run(randomUUID(), stepId, randomUUID(), title, messageId, projectId, runId)
   }
   return { stepId, endMs }
 }

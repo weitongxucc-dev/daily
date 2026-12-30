@@ -1,4 +1,4 @@
-import { createServer, type IncomingMessage } from 'node:http'
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { once } from 'node:events'
 import { HostError, check, fields, required } from './errors.ts'
 import { probe } from './harness/index.ts'
@@ -27,7 +27,7 @@ async function body(req: IncomingMessage) {
   }
 }
 
-async function route(host: Host, req: IncomingMessage) {
+async function route(host: Host, req: IncomingMessage, res: ServerResponse) {
   const authority = loopback + ':' + req.socket.localPort
   if (req.headers.host !== authority || (req.headers.origin && req.headers.origin !== 'http://' + authority)) {
     throw new HostError('LOCAL_ONLY', '仅允许从本机访问。', 403)
@@ -70,19 +70,50 @@ async function route(host: Host, req: IncomingMessage) {
       throw new HostError('INVALID_ACTION', '请选择备份、比较或恢复设置。')
     }
     case 'GET /work-items':
-      fields(query, ['projectId', 'itemId'])
+      fields(query, ['projectId', 'itemId', 'q'])
+      if (query.q !== undefined) {
+        check(query.itemId === undefined)
+        return host.searchItems(projectId, query.q)
+      }
       return host.items(projectId, query.itemId)
     case 'POST /work-items': {
       const { projectId, title, executorMode, botId } = data
       fields(data, ['projectId', 'title', 'executorMode', 'botId'])
       return host.createItem(projectId, title, executorMode, botId)
     }
+    case 'POST /host/recover':
+      fields(data, [])
+      return host.recoverOnStartup()
+    case 'GET /tool-attempts':
+      fields(query, ['projectId', 'status'])
+      return host.toolAttempts(required(projectId, '请先选择项目。'), query.status)
     case 'GET /engines/probe': return probe()
   }
-  if (req.method === 'POST' && path.length === 3 && path[0] === 'work-items' && path[2] === 'run') {
+  if (req.method === 'POST' && path.length === 3) {
+    const [resource, id, action] = path
     const { projectId, ...options } = data
-    fields(data, ['projectId', 'requestId', 'estimates'])
-    return host.run(projectId, path[1], options)
+    if (resource === 'work-items' && (action === 'run' || action === 'runs')) {
+      fields(data, ['projectId', 'requestId', 'estimates'])
+      if (action === 'run') return host.run(projectId, id, options)
+      const run = host.startRun(projectId, id, options)
+      res.statusCode = 202
+      return { runId: run.runId, fencingToken: run.fencingToken }
+    }
+    if (resource === 'runs') {
+      if (action === 'resume') {
+        fields(data, ['projectId', 'requestId', 'estimates'])
+        const run = host.resumeRun(projectId, id, options)
+        res.statusCode = 202
+        return { runId: run.runId, fencingToken: run.fencingToken }
+      }
+      fields(data, ['projectId'])
+      if (action === 'pause') return host.pauseRun(projectId, id)
+      if (action === 'cancel') return host.cancel(projectId, id)
+    }
+    if (resource === 'tool-attempts' && action === 'reconcile') {
+      fields(data, ['projectId', 'decision', 'reconciledBy', 'note', 'receiptRef'])
+      return host.reconcileToolAttempt(projectId, id, options)
+    }
   }
   if (req.method === 'GET' && path.length === 2 && path[0] === 'traces') {
     fields(query, ['projectId', 'messageId'])
@@ -99,7 +130,7 @@ export async function listen(service: Host, port = 0, host = loopback) {
     res.setHeader('Content-Type', 'application/json; charset=utf-8')
     res.setHeader('Cache-Control', 'no-store')
     try {
-      const response = await route(service, req)
+      const response = await route(service, req, res)
       res.end(JSON.stringify(response))
     } catch (error) {
       const problem = error instanceof HostError ? error :

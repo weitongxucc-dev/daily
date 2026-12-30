@@ -75,13 +75,23 @@ export class Host extends Runner {
     else bot(this.db, required(botId))
     const itemId = randomUUID()
     this.db.prepare('INSERT INTO work_items(itemId,projectId,title,executorMode,botId) VALUES(?,?,?,?,?)')
-      .run(itemId, projectId, required(title), executorMode, botId ?? null)
+      .run(itemId, projectId, required(title, '请填写工作标题。'), executorMode, botId ?? null)
     return { itemId, projectId, title, executorMode, botId }
   }
 
   items(projectId: string, itemId?: string) {
     if (itemId !== undefined) return [item(this.db, projectId, itemId)]
     return this.db.prepare('SELECT * FROM work_items WHERE projectId=?').all(project(this.db, projectId))
+  }
+
+  searchItems(projectId: string, text: string) {
+    project(this.db, projectId)
+    required(text, '请输入要查找的内容。')
+    // FTS5 trigram MATCH produces no tokens below three Unicode characters.
+    const short = [...text].length < 3
+    const condition = short ? 'instr(f.title,?)>0' : 'work_items_fts MATCH ?'
+    return this.db.prepare(`SELECT w.* FROM work_items_fts f JOIN work_items w USING(projectId,itemId)
+      WHERE w.projectId=? AND ${condition}`).all(projectId, short ? text : '"' + text.replaceAll('"', '""') + '"')
   }
 
   configure(target: Target, action: 'set' | 'default' | 'follow', changes?: Changes) {
