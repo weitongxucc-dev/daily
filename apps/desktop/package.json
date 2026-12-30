@@ -1,0 +1,31 @@
+{
+  "name": "daily-desktop",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "main": "dist-electron/main.js",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc -p tsconfig.electron.json && esbuild electron/preload.ts --bundle --platform=node --external:electron --outfile=dist-electron/preload.cjs && vite build --base=./",
+    "dev": "npm run build && npm start",
+    "start": "electron .",
+    "test:electron": "npm run build && node --experimental-strip-types tests/electron-smoke.ts",
+    "test": "npm run build && node --experimental-strip-types --test tests/*.test.ts"
+  },
+  "dependencies": {
+    "lucide-react": "^0.562.0",
+    "react": "^19.2.4",
+    "react-dom": "^19.2.4",
+    "react-resizable-panels": "^4.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.16.0",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "electron": "45.5.0",
+    "esbuild": "^0.27.3",
+    "playwright-core": "^1.56.0",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.0"
+  }
+}
