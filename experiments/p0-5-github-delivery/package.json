@@ -1,0 +1,10 @@
+{
+  "name": "daily-p0-5-github-delivery",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.16" },
+  "scripts": {
+    "test": "node --test --test-reporter=spec delivery.test.mjs",
+    "probe": "node probe.mjs"
+  }
+}
