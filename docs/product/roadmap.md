@@ -1,6 +1,6 @@
 # Daily 当前排期（单线板）
 
-- **更新日期**：2026-12-29
+- **更新日期**：2026-12-30
 - **原则**：同一时间只推进 **1 个明确里程碑**；v1.0 收紧为**单人 FDE 本地优先（最小可赢切面）**，未完成设置体系定稿与前置实验前不盲目铺业务代码。
 
 ## 当前所处位置
@@ -22,12 +22,12 @@
    - [ ] **并行线 C（设计收口）**：完成「全产品 4 层设置与控制体系」逐项定稿，并核对 5 大核心专题（成员管理 / 单聊 / 群聊 / 统一看板 / 单人管多项目）无逻辑断点。
 2. **里程碑 2.5 · 7 项单人本机 P0 前置技术实验（先证伪底座，再大干编码）**
    - [x] `P0-1` **双 Agent 零传话协作（12 条验收）**：已完成本机确定性底座验证（`15/15`、Tab 2 `PASS WITH NOTES`），归档见 [002-exp-p0-1-dual-agent.md](../specs/archive/002-exp-p0-1-dual-agent.md) · [REPORT.md](../../experiments/p0-1-dual-agent/REPORT.md)（联网双模型联调留待里程碑 4）；
-   - [ ] `P0-2` **多 Bot Token 经济性对照实验**：实测单 Bot / 执行+复核 / 多 Bot 并行的「每份合格成果平均成本」、耗时与错误率（施工单 [006-exp-p0-2-token-economics.md](../specs/active/006-exp-p0-2-token-economics.md)）；
+   - [x] `P0-2` **多 Bot Token 经济性对照实验**：已完成 4 模式同题对照、共享事实节省率（`76.11%`）、四口径账单与 `0 Token` 监听（`9/9`、Tab 2 `PASS WITH NOTES`），归档见 [006-exp-p0-2-token-economics.md](../specs/archive/006-exp-p0-2-token-economics.md) · [REPORT.md](../../experiments/p0-2-token-economics/REPORT.md)；
    - [x] `P0-3` **双时态上下文与跨客户隔离实验**：已完成 WAL/FTS5 双时态切片、精准 `needs_review` 传播、只读 `daily_graph` MCP 隔离与第三层 `fail-open` 验证（`13/13`、Tab 2 `PASS WITH NOTES`），归档见 [005-exp-p0-3-bitemporal-isolation.md](../specs/archive/005-exp-p0-3-bitemporal-isolation.md) · [REPORT.md](../../experiments/p0-3-bitemporal-isolation/REPORT.md)；
    - [x] `P0-4` **调度核心三路线对比与休眠/重启/`unknown` 恢复**：已完成 A/B/C 三路线同负载 `8/8` 故障恢复对比（推荐路线 A：租约 + 单步预算 + 本机 SQLite WAL，Tab 2 `PASS WITH NOTES`），归档见 [004-exp-p0-4-scheduler-recovery.md](../specs/archive/004-exp-p0-4-scheduler-recovery.md) · [REPORT.md](../../experiments/p0-4-scheduler-recovery/REPORT.md)；
-   - [ ] `P0-5` **真实 GitHub 研发交付与 `#42/#44` 退回复验**（施工单 [007-exp-p0-5-github-delivery.md](../specs/active/007-exp-p0-5-github-delivery.md)）；
+   - [x] `P0-5` **真实 GitHub 研发交付与 `#42/#44` 退回复验**：已完成本地 bare Git 仓 + 双隔离 worktree、六层门禁、`unknown` 零重放与 `gh` 只读探测（`11/11 + probe`、Tab 2 `PASS WITH NOTES`），归档见 [007-exp-p0-5-github-delivery.md](../specs/archive/007-exp-p0-5-github-delivery.md) · [REPORT.md](../../experiments/p0-5-github-delivery/REPORT.md)（真实远端 GitHub 联调留待里程碑 4）；
    - [x] `P0-6` **高标准双轨采音、本机实时 ASR 与会中副驾驶验证**：已完成双轨预检、分段恢复与禁网离线 `whisper-cli` vs `MLX Qwen3-ASR 0.6B 4bit` 同台对照（`10/10`、Tab 2 `PASS WITH NOTES`），归档见 [003-exp-p0-6-meeting-asr.md](../specs/archive/003-exp-p0-6-meeting-asr.md) · [REPORT.md](../../experiments/p0-6-meeting-asr/REPORT.md)（真机双人线上通话人工复测留待里程碑 4）；
-   - [ ] `P0-7` **统一看板控盘实验**（施工单 [008-exp-p0-7-board-control.md](../specs/active/008-exp-p0-7-board-control.md)）。
+   - [x] `P0-7` **统一看板控盘实验**：已完成单一 `WorkItem` 权威源、3 项目 36 项并发与零 LLM 首页精准降噪（`7/7`、`36→5` 降噪 `86.11%`、`P95=0.0224ms`、Tab 2 `PASS WITH NOTES`），归档见 [008-exp-p0-7-board-control.md](../specs/archive/008-exp-p0-7-board-control.md) · [REPORT.md](../../experiments/p0-7-board-control/REPORT.md)。
 3. **里程碑 3 · 清洗 GitHub 现有 32 张开放 Issue**
    - [x] 已于 2026-12-29 完成全量清洗：`32 → 15` 张开放 `v1.0-core`（14 张打 `deferred` 附说明关闭，3 张已完成/取代关闭），无失败/未知回执。
 4. **里程碑 4 · 渐进构建 v1.0 最小切面并跑通终极出厂验收**

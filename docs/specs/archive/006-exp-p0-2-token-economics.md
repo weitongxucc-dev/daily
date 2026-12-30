@@ -25,9 +25,9 @@ verify_commands:
 - **绝对禁区**：`AGENTS.md`、`DESIGN.md`、`docs/`、`packages/`、`scripts/`、`prototype/`、其他 `experiments/*`、根 `package.json`；**严禁** `git commit` / `git push`。
 
 ## 5. 本单专属红线（动态挂载自 [lessons-inbox.md](../../lessons-inbox.md)）
-- [ ] **`[AI]` 四口径真实记账不伪造**：严格区分 `subscription / api_actual / estimated / local`，未报金额一律记 `unknown`（严禁填 `0` 冒充免费）。
-- [ ] **`[AI]` 严禁正则硬解语义与复核结论**：返工触发与复核通过采用结构化枚举判断。
-- [ ] **`[后端]` 禁止空 `catch {}` 吞错**：账本写失败必须阻断成功回执，预算耗尽只暂停当前任务（保留已交稿支持追加授权续办），严禁锁死整张看板。
+- [x] **`[AI]` 四口径真实记账不伪造**：严格区分 `subscription / api_actual / estimated / local`，未报金额一律记 `unknown`（严禁填 `0` 冒充免费）。
+- [x] **`[AI]` 严禁正则硬解语义与复核结论**：返工触发与复核通过采用结构化枚举判断。
+- [x] **`[后端]` 禁止空 `catch {}` 吞错**：账本写失败必须阻断成功回执，预算耗尽只暂停当前任务（保留已交稿支持追加授权续办），严禁锁死整张看板。
 
 ## 6. 验收清单与分级证据
 1. 4 种执行模式同题量化对照表（`每份合格成果平均成本`、失败/重试/返工损耗、人工介入次数、耗时）。
@@ -35,8 +35,18 @@ verify_commands:
 3. 预算耗尽（如 `25+25+15=65 > 60`）开工前合算拦截 + 运行中耗尽保留已交稿并经 `budgetDelta` 追加授权无缝汇总（不重跑前置、不锁死其他任务）。
 4. `0 Token` Watcher 等待期模型调用次数严格为 `0`。
 5. 四口径计费分离与 `unknown` 保真 + SQLite 写失败阻断 + `REPORT.md`。
-- [ ] 宿主机硬门禁（`verify_commands`）全部 `exit 0`
-- [ ] Tab 2（Claude）跨家族只读质检通过且零写入
+- [x] 宿主机硬门禁（`verify_commands`）全部 `exit 0`
+- [x] Tab 2（Claude）跨家族只读质检通过（`ctx_3ca223ce4841`）且零写入
 
 ## 7. 验证命令与实测结果
-（待主控在宿主机门禁完成后回填）
+- **分支与合并**：`weitongxucc-dev/006-exp-p0-2-token-economics @ 5e5ad80`（6 个新增文件，零外部依赖），已合入 `main @ a23e6f0`。
+- **实验报告**：[REPORT.md](../../../experiments/p0-2-token-economics/REPORT.md)
+- **宿主机硬门禁（均 `exit 0`）**：
+  - `node scripts/check-governance.mjs` → `Governance check PASSED`
+  - `npm --prefix experiments/p0-2-token-economics test` → **`9 pass / 0 fail / 0 skipped`**（`benchmark` `76.11%` 共享事实输入节省率、`0 Token` Watcher 等待期 `0` 模型调用）
+- **Tab 2（Claude）跨家族只读质检**：`dispatchId=ctx_3ca223ce4841`（`msg_4550c824edea`），零写入核验 `6/6`，5 维裁决：`工程实现=PASS WITH NOTES / 功能完整性=PASS / 与PRD一致性=PASS / 产品设计合理性=PASS / 用户体验=PASS / 总裁决=PASS WITH NOTES`。
+- **非阻断备注登记（责任人：里程碑 4 成本账本与多 Bot 调度施工单）**：
+  1. `scenario.mjs:22` `approved` 依赖模块级 `evidence.ref`；
+  2. `scenario.mjs:54` 步骤序号按全部 done span 推导，混入 watcher span 时须改用独立计数器；
+  3. `scenario.mjs:79` 仅建模 `client_reply` 唤醒，`failure / decision` 唤醒与动态 plan 长度待正式实现补全。
+- **未验收边界**：实验采用合成计价模型与虚拟时钟，不可当作真实线上账单或实测提速。
