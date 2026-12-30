@@ -23,6 +23,9 @@ test('real stdio MCP binds membership, returns only confirmed nodes and edges an
   saveEdge(db, projectId, link)
   saveEdge(db, projectId, { ...link, relation: '隐藏边', status: 'draft' })
   saveEdge(db, projectId, { ...link, toEntityId: draft })
+  db.exec(`CREATE TRIGGER require_fk BEFORE INSERT ON graph_audit_log
+    WHEN (SELECT foreign_keys FROM pragma_foreign_keys)<>1
+    BEGIN SELECT RAISE(ABORT,'foreign keys disabled'); END`)
   const file = fileURLToPath(new URL('../src/mcp/daily-graph.ts', import.meta.url))
   const child = spawn(process.execPath, ['--experimental-strip-types', file, path, projectId, botId],
     { stdio: ['pipe','pipe','inherit'] })

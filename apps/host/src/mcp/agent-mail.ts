@@ -43,7 +43,7 @@ function call(request: Dict) {
     fields(args, Object.keys(spec.inputSchema.properties))
     let result
     if (params.name === 'daily.read_inbox') {
-      result = { messages: transaction(db, () => messages(db, projectId, botId)) }
+      result = { messages: transaction(db, () => messages(db, projectId, botId), 'read') }
     } else {
       if (params.name === 'daily.reply') check(args.kind === 'reply' || args.kind === 'status_only')
       const input = params.name === 'daily.ask_peer'

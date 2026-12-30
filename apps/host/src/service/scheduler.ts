@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { type DB, bot, item, membership, transaction } from '../db/index.ts'
 import { recordCost } from './economics.ts'
+import { verifyDependencies } from './dependencies.ts'
 import { check, denied, HostError, required } from '../errors.ts'
 import type { HarnessAdapter, Step } from '../harness/index.ts'
 import { preflight, resolve } from '../settings/policy.ts'
@@ -33,7 +34,15 @@ export function renewLease(db: DB, runId: string, fencingToken: number, ttlMs?: 
 export function claim(db: DB, adapter: HarnessAdapter, owner: string, projectId: string, itemId: string,
   options: RunOptions, resumeId?: string) {
   const row = item(db, projectId, itemId)
+  function admitWork() {
+    if (row.decision_reason || row.status === 'done') {
+      throw new HostError('DECISION_REQUIRED', '请先确认如何重新安排这项工作。', 409)
+    }
+    verifyDependencies(db, projectId, itemId)
+  }
   if (row.executorMode === 'self') {
+    admitWork()
+    check(row.status === 'todo' || row.status === 'in_progress')
     db.prepare("UPDATE work_items SET status='in_progress' WHERE projectId=? AND itemId=?").run(projectId, itemId)
     return { kind: 'self' as const, itemId, status: 'in_progress' }
   }
@@ -55,6 +64,7 @@ export function claim(db: DB, adapter: HarnessAdapter, owner: string, projectId:
     WHERE projectId=? AND itemId=? AND tool_attempts.status IN ('pending','unknown')`).get(projectId, itemId)) {
     throw new HostError('RECONCILE_REQUIRED', '请先核对之前的操作结果。', 409)
   }
+  admitWork()
   const botId = String(row.botId)
   const member = bot(db, botId)
   if (!member.active) throw new HostError('DISABLED', '这位助手已停用，请重新选择。', 409)
@@ -76,7 +86,8 @@ export function claim(db: DB, adapter: HarnessAdapter, owner: string, projectId:
     .run(runId, projectId, assignmentId, itemId, botId, now, adapter.id,
       JSON.stringify({ ...policy, roleRev: member.roleRev }), reserved, fencingToken, owner, expiry(now, ttl),
       checkpointStep, spent, resumeId ?? null, ttl)
-  db.prepare("UPDATE work_items SET status='running' WHERE projectId=? AND itemId=?").run(projectId, itemId)
+  db.prepare("UPDATE work_items SET status='running',needs_independent_review=0 WHERE projectId=? AND itemId=?")
+    .run(projectId, itemId)
   const title = String(row.title)
   appendStep(db, projectId, runId, 'user', '工作要求', title)
   return { kind: 'new' as const, ref: { projectId, itemId, botId, runId, fencingToken, checkpointStep }, title }
@@ -118,8 +129,8 @@ export function settle(db: DB, projectId: string, runId: string, status: Result,
   }
   db.prepare('UPDATE assignments SET status=? WHERE projectId=? AND assignmentId=?')
     .run(status, projectId, run.assignmentId)
-  db.prepare('UPDATE work_items SET status=? WHERE projectId=? AND itemId=?')
-    .run(status === 'completed' ? 'review' : status, projectId, run.itemId)
+  db.prepare('UPDATE work_items SET status=?,needs_independent_review=? WHERE projectId=? AND itemId=?')
+    .run(status === 'completed' ? 'review' : status, Number(status === 'completed'), projectId, run.itemId)
 }
 
 type Run = ReturnType<typeof runRecord>

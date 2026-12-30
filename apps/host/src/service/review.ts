@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { verifyDependencies } from './dependencies.ts'
 import { type DB, bot, membership, project, transaction } from '../db/index.ts'
 import { check, denied, fields, HostError, required } from '../errors.ts'
 
@@ -24,7 +25,7 @@ export function submitReview(db: DB, projectId: string, input: Review) {
     for (const ref of entry.evidenceRefs) required(ref)
   }
   return transaction(db, () => {
-    const author = db.prepare(`SELECT r.botId FROM artifacts a JOIN runs r USING(projectId,runId)
+    const author = db.prepare(`SELECT r.botId,r.itemId,r.runId FROM artifacts a JOIN runs r USING(projectId,runId)
       WHERE a.projectId=? AND a.artifactId=? AND a.version=?`)
       .get(required(projectId), required(artifactId), targetArtifactVersion) ?? denied()
     if (author.botId === reviewerId) throw new HostError('SELF_REVIEW', '请由另一位助手复核。', 409)
@@ -32,11 +33,19 @@ export function submitReview(db: DB, projectId: string, input: Review) {
     if (!bot(db, reviewerId).active) denied()
     const verdict = checks.length && checks.every(c => c.status === 'verified' && c.evidenceRefs.length)
       ? 'approved' : 'needs_review'
+    verifyDependencies(db, projectId, String(author.itemId))
     const verdictId = randomUUID()
     const result = db.prepare(`INSERT INTO reviews(verdictId,projectId,artifactId,targetArtifactVersion,
       reviewer_id,author_bot_id,checks,verdict) VALUES(?,?,?,?,?,?,?,?)`)
       .run(verdictId, projectId, artifactId, targetArtifactVersion, reviewerId, author.botId, JSON.stringify(checks), verdict)
     check(result.changes === 1)
+    // A historical run or intermediate draft cannot clear the current deliverable's review gate.
+    db.prepare(`UPDATE work_items SET needs_independent_review=?,decision_reason=?
+      WHERE projectId=? AND itemId=? AND status='review' AND decision_reason IS NULL
+      AND ?=(SELECT runId FROM runs WHERE projectId=? AND itemId=? ORDER BY fencing_token DESC LIMIT 1)
+      AND ?=(SELECT artifactId FROM artifacts WHERE runId=? ORDER BY rowid DESC LIMIT 1)`)
+      .run(Number(verdict !== 'approved'), verdict === 'approved' ? null : 'disputed', projectId, author.itemId,
+        author.runId, projectId, author.itemId, artifactId, author.runId)
     return { ...input, projectId, verdictId, authorBotId: author.botId, verdict }
   })
 }
