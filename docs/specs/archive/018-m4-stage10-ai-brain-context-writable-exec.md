@@ -24,9 +24,9 @@ verify_commands:
 - **绝对禁区**：`AGENTS.md`、`DESIGN.md`、`docs/`、`packages/`、`scripts/`、`prototype/`、`experiments/`、`apps/desktop/`、根 `package.json`；**严禁** `git commit` / `git push`；**严禁**在 `npm test` 中发起真实付费模型调用、访问外网或依赖实体麦克风。
 
 ## 5. 本单专属红线（动态挂载自 [lessons-inbox.md](../../lessons-inbox.md)）
-- [ ] **`[安全]` 受控可写边界与零路径/凭据泄漏**：默认仍保持 `read_only`；仅当项目已绑定合法本地 Git 仓库且任务解析策略显式含 `'write'` 权限时才允许 `workspace_write`，且必须在 `os.tmpdir()` 隔离 worktree 中执行并清理（绝不直改主仓）；所有子进程 `shell: false`，报错不暴露路径/`stderr`/堆栈。
-- [ ] **`[隔离]` 严格按项目装配上下文与防注入**：上下文装配仅允许读取当前 `projectId` 的 `confirmed_fact`（`conflict_pending=0`）、已确认图谱与上游依赖成果，严禁混入未确认草稿或跨客户数据，外部文本须包裹非信任数据边界标记。
-- [ ] **`[AI]` 严禁正则硬解意图与代批**：`Fdeer` 分工规划与会中副驾驶一律通过结构化 JSON 协议对接本机 CLI（零 regex 意图解析）；`D3` 审批与规划确认仅允许 `actor === 'human'`（AI 自批 `403`）；不得静默重启用已停用骨干，无合适执行者时落为 `self`。
+- [x] **`[安全]` 受控可写边界与零路径/凭据泄漏**：默认仍保持 `read_only`；仅当项目已绑定合法本地 Git 仓库且任务解析策略显式含 `'write'` 权限时才允许 `workspace_write`，且必须在 `os.tmpdir()` 隔离 worktree 中执行并清理（绝不直改主仓）；所有子进程 `shell: false`，报错不暴露路径/`stderr`/堆栈。
+- [x] **`[隔离]` 严格按项目装配上下文与防注入**：上下文装配仅允许读取当前 `projectId` 的 `confirmed_fact`（`conflict_pending=0`）、已确认图谱、上游依赖成果与项目记忆，严禁混入未确认草稿或他项目客户数据（同一 `botId` 经人工审批脱敏的 `cross_project_sanitized` 成长资产依 `prd.md §4/§5` 跨项目复用），外部文本包裹非信任数据边界标记。
+- [x] **`[AI]` 严禁正则硬解意图与代批**：`Fdeer` 分工规划与会中副驾驶一律通过结构化 JSON 协议对接本机 CLI（零 regex 意图解析）；`D3` 审批与规划确认仅允许 `actor === 'human'`（AI 自批 `403`）；不得静默重启用已停用骨干，无合适执行者时落为 `self`。
 
 ## 6. 验收清单与分级证据
 1. **增量迁移 `v7.sql` 与崩溃恢复加固（`src/db/v7.sql`、`src/db/index.ts`、`src/service/recovery.ts`）**：
@@ -56,8 +56,16 @@ verify_commands:
    - `Fdeer` 规划草案（禁用/未授权成员落 `self`、人工确认落 `待安排` 与依赖、重复确认 `409`）；
    - 会中副驾驶 `createModelReviewer`（有效 `evidenceId` 通过、幻觉 `evidenceId` 拒绝）；
    - 原有 135 项 `apps/host` 测试保持全绿。
-- [ ] 宿主机硬门禁（`verify_commands`）全部 `exit 0`
-- [ ] Tab 2（Claude）跨家族只读质检通过且零写入
+- [x] 宿主机硬门禁（`verify_commands`）全部 `exit 0`
+- [x] Tab 2（Claude）跨家族只读质检通过且零写入
 
 ## 7. 验证命令与实测结果
-（待主控在宿主机门禁完成后回填）
+- 工作树提交：`e2b2efaf0572875d1b42d0c5ae9e216b69f1a69f`（26 文件，全部位于 `apps/host/`，零外部 npm 依赖，最大单文件 `tests/ai-brain.test.ts` 288 行）
+- 合并提交：`fdecfe93630f4561d7e3e8fe9fe5c2f0ee1c01cd`（`main`）
+- 首轮 Tab 2 阻断（`ctx_655e6171ff7e` / `msg_0859fc2085bf`）已于 Fix 1 收口：移除 `context.ts` 对 `cross_project_sanitized` 成长资产的 `p.projectId=?` 过滤（项目事实/图谱/上游/记忆仍严格按 `projectId` 隔离）；收窄 `errors.ts` `publicText` 路径正则放行 `/foo/` 与 `/api/orders` 等正常代码与接口文本。
+- 主分支合并后全量实测：
+  - `node scripts/check-governance.mjs` → `exit 0`（`Governance check PASSED`）
+  - `npm --prefix apps/host test` → `exit 0`（`147 pass / 0 fail / 0 skipped`，`28900.46575ms`）
+  - `npm --prefix apps/desktop test` → `exit 0`（`12 pass / 0 fail / 0 skipped`，`7708.620458ms`）
+- Tab 2（Claude）复审：`PASS WITH NOTES`（`ctx_912e982cf52a` / `msg_ae61123dce79`，零写入 `26` 项不变；无 `BLOCK` / `RETURN`）。
+- 结转至阶段 11（`019`）的非阻塞备注：(1) `publicText` 根路径分支补左侧边界（放行 `https://example.com/docs/Users/guide`）并拦截裸目录 `/etc/`；(2) `tests/errors.test.ts` 补 `ghp_`、`API_KEY=`、`-----BEGIN PRIVATE KEY` 断言。未验收边界：真实 4 CLI 联网冒烟（`DAILY_LIVE_SMOKE=1`）与 Codex 原生 `workspace-write` 沙箱实跑。
