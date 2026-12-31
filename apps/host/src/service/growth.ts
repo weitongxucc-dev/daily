@@ -8,7 +8,7 @@ type Review = { projectId: string, actor: 'human' | 'ai', decision: 'approve' | 
 type Patch = { assetId: string, actor: 'human' | 'ai', humanLocked?: boolean,
   action?: 'pause' | 'resume' | 'archive' | 'revoke' }
 
-function normalized(text: string) {
+export function normalized(text: string) {
   return text.normalize('NFKC').toLowerCase().replace(/[\s\p{Cf}]/gu, '')
 }
 
