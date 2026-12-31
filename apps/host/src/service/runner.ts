@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import { type DB, bot, transaction } from '../db/index.ts'
 import { check, HostError, required } from '../errors.ts'
-import type { HarnessAdapter } from '../harness/index.ts'
+import { assembleContext } from './context.ts'
+import type { MemoryAdapter } from './memory.ts'
+import { withWorktree } from '../harness/worktree.ts'
+import type { HarnessAdapter, Step } from '../harness/index.ts'
 import { EngineRegistry } from '../harness/registry.ts'
 import { eventsFor, notify, type EventBus } from './events.ts'
 import { resolve, type Policy } from '../settings/policy.ts'
@@ -30,6 +33,7 @@ export class Runner {
   readonly db: DB
   readonly events: EventBus
   private adapters: HarnessAdapter | EngineRegistry
+  memory?: MemoryAdapter
   private closing = false
   private active = new Set<Promise<void>>()
   private owner = randomUUID()
@@ -48,6 +52,16 @@ export class Runner {
     const { capabilities } = this.adapters.resolve(policy.engine)
     return defaults.length === capabilities.length && defaults.every(p => capabilities.includes(p))
       ? policy : resolve(this.db, target, capabilities)
+  }
+
+  modelAdapter(target: Parameters<typeof resolve>[1]) {
+    const policy = this.settings(target)
+    if (policy.engine === 'scripted') return
+    if (!policy.permissions.includes('execute') || !policy.budget) {
+      throw new HostError('PERMISSION_DENIED', '请先核对助手的执行权限和预算。', 403)
+    }
+    const adapter = this.adapters instanceof EngineRegistry ? this.adapters.resolve(policy.engine) : this.adapters
+    if (adapter.id === policy.engine) return adapter
   }
 
   // Apply the change and fence late results in one transaction. Abort only after commit.
@@ -176,7 +190,7 @@ export class Runner {
     return this.startRun(projectId, String(run.itemId), options, runId)
   }
 
-  private async drive({ ref, title, adapter }: NewRun & { adapter: HarnessAdapter }) {
+  private async drive({ ref, title, adapter, workMode, repo }: NewRun & { adapter: HarnessAdapter }) {
     const db = this.db
     const { projectId, runId } = ref
     const controller = new AbortController()
@@ -191,8 +205,10 @@ export class Runner {
     try {
       const dbPath = String(db.prepare('PRAGMA database_list').get()!.file)
       const leaseTtlMs = runRecord(db, projectId, runId).leaseTtlMs
-      const output = await adapter.execute({ ...ref, title, signal, dbPath, leaseTtlMs,
-        renewLease: (id, token) => this.renewLease(id, token) }, step => {
+      const brief = assembleContext(db, projectId, ref.botId, ref.itemId, this.memory)
+      const prompt = typeof brief === 'string' ? brief : await brief
+      signal.throwIfAborted()
+      const emit = (step: Step) => {
         signal.throwIfAborted()
         if (writeFailure) throw writeFailure
         try {
@@ -206,7 +222,18 @@ export class Runner {
           throw error
         }
         signal.throwIfAborted()
-      })
+      }
+      const execute = (workspaceDir?: string) => adapter.execute({
+        ...ref, title, prompt, signal, dbPath, leaseTtlMs, workMode, workspaceDir, protectedRepo: repo?.root,
+        renewLease: (id, token) => this.renewLease(id, token)
+      }, emit)
+      let output: string
+      if (repo) {
+        const result = await withWorktree(repo, execute)
+        emit({ role: 'tool', title: '文件变更统计', content: result.summary, artifact: result.summary,
+          costBucket: 'local', costCents: 0 })
+        output = result.output
+      } else output = await execute()
       if (writeFailure) throw writeFailure
       signal.throwIfAborted()
       guarded(db, ref, () => settle(db, projectId, runId, 'completed', undefined, output))

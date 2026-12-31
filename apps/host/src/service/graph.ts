@@ -106,6 +106,7 @@ export function snapshotGraph(db: DB, projectId: string, options: Slice = {}, co
     const now = Date.now()
     const { validAt = now, recordedAt = now } = options
     const entities = slice(db, 'graph_entities', projectId, time(validAt), time(recordedAt), confirmedOnly)
+      .filter(row => !confirmedOnly || !row.conflict_pending)
     const visible = new Set(entities.map(row => row.entityId))
     const edges = slice(db, 'graph_edges', projectId, validAt, recordedAt, confirmedOnly)
       .filter(e => visible.has(e.fromEntityId) && (e.itemId || visible.has(e.toEntityId)))

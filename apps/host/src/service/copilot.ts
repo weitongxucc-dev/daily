@@ -1,5 +1,7 @@
 import { type DB, bot, membership, transaction } from '../db/index.ts'
-import { check, denied, fields, required } from '../errors.ts'
+import { check, denied, fields, publicText, required } from '../errors.ts'
+import { confirmedFacts, evidence } from './context.ts'
+import { type Model, runStructuredPrompt } from '../harness/llm-caller.ts'
 import { snapshotGraph } from './graph.ts'
 import { meeting, type Scope } from './meeting.ts'
 
@@ -8,6 +10,26 @@ type Finding = { utteranceId: string, kind: 'risk' | 'reply' | 'action' | 'dispu
   text: string, evidenceId?: string }
 type Batch = ReturnType<typeof prepare>
 export type Reviewer = (batch: NonNullable<Batch>) => Finding[] | Promise<Finding[]>
+
+const kinds = ['risk','reply','action','dispute','consensus','open_question']
+export function createModelReviewer(model?: Model): Reviewer | undefined {
+  if (!model || ('id' in model && model.id === 'scripted')) return
+  return batch => runStructuredPrompt(model,
+    '根据会议原话研判，格式 {"suggestions":[{"utteranceId":"原话编号","kind":"risk","text":"建议","evidenceId":"证据编号"}]}。' +
+    '无建议返回空数组。kind 仅限 ' + kinds.join(',') + '。仅点名时可回复。风险必须引用事实或图谱编号，其他建议可省略证据。' +
+    evidence(batch), value => {
+      fields(value, ['suggestions'])
+      check(Array.isArray(value.suggestions) && value.suggestions.length <= 100)
+      return value.suggestions.map((row: unknown) => {
+        fields(row, ['utteranceId','kind','text','evidenceId'])
+        const kind = required(row.kind) as Finding['kind']
+        check(kinds.includes(kind))
+        const finding: Finding = { utteranceId: required(row.utteranceId), text: publicText(row.text), kind }
+        if (kind === 'risk' || row.evidenceId !== undefined) finding.evidenceId = required(row.evidenceId)
+        return finding
+      })
+    })
+}
 
 function authorize(db: DB, projectId: string | null, botId: string) {
   if (!bot(db, botId).active) denied()
@@ -30,8 +52,7 @@ function prepare(db: DB, id: string, input: Request) {
   const utterances = mention ? ready : ready.filter(u => Number(u.startMs) < start + 60_000)
   const speakers = new Set(utterances.map(u => u.speakerId ?? u.speakerLabel))
   if (!mention && speakers.size < 2 && !ready.some(u => Number(u.endMs) >= start + 45_000)) return
-  const facts = projectId === null ? [] : db.prepare(`SELECT blockId,content,provenance_refs FROM fact_overview_blocks
-    WHERE projectId=? AND confirmation_tier='confirmed_fact' AND conflict_pending=0`).all(projectId)
+  const facts = projectId === null ? [] : confirmedFacts(db, projectId)
   const graph = projectId === null ? { entities: [], edges: [] } : snapshotGraph(db, projectId, {}, true)
   return { meetingId: id, projectId, botId, mention, mode, utterances, facts, ...graph }
 }
@@ -56,7 +77,7 @@ export async function reviewBatch(db: DB, id: string, input: Request, reviewer?:
     const suggestions = results.map(result => {
       fields(result, ['utteranceId','kind','text','evidenceId'])
       const line = batch.utterances.find(u => u.utteranceId === result.utteranceId)
-      check(line && ['risk','reply','action','dispute','consensus','open_question'].includes(result.kind))
+      check(line && kinds.includes(result.kind))
       if (result.kind === 'reply') check(batch.mention)
       if (result.kind === 'risk' || result.evidenceId !== undefined) check(evidence.has(required(result.evidenceId)))
       return { ...result, text: required(result.text), status: 'draft', startMs: line.startMs }

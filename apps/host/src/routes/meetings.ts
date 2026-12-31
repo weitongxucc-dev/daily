@@ -2,7 +2,7 @@ import type { Host } from '../service/host.ts'
 import { check, fields, HostError, required } from '../errors.ts'
 import { addUtterance, archiveMeeting, deleteMeeting, editUtterance, meetings, openMeeting,
   patchMeeting, promoteAction, saveSegment } from '../service/meeting.ts'
-import { reviewBatch, type Reviewer } from '../service/copilot.ts'
+import { createModelReviewer, reviewBatch, type Reviewer } from '../service/copilot.ts'
 
 export async function meetingRoute(host: Host, method: string, path: string[], query: Record<string,string>,
   data: any, reviewer?: Reviewer) {
@@ -47,7 +47,10 @@ export async function meetingRoute(host: Host, method: string, path: string[], q
       case 'transcribe': return audio.transcribe(id, data)
       case 'segments': return saveSegment(db, id, data)
       case 'utterances': return addUtterance(db, id, data)
-      case 'review-batch': return reviewBatch(db, id, data, reviewer)
+      case 'review-batch': {
+        const target = data.projectId === null ? {} : { projectId: data.projectId, botId: data.botId }
+        return reviewBatch(db, id, data, reviewer ?? createModelReviewer(host.modelAdapter(target)))
+      }
       case 'actions': return promoteAction(db, id, data)
       case 'archive':
         fields(data, ['projectId','targetProjectId','summary'])

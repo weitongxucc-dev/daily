@@ -21,7 +21,9 @@ export function probe(env = { PATH: process.env.PATH ?? '' }) {
 export type Step = import('../service/economics.ts').Cost & {
   role: 'assistant' | 'tool', title: string, content: string, artifact?: string
 }
-export type Context = { projectId: string, itemId: string, botId: string, runId: string,
+export type WorkMode = 'read_only' | 'workspace_write'
+export type Context = { prompt: string, workMode: WorkMode, workspaceDir?: string, protectedRepo?: string,
+  structured?: boolean, projectId: string, itemId: string, botId: string, runId: string,
   title: string, signal: AbortSignal, fencingToken: number, checkpointStep: number,
   dbPath?: string, leaseTtlMs?: number, renewLease?: (runId: string, fencingToken: number) => void }
 export interface HarnessAdapter {

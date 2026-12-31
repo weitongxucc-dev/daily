@@ -29,6 +29,16 @@ export function required(value: unknown, hint?: string): string {
   return value
 }
 
+// Reject diagnostic and credential formats at the boundary, without echoing the matched data.
+export function publicText(value: unknown) {
+  const text = required(value)
+  const path = /(?:\/(?:Users|Volumes|private|tmp|home|var|etc|opt|root|System|Library|Applications|usr|srv|mnt|bin|sbin|dev|proc|run)\/|file:\/\/\/|\b[A-Za-z]:[\\/])[^\s"')\]]+|\\\\[^\s\\]+\\[^\s\\]+/
+  const credential = /\b(?:sk-|gh[pousr]_|github_pat_|Bearer\s+)[\w-]{8,}|(?:api[_-]?key|token|password)\s*[:=]|-----BEGIN [\w ]*PRIVATE KEY/i
+  check(!path.test(text) && !credential.test(text) && !/\bstderr\b|\n\s*at .+:\d+:\d+/i.test(text),
+    '内容含有本机信息或敏感字段，请移除后再试。')
+  return text
+}
+
 export function denied(): never {
   throw new HostError('PROJECT_SCOPE', '无权查看或操作这条记录，请确认所选项目。', 403)
 }

@@ -1,6 +1,9 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { once } from 'node:events'
 import { HostError, check, fields, required } from './errors.ts'
+import { approvals, decideApproval, requestApproval } from './service/approvals.ts'
+import { confirmPlan, draftPlan, plans, rejectPlan } from './service/fdeer.ts'
+import { bindRepo, repoStatus } from './harness/worktree.ts'
 import { probe } from './harness/index.ts'
 import { type Host } from './service/host.ts'
 import { originalMessage, traces } from './service/traces.ts'
@@ -153,6 +156,16 @@ async function route(host: Host, req: IncomingMessage, res: ServerResponse, stre
     }
     fields(query, [])
     switch (action) {
+      case 'GET repo': return repoStatus(db, id)
+      case 'POST repo': return bindRepo(db, id, data)
+      case 'GET approvals': return approvals(db, id)
+      case 'POST approvals': return requestApproval(db, id, data)
+      case 'GET fdeer/plans': return plans(db, id)
+      case 'POST fdeer/plans': {
+        const member = db.prepare("SELECT active FROM project_memberships WHERE projectId=? AND botId='fdeer'").get(id)
+        const target = member?.active ? { projectId: id, botId: 'fdeer' } : { projectId: id }
+        return draftPlan(db, id, data, host.modelAdapter(target))
+      }
       case 'GET board': return board(db, id)
       case 'GET messages': return messages(db, id)
       case 'POST messages': {
@@ -171,13 +184,18 @@ async function route(host: Host, req: IncomingMessage, res: ServerResponse, stre
       case 'GET graph/impacts': return impacts(db, id)
     }
   }
+  if (req.method === 'POST' && path.length === 4 && path[0] === 'fdeer' && path[1] === 'plans') {
+    if (path[3] === 'confirm') return confirmPlan(db, path[2], data)
+    if (path[3] === 'reject') return rejectPlan(db, path[2], data)
+  }
   if (req.method === 'POST' && path.length === 3) {
     const [resource, id, action] = path
+    if (resource === 'approvals' && action === 'decide') return decideApproval(db, id, data)
     if (resource === 'work-items' && action === 'dependencies') return planDependency(db, id, data)
     if (resource === 'work-items' && action === 'decide') return decide(db, id, data)
     const { projectId, ...options } = data
     if (resource === 'work-items' && (action === 'run' || action === 'runs')) {
-      fields(data, ['projectId', 'requestId', 'estimates', 'leaseTtlMs'])
+      fields(data, ['projectId', 'requestId', 'estimates', 'leaseTtlMs', 'workMode', 'approvalId'])
       if (action === 'run') return host.run(projectId, id, options)
       const run = host.startRun(projectId, id, options)
       res.statusCode = 202
@@ -190,7 +208,7 @@ async function route(host: Host, req: IncomingMessage, res: ServerResponse, stre
         return renewLease(db, id, data.fencingToken, data.ttlMs, required(projectId))
       }
       if (action === 'resume') {
-        fields(data, ['projectId', 'requestId', 'estimates', 'leaseTtlMs'])
+        fields(data, ['projectId', 'requestId', 'estimates', 'leaseTtlMs', 'workMode', 'approvalId'])
         const run = host.resumeRun(projectId, id, options)
         res.statusCode = 202
         return { runId: run.runId, fencingToken: run.fencingToken }

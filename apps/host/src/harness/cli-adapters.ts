@@ -1,4 +1,4 @@
-import { HostError } from '../errors.ts'
+import { HostError, publicText } from '../errors.ts'
 import type { Context, HarnessAdapter, Step } from './index.ts'
 import { withMcpConfig, type Engine } from './mcp-config.ts'
 import { cliError, runProcess, type CliOptions } from './process.ts'
@@ -12,6 +12,15 @@ const flags = {
   opencode: ['run', '--format', 'json', '--standalone']
 }
 
+function command(engine: Engine, context: Context) {
+  if (context.structured && engine === 'claude') return [...flags.claude.slice(0, 5), '--tools', '']
+  if (context.workMode !== 'workspace_write') return flags[engine]
+  if (engine === 'claude') return [...flags.claude.slice(0, 5), '--restricted', '--tools', 'Read,Edit,Write,Bash',
+    '--allowedTools', 'Read,Edit,Write,Bash,mcp__daily-graph,mcp__agent-mail','--permission-mode','acceptEdits']
+  if (engine === 'codex') return [...flags.codex.slice(0,-1), 'workspace-write']
+  return flags[engine]
+}
+
 function cents(amount: unknown) {
   if (typeof amount !== 'number' || amount < 0 || !Number.isSafeInteger(Math.round(amount * 100))) return null
   return Math.round(amount * 100)
@@ -21,7 +30,7 @@ function stream(engine: Engine, emit: (step: Step) => void) {
   let output = '', completed = false
   function message(text: unknown, amount?: unknown) {
     if (typeof text !== 'string' || !text.trim()) return
-    output = text
+    output = publicText(text)
     const costCents = cents(amount)
     emit({ role: 'assistant', title: '助手回复', content: text, costCents,
       costBucket: costCents === null ? 'estimated' : 'api_actual' })
@@ -83,7 +92,7 @@ function stream(engine: Engine, emit: (step: Step) => void) {
 
 abstract class CliAdapter implements HarnessAdapter {
   abstract readonly id: Engine
-  readonly capabilities = ['execute', 'tool']
+  readonly capabilities = ['execute', 'tool', 'write']
   readonly requiredPermissions = ['tool']
   private options: CliOptions
 
@@ -96,11 +105,17 @@ abstract class CliAdapter implements HarnessAdapter {
     const { executable = engine, args = [], ...limits } = this.options
     const { onLine, result } = stream(engine, emit)
     const rpc = engine === 'pi'
-    const input = rpc ? JSON.stringify({ type: 'prompt', id: context.runId, message: context.title }) : context.title
+    const prompt = context.prompt ?? context.title
+    const input = rpc ? JSON.stringify({ type: 'prompt', id: context.runId, message: prompt }) : prompt
     try {
       return await withMcpConfig(engine, context, async config => {
-        await runProcess(context, { executable, ...limits, env: config.env, cwd: config.cwd,
-          args: [...args, ...flags[engine], ...config.flags], input: input + '\n', rpc, onLine })
+        const argv = [...args, ...command(engine, context), ...config.flags]
+        // Codex installs its own native sandbox. Protect the source even from absolute writes by other tools.
+        const protect = process.platform === 'darwin' && engine !== 'codex' && context.protectedRepo
+        if (protect) argv.unshift('-D', 'SOURCE=' + protect, '-p',
+          '(version 1)(allow default)(deny file-write* (subpath (param "SOURCE")))', executable)
+        await runProcess(context, { ...limits, executable: protect ? '/usr/bin/sandbox-exec' : executable,
+          env: config.env, cwd: config.cwd, args: argv, input: input + '\n', rpc, onLine })
         return result()
       })
     } catch (error) {

@@ -112,6 +112,12 @@ export function edit(db: DB, target: Target, action: 'set' | 'follow' | 'default
     .run(...args, JSON.stringify(next))
 }
 
+export function requireWrite(policy: Policy) {
+  if (!policy.permissions.includes('write')) {
+    throw new HostError('PERMISSION_DENIED', '这项工作尚未获得写入权限。', 403)
+  }
+}
+
 export function preflight(db: DB, target: Required<Target>, policy: Policy, estimates: number[], tools: string[],
   excludeRun?: string, minimumCents = 0) {
   check(Array.isArray(tools) && tools.every(t => required(t)))
