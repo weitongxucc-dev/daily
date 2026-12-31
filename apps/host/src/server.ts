@@ -21,6 +21,10 @@ import { planDependency } from './service/dependencies.ts'
 import { EventStreams } from './routes/events.ts'
 import { audioRoute } from './routes/audio.ts'
 import { meetingRoute } from './routes/meetings.ts'
+import { discussionRoute } from './routes/discussions.ts'
+import { documentRoute } from './routes/documents.ts'
+import { backup } from './service/backup.ts'
+import { search } from './service/search.ts'
 import { deliveryRoute } from './routes/delivery.ts'
 import type { Reviewer } from './service/copilot.ts'
 
@@ -63,7 +67,12 @@ async function route(host: Host, req: IncomingMessage, res: ServerResponse, stre
   }
   if (path[0] === 'audio') return audioRoute(host, req.method + ' ' + pathname, query, data)
   if (path[0] === 'meetings') return meetingRoute(host, req.method!, path, query, data, reviewer)
+  if (path[0] === 'conversations') return discussionRoute(host, req.method!, path, query, data)
+  if (path[0] === 'documents') return documentRoute(host.db, req.method!, path, query, data)
   switch (req.method + ' ' + pathname) {
+    case 'GET /search': return search(host.db, { ...query, q: required(query.q) })
+    case 'POST /backup/export': return backup(host.db, 'export', data)
+    case 'POST /backup/verify': return backup(host.db, 'verify', data)
     case 'GET /events': return streams.open(host, req, res, query)
     case 'GET /health': return { ok: true }
     case 'GET /home/control-room':
