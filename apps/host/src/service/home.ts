@@ -25,6 +25,10 @@ export function controlRoom(db: DB, projectId?: string, now = Date.now()) {
         category: category(reason), reason })
     }
     const scope = projectId ?? null
+    const approvals = db.prepare(`SELECT projectId,approvalId,itemId FROM action_approvals
+      WHERE status='pending' AND expiresAt>? AND (? IS NULL OR projectId=?)`).all(now, scope, scope)
+    for (const a of approvals) items.push({ projectId: String(a.projectId), id: String(a.approvalId),
+      ...(a.itemId ? { itemId: String(a.itemId) } : {}), category: 'approval', reason: 'approval' })
     const proposals = db.prepare(`SELECT projectId,proposalId,review_status FROM bot_growth_proposals
       WHERE (? IS NULL OR projectId=?) ORDER BY rowid`).all(scope, scope)
     for (const p of proposals) if (p.review_status === 'pending') {
@@ -43,7 +47,7 @@ export function controlRoom(db: DB, projectId?: string, now = Date.now()) {
       const rows = items.filter(item => item.category === key)
       return { category: key, priority: i + 1, count: rows.length, items: rows }
     })
-    const total = work.length + proposals.length + conflicts.length
+    const total = work.length + approvals.length + proposals.length + conflicts.length
     const quiet = total - items.length
     return { groups, total, count: items.length, quiet, noiseReductionRatio: total ? quiet / total : 0 }
   }, 'read')

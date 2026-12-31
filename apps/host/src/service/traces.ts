@@ -17,7 +17,7 @@ export function runRecord(db: DB, projectId: string, runId: string) {
     spent_cents: Number(row.spent_cents), reservedCents: Number(row.reservedCents),
     fencingToken: Number(row.fencing_token), checkpointStep: Number(row.checkpoint_step),
     startMs: Number(row.startMs), endMs: row.endMs === null ? null : Number(row.endMs),
-    settings: JSON.parse(String(row.settings)) as Policy & { roleRev: number } }
+    settings: JSON.parse(String(row.settings)) as Policy & { roleRev: number, workMode?: import('../harness/index.ts').WorkMode } }
 }
 
 export function appendStep(db: DB, projectId: string, runId: string,

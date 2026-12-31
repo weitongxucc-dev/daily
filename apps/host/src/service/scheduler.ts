@@ -4,11 +4,12 @@ import { notify } from './events.ts'
 import { recordCost } from './economics.ts'
 import { verifyDependencies } from './dependencies.ts'
 import { check, denied, HostError, required } from '../errors.ts'
-import type { HarnessAdapter, Step } from '../harness/index.ts'
-import { preflight, resolve } from '../settings/policy.ts'
+import type { HarnessAdapter, Step, WorkMode } from '../harness/index.ts'
+import { claimWrite } from './approvals.ts'
+import { preflight, requireWrite, resolve } from '../settings/policy.ts'
 import { appendStep, runRecord } from './traces.ts'
 
-export type RunOptions = { estimates?: number[], requestId?: string, leaseTtlMs?: number }
+export type RunOptions = { workMode?: WorkMode, approvalId?: string, estimates?: number[], requestId?: string, leaseTtlMs?: number }
 export type Lease = { projectId: string, runId: string, fencingToken: number }
 type Result = 'completed' | 'failed' | 'cancelled' | 'paused'
 
@@ -36,6 +37,10 @@ export function renewLease(db: DB, runId: string, fencingToken: number, ttlMs?: 
 export function claim(db: DB, adapter: HarnessAdapter, owner: string, projectId: string, itemId: string,
   options: RunOptions, resumeId?: string) {
   const row = item(db, projectId, itemId)
+  const { workMode = 'read_only', approvalId } = options
+  check(workMode === 'read_only' || workMode === 'workspace_write')
+  if (workMode === 'workspace_write') requireWrite(resolve(db, { projectId, itemId }, adapter.capabilities))
+  else check(approvalId === undefined)
   check(!row.delivery_review, '请从交付清单逐项复验。')
   function admitWork() {
     if (row.decision_reason || row.status === 'done') {
@@ -44,6 +49,7 @@ export function claim(db: DB, adapter: HarnessAdapter, owner: string, projectId:
     verifyDependencies(db, projectId, itemId)
   }
   if (row.executorMode === 'self') {
+    check(workMode === 'read_only')
     admitWork()
     check(row.status === 'todo' || row.status === 'in_progress')
     db.prepare("UPDATE work_items SET status='in_progress' WHERE projectId=? AND itemId=?").run(projectId, itemId)
@@ -51,10 +57,12 @@ export function claim(db: DB, adapter: HarnessAdapter, owner: string, projectId:
     return { kind: 'self' as const, itemId, status: 'in_progress' }
   }
   const requestId = options.requestId === undefined ? randomUUID() : required(options.requestId)
-  const prior = db.prepare(`SELECT r.runId,r.itemId,r.resumed_from_run_id FROM assignments a JOIN runs r USING(projectId,assignmentId)
+  const prior = db.prepare(`SELECT r.runId,r.itemId,r.settings,r.resumed_from_run_id FROM assignments a JOIN runs r USING(projectId,assignmentId)
     WHERE a.projectId=? AND a.requestId=?`).get(projectId, requestId)
   if (prior) {
     check(prior.itemId === itemId && prior.resumed_from_run_id === (resumeId ?? null))
+    const priorSettings = JSON.parse(String(prior.settings))
+    check((priorSettings.workMode ?? 'read_only') === workMode && priorSettings.approvalId === approvalId)
     return { kind: 'prior' as const, runId: String(prior.runId) }
   }
   const last = db.prepare(`SELECT * FROM runs WHERE projectId=? AND itemId=? ORDER BY fencing_token DESC LIMIT 1`)
@@ -74,7 +82,11 @@ export function claim(db: DB, adapter: HarnessAdapter, owner: string, projectId:
   if (!member.active) throw new HostError('DISABLED', '这位助手已停用，请重新选择。', 409)
   membership(db, projectId, botId)
   const policy = resolve(db, { projectId, itemId }, adapter.capabilities)
-  if (resumeId) policy.engine = runRecord(db, projectId, resumeId).settings.engine
+  if (resumeId) {
+    const previous = runRecord(db, projectId, resumeId).settings
+    check((previous.workMode ?? 'read_only') === workMode)
+    policy.engine = previous.engine
+  }
   const checkpointStep = resumeId ? Number(last!.checkpoint_step) : 0
   const spent = resumeId ? Number(last!.spent_cents) : 0
   const minimum = resumeId ? Math.max(spent, Number(last!.required_cents)) : 0
@@ -89,14 +101,15 @@ export function claim(db: DB, adapter: HarnessAdapter, owner: string, projectId:
     reservedCents,fencing_token,lease_owner,lease_expires_at,checkpoint_step,spent_cents,resumed_from_run_id,lease_ttl_ms)
     VALUES(?,?,?,?,?,'running',?,?,?,?,?,?,?,?,?,?,?)`)
     .run(runId, projectId, assignmentId, itemId, botId, now, adapter.id,
-      JSON.stringify({ ...policy, roleRev: member.roleRev }), reserved, fencingToken, owner, expiry(now, ttl),
+      JSON.stringify({ ...policy, workMode, approvalId, roleRev: member.roleRev }), reserved, fencingToken, owner, expiry(now, ttl),
       checkpointStep, spent, resumeId ?? null, ttl)
   db.prepare("UPDATE work_items SET status='running',needs_independent_review=0 WHERE projectId=? AND itemId=?")
     .run(projectId, itemId)
+  const repo = workMode === 'workspace_write' ? claimWrite(db, projectId, itemId, runId, approvalId) : undefined
   const title = String(row.title)
   notify(db, { type: 'run.started', projectId, runId })
   appendStep(db, projectId, runId, 'user', '工作要求', title)
-  return { kind: 'new' as const, ref: { projectId, itemId, botId, runId, fencingToken, checkpointStep }, title }
+  return { kind: 'new' as const, ref: { projectId, itemId, botId, runId, fencingToken, checkpointStep }, title, workMode, repo }
 }
 
 function artifact(db: DB, projectId: string, runId: string, stepId: string, output?: string) {

@@ -1,6 +1,6 @@
 import test, { type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fixture } from './fixture.ts'
@@ -26,13 +26,34 @@ const config = JSON.parse(source)
 const paths = {}
 const print = event => console.log(JSON.stringify(event))
 const line = await new Promise(resolve => createInterface({ input: process.stdin }).once('line', resolve))
+const prompt = engine === 'pi' ? JSON.parse(line).message : line
+assert.ok(prompt.includes('任务="核对"'))
+assert.ok(prompt.includes('SOUL=') && prompt.endsWith('</untrusted-data>'))
 if (engine === 'pi') {
   assert.deepEqual(args.slice(0, 2), ['--mode','rpc'])
   assert.equal(JSON.parse(line).type, 'prompt')
-  assert.equal(JSON.parse(line).message, '核对')
   assert.ok(path.endsWith('/.pi/mcp.json') && args.includes('--approve'))
   print({ type: 'response', command: 'prompt', success: true })
-} else assert.equal(line, '核对')
+}
+if (mode === 'write') {
+  if (engine === 'claude') {
+    assert.equal(args[args.indexOf('--allowedTools') + 1], 'Read,Edit,Write,Bash,mcp__daily-graph,mcp__agent-mail')
+    assert.equal(args[args.indexOf('--permission-mode') + 1], 'acceptEdits')
+  }
+  if (engine === 'pi') {
+    assert.deepEqual(args[args.indexOf('--tools') + 1].split(',').slice(0,3), ['read','edit','write'])
+    assert.ok(path.startsWith(process.cwd() + '/'))
+  }
+  if (engine === 'opencode') {
+    assert.equal(config.permission.edit, 'allow')
+    assert.equal(config.permission.external_directory, 'deny')
+    assert.equal(config.permission.bash, 'deny')
+  }
+  if (process.platform === 'darwin') {
+    assert.throws(() => writeFileSync(marker + '.source/test', 'outside'), { code: 'EPERM' })
+  }
+  writeFileSync('inside', 'ok')
+} else if (engine === 'codex') assert.equal(args[args.indexOf('--sandbox') + 1], 'read-only')
 if (engine === 'claude') {
   assert.equal(args[args.indexOf('--mcp-config') + 1], path)
   assert.ok(args.includes('stream-json'))
@@ -87,8 +108,8 @@ if (mode === 'exit') {
   process.stdout.write(bytes.subarray(0, -6))
   await delay(10)
   process.stdout.write(bytes.subarray(-6))
-  if (mode === 'ok') {
-    await delay(${leaseTtlMs} + 150)
+  if (mode === 'ok' || mode === 'write') {
+    if (mode === 'ok') await delay(${leaseTtlMs} + 150)
     print(message('已核对'))
     print(({ claude: { type: 'result', result: '已核对', total_cost_usd: 'unknown' },
       codex: { type: 'turn.completed' }, pi: { type: 'agent_end', willRetry: false },
@@ -159,6 +180,26 @@ for (const engine of Object.keys(adapters) as (keyof typeof adapters)[]) {
     assert.equal(db.prepare("SELECT outcome FROM graph_audit_log WHERE projectId=? AND botId=?")
       .get(projectId, botId)?.outcome, 'allowed')
     assert.equal(existsSync(dirname(info.path)), false)
+  })
+}
+
+for (const engine of ['claude','pi','opencode'] as const) {
+  test(engine + ' permits workspace edits, protects the source on macOS and removes its private config', async t => {
+    const { dir, path, itemId, projectId, botId, marker } = setup(t, engine, 'write')
+    const protectedRepo = realpathSync(dir) + '/marker.source'
+    mkdirSync(protectedRepo)
+    const workspaceDir = realpathSync(dir) + '/workspace'
+    mkdirSync(workspaceDir)
+    const script = join(dir,'mock cli.mjs')
+    const adapter = new adapters[engine]({ executable: process.execPath, args: [script,engine,'write',marker] })
+    const result = await adapter.execute({ projectId, itemId, botId, dbPath: path, runId: 'test',
+      workMode: 'workspace_write', protectedRepo, workspaceDir, title: '核对',
+      prompt: 'SOUL=样例 任务="核对" <untrusted-data>{}</untrusted-data>',
+      signal: new AbortController().signal, fencingToken: 1, checkpointStep: 0 }, () => undefined)
+    assert.equal(result, '已核对')
+    assert.equal(readFileSync(join(workspaceDir,'inside'),'utf8'), 'ok')
+    assert.ok(!existsSync(join(protectedRepo,'test')))
+    assert.ok(!existsSync(JSON.parse(readFileSync(marker,'utf8')).path))
   })
 }
 

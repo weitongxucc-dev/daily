@@ -5,6 +5,9 @@ import { settle } from './scheduler.ts'
 export function recoverOnStartup(db: DB, nowMs = Date.now()) {
   check(Number.isSafeInteger(nowMs) && nowMs >= 0)
   return transaction(db, () => {
+    db.exec(`UPDATE utterances SET status='pending_review' WHERE status='interim'
+      AND meetingId IN (SELECT meetingId FROM meetings WHERE status='recording')`)
+    const meetings = Number(db.prepare("UPDATE meetings SET status='paused' WHERE status='recording'").run().changes)
     const unknown = db.prepare("UPDATE tool_attempts SET status='unknown' WHERE status='pending'").run().changes
     const rows = db.prepare(`SELECT projectId,runId,lease_expires_at FROM runs r WHERE status='running'
       AND (coalesce(lease_expires_at,0)<=? OR EXISTS (
@@ -13,6 +16,6 @@ export function recoverOnStartup(db: DB, nowMs = Date.now()) {
       settle(db, String(row.projectId), String(row.runId), 'paused',
         Number(row.lease_expires_at) <= nowMs ? 'lease_expired_recovered' : 'reconciliation_required')
     }
-    return { paused: rows.length, unknown, runIds: rows.map(row => String(row.runId)) }
+    return { paused: rows.length, unknown, ...(meetings ? { meetings } : {}), runIds: rows.map(row => String(row.runId)) }
   })
 }
