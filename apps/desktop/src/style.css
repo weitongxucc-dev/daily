@@ -111,6 +111,17 @@ dialog::backdrop { background: color-mix(in srgb, var(--ink) 18%, transparent) }
 .dock input:not([type=checkbox]) { background: var(--paper) }
 .dock header { gap: 0; padding: 0 8px }
 .browser { height: 100%; gap: 12px }
+.free-list { display: flex; flex-direction: column; min-height: 0; flex: 1; margin-top: 12px }
+.free-list > .row { gap: 0 }
+.free-list .wide { padding-block: 6px }
+.free-list input { margin: 4px 0 }
+main:has(.chat) { container-type: inline-size }
+@container (max-width: 400px) {
+  main:has(.chat) > header.row { gap: 0; padding: 0 4px }
+  main:has(.chat) > header button { padding-inline: 3px }
+  main:has(.chat) > header strong { margin-right: 0; min-width: 2em }
+  main:has(.chat) > header > svg { display: none }
+}
 @media(max-width: 1040px) {
   nav { width: 196px }
   .boardPage, .room { padding: 14px }

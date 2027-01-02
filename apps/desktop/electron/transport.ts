@@ -20,7 +20,12 @@ const routes = [
   /^POST \/runs\/[\w-]+\/(pause|cancel|resume)$/,
   /^GET \/(traces\/[\w-]+|deliveries\/[\w-]+\/portal)\?projectId=[\w-]+$/,
   /^GET \/meetings(\?meetingId=[\w-]+)?$/, /^PATCH \/meetings\/[\w-]+$/,
-  /^POST \/meetings\/[\w-]+\/(utterances|archive)$/
+  /^POST \/meetings\/[\w-]+\/(utterances|archive)$/,
+  /^GET \/conversations(\/[\w-]+)?(\?projectId=[\w-]+)?$/,
+  /^POST \/conversations$/, /^PATCH \/conversations\/[\w-]+$/,
+  /^POST \/conversations\/[\w-]+\/(messages|promote-discussion|promote-task|freeze|dissents\/[\w-]+\/resolve)$/,
+  /^GET \/skills\/index\?projectId=[\w-]+$/,
+  /^GET \/documents\?scope=project&projectId=[\w-]+$/
 ]
 
 const fields = new Set([
@@ -30,11 +35,18 @@ const fields = new Set([
   'runId','runStatus','decision','needsIndependentReview','spans','stepIndex','startMs','endMs','adapter','run',
   'blockId','section','content','conflict_pending','impactId','deliveryId','issue','version','stage','stale',
   'position','documented','handovers','total','completed','canSign','signature','signedAt',
-  'meetingId','createdAt','utterances','utteranceId','text','speakerLabel','summary','classification'
+  'meetingId','createdAt','utterances','utteranceId','text','speakerLabel','summary','classification',
+  'conversationId','scope','participantBotIds','messages','messageId','authorBotId','frozenAt','blocks',
+  'factDeltaPending','factRev','pending_independent_review','dissents','dissentId','draftVersion',
+  'reviewerBotId','verdict','rationale','resolution','note','documentId','description'
 ])
-const sensitive = /sk-|gh[pousr]_|github_pat_|AKIA|bearer\s|-----BEGIN|api[_ -]?key|secret|password|token\s*[:=]|stderr|stdout|exit code|worktree|traceback/i
-const unixPath = /(?:^|[\s"'(\[（【“‘:：])\/(?:Users|Volumes|private|var|etc|tmp|opt|home|root|System|Library|usr|srv|mnt|bin|sbin|dev|proc|run)\/[^\s"')\]]+/
-const windowsPath = /[A-Za-z]:\\[^\s"')\]]+|\\\\[^\s\\]+\\[^\s\\]+/
+const sensitive = /sk-|gh[pousr]_|github_pat_|AKIA|bearer\s|-----BEGIN|stderr|stdout|exit code|worktree|traceback|xox[baprs]-|\beyJ[\w-]{6,}\.[\w-]{6,}\.[\w-]+/i
+// Short values are still sensitive. A key followed by a Chinese explanation alone isn't a credential.
+const credentials = /(?:(?:api|access)[_ -]?key|secret|password|passwd|token|authorization|cookie|credential|session(?:[_ -]?id)?|jwt|signature)["']?\s*[:=]\s*["']?[A-Za-z0-9._~+/=-]/i
+const unixPath = /file:\/\/|(?:^|[\s"'(\[:=“‘【])(?:~\/|\.\.\/|\/(?:Users|Volumes|Applications|private|var|etc|tmp|opt|home|root|System|Library|usr|srv|mnt|bin|sbin|dev|proc|run)(?=\/|\s|$))/i
+// macOS roots can also follow a Chinese label without a separator.
+const macPath = /\p{Script=Han}\/(?:Users|Volumes|Applications|Library|System)\//iu
+const windowsPath = /[A-Za-z]:\\[^\s"')\]]+|\\\\[^\s\\]+\\[^\s\\]+|(?:^|[\s"'(\[:=])[A-Za-z]:\/(?:(?:Users|Windows|Program Files|Temp)(?=\/|\s|$)|[^\s"'/]+\/[^\s"']+)/i
 
 // Allow only display data. Never copy diagnostics, environment, artifacts or trace details.
 export function projectResponse(value: unknown): unknown {
@@ -43,8 +55,11 @@ export function projectResponse(value: unknown): unknown {
     return Object.fromEntries(Object.entries(value).filter(([key]) => fields.has(key))
       .map(([key, v]) => [key, projectResponse(v)]))
   }
-  if (typeof value === 'string' && (sensitive.test(value) || unixPath.test(value) || windowsPath.test(value))) {
-    return '已隐藏敏感内容'
+  if (typeof value === 'string') {
+    const clean = value.normalize('NFKC').replace(/\p{Cf}/gu, '').replace(/%2f/gi, '/')
+    if ([sensitive, credentials, unixPath, macPath, windowsPath].some(rule => rule.test(clean) || rule.test(value))) {
+      return '已隐藏敏感内容'
+    }
   }
   return value
 }
@@ -60,7 +75,8 @@ export function safeMessage(message: unknown) {
 export class HostRejection extends Error {}
 
 export async function requestHost(origin: string, path: string, method: Method = 'GET', body?: object) {
-  if (typeof path !== 'string' || !routes.some(r => r.test(method + ' ' + path))
+  if (typeof path !== 'string' || !['GET','POST','PATCH','PUT'].includes(method)
+    || !routes.some(r => r.test(method + ' ' + path))
     || !/^http:\/\/127\.0\.0\.1:\d+$/.test(origin)) throw new Error(failure)
   try {
     const res = await fetch(origin + path, {
@@ -73,6 +89,12 @@ export async function requestHost(origin: string, path: string, method: Method =
       return { run: { adapter: data.run.adapter === 'scripted' ? 'scripted' : 'other' },
         spans: data.spans.map(({ role, status, startMs, endMs }: Record<string, unknown>) =>
           projectResponse({ role, status, startMs, endMs })) }
+    }
+    if (path.startsWith('/documents?')) {
+      return data.map(({ documentId, title }: Record<string, unknown>) => projectResponse({ documentId, title }))
+    }
+    if (path.startsWith('/skills/index?')) {
+      return data.map(({ name, description }: Record<string, unknown>) => projectResponse({ name, description }))
     }
     return projectResponse(data)
   } catch (error) {

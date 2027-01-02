@@ -11,10 +11,12 @@ import { MeetingRoom } from './Meeting.tsx'
 import { Bots } from './Bots.tsx'
 import { Dock, type Tool } from './Dock.tsx'
 import './style.css'
+import { ChatStage, Conversations } from './chat/ChatStage.tsx'
+import type { Conversation } from './lib/bridge.ts'
 
 const pages = ['首页', '快捷会议', '助手与能力'] as const
-const tabs = ['事实', '看板', '交付'] as const
-type Page = typeof pages[number] | typeof tabs[number]
+const tabs = ['事实', '讨论', '看板', '交付'] as const
+type Page = typeof pages[number] | typeof tabs[number] | '全部会话'
 type Go = (page: Page, project?: string, item?: string) => void
 const reasons: Record<string, string> = {
   conflict: '事实待核对', approval: '等待审批', failed: '任务未完成', permission: '需要授权',
@@ -66,10 +68,11 @@ function Status() {
   })}</div>
 }
 
+const restored = history.state?.chat
 function App() {
-  const [page, setPage] = useState<Page>('首页')
-  const [project, setProject] = useState('')
-  const [focus, setFocus] = useState<string>()
+  const [page, setPage] = useState<Page>(restored?.page ?? '首页')
+  const [project, setProject] = useState<string>(restored?.project ?? '')
+  const [focus, setFocus] = useState<string | undefined>(restored?.id)
   const [run, setRun] = useState('')
   const [client, setClient] = useState(false)
   const [tool, choose] = useState<Tool>('设置')
@@ -79,6 +82,7 @@ function App() {
   const [search, filter] = useState<string>()
   const [dark, theme] = useState(matchMedia('(prefers-color-scheme: dark)').matches)
   const projects = useData<Project[]>('/projects')
+  const free = useData<Conversation[]>(client ? '' : '/conversations', page === '全部会话' ? 4000 : 0)
   const home = useData<HomeData>('/home/control-room')
   const list = projects.data ?? []
   const current = list.find(p => p.projectId === project)
@@ -100,6 +104,8 @@ function App() {
     return () => window.removeEventListener('keydown', shortcut)
   }, [client])
   const go: Go = (next, id = '', item) => {
+    history.replaceState(next === '全部会话' || next === '讨论'
+      ? {chat:{page:next, project:id, id:item}} : null, '')
     if (id !== project || next !== '看板') setRun('')
     setProject(id); setFocus(item); setPage(next); filter(undefined)
   }
@@ -135,6 +141,7 @@ function App() {
             className="wide" onClick={() => go('事实', p.projectId)}><Folder/><span className="clip">{p.name}</span></button>
         )}</Read>
       </div>
+      <Conversations go={go} chats={free} selected={page === '全部会话' ? focus : undefined}/>
       <Status/>
       <div className="row between foot">
         <button onClick={() => { show(true); choose('设置') }}><Settings/>设置</button>
@@ -157,6 +164,8 @@ function App() {
             {page === '快捷会议' && <MeetingRoom split={dock}/>}
             {page === '助手与能力' && <Bots/>}
             {page === '事实' && <Facts id={project}/>}
+            {(page === '全部会话' || page === '讨论') &&
+              <ChatStage project={project} projects={list} free={free} id={focus} go={go}/>}
             {page === '看板' && <Board id={project} focus={focus} trace={trace}/>}
             {page === '交付' && <Deliveries id={project} client={client} toggle={() => {
               show(false); setClient(!client)

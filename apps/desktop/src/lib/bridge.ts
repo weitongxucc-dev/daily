@@ -29,10 +29,10 @@ function relevant(path: string, type: string) {
   if (type === 'meeting.utterance') return path.startsWith('/meetings')
   if (type === 'delivery.updated') return path.includes('/deliveries')
   if (type.startsWith('run.')) return path.startsWith('/traces') || path.endsWith('/board') || path.startsWith('/home')
-  return type === 'home.updated' && (path.startsWith('/home') || path.startsWith('/projects/'))
+  return type === 'home.updated' && (path.startsWith('/home') || path.startsWith('/projects/') || path.startsWith('/bots'))
 }
 
-export type Load<T> = { data?: T, error?: boolean, retry: () => void }
+export type Load<T> = { data?: T, error?: boolean, retry: () => void, replace: (data: T) => void }
 export function useData<T>(path: string, interval = 0): Load<T> {
   const [state, set] = useState<{ path: string, data?: T, error?: boolean }>()
   useEffect(() => {
@@ -42,7 +42,9 @@ export function useData<T>(path: string, interval = 0): Load<T> {
       const current = ++version
       api<T>(path).then(data => {
         if (current === version) set({ path, data })
-      }, () => { if (current === version) set({ path, error: true }) })
+      }, () => {
+        if (current === version) set(old => old?.path === path && old.data != null ? old : { path, error: true })
+      })
     }
     function update(event: Event) {
       const type = (event as CustomEvent<string>).detail
@@ -53,10 +55,21 @@ export function useData<T>(path: string, interval = 0): Load<T> {
     read()
     return () => { version++; clearInterval(timer); changes.removeEventListener('refresh', update) }
   }, [path, interval])
-  return { ...(state?.path === path ? state : {}), retry: () => refresh(path) }
+  return { ...(state?.path === path ? state : {}), retry: () => refresh(path), replace: data => set({path, data}) }
 }
 
 export type Project = { projectId: string, name: string }
+export type Message = { messageId: string, content: string, createdAt: number, botId: string | null }
+export type Dissent = { dissentId: string, reviewerBotId: string, draftVersion: number, verdict: string,
+  rationale: string | null, status: 'open' | 'resolved', resolution: string | null, note: string | null }
+export type Conversation = {
+  conversationId: string, projectId: string | null, title: string, participantBotIds: string[], messages: Message[],
+  authorBotId: string | null, frozenAt: number | null, version: number | null, factRev?: number,
+  blocks?: { section: string, content: string }[], dissents?: Dissent[], factDeltaPending?: boolean,
+  pending_independent_review: number | null
+}
+export type ProjectDocument = { documentId: string, title: string }
+export type Skill = { name: string, description: string }
 export type Bot = { botId: string, name: string, always_active: number, active: number, member?: number }
 export type Engine = { engine: string, available: boolean }
 export type Speech = { captureEnabled: boolean, liveAsrEnabled: boolean, offlineOnly: boolean, asrEngine: string }
