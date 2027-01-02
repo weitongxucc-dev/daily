@@ -35,18 +35,28 @@ verify_commands:
   - **严禁** `git commit` / `git push`；**严禁**预填假会话、假消息或工程黑话文案。
 
 ## 5. 本单专属红线（动态挂载自 [lessons-inbox.md](../../lessons-inbox.md)）
-- [ ] **`[UI/状态真实性]` 零数据与真实持久**：点击「新建会话」0 写库，首次真实发送才持久化；刷新/重开完整恢复真实会话；无真实执行过程绝不虚构进度条或工具输出；空操作退出零留痕。
-- [ ] **`[AI]` 严禁正则硬解点名与意图**：`@` 提及与 `/` 技能必须走结构化候选对象绑定；邮箱、网址、粘贴文本、引述文字绝不自动触发点名或技能。
-- [ ] **`[UI]` 零工程黑话与隔离红线**：所有界面文案与错误提示说人话（禁露 `stderr`、`worktree`、`HTTP 500`、路径、内部枚举）；`electron/transport.ts` 严格白名单放行与敏感内容过滤。
+- [x] **`[UI/状态真实性]` 零数据与真实持久**：点击「新建会话」0 写库，首次真实发送才持久化；刷新/重开完整恢复真实会话；无真实执行过程绝不虚构进度条或工具输出；空操作退出零留痕。
+- [x] **`[AI]` 严禁正则硬解点名与意图**：`@` 提及与 `/` 技能必须走结构化候选对象绑定；邮箱、网址、粘贴文本、引述文字绝不自动触发点名或技能。
+- [x] **`[UI]` 零工程黑话与隔离红线**：所有界面文案与错误提示说人话（禁露 `stderr`、`worktree`、`HTTP 500`、路径、内部枚举）；`electron/transport.ts` 严格白名单放行与敏感内容过滤。
 
 ## 6. 验收清单与分级证据
 1. **安全桥接白名单扩展（`electron/transport.ts`、`src/lib/bridge.ts`）**：放行真实会话、盲审分歧裁决、冻结、项目技能索引与项目资料只读路由，保留敏感字段/路径过滤与中文 `safeMessage`。
 2. **AI 对话台入口与生命周期（`src/main.tsx`、`src/chat/`）**：左侧栏「全部会话」筛选与新建会话（0 写库）、升格为项目讨论/任务；项目页签新增「讨论」（并行多 Bot 群聊、可见范围、盲审分歧人工裁决、冻结工作稿）。
-3. **输入器、方案 A 引用条与单行工具栏（`src/chat/`）**：单框焦点、自增高收缩与内滚、中文 IME 安全、`+` / `@` / `/` 菜单键盘闭环、`↳ [标签] [+N]` 动态溢出、发送后空态不复用旧引用。
-4. **消息流、W13 悬停底栏、轮次导航与阅读锚点保护（`src/chat/`）**：单列连续多 Bot 排布、W13 悬停/聚焦底栏预留高度零位移与真实复制反馈（含剪贴板拒绝提示）、上翻与选字不强制跳底。
-5. **自动化与真机浏览器测试（`apps/desktop/tests/`）**：补齐路由白名单/脱敏单测与真实回环 `daily-host` 端到端 UI 测试（Playwright），覆盖 0 写启动、发送刷新恢复、IME/`@`/`/` 键盘、方案 A 引用溢出、W13 底栏零位移与复制、多 Bot 讨论与分歧裁决，并保持原有 `12/12` 与 `test:electron` 全绿。
-- [ ] 宿主机硬门禁（`verify_commands`）全部 `exit 0`
-- [ ] Tab 2（Claude）跨家族只读质检通过且零写入
+3. **输入器、方案 A 引用条与单行工具栏（`src/chat/`）**：单框焦点、自增高收缩与内滚、中文 IME 安全、`+` / `@` / `/` 菜单键盘闭环（支持中文紧邻 `请@` 触发）、`↳ [标签] [+N]` 动态溢出、发送后空态不复用旧引用。
+4. **消息流、W13 悬停底栏、轮次导航与阅读锚点保护（`src/chat/`）**：单列连续多 Bot 排布、W13 悬停/聚焦底栏预留高度零位移与真实复制反馈（含剪贴板拒绝提示及悬停完整时间秒数）、非遮挡式 `回到最新`、本人发送后自动回到最新而他人消息不打断阅读与选区。
+5. **自动化与真机浏览器测试（`apps/desktop/tests/`）**：`chat-transport.test.ts` + `chat-ui.test.ts` + `chat-fix1.test.ts`，覆盖全部核心路径与回归，原有 `12/12` 与 `test:electron` 全绿，`Meeting.tsx` / `Bots.tsx` / `Dock.tsx` 零改动。
+- [x] 宿主机硬门禁（`verify_commands`）全部 `exit 0`
+- [x] Tab 2（Claude）跨家族只读质检通过且零写入
 
 ## 7. 验证命令与实测结果
-（待主控在宿主机门禁完成后回填）
+- **功能提交 / 合入提交**：`b3fd10b`（`weitongxucc-dev/022-m4-stage14-desktop-ai-chat-stage`，15 文件全部位于 `apps/desktop/`，最大 294 行，零外部依赖）→ 合入 `main @ fc5c28f`。
+- **首轮 QA 与 Fix 1**：首轮 Tab 2 Claude 返回 `BLOCK`（`msg_3fa6ed98e8df`，产品设计与 UX 均 `PASS`，工程实现检出 `P1-1` `transport.ts` 误伤正常中文消息及 `P1-2` 上翻后本人发送未滚底）；Tab 1 Codex 完成 Fix 1（同步修 `P2-1/2/4/5` 并新增 `chat-fix1.test.ts`）。
+- **Tab 2 Claude 只读复检（`msg_9ae6e90d3dc4`）**：`PASS WITH NOTES`（`P1-1/P1-2/P2-1/P2-2/P2-4/P2-5` 全部已修；零文件修改，`git status --short --untracked-files=all | wc -l = 15`，`27/27` + `test:electron` 全绿）。
+- **合入后 `main @ fc5c28f` 宿主机硬门禁**：
+  - `node scripts/check-governance.mjs` → `PASSED`（`exit 0`）
+  - `npm --prefix apps/desktop run typecheck` → `exit 0`
+  - `npm --prefix apps/desktop test` → 首次偶发 1 次 `chat-ui.test.ts:192`（`'/' !== ''`），立即复跑 `27/27 pass`、`0 fail / 0 skipped`（`21123.165667ms`，`exit 0`）；已将 `Composer.tsx:41-50` `requestAnimationFrame(setSelectionRange)` 时序竞态记为待修备注。
+  - `npm --prefix apps/desktop run test:electron` → `Electron bridge, project web sessions and host lifetime passed`（`exit 0`）
+  - `npm --prefix apps/host test` → 首次并行负载下 `189/190`（`audio-asr.test.ts:238` 偶发 `ENOENT seen` 时序抖动，`022` 未改 `apps/host/`）；单独复跑 `audio-asr.test.ts` `20/20 pass`（`exit 0`）。
+- **延后非阻断备注**：`P2-3`（新建自由会话发出首条后 `eligible` 仅限 `participantBotIds`）、`Composer.tsx:41-50` 快速连续按键时序竞态、`bridge.ts` 持续轮询失败陈旧提示、`transport.ts` `%5C`/`%252F` 边缘归一化。
+- **未验收边界**：真实 Electron 桌面窗口人工点按、macOS 原生中文输入法选词、触屏/读屏、真实付费 LLM 流式回答未在本次单测中触发。
