@@ -1,0 +1,90 @@
+$ git rev-parse --show-toplevel
+/Volumes/Dujiangyan-VM/Orca/Daily/024-reusable-right-workbench
+exit 0
+
+$ git branch --show-current
+weitongxucc-dev/024-reusable-right-workbench
+exit 0
+
+$ git rev-parse HEAD
+ce1904402909b438f9b768877d2f29bf6de8a3df
+exit 0
+
+$ git status --short --untracked-files=all
+?? docs/design/modules/right-collapsible-workbench.md
+?? experiments/reusable-right-workbench/assets.js
+?? experiments/reusable-right-workbench/index.html
+?? experiments/reusable-right-workbench/src/app.js
+?? experiments/reusable-right-workbench/src/carriers.css
+?? experiments/reusable-right-workbench/src/carriers/analysis.js
+?? experiments/reusable-right-workbench/src/carriers/aside.js
+?? experiments/reusable-right-workbench/src/carriers/audio.js
+?? experiments/reusable-right-workbench/src/carriers/canvas.js
+?? experiments/reusable-right-workbench/src/carriers/compare.js
+?? experiments/reusable-right-workbench/src/carriers/draft.js
+?? experiments/reusable-right-workbench/src/carriers/drawing.js
+?? experiments/reusable-right-workbench/src/carriers/image.js
+?? experiments/reusable-right-workbench/src/carriers/package.js
+?? experiments/reusable-right-workbench/src/carriers/reader.js
+?? experiments/reusable-right-workbench/src/carriers/review.js
+?? experiments/reusable-right-workbench/src/carriers/sheet.js
+?? experiments/reusable-right-workbench/src/carriers/slides.js
+?? experiments/reusable-right-workbench/src/carriers/task.js
+?? experiments/reusable-right-workbench/src/carriers/terminal.js
+?? experiments/reusable-right-workbench/src/carriers/video.js
+?? experiments/reusable-right-workbench/src/carriers/web.js
+?? experiments/reusable-right-workbench/src/center.js
+?? experiments/reusable-right-workbench/src/divider.js
+?? experiments/reusable-right-workbench/src/host.js
+?? experiments/reusable-right-workbench/src/kernel.js
+?? experiments/reusable-right-workbench/src/launcher.js
+?? experiments/reusable-right-workbench/src/media.js
+?? experiments/reusable-right-workbench/src/registry.js
+?? experiments/reusable-right-workbench/src/samples.js
+?? experiments/reusable-right-workbench/src/shell.css
+?? experiments/reusable-right-workbench/src/tokens.css
+?? experiments/reusable-right-workbench/src/ui.js
+?? experiments/reusable-right-workbench/tests/carriers.mjs
+?? experiments/reusable-right-workbench/tests/layout.mjs
+?? experiments/reusable-right-workbench/tests/polish.mjs
+?? experiments/reusable-right-workbench/vendor/LICENSES.txt
+?? experiments/reusable-right-workbench/vendor/editor.js
+?? experiments/reusable-right-workbench/vendor/readers.js
+?? experiments/reusable-right-workbench/verification.txt
+?? experiments/reusable-right-workbench/verify.mjs
+exit 0
+
+$ git diff --check
+exit 0
+
+$ node scripts/check-governance.mjs
+Governance check PASSED (AGENTS.md <= 120, docs/README.md <= 80, docs/architecture.md <= 100, links, consistency & safety OK).
+exit 0
+
+$ node experiments/reusable-right-workbench/verify.mjs
+Chrome 159.0.8154.113
+空白首启 0 标签 / 0 日志 / 0 引用 / 0 文件，启动台 6 工具，⌘\ 和减少动态 0ms
+空稿关闭不建档、损坏文件回退、空白项目导入 CSV、离线网址和本机打开权限通过
+三项目隔离及重开、客户视图硬关闭、预览 / 固定 / 编辑 / 拖排 / 最近使用 / 末页、分隔线 1/10px 和复位通过
+五标签收起虚拟 600s，终端 +600，表格 C14，网页 sameNode + 表单 + 滚动 108，旁白草稿，文稿滚动 478 选区 5. 门店回访
+复检 P2-3 已发送引用行在用户消息正文上方、随正文靠右、不可移除
+八步查证、点选及框选、Scheme A 发送靠右与回跳、Follow / Manual、P2-2 搜索回跳与停止通过
+中区四视图，四列单行横滚，会议 55:45 ↔ 52:48 同节点、滚动、输入、时间码，四层 Esc 通过
+复检 P2-2 富文本与源码输入 → 清空 → 关闭，零残留，重输不重复建档，保留具名导入稿
+复检 P2-1 PDF / DOCX / PNG 切标签 129px、切项目和改宽 132px 保留，PDF 前后翻页归顶
+复检 P2-4 表格原位替换使用应用弹窗，浅深主题、取消 / Esc 保留修改、继续打开替换通过
+P1-1 双文稿无 iframe、36+36、单菜单、选区引用 / 摘录 / 回跳、任务、源码、改动、目录、下载通过
+P1-2 逐项保留主次、自由比较、已审稿下载通过
+P1-3 网页、旁白、原文、放映双向改名保留同一 SVG 通过
+P1-4 对比分界及手柄浅深蓝、三种模式、选稿理由引用通过
+P2-3 冻结表头 C14 / D14 间隙 0，改副本、撤销、筛选禁引、排序原行、分析下钻、引用通过
+P2-4 工作项 0/6、图片、文件包禁用及解锁，P2-7 包内文稿一等标签通过
+P2-6 视频 616×385 贴合，4.1s 框选、原音、+N 回跳通过
+复检 P2-5 画布非背景像素 实体 549497 → 线框 86012 → 实体 549497，文案、图层和画面复原通过
+P2-7 流程图拖动 / 改名 / 连线 / 缩放 / 引用 / SVG，图纸旋转 / 实体 / 线框 / 图层通过
+P2-1 核心文字 / 按钮 / 悬停最低对比度 浅 5.02 深 6.58，展开 210ms 收起 170ms
+P2-2 / P2-5 终端窄屏上移、工具渐隐、摘录计数及返回对话，18 类 × 1280 / 616 / 375 × 浅深共 108 组零外溢
+复检 P2-5 全载体无原生选择框，文本框无缩放柄
+0 外网请求 / 0 console error / 0 page error
+exit 0
+

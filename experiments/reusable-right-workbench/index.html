@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data: blob:; media-src blob:; worker-src blob:; base-uri 'none'; form-action 'none'">
+<title>Daily · 项目工作台</title>
+<link rel="stylesheet" href="src/tokens.css">
+<link rel="stylesheet" href="src/shell.css">
+<link rel="stylesheet" href="src/carriers.css">
+<body>
+<div id="app"><nav id="nav"></nav></div>
+<div id="drawer" hidden></div>
+<div id="toast" role="status" hidden></div>
+<dialog id="promptDialog" aria-labelledby="dialogTitle"><form novalidate><h2 id="dialogTitle"></h2><div id="inputs"></div><footer></footer></form></dialog>
+<script src="vendor/readers.js"></script>
+<script src="vendor/editor.js"></script>
+<script src="assets.js"></script>
+<script src="src/samples.js"></script>
+<script src="src/ui.js"></script>
+<script src="src/registry.js"></script>
+<script src="src/launcher.js"></script>
+<script src="src/center.js"></script>
+<script src="src/media.js"></script>
+<script src="src/divider.js"></script>
+<script src="src/host.js"></script>
+<script src="src/kernel.js"></script>
+<script src="src/carriers/analysis.js"></script>
+<script src="src/carriers/aside.js"></script>
+<script src="src/carriers/audio.js"></script>
+<script src="src/carriers/canvas.js"></script>
+<script src="src/carriers/compare.js"></script>
+<script src="src/carriers/draft.js"></script>
+<script src="src/carriers/drawing.js"></script>
+<script src="src/carriers/image.js"></script>
+<script src="src/carriers/package.js"></script>
+<script src="src/carriers/reader.js"></script>
+<script src="src/carriers/review.js"></script>
+<script src="src/carriers/sheet.js"></script>
+<script src="src/carriers/slides.js"></script>
+<script src="src/carriers/task.js"></script>
+<script src="src/carriers/terminal.js"></script>
+<script src="src/carriers/video.js"></script>
+<script src="src/carriers/web.js"></script>
+<script src="src/app.js"></script>
+</body></html>
