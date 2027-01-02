@@ -29,6 +29,10 @@ import { engineeringRoute } from './routes/engineering.ts'
 import { documentRoute } from './routes/documents.ts'
 import { backup } from './service/backup.ts'
 import { search } from './service/search.ts'
+import { issueRoute } from './routes/issues.ts'
+import { evalRoute } from './routes/evals.ts'
+import { exportRoute } from './routes/export.ts'
+import type { Evaluator } from './service/evals.ts'
 import { deliveryRoute } from './routes/delivery.ts'
 import type { Reviewer } from './service/copilot.ts'
 
@@ -54,7 +58,7 @@ async function body(req: IncomingMessage) {
   }
 }
 
-async function route(host: Host, req: IncomingMessage, res: ServerResponse, streams: EventStreams, reviewer?: Reviewer) {
+async function route(host: Host, req: IncomingMessage, res: ServerResponse, streams: EventStreams, reviewer?: Reviewer, evaluate?: Evaluator) {
   const authority = loopback + ':' + req.socket.localPort
   if (req.headers.host !== authority || (req.headers.origin && req.headers.origin !== 'http://' + authority)) {
     throw new HostError('LOCAL_ONLY', '仅允许从本机访问。', 403)
@@ -66,6 +70,10 @@ async function route(host: Host, req: IncomingMessage, res: ServerResponse, stre
   if (req.method !== 'GET') check(!searchParams.size)
   const data = req.method === 'GET' ? {} : await body(req)
   const projectId = query.projectId
+  if (path[0] === 'projects' && path[2] === 'deliveries' && path[4] === 'exports') {
+    fields(query, [])
+    return exportRoute(host.db, req.method!, path, data)
+  }
   if (path[0] === 'deliveries' || (path[0] === 'projects' && path[2] === 'deliveries') || pathname === '/engines/gh-probe') {
     return deliveryRoute(host.db, req.method!, path, query, data)
   }
@@ -169,6 +177,8 @@ async function route(host: Host, req: IncomingMessage, res: ServerResponse, stre
       return snapshotGraph(db, id, { validAt: timestamp(query.validAt), recordedAt: timestamp(query.recordedAt) })
     }
     fields(query, [])
+    if (path[2] === 'problems') return issueRoute(db, req.method!, path, data)
+    if (path[2] === 'evals') return evalRoute(host, req.method!, path, data, evaluate)
     if (path[2] === 'connectors') return connectorRoute(db, req.method!, path, data)
     if (path[2] === 'terminals') return terminalRoute(host, req.method!, path, data)
     if (path[2] === 'issues' || path[2] === 'prs' || action === 'GET repo/diff') {
@@ -253,7 +263,7 @@ async function route(host: Host, req: IncomingMessage, res: ServerResponse, stre
   throw new HostError('NOT_FOUND', '找不到请求的内容。', 404)
 }
 
-export async function listen(service: Host, port = 0, host = loopback, reviewer?: Reviewer) {
+export async function listen(service: Host, port = 0, host = loopback, reviewer?: Reviewer, evaluate?: Evaluator) {
   if (host !== loopback) throw new HostError('LOCAL_ONLY', '仅允许从本机访问。', 403)
   check(Number.isInteger(port) && port >= 0 && port <= 65535)
   const streams = new EventStreams()
@@ -261,7 +271,7 @@ export async function listen(service: Host, port = 0, host = loopback, reviewer?
     res.setHeader('Content-Type', 'application/json; charset=utf-8')
     res.setHeader('Cache-Control', 'no-store')
     try {
-      const response = await route(service, req, res, streams, reviewer)
+      const response = await route(service, req, res, streams, reviewer, evaluate)
       if (!res.headersSent) res.end(JSON.stringify(response))
     } catch (error) {
       if (res.headersSent) return res.destroy()

@@ -1,35 +1,14 @@
-import test, { type TestContext } from 'node:test'
+import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { appendFileSync, readFileSync, readdirSync, statSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { listen } from '../src/server.ts'
 import { assembleContext } from '../src/service/context.ts'
 import { saveEntity, saveFact } from '../src/service/graph.ts'
 import { parseFile } from '../src/service/parser.ts'
 import { exportBackup, verifyBackup } from '../src/service/backup.ts'
-import { fixture } from './fixture.ts'
-
-async function workspace(t: TestContext) {
-  const context = fixture(t)
-  const server = await listen(context.host)
-  t.after(() => new Promise<void>((resolve, reject) => server.close(err => err ? reject(err) : resolve())))
-  const address = server.address()
-  assert.ok(address && typeof address !== 'string')
-  const origin = 'http://127.0.0.1:' + address.port
-  async function call(path: string, data?: unknown, status = 200, method = data ? 'POST' : 'GET') {
-    const response = await fetch(origin + path, {
-      method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data)
-    })
-    const text = await response.text()
-    assert.equal(response.status, status, path + ' ' + text)
-    assert.ok(!text.includes(context.dir))
-    assert.doesNotMatch(text, /stderr|API_KEY=|\/Users\/|\/Volumes\/|PRIVATE KEY|\bstack\b/)
-    return JSON.parse(text)
-  }
-  return { ...context, call }
-}
+import { workspace } from './workspace-fixture.ts'
 
 test('free preparation writes nothing, promotion keeps history and creates only queued tasks', async t => {
   const { db, projectId, other, call, host } = await workspace(t)
@@ -128,6 +107,9 @@ test('locked sections retain proposals, blind review is independent and versione
     assert.equal((await call(submit, { ...review, verdict })).pending_independent_review, 0)
   }
   await call(url + '/freeze', { projectId, actor: 'ai' }, 403)
+  for (const { dissentId } of (await read()).dissents) {
+    await call(url + '/dissents/' + dissentId + '/resolve', { ...human, resolution: 'keep_with_rationale', note: '已核对来源' })
+  }
   const frozen = await call(url + '/freeze', human)
   assert.equal(frozen.status, 'approved')
   await call(url + '/freeze', human, 409)
@@ -286,7 +268,7 @@ test('atomic private backup, no overwrite or traversal, read-only checksum, inte
   await call('/backup/verify', request, 409)
   const second = join(dir, 'second.sqlite')
   const saved = exportBackup(db, second)
-  assert.equal(verifyBackup(second, saved.sha256).version, 9)
+  assert.equal(verifyBackup(second, saved.sha256).version, 10)
   const changed = new DatabaseSync(second)
   changed.exec('DELETE FROM schema_migrations WHERE version=8')
   changed.close()

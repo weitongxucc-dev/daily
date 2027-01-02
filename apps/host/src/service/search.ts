@@ -1,3 +1,4 @@
+import { sensitiveAnchor } from './documents.ts'
 import { type DB, project } from '../db/index.ts'
 import { check, fields, HostError, publicText, redact, required } from '../errors.ts'
 
@@ -31,16 +32,17 @@ export function search(db: DB, input: Query) {
        FROM ${from} JOIN hits e ON ${key}=e.key WHERE e.source='${name}'`)
   if (scope !== 'personal') branches.push(`SELECT 'work_items',w.projectId,w.itemId,'title',w.title
     FROM work_items_fts JOIN work_items w USING(projectId,itemId)
-    WHERE ${short ? 'instr(w.title,$term)>0' : 'work_items_fts MATCH $term'}`)
+    WHERE ${short ? 'instr(lower(w.title),lower($term))>0' : 'work_items_fts MATCH $term'}`)
   const fence = projectId !== undefined ? 'projectId=$projectId' : scope === 'project' ? 'projectId IS NOT NULL'
     : scope === 'personal' ? 'projectId IS NULL' : '1'
   const rows = db.prepare(`WITH hits AS (
-    SELECT e.* FROM search_entries e ${short ? 'WHERE instr(e.content,$term)>0' :
+    SELECT e.* FROM search_entries e ${short ? 'WHERE instr(lower(e.content),lower($term))>0' :
       'JOIN workspace_fts ON workspace_fts.rowid=e.entryId WHERE workspace_fts MATCH $term'}
     ) SELECT * FROM (${branches.join(' UNION ALL ')}) WHERE ${fence}`)
     .iterate(projectId !== undefined ? { $term: term, $projectId: projectId } : { $term: term })
   const results = []
   for (const { body, ...hit } of rows) {
+    if (hit.sourceType === 'document_chunks' && sensitiveAnchor(hit.anchor)) continue
     // Older work items, facts and utterances can predate publicText. Validate before truncating.
     try {
       const text = publicText(body)
