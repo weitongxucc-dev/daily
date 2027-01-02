@@ -74,6 +74,59 @@ export function safeMessage(message: unknown) {
 
 export class HostRejection extends Error {}
 
+// Trace-only allowlist. In particular, never allow detail, key or value on unrelated routes.
+type TraceRow = Record<string, unknown>
+const traceDiagnostics = [
+  /\b(?:exit[_-]?code|exit\s+code|stack\s+trace)\b/i,
+  /\b(?:HTTP(?:\/\d+(?:\.\d+)?)?|(?:status|error)(?:[ _-]?code)?)[\s:=]*[45](?:\d\d|xx)\b/i,
+  /(?:错误码|状态码|(?:\bAPI|\bHTTP|接口|请求)\s*(?:返回|报错|失败|错误))[\s:=]*[45](?:\d\d|xx)\b/i,
+  /(?:^|\b[45]\d\d\s+)(?:Internal Server Error|Bad Gateway|Service Unavailable|Gateway Timeout|Not Found|Bad Request|Unauthorized|Forbidden|Too Many Requests)\b/i,
+  // A bare API number can be a business quantity. Explicit errors above still take priority.
+  /\bAPI[\s:=]+[45](?:\d\d|xx)\b(?!\s*[次条个元笔人天页行件组份%])/i
+]
+function traceText(value: unknown) {
+  if (typeof value !== 'string') throw new Error(failure)
+  const text = projectResponse(value) as string
+  const clean = text.normalize('NFKC').replace(/\p{Cf}/gu, '').trim()
+  return traceDiagnostics.some(rule => rule.test(clean)) ? '已隐藏敏感内容' : text
+}
+function traceNumber(value: unknown) {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value)) throw new Error(failure)
+  return value
+}
+function traceRows(value: unknown): TraceRow[] {
+  if (!Array.isArray(value)) throw new Error(failure)
+  return value
+}
+function projectTrace({run, spans}: {run: TraceRow, spans: unknown}) {
+  const adapter = typeof run.adapter === 'string' ? traceText(run.adapter) : 'other'
+  return {
+    run: {
+      runId: traceText(run.runId), status: traceText(run.status),
+      adapter: ['claude','codex','pi','opencode','scripted'].includes(adapter) ? adapter : 'other',
+      startMs: traceNumber(run.startMs), endMs: run.endMs === null ? null : traceNumber(run.endMs)
+    },
+    spans: traceRows(spans).map(s => {
+      const detail = s.detail as TraceRow
+      return {
+        id: traceText(s.id), stepId: traceText(s.stepId), roundIndex: traceNumber(s.roundIndex),
+        stepIndex: traceNumber(s.stepIndex), role: traceText(s.role), lane: traceText(s.lane),
+        title: traceText(s.title), status: traceText(s.status),
+        startMs: traceNumber(s.startMs), endMs: traceNumber(s.endMs),
+        messageId: s.messageId == null ? null : traceText(s.messageId),
+        detail: {
+          id: traceText(detail.id),
+          metadata: traceRows(detail.metadata).map(m => ({label: traceText(m.label), value: traceText(m.value)})),
+          tabs: traceRows(detail.tabs).map(t => ({
+            key: traceText(t.key), label: traceText(t.label), format: traceText(t.format), content: traceText(t.content)
+          }))
+        }
+      }
+    })
+  }
+}
+export type TraceData = ReturnType<typeof projectTrace>
+
 export async function requestHost(origin: string, path: string, method: Method = 'GET', body?: object) {
   if (typeof path !== 'string' || !['GET','POST','PATCH','PUT'].includes(method)
     || !routes.some(r => r.test(method + ' ' + path))
@@ -85,11 +138,7 @@ export async function requestHost(origin: string, path: string, method: Method =
     })
     const data = await res.json()
     if (!res.ok) throw new HostRejection(safeMessage(data?.userMessage))
-    if (path.startsWith('/traces/')) {
-      return { run: { adapter: data.run.adapter === 'scripted' ? 'scripted' : 'other' },
-        spans: data.spans.map(({ role, status, startMs, endMs }: Record<string, unknown>) =>
-          projectResponse({ role, status, startMs, endMs })) }
-    }
+    if (path.startsWith('/traces/')) return projectTrace(data)
     if (path.startsWith('/documents?')) {
       return data.map(({ documentId, title }: Record<string, unknown>) => projectResponse({ documentId, title }))
     }

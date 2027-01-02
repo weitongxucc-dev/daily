@@ -2,24 +2,9 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { Globe, Settings2, Waypoints, X } from 'lucide-react'
 import { api, engineNames, useData, refreshSpeechPolicy, type Speech } from './lib/bridge.ts'
 import { Empty, Read, useAction } from './Common.tsx'
+import { Trace } from './trace/Trace.tsx'
 
 export type Tool = '轨迹' | '浏览器' | '设置'
-type TraceData = { run: {adapter: string}, spans: {role: string, status: string, startMs: number, endMs: number}[] }
-const roles: Record<string, string> = { user: '接收任务', assistant: '助手处理', tool: '使用工具', peer: '协作核对' }
-
-function Trace({ project, run }: {project: string, run: string}) {
-  const data = useData<TraceData>(project && run ? '/traces/' + run + '?projectId=' + project : '')
-  if (!run || !project) return <Empty>从看板打开已启动的任务，查看执行轨迹。</Empty>
-  return <Read source={data}>{trace => <>
-    <h2>执行轨迹</h2>
-    {trace.run.adapter === 'scripted' && <p>本次为离线演练。</p>}
-    {trace.spans.map((s, i) => <article key={i} className="line">
-      <strong>{roles[s.role] ?? '处理任务'}</strong>
-      <small>{new Date(s.startMs).toLocaleTimeString('zh-CN')} · {
-        s.status === 'done' ? '已完成' : s.status === 'error' ? '未完成' : '处理中'}</small>
-    </article>)}
-  </>}</Read>
-}
 
 function Browser({ project }: {project: string}) {
   const box = useRef<HTMLDivElement>(null)
@@ -83,7 +68,8 @@ function Settings() {
   </>
 }
 
-export function Dock({ project, run, tool, choose, close }: {
+export function Dock({ project, run, tool, choose, close, openChat }: {
+  openChat: (id: string) => void
   project: string, run: string, tool: Tool, choose: (t: Tool) => void, close: () => void
 }) {
   return <aside className="dock">
@@ -94,7 +80,7 @@ export function Dock({ project, run, tool, choose, close }: {
       <button className="end" aria-label="关闭工作区" onClick={close}><X/></button>
     </header>
     <div className="dockbody">
-      {tool === '轨迹' ? <Trace project={project} run={run}/> :
+      {tool === '轨迹' ? <Trace project={project} run={run} openChat={openChat}/> :
         tool === '浏览器' ? <Browser key={project} project={project}/> : <Settings/>}
     </div>
   </aside>
