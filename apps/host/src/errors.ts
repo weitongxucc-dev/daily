@@ -35,11 +35,12 @@ export function redact(value: string) {
   const normalized = clean.normalize('NFKC')
   const safe = normalized
     .replace(/-----BEGIN [\w ]*PRIVATE KEY-----[\s\S]*?(?:-----END [\w ]*PRIVATE KEY-----|$)/gi, '【已隐藏】')
-    .replace(/\b(?:api[ _-]?key|access[ _-]?key|secret[ _-]?key|client[ _-]?secret|private[ _-]?key|token|password|passwd|pass|pwd|secret|authorization|cookie)["']?\s*[:=].*/gi, '【已隐藏】')
+    .replace(/\b(?:api[ _-]?key|access[ _-]?key|secret[ _-]?key|client[ _-]?secret|private[ _-]?key|token|password|passwd|pass|pwd|secret|authorization|cookie|credential|session|jwt|signature)["']?\s*[:=].*/gi, '【已隐藏】')
     .replace(/Bearer\s+\S+|\b(?:gh[pousr]_|github_pat_|sk-|xox[baprs]-)[\w-]+|\bAKIA[0-9A-Z]{16}\b|\beyJ[\w-]{6,}\.[\w-]{6,}\.[\w-]+/gi, '【已隐藏】')
     // A drive letter starts a word. The final letter of an HTTPS scheme does not.
     .replace(/file:\/\/\S+|\b[a-z]:[\\/]\S*|\\\\[^\s"'<>]+|(?<![\w.~%/-])(?:~|\.\.)[\\/][^\s"'<>]+/gi, '【已隐藏】')
-    .replace(/(?<![\w.~%:-])\/{1,2}(?:Users|Volumes|private|tmp|home|var|etc|opt|root|System|Library|Applications|usr|srv|mnt|bin|sbin|dev|proc|run)(?=\/|\s|$|["')\]])[^\s"'<>]*/gi, '【已隐藏】')
+    .replace(/https?:\/\/[^\s"'<>]+|\/{1,2}(?:Users|Volumes|private|tmp|home|var|etc|opt|root|System|Library|Applications|usr|srv|mnt|bin|sbin|dev|proc|run)(?:\/[^\s"'<>]*|(?=[\s"'<>),.;:!?\]，。；：！？]|$))/gi,
+      match => match.startsWith('/') ? '【已隐藏】' : match)
     .replace(/\bstderr\b|^\s*at .+:\d+:\d+.*$/gim, '【已隐藏】')
   return safe === normalized ? clean : safe
 }
@@ -51,6 +52,21 @@ export function publicText(value: unknown) {
   const credential = /\b(?:gh[pousr]_|github_pat_|(?:sk-|Bearer\s+)[\w-]{8,})|(?:api[_-]?key|token|password)\s*[:=]|-----BEGIN [\w ]*PRIVATE KEY/i
   check(!path.test(text) && !credential.test(text) && !/\bstderr\b|^\s*at .+:\d+:\d+/im.test(text),
     '内容含有本机信息或敏感字段，请移除后再试。')
+  return text
+}
+
+export function sensitiveKey(key: string) {
+  return /token|api[_-]?key|access[_-]?key|secret|private[_-]?key|password|passwd|authorization|cookie|credential|session|jwt|signature/i
+    .test(key)
+}
+
+export function sanitizedText(value: unknown) {
+  const text = publicText(value)
+  const message = '请先去除敏感信息。'
+  check(redact(text) === text, message)
+  for (const [, key] of text.normalize('NFKC').matchAll(/(?<![\w-])([\w-]+)["']?\s*[:=]/g)) {
+    check(!sensitiveKey(key), message)
+  }
   return text
 }
 

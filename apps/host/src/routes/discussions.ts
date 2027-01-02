@@ -1,7 +1,7 @@
 import type { Host } from '../service/host.ts'
 import { fields, HostError, required } from '../errors.ts'
 import { blindPacket, conversations, freezeDiscussion, openConversation, postMessage, promoteDiscussion,
-  promoteTask, submitBlindReview, updateDiscussion, updateDraftBlock } from '../service/discussions.ts'
+  promoteTask, resolveDissent, submitBlindReview, updateDiscussion, updateDraftBlock } from '../service/discussions.ts'
 
 export function discussionRoute(host: Host, method: string, path: string[], query: Record<string,string>, data: any) {
   const { db } = host
@@ -12,6 +12,9 @@ export function discussionRoute(host: Host, method: string, path: string[], quer
   }
   if (method === 'POST' && path.length === 1) return openConversation(db, data)
   if (method === 'PATCH' && path.length === 2) return updateDiscussion(db, id, data)
+  if (method === 'POST' && path.length === 5 && action === 'dissents' && path[4] === 'resolve') {
+    return resolveDissent(db, id, path[3], data)
+  }
   if (path.length === 3) {
     switch (method + ' ' + action) {
       case 'POST messages': return postMessage(db, id, data)

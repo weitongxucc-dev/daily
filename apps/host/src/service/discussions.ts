@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { type DB, bot, membership, project, transaction } from '../db/index.ts'
-import { check, denied, fields, HostError, publicText, redact, required } from '../errors.ts'
+import { check, denied, fields, HostError, publicText, redact, required, sanitizedText } from '../errors.ts'
 import type { Host } from './host.ts'
 import { confirmedFacts } from './context.ts'
 
@@ -65,6 +65,7 @@ function detail(db: DB, id: string, projectId: string | null) {
   const factRev = revision(db, projectId)
   return { ...chat, blocks: blocks(db, id), factRev, factDeltaPending: factRev > Number(row.lastSyncedFactRev),
     conflicts: db.prepare('SELECT * FROM proposal_conflicts WHERE conversationId=?').all(id),
+    dissents: db.prepare('SELECT * FROM dissent_resolutions WHERE conversationId=? ORDER BY rowid').all(id),
     reviews: db.prepare('SELECT * FROM proposal_reviews WHERE conversationId=?').all(id) }
 }
 
@@ -214,10 +215,35 @@ export function submitBlindReview(db: DB, id: string, input: Scoped & {
     if (version !== draft.version || factRev !== revision(db, projectId) || factRev !== draft.lastSyncedFactRev) {
       throw new HostError('STALE_REVIEW', '工作稿或事实已有变化，请先核对再审查。', 409)
     }
+    const reviewId = randomUUID()
+    const rationale = summary === undefined ? null : sanitizedText(summary)
     db.prepare('INSERT INTO proposal_reviews VALUES(?,?,?,?,?,?,?,?)')
-      .run(randomUUID(), id, version, factRev, reviewerBotId, verdict,
-        summary === undefined ? null : publicText(summary), Date.now())
+      .run(reviewId, id, version, factRev, reviewerBotId, verdict, rationale, Date.now())
+    if (verdict !== 'no_material_objection') {
+      db.prepare(`INSERT INTO dissent_resolutions
+        (dissentId,conversationId,draftId,draftVersion,reviewerBotId,verdict,rationale) VALUES(?,?,?,?,?,?,?)`)
+        .run(reviewId, id, id, version, reviewerBotId, verdict, rationale)
+    }
     db.prepare('UPDATE proposal_drafts SET pending_independent_review=0 WHERE conversationId=?').run(id)
+    return detail(db, id, projectId)
+  })
+}
+
+export function resolveDissent(db: DB, id: string, dissentId: string, input: Scoped & {
+  actor: string, resolution: string, note: string }) {
+  fields(input, ['projectId','actor','resolution','note'])
+  const { projectId, actor, resolution, note } = input
+  return transaction(db, () => {
+    if (actor !== 'human') denied()
+    const draft = editable(db, id, projectId)
+    check(['adopt_dissent','keep_with_rationale','defer_evidence'].includes(resolution))
+    const row = db.prepare('SELECT * FROM dissent_resolutions WHERE conversationId=? AND dissentId=?')
+      .get(id, required(dissentId)) ?? denied()
+    if (row.draftVersion !== draft.version || row.status !== 'open') {
+      throw new HostError('STALE_DISSENT', '工作稿已更新或分歧已处理，请刷新后核对。', 409)
+    }
+    db.prepare("UPDATE dissent_resolutions SET status='resolved',resolution=?,note=?,resolvedAt=? WHERE dissentId=?")
+      .run(resolution, sanitizedText(note), Date.now(), dissentId)
     return detail(db, id, projectId)
   })
 }
@@ -228,6 +254,10 @@ export function freezeDiscussion(db: DB, id: string, input: Scoped & { actor: st
   return transaction(db, () => {
     const draft = editable(db, id, projectId)
     if (input.actor !== 'human') denied()
+    if (db.prepare("SELECT 1 FROM dissent_resolutions WHERE draftId=? AND draftVersion=? AND status='open'")
+      .get(id, draft.version)) {
+      throw new HostError('UNRESOLVED_DISSENT', '请先逐条处理本版工作稿的审查分歧。', 409)
+    }
     if (draft.pending_independent_review || draft.lastSyncedFactRev !== revision(db, projectId)) {
       throw new HostError('REVIEW_REQUIRED', '请先核对最新事实，并完成独立审查。', 409)
     }
