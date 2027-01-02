@@ -46,8 +46,11 @@
    - [x] **阶段 13 · 验收评测、可验证导出与采音构建就绪（战役 4）：`019/020` 备注收口、分歧闭环、问题追踪（`H1–H2`）、验收回归套件、脱敏交付包导出（`I1–I2`）与录音侧车编译脚本**：已完成 `v10` 迁移、盲审分歧闭环（未裁决禁冻结）、`/projects/:id/problems` 不可变验收范围、模型无关 Evals 回归套件、`portal()` 脱敏 SHA-256 交付导出及 `build-audio-sidecars.mjs`（`host 190/190` + `desktop 12/12`，零外部依赖，Tab 2 `PASS WITH NOTES`），归档见 [021-m4-stage13-issues-evals-export-audio-build.md](../specs/archive/021-m4-stage13-issues-evals-export-audio-build.md)；
    - [x] **阶段 14 · 桌面端 AI 对话台（基于 `ai-chat-design` Skill）**：已完成自由会话与项目讨论、单框输入器、`@`/`/` 中文紧邻触发、方案 A 引用条溢出、W13 悬停底栏、轮次导航、盲审分歧闭环与 `transport.ts` 脱敏加固（`desktop 27/27` + `test:electron`，Tab 2 `PASS WITH NOTES`），归档见 [022-m4-stage14-desktop-ai-chat-stage.md](../specs/archive/022-m4-stage14-desktop-ai-chat-stage.md)；
    - [x] **阶段 15 · 桌面端完整 E4 执行轨迹（本项目已确认方案）**：已完成 `transport.ts` 轨迹专用脱敏投影、`src/trace/` 筛选/时间轴/55%·45% 分栏（`<500px` 堆叠）/吸顶详情多页签/键盘 `ArrowUp`/`ArrowDown` 与分层 `Esc`/剪贴板兜底及跨讨论精确回跳（仅限本项目内，未升格全局 Skill；`desktop 40/40` + `test:electron` + `host 190/190`，Tab 2 `PASS WITH NOTES`），归档见 [023-m4-stage15-desktop-confirmed-trace.md](../specs/archive/023-m4-stage15-desktop-confirmed-trace.md)；
-   - **并行独立设计线程**：右侧伸缩台高标准架构规格与可交互样板（`design-right-collapsible-workbench`，设计文档与离线交互样板已完成并通过主控走查，待主理人体验拍板）；
-   - **待逐页补齐设计确认（暂不动代码）**：快捷会议、助手与连接器、资料库。
+   - [x] **三大可复用模块设计定稿（`024 / 025 / 026` 已合入 `main`）**：
+     - `024` 右侧伸缩工作台（三区统一骨架与 18 类载体）：[right-collapsible-workbench.md](../design/modules/right-collapsible-workbench.md) · 归档 [024-reusable-right-workbench-polish.md](../specs/archive/024-reusable-right-workbench-polish.md)；
+     - `025` 模型与执行引擎（双栏主从设置、四口径计费与全站共享锚定 `ModelPicker`；PRD 第 49/131/183 行范围扩展待拍板）：[provider-and-engines.md](../design/modules/provider-and-engines.md) · 归档 [025-reusable-provider-design.md](../specs/archive/025-reusable-provider-design.md)；
+     - `026` Bot 与 Bots（主区工作/沉浸对话 + 右侧伸缩栏统一承接档案配置与三入口新建，直连共享 `025` 选模器）：[bot-and-bots.md](../design/modules/bot-and-bots.md) · 归档 [026-reusable-bots-design.md](../specs/archive/026-reusable-bots-design.md)；
+   - **待逐页补齐设计确认（暂不动代码）**：快捷会议、资料库。
    - 按 **6 阶段顺序**推进：单 Bot 能工作 → 可靠暂停恢复 → 长期身份/队列/经验 → 双 Bot 协作复核 → 统一看板自驱动 → 端到端客户交付闭环（拿 `BX-0681` 脱敏案例打穿第一次与第二次连续实战交付）。
    - **v1.0 必验 · 场景一「FDE 全程不传话」**：本机宿主内 Claude Code 调研 Bot 与 Codex 开发 Bot 通过 Daily 原生 `AgentMail` MCP 直接完成一次问答、证据核对、任务续办与交接（触发全部安全熔断），FDE 仅在业务决策点介入。
    - **v1.0 终极出厂验收演练（单人本机 · 含第三次实战出厂边界）**：1 位 FDE 在本机同时管理 3 个客户项目 + 多 Bot 并行 + 需求变更 + 1 次执行失败 + 1 次客户退回 + 1 次审查失败 + 1 次设备休眠恢复，要求 **30 秒内找到真正需要自己拍板的事项**且不丢稿、不串客户、不重放外部动作；客户侧完成真实操作、正式签收接管且另一名 FDE 零口头接手即达出厂门槛，跨周/跨月业务指标标为「待观察」持续回访（不拿签收冒充“已改善”）。
