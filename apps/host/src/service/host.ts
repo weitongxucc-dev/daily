@@ -5,10 +5,14 @@ import { bot, item, project } from '../db/index.ts'
 import { check, fields, HostError, required } from '../errors.ts'
 import { edit, type Changes, type Target } from '../settings/policy.ts'
 import { compare, snapshot, type Snapshot } from '../settings/snapshot.ts'
+import { ghCli, type GhRunner } from './engineering.ts'
+import { TerminalManager } from './terminal.ts'
 import { Runner } from './runner.ts'
 import { getBotQueue, updateProfile } from './identity.ts'
 
 export class Host extends Runner {
+  gh: GhRunner = ghCli
+  readonly terminals = new TerminalManager(this)
   readonly audio: CaptureManager
 
   constructor(db: ConstructorParameters<typeof Runner>[0], adapters?: ConstructorParameters<typeof Runner>[1],
@@ -17,8 +21,14 @@ export class Host extends Runner {
     this.audio = new CaptureManager(db, options)
   }
 
+  protected change<T>(projectId: string | undefined, write: () => T) {
+    const result = super.change(projectId, write)
+    this.terminals.recheck()
+    return result
+  }
+
   async shutdown() {
-    const results = await Promise.allSettled([super.shutdown(), this.audio.shutdown()])
+    const results = await Promise.allSettled([super.shutdown(), this.audio.shutdown(), this.terminals.shutdown()])
     for (const result of results) if (result.status === 'rejected') throw result.reason
   }
 

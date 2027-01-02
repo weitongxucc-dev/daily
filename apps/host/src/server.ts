@@ -22,6 +22,10 @@ import { EventStreams } from './routes/events.ts'
 import { audioRoute } from './routes/audio.ts'
 import { meetingRoute } from './routes/meetings.ts'
 import { discussionRoute } from './routes/discussions.ts'
+import { skillRoute } from './routes/skills.ts'
+import { connectorRoute } from './routes/connectors.ts'
+import { terminalRoute } from './routes/terminal.ts'
+import { engineeringRoute } from './routes/engineering.ts'
 import { documentRoute } from './routes/documents.ts'
 import { backup } from './service/backup.ts'
 import { search } from './service/search.ts'
@@ -68,6 +72,7 @@ async function route(host: Host, req: IncomingMessage, res: ServerResponse, stre
   if (path[0] === 'audio') return audioRoute(host, req.method + ' ' + pathname, query, data)
   if (path[0] === 'meetings') return meetingRoute(host, req.method!, path, query, data, reviewer)
   if (path[0] === 'conversations') return discussionRoute(host, req.method!, path, query, data)
+  if (path[0] === 'skills') return skillRoute(host.db, req.method!, path, query, data)
   if (path[0] === 'documents') return documentRoute(host.db, req.method!, path, query, data)
   switch (req.method + ' ' + pathname) {
     case 'GET /search': return search(host.db, { ...query, q: required(query.q) })
@@ -164,9 +169,18 @@ async function route(host: Host, req: IncomingMessage, res: ServerResponse, stre
       return snapshotGraph(db, id, { validAt: timestamp(query.validAt), recordedAt: timestamp(query.recordedAt) })
     }
     fields(query, [])
+    if (path[2] === 'connectors') return connectorRoute(db, req.method!, path, data)
+    if (path[2] === 'terminals') return terminalRoute(host, req.method!, path, data)
+    if (path[2] === 'issues' || path[2] === 'prs' || action === 'GET repo/diff') {
+      return engineeringRoute(host, id, action, data)
+    }
     switch (action) {
       case 'GET repo': return repoStatus(db, id)
-      case 'POST repo': return bindRepo(db, id, data)
+      case 'POST repo': {
+        const result = bindRepo(db, id, data)
+        host.terminals.recheck()
+        return result
+      }
       case 'GET approvals': return approvals(db, id)
       case 'POST approvals': return requestApproval(db, id, data)
       case 'GET fdeer/plans': return plans(db, id)

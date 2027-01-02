@@ -1,5 +1,5 @@
 import { type DB, project } from '../db/index.ts'
-import { check, fields, HostError, publicText, required } from '../errors.ts'
+import { check, fields, HostError, publicText, redact, required } from '../errors.ts'
 
 type Query = { q: string, scope?: string, projectId?: string }
 
@@ -44,6 +44,7 @@ export function search(db: DB, input: Query) {
     // Older work items, facts and utterances can predate publicText. Validate before truncating.
     try {
       const text = publicText(body)
+      if (redact(text) !== text) continue
       const start = Math.max(0, text.toLowerCase().indexOf(q.toLowerCase()) - 40)
       results.push({ ...hit, snippet: text.slice(start, start + Math.max(160, q.length + 80)) })
     } catch (error) {

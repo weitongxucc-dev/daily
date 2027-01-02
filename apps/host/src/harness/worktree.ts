@@ -6,7 +6,7 @@ import { isAbsolute, join } from 'node:path'
 import { type DB, project } from '../db/index.ts'
 import { check, fields, HostError, required } from '../errors.ts'
 
-function git(cwd: string, ...args: string[]) {
+export function git(cwd: string, ...args: string[]) {
   try {
     return execFileSync('git', ['-c','core.hooksPath=/dev/null','-c','core.fsmonitor=false', ...args],
       { shell: false, cwd, encoding: 'utf8', timeout: 15_000, stdio: 'pipe', input: '',
