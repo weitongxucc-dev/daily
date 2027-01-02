@@ -1,0 +1,89 @@
+.dockbody:has(> .trace-view) { padding: 0; overflow: hidden }
+.trace-view {
+  height: 100%; display: flex; flex-direction: column; container-type: inline-size;
+  background: var(--paper); --role: var(--mute); border-radius: 0 0 14px 14px; overflow: hidden;
+}
+.trace-view [data-role=user] { --role: var(--railtext) }
+.trace-view [data-role=assistant] { --role: var(--accent) }
+.trace-view [data-role=tool] { --role: var(--good) }
+.trace-view [data-role=peer] { --role: color-mix(in srgb, var(--accent), var(--danger)) }
+.trace-overview { padding: 14px 18px; overflow: auto; max-height: 60%; scrollbar-width: thin }
+.trace-summary { gap: 4px; padding: 5px 0; font-weight: 500 }
+.trace-tools button, .trace-actions button { padding: 6px; color: var(--railtext) }
+.trace-search { padding: 0 8px; background: var(--panel); border-radius: 7px; color: var(--mute); height: 32px }
+.trace-search:focus-within { box-shadow: inset 0 0 0 1px var(--accent) }
+.dock .trace-search input:not([type=checkbox]) {
+  background: transparent; padding: 0; width: 104px; outline: none; color: var(--ink);
+}
+.trace-search button { padding: 2px }
+.trace-filters { margin-top: 12px }
+.trace-filters button {
+  font-size: 12px; gap: 6px; border: 1px solid var(--border); padding: 3px 10px;
+  border-radius: 24px; color: var(--railtext);
+}
+.trace-filters button[aria-pressed=true] { border-color: transparent; font-weight: 550; color: var(--ink) }
+.trace-filters i { width: 6px; height: 6px; background: var(--role); border-radius: 50% }
+.trace-timeline { margin-top: 14px; display: grid; grid-template-columns: 36px 1fr; row-gap: 5px; align-items: center }
+.trace-scale { height: 18px; position: relative; color: var(--mute); font-size: 11px }
+.trace-scale span { position: absolute; white-space: nowrap; transform: translateX(-50%) }
+.trace-scale span:last-child { transform: translateX(-100%) }
+.trace-scale span:first-child { transform: none }
+.trace-track { position: relative; background: var(--panel); border-radius: 6px }
+.trace-track i { position: absolute; width: 1px; height: 100%; background: var(--border) }
+.trace-track button, .trace-track button[aria-pressed=true] {
+  position: absolute; padding: 0; height: 16px; min-width: 6px; background: transparent;
+}
+.trace-track button::before {
+  content: ""; display: block; width: calc(100% - 1px); height: 7px; border-radius: 20px; background: var(--role);
+}
+.trace-track button[aria-pressed=true]::before, .trace-track button:enabled:hover::before {
+  box-shadow: 0 0 0 1px var(--paper), 0 0 0 2px var(--role);
+}
+.trace-track button:disabled { opacity: .15 }
+.trace-body { border-top: 1px solid var(--border); flex: 1; min-height: 0 }
+.trace-divider { width: 5px; background: linear-gradient(to right, transparent 2px, var(--border) 2px 3px, transparent 3px) }
+.trace-divider:hover { background: var(--selected) }
+.trace-list, .trace-detail { height: 100%; overflow: auto; scrollbar-width: thin; container-type: inline-size }
+.trace-round, .trace-event { width: 100%; height: 36px; padding: 0 16px; text-align: left; border-radius: 0 }
+.trace-round { position: sticky; top: 0; z-index: 1; background: var(--panel); font-weight: 550 }
+.trace-event { display: grid; grid-template-columns: 52px 40px minmax(0,1fr) auto; gap: 8px }
+.trace-event[aria-pressed=true] { box-shadow: inset 2px 0 var(--accent); font-weight: 550 }
+.trace-event svg { width: 13px; color: var(--good) }
+.trace-role {
+  display: inline-block; font-size: 11px; line-height: 20px; width: 38px; text-align: center; border-radius: 4px;
+  color: color-mix(in srgb, var(--role) 70%, var(--ink)); background: color-mix(in srgb, var(--role) 11%, transparent);
+}
+.trace-actions { position: sticky; top: 0; padding: 8px 8px 8px 16px; background: var(--paper); gap: 1px; flex-wrap: wrap }
+.trace-actions small { margin-left: 6px }
+.trace-actions [role=alert] { flex-basis: 100%; margin: 4px 0 0 }
+.trace-done, .trace-actions [aria-label=已复制] { color: var(--good) }
+.trace-record { padding: 0 16px 24px; line-height: 1.7 }
+.trace-record h2 { font-size: 17px; margin: 3px 0 4px }
+.trace-times { display: grid; grid-template-columns: 1fr 1fr; margin: 15px 0; background: var(--panel); border-radius: 8px }
+.trace-times small { padding: 8px 12px }
+.trace-times strong { display: block; font-size: 13px; font-weight: 500; color: var(--ink) }
+.trace-meta { display: flex; align-items: baseline; gap: 12px; margin: 5px 0 }
+.trace-meta small { min-width: 3em; max-width: 45%; flex-shrink: 0 }
+.trace-tabs { margin-top: 16px; gap: 18px; border-bottom: 1px solid var(--border); flex-wrap: wrap }
+.trace-tabs button { padding: 4px 0 8px; max-width: 100%; border-radius: 0; color: var(--mute) }
+.trace-tabs button[aria-selected=true] { color: var(--ink); box-shadow: 0 1.5px var(--ink); font-weight: 550 }
+.trace-record article { margin: 14px 0 20px; user-select: text }
+.trace-origin { border-top: 1px solid var(--border); padding-top: 10px }
+.trace-origin button { padding-left: 0; color: var(--accent) }
+@container (width < 520px) {
+  .trace-overview { padding: 12px }
+  .trace-tools { flex: 1 }
+  .trace-search { flex: 1 }
+  .dock .trace-search input:not([type=checkbox]) { flex: 1; width: 80px }
+  .trace-filters button { gap: 4px; padding-inline: 7px }
+  .trace-filters { gap: 4px }
+}
+@container (width < 380px) {
+  .trace-event { grid-template-columns: auto 34px minmax(0,1fr) auto; padding: 0 8px; gap: 5px }
+  .trace-role { width: 34px }
+  .trace-event small { font-size: 11px }
+  .trace-event svg { display: none }
+  .trace-actions { padding-inline: 8px }
+  .trace-actions button { padding: 4px }
+  .trace-record { padding-inline: 10px }
+}

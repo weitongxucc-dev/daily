@@ -175,7 +175,8 @@ function App() {
       </Panel>
       {dock && <Separator className="divider"/>}
       {dock && <Panel id="tools" minSize={300} defaultSize="45%">
-        <Dock project={project} run={run} tool={tool} choose={choose} close={() => show(false)}/>
+        <Dock project={project} run={run} tool={tool} choose={choose} close={() => show(false)}
+          openChat={id => { go('讨论', project, id); setRun(run) }}/>
       </Panel>}
     </Group>
   </div>
