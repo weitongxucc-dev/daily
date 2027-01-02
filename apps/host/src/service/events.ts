@@ -2,6 +2,8 @@ import { afterCommit, type DB } from '../db/index.ts'
 
 type RunEvent = 'started' | 'step' | 'heartbeat' | 'paused' | 'completed' | 'failed' | 'cancelled'
 export type Change =
+  | { type: 'terminal.output', projectId: string, terminalId: string, seq: number, text: string }
+  | { type: 'terminal.exit', projectId: string, terminalId: string, seq: number, state: string }
   | { type: `run.${RunEvent}`, projectId: string, runId: string, stepId?: string, leaseExpiresAt?: number }
   | { type: 'meeting.utterance', projectId: string | null, meetingId: string, utteranceId: string }
   | { type: 'delivery.updated', projectId: string, deliveryId: string }
@@ -37,6 +39,7 @@ export class EventBus {
 
   subscribe(listener: Listener, projectId?: string, lastId?: number) {
     const filtered = (event: HostEvent) => {
+      if (projectId === undefined && event.type.startsWith('terminal.')) return
       if (projectId === undefined || event.projectId === projectId) listener(event)
     }
     if (lastId !== undefined) {

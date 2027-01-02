@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { type DB, bot, membership, project, transaction } from '../db/index.ts'
-import { check, denied, fields, HostError, publicText, required } from '../errors.ts'
+import { check, denied, fields, HostError, publicText, redact, required } from '../errors.ts'
 import type { Host } from './host.ts'
 import { confirmedFacts } from './context.ts'
 
@@ -190,7 +190,7 @@ export function updateDraftBlock(db: DB, id: string, input: Scoped & {
 
 function reviewer(db: DB, id: string, projectId: string, reviewerBotId: string) {
   const draft = editable(db, id, projectId)
-  if (authorize(db, projectId, reviewerBotId) === draft.authorBotId) denied()
+  if (reviewerBotId === 'fdeer' || authorize(db, projectId, reviewerBotId) === draft.authorBotId) denied()
   return draft
 }
 
@@ -198,8 +198,9 @@ function reviewer(db: DB, id: string, projectId: string, reviewerBotId: string) 
 export function blindPacket(db: DB, id: string, projectId: string, reviewerBotId: string) {
   return transaction(db, () => {
     const draft = reviewer(db, id, projectId, reviewerBotId)
-    const facts = confirmedFacts(db, projectId).map(({ blockId, content }) => ({ blockId, content: publicText(content) }))
-    return { facts, blocks: blocks(db, id), version: draft.version, factRev: revision(db, projectId) }
+    const facts = confirmedFacts(db, projectId).map(({ blockId, content }) => ({ blockId, content: redact(String(content)) }))
+    const packet = blocks(db, id).map(row => ({ ...row, content: redact(String(row.content)) }))
+    return { facts, blocks: packet, version: draft.version, factRev: revision(db, projectId) }
   }, 'read')
 }
 

@@ -7,6 +7,7 @@ type Request = CliOptions & {
   executable: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, input: string, rpc: boolean,
   onLine: (line: string) => boolean
   continuous?: boolean
+  stopOnStdoutEnd?: boolean
 }
 
 export function cliError(message = '助手未能完成工作，请检查本机设置后再试。') {
@@ -108,7 +109,8 @@ export async function runChild(signal: AbortSignal, request: Request, context?: 
     if (pending.length > 1024 * 1024) fail(cliError('助手的回复过长，请分次处理。'))
   }).on('end', () => {
     line(pending)
-    if (request.continuous) stopTree()
+    // A recorder disconnects on EOF. A task may still be finishing after its last output.
+    if (request.continuous && request.stopOnStdoutEnd !== false) stopTree()
   })
   // A grandchild can outlive the CLI and hold its pipes open.
   child.once('exit', () => { if (group) stopTree() })

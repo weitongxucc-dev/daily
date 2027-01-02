@@ -152,7 +152,10 @@ test('editing after review invalidates the old verdict and its packet until a ne
   assert.equal(draft.blocks[10].human_locked, 0)
   const review = { projectId, version: draft.version, factRev: draft.factRev, verdict: 'no_material_objection' }
   await call(url + '/blind-review', { ...review, reviewerBotId: 'zhiwei' }, 403)
-  const independent = { ...review, reviewerBotId: 'fdeer' }
+  await call(url + '/blind-review', { ...review, reviewerBotId: 'fdeer' }, 403)
+  host.patchBot('ziyan', { active: true })
+  host.patchBot('ziyan', { projectId, member: true })
+  const independent = { ...review, reviewerBotId: 'ziyan' }
   await call(url + '/blind-review', independent)
   const next = await call(url + '/draft', { ...edit, content: '准确率' }, 200, 'PATCH')
   assert.equal(next.pending_independent_review, 1)
@@ -283,7 +286,7 @@ test('atomic private backup, no overwrite or traversal, read-only checksum, inte
   await call('/backup/verify', request, 409)
   const second = join(dir, 'second.sqlite')
   const saved = exportBackup(db, second)
-  assert.equal(verifyBackup(second, saved.sha256).version, 8)
+  assert.equal(verifyBackup(second, saved.sha256).version, 9)
   const changed = new DatabaseSync(second)
   changed.exec('DELETE FROM schema_migrations WHERE version=8')
   changed.close()

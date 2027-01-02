@@ -50,7 +50,7 @@ function json(text: string) {
       for (const [key, child] of Object.entries(value)) {
         visit(child, pointer + '/' + key.replaceAll('~','~0').replaceAll('/','~1'))
       }
-    } else if (String(value).trim()) chunks.push({ anchor: '#' + pointer, content: String(value) })
+    } else if (value !== null && String(value).trim()) chunks.push({ anchor: '#' + pointer, content: String(value) })
   }
   try {
     // Preserve the literal digits of long identifiers and decimal amounts.
@@ -66,9 +66,9 @@ function json(text: string) {
 
 function entities(value: string) {
   const named: Record<string,string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' }
-  return value.replace(/&(amp|lt|gt|quot|apos|nbsp|#\d+|#x[\da-fA-F]+);/g, (raw, key) => {
+  return value.replace(/&(amp|lt|gt|quot|apos|nbsp|#\d+|#[xX][\da-fA-F]+);/g, (raw, key) => {
     if (named[key]) return named[key]
-    const n = Number(key.slice(1))
+    const n = key.toLowerCase().startsWith('#x') ? parseInt(key.slice(2), 16) : Number(key.slice(1))
     return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : raw
   })
 }

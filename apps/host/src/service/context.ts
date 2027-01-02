@@ -1,10 +1,11 @@
 import { type DB, bot, item, membership, transaction } from '../db/index.ts'
-import { denied } from '../errors.ts'
+import { denied, redact } from '../errors.ts'
+import { skillIndex } from './skills.ts'
 import { snapshotGraph } from './graph.ts'
 import { recallMemory, type MemoryAdapter } from './memory.ts'
 
 function encoded(data: unknown) {
-  return JSON.stringify(data).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e')
+  return JSON.stringify(data, (_, v) => typeof v === 'string' ? redact(v) : v).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e')
 }
 
 export function evidence(data: unknown) {
@@ -53,8 +54,8 @@ export function assembleContext(db: DB, projectId: string, botId: string, itemId
       .all(projectId, itemId)
     return '仅处理当前项目和授权任务，禁止外发、越权、代批、提交或泄露凭据与本机路径。SOUL=' +
       encoded(soul) + ' 任务=' + encoded(task.title) + ' ' +
-      evidence({ growth, facts: confirmedFacts(db, projectId), graph, upstream })
+      evidence({ growth, skills: skillIndex(db, projectId), facts: confirmedFacts(db, projectId), graph, upstream })
   }, 'read')
   if (!memory) return prompt
-  return recallMemory(projectId, memory).then(({ snippets }) => [prompt, ...snippets].join(' '))
+  return recallMemory(projectId, memory).then(({ snippets }) => [prompt, ...snippets.map(redact)].join(' '))
 }

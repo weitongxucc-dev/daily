@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { type DB, project, transaction } from '../db/index.ts'
-import { check, denied, fields, publicText, required } from '../errors.ts'
+import { check, denied, fields, publicText, redact, required } from '../errors.ts'
 import { normalized } from './growth.ts'
 import { manualLabel, parseFile } from './parser.ts'
 
@@ -23,7 +23,8 @@ function read(db: DB, projectId: string | null, id: string) {
   const row = db.prepare('SELECT ' + columns + ' FROM documents WHERE projectId IS ? AND documentId=?')
     .get(projectId, required(id)) ?? denied()
   const chunks = db.prepare('SELECT anchor,content FROM document_chunks WHERE documentId=? ORDER BY chunkId').all(id)
-  return { ...metadata(row), documentId: id, chunks }
+  return { ...metadata(row), documentId: id,
+    chunks: chunks.map(({ anchor, content }) => ({ anchor, content: redact(String(content)) })) }
 }
 
 export function documents(db: DB, input: Location, id?: string) {
@@ -46,13 +47,13 @@ function original(input: Input) {
     return input.content
   }
   check(typeof input.content === 'string')
-  if (input.filename === undefined) publicText(input.content)
   return Buffer.from(input.content)
 }
 
 function save(db: DB, input: Input) {
   const projectId = location(db, input)
   const title = publicText(input.title ?? input.filename)
+  check(redact(title) === title)
   const filename = input.filename === undefined ? 'note.txt' : publicText(input.filename)
   check(!/[\\/]/.test(filename))
   const bytes = original(input)
@@ -61,7 +62,16 @@ function save(db: DB, input: Input) {
   db.prepare(`INSERT INTO documents(documentId,projectId,scope,title,original,parseStatus,createdAt)
     VALUES(?,?,?,?,?,?,?)`).run(id, projectId, input.scope, title, bytes, parseStatus, Date.now())
   const insert = db.prepare('INSERT INTO document_chunks(documentId,anchor,content) VALUES(?,?,?)')
-  for (const { anchor, content } of chunks) insert.run(id, publicText(anchor), publicText(content))
+  let privateKey = false
+  for (const { anchor, content } of chunks) {
+    check(!/^\s*at .+:\d+:\d+/im.test(content))
+    // Preserve the original privately. Individual key fragments and JSON values lose their
+    // identifying context when sliced, so keep them out of both the chunk and search tables.
+    if (/-----BEGIN .*PRIVATE KEY/i.test(content)) privateKey = true
+    const sensitive = privateKey || /\/[\w-]*(?:token|api[_-]?key|access[_-]?key|secret[_-]?key|client[_-]?secret|private[_-]?key|password|passwd|secret|authorization|cookie|credential|session|jwt|signature)(?:\/|$)/i.test(anchor)
+    insert.run(id, publicText(anchor), sensitive ? '【已隐藏】' : required(content))
+    if (/-----END .*PRIVATE KEY/i.test(content)) privateKey = false
+  }
   return read(db, projectId, id)
 }
 
@@ -75,9 +85,14 @@ export function copySanitizedExcerptToProject(db: DB, id: string, input: { proje
   return transaction(db, () => {
     const projectId = project(db, input.projectId)
     const excerpt = publicText(input.excerpt)
-    const source = db.prepare(`SELECT 1 FROM documents JOIN document_chunks USING(documentId)
+    check(redact(excerpt) === excerpt)
+    const source = db.prepare(`SELECT content FROM documents JOIN document_chunks USING(documentId)
       WHERE scope='personal' AND projectId IS NULL AND documentId=? AND instr(content,?)>0`)
-    if (!source.get(required(id), excerpt)) denied()
+    let visible = false
+    for (const row of source.iterate(required(id), excerpt)) {
+      if (redact(String(row.content)).includes(excerpt)) { visible = true; break }
+    }
+    if (!visible) denied()
     // Match identifiers locally. No source title, neighboring text or entity names leave this check.
     const text = normalized(excerpt)
     publicText(excerpt.normalize('NFKC').replace(/\p{Cf}/gu, ''))
