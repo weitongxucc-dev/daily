@@ -1,6 +1,6 @@
 # Daily 当前排期（单线板）
 
-- **更新日期**：2026-12-30
+- **更新日期**：2027-01-02
 - **原则**：同一时间只推进 **1 个明确里程碑**；v1.0 收紧为**单人 FDE 本地优先（最小可赢切面）**，未完成设置体系定稿与前置实验前不盲目铺业务代码。
 
 ## 当前所处位置
@@ -45,8 +45,8 @@
    - [x] **阶段 12 · 生态与工程闭环（战役 3）：`019` 备注收口、技能系统（`K1`）、连接器审批（`K2`）、任务终端（`N2`）与 GitHub PR/CI 联动（`M3/N3–N5`）**：已完成 `v9` 迁移、`<name>/SKILL.md` 仲裁与显式导入、连接器审后安装与飞书只读、任务子终端持续运行/回收、本地 Git diff 与可注入 `gh` PR/CI 联动及 `redact()` 脱敏加固（`host 179/179` + `desktop 12/12`，零外部依赖，Tab 2 `PASS WITH NOTES`），归档见 [020-m4-stage12-skills-mcp-pty-github.md](../specs/archive/020-m4-stage12-skills-mcp-pty-github.md)；
    - [x] **阶段 13 · 验收评测、可验证导出与采音构建就绪（战役 4）：`019/020` 备注收口、分歧闭环、问题追踪（`H1–H2`）、验收回归套件、脱敏交付包导出（`I1–I2`）与录音侧车编译脚本**：已完成 `v10` 迁移、盲审分歧闭环（未裁决禁冻结）、`/projects/:id/problems` 不可变验收范围、模型无关 Evals 回归套件、`portal()` 脱敏 SHA-256 交付导出及 `build-audio-sidecars.mjs`（`host 190/190` + `desktop 12/12`，零外部依赖，Tab 2 `PASS WITH NOTES`），归档见 [021-m4-stage13-issues-evals-export-audio-build.md](../specs/archive/021-m4-stage13-issues-evals-export-audio-build.md)；
    - [x] **阶段 14 · 桌面端 AI 对话台（基于 `ai-chat-design` Skill）**：已完成自由会话与项目讨论、单框输入器、`@`/`/` 中文紧邻触发、方案 A 引用条溢出、W13 悬停底栏、轮次导航、盲审分歧闭环与 `transport.ts` 脱敏加固（`desktop 27/27` + `test:electron`，Tab 2 `PASS WITH NOTES`），归档见 [022-m4-stage14-desktop-ai-chat-stage.md](../specs/archive/022-m4-stage14-desktop-ai-chat-stage.md)；
-   - [ ] **阶段 15 · 桌面端完整 E4 执行轨迹（本项目已确认方案）**：施工单 [023-m4-stage15-desktop-confirmed-trace.md](../specs/active/023-m4-stage15-desktop-confirmed-trace.md)（进行中，仅限本项目内，不升格全局 Skill）；
-   - **并行独立设计线程**：右侧伸缩台高标准架构规格与可交互样板（`design-right-collapsible-workbench`，独立工作树运行中）；
+   - [x] **阶段 15 · 桌面端完整 E4 执行轨迹（本项目已确认方案）**：已完成 `transport.ts` 轨迹专用脱敏投影、`src/trace/` 筛选/时间轴/55%·45% 分栏（`<500px` 堆叠）/吸顶详情多页签/键盘 `ArrowUp`/`ArrowDown` 与分层 `Esc`/剪贴板兜底及跨讨论精确回跳（仅限本项目内，未升格全局 Skill；`desktop 40/40` + `test:electron` + `host 190/190`，Tab 2 `PASS WITH NOTES`），归档见 [023-m4-stage15-desktop-confirmed-trace.md](../specs/archive/023-m4-stage15-desktop-confirmed-trace.md)；
+   - **并行独立设计线程**：右侧伸缩台高标准架构规格与可交互样板（`design-right-collapsible-workbench`，设计文档与离线交互样板已完成并通过主控走查，待主理人体验拍板）；
    - **待逐页补齐设计确认（暂不动代码）**：快捷会议、助手与连接器、资料库。
    - 按 **6 阶段顺序**推进：单 Bot 能工作 → 可靠暂停恢复 → 长期身份/队列/经验 → 双 Bot 协作复核 → 统一看板自驱动 → 端到端客户交付闭环（拿 `BX-0681` 脱敏案例打穿第一次与第二次连续实战交付）。
    - **v1.0 必验 · 场景一「FDE 全程不传话」**：本机宿主内 Claude Code 调研 Bot 与 Codex 开发 Bot 通过 Daily 原生 `AgentMail` MCP 直接完成一次问答、证据核对、任务续办与交接（触发全部安全熔断），FDE 仅在业务决策点介入。
